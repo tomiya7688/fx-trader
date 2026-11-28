@@ -1,0 +1,951 @@
+# {
+#   "責務": {"cli": "コマンドの引数を読み、各処理を実行する"}
+# }
+import argparse
+import asyncio
+import json
+import logging
+import math
+import os
+import sys
+import time
+from collections.abc import Callable, Coroutine
+from dataclasses import asdict
+from datetime import timedelta
+from functools import partial
+from logging.handlers import TimedRotatingFileHandler
+from pathlib import Path
+
+import websockets
+
+from fx_trader.backfill import (
+    TimeBasisError,
+    backfill_executions,
+    backfill_fxcm,
+    backfill_klines,
+    clamp_start,
+    kline_jobs,
+    rebuild_execution_bars,
+)
+from fx_trader.book import BookAggregator
+from fx_trader.book_recorder import flush_books, record_book_stream
+from fx_trader.book_storage import BookStore
+from fx_trader.config import Config, ConfigError, load_config
+from fx_trader.http import (
+    FetchError,
+    Getter,
+    HttpStatusError,
+    RateLimiter,
+    get_bytes,
+    limited_get,
+)
+from fx_trader.locks import AlreadyRunning, single_instance
+from fx_trader.probe import run_probe, sample_saver
+from fx_trader.reconcile import next_reconcile_ms, reconcile
+from fx_trader.recorder import (
+    QuoteSink,
+    poll_products,
+    poll_tickers,
+    record_stream,
+    watch_stale,
+)
+from fx_trader.reports import write_quality, write_stats
+from fx_trader.sources import SourceError, bitflyer, book_feeds, fxcm, gmo, histdata
+from fx_trader.storage import Store
+
+# 呼び出し間隔(秒)
+_GMO_INTERVAL_S = 1.0
+_BITFLYER_HISTORY_INTERVAL_S = 1.5
+# bitFlyerの公開APIは同じIPから5分間で500回まで。現在価格は5分で250回までにし、
+# 約定履歴(1.5秒の間隔で5分に200回)と同時に動いても超えないようにする
+_BITFLYER_TICKER_INTERVAL_S = 1.2
+# 板の配信で、購読の送信の前に空ける秒数。GMOコインは同じIPから1秒に1件まで
+_GMO_BOOK_SUBSCRIBE_S = 1.1
+_BITFLYER_BOOK_SUBSCRIBE_S = 0.05
+# bitFlyerの板の全体は段が多いため、受信の上限を既定(1MiB)より大きくする
+_BITFLYER_BOOK_MAX_BYTES = 8 * 1024 * 1024
+_FXCM_INTERVAL_S = 1.0
+# 銘柄の一覧で表示する種類の名前
+_KIND_NAMES = {"fx": "FX", "spot": "現物", "margin": "証拠金", "futures": "先物"}
+# ファイルの取得の時間切れ(秒)
+_DOWNLOAD_TIMEOUT_S = 90
+# 記録が失敗した時に、再開するまでの待ちの上限と、安定とみなす実行時間(秒)
+_MAX_RESTART_DELAY_S = 60
+# メンテナンス中に取り直す間隔と、1回の実行で待つ上限(合計12時間)
+_MAINTENANCE_WAIT_S = 300
+_MAINTENANCE_WAITS = 144
+# 取り込みは長く動くため、記録などの書き込みを長めに待つ。短いと途中で落ちる
+_IMPORT_BUSY_TIMEOUT_S = 60
+_STABLE_RUN_S = 600
+
+
+# {
+#   "責務": {"Context": "コマンドが使う設定、時刻、取得関数をまとめる"},
+#   "フィールド": {
+#     "config": "設定", "now_ms": "現在の時刻を返す関数", "gmo_get": "GMOコインの取得関数",
+#     "history_get": "bitFlyerの履歴の取得関数", "ticker_get": "bitFlyerの現在価格の取得関数",
+#     "download": "FXCMのファイルの取得関数"
+#   }
+# }
+class Context:
+    # {
+    #   "責務": {"__init__": "取得関数を用意する。テストでは差し替える"},
+    #   "処理": ["差し替えがなければ、間隔を守る取得関数を作る"],
+    #   "引数": {
+    #     "config": "設定", "get": "差し替える取得関数", "now_ms": "固定の現在時刻",
+    #     "download": "差し替えるファイル取得関数", "sleep": "差し替える待つ関数"
+    #   },
+    #   "戻り値": []
+    # }
+    def __init__(
+        self,
+        config: Config,
+        get: Getter | None,
+        now_ms: int | None,
+        download: Callable[[str], bytes] | None = None,
+        sleep: Callable[[float], None] | None = None,
+    ) -> None:
+        self.config = config
+        self.sleep = sleep or time.sleep
+        self.now_ms: Callable[[], int] = (
+            (lambda: time.time_ns() // 1_000_000) if now_ms is None else (lambda: now_ms)
+        )
+        self.gmo_get = get or limited_get(RateLimiter(_GMO_INTERVAL_S))
+        self.history_get = get or limited_get(RateLimiter(_BITFLYER_HISTORY_INTERVAL_S))
+        self.ticker_get = get or limited_get(RateLimiter(_BITFLYER_TICKER_INTERVAL_S))
+        self.download = download or partial(
+            get_bytes, limiter=RateLimiter(_FXCM_INTERVAL_S), timeout_s=_DOWNLOAD_TIMEOUT_S
+        )
+
+    # {
+    #   "責務": {"get": "呼び出し先に応じた間隔で取得する"},
+    #   "処理": ["約定履歴とbitFlyerとGMOコインで取得関数を選ぶ"],
+    #   "引数": {"url": "呼び出し先", "params": "query"},
+    #   "戻り値": {"payload": "応答"}
+    # }
+    def get(self, url: str, params: dict[str, str]) -> object:
+        if url.endswith("executions"):
+            return self.history_get(url, params)
+        if url.startswith(bitflyer.BASE_URL):
+            return self.ticker_get(url, params)
+        return self.gmo_get(url, params)
+
+    # {
+    #   "責務": {"data_dir": "データを置くフォルダを返す"},
+    #   "処理": ["データベースの親フォルダを返す"],
+    #   "引数": {},
+    #   "戻り値": {"path": "フォルダ"}
+    # }
+    @property
+    def data_dir(self) -> Path:
+        return self.config.db_path.parent
+
+
+# {
+#   "責務": {"_probe": "実データの確認を実行して表示する"},
+#   "処理": ["見本を保存しながら確認する", "結果を表示する"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "全部成功なら0、失敗があれば1"}
+# }
+def _probe(context: Context, args: argparse.Namespace) -> int:
+    samples = context.data_dir / "samples"
+    results = run_probe(context.config, sample_saver(context.get, samples), context.now_ms())
+    if args.json:
+        print(json.dumps([asdict(result) for result in results], ensure_ascii=False, indent=1))
+    else:
+        for result in results:
+            print(f"{'OK ' if result.ok else 'NG '} {result.name}: {result.detail}")
+    return 0 if all(result.ok for result in results) else 1
+
+
+# {
+#   "責務": {"_markets": "取得元ごとの取り扱いの全銘柄を表示し、指定があればJSONに保存する"},
+#   "処理": [
+#     "取得元ごとに一覧を取得する。失敗は理由を表示して次へ進む",
+#     "銘柄名と種類を表示する",
+#     "指定があれば、取得できた一覧と失敗の理由をJSONに書く"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "JSONの保存先を含む引数"},
+#   "戻り値": {"code": "全部の取得と保存が成功なら0、失敗があれば1"},
+#   "副作用": {"ファイル": "指定した場合だけJSONを書く"},
+#   "補足": ["失敗した取得元は一覧に入れません。取り扱いがないことと区別するためです"]
+# }
+def _markets(context: Context, args: argparse.Namespace) -> int:
+    fetchers = (
+        (gmo.FX_SOURCE, gmo.fetch_fx_symbols),
+        (gmo.CRYPTO_SOURCE, gmo.fetch_crypto_symbols),
+        (bitflyer.SOURCE, bitflyer.fetch_markets),
+    )
+    markets: dict[str, list[dict[str, str]]] = {}
+    errors: dict[str, str] = {}
+    for source, fetch in fetchers:
+        try:
+            found = fetch(context.get)
+        except (FetchError, HttpStatusError, SourceError) as error:
+            errors[source] = str(error)
+            print(f"{source}: 取得できません: {error}", file=sys.stderr, flush=True)
+            continue
+        markets[source] = [{"symbol": item.symbol, "kind": item.kind} for item in found]
+        print(f"{source}: {len(found)}銘柄", flush=True)
+        for item in found:
+            print(f"  {item.symbol}  {_KIND_NAMES.get(item.kind, item.kind)}")
+    if args.json:
+        content = {"fetched_ms": context.now_ms(), "markets": markets, "errors": errors}
+        try:
+            args.json.parent.mkdir(parents=True, exist_ok=True)
+            args.json.write_text(
+                json.dumps(content, ensure_ascii=False, indent=1), encoding="utf-8"
+            )
+        except OSError as error:
+            print(f"一覧を保存できません: {args.json}: {error}", file=sys.stderr)
+            return 1
+        print(f"JSON: {args.json}")
+    return 1 if errors else 0
+
+
+# {
+#   "責務": {"_backfill_bitflyer": "bitFlyerの約定履歴を取り込み、1分足を作る"},
+#   "処理": [
+#     "排他ロックを取る", "銘柄ごとに取り込む。失敗しても次へ進む",
+#     "最新の約定が古い銘柄は、理由を表示して取り込みを続ける",
+#     "約定が1件もない銘柄は、理由を表示して飛ばす", "足を作り直して件数を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "全部成功なら0、失敗があれば1"},
+#   "エラー": {"AlreadyRunning": "約定の取り込みが実行中"}
+# }
+def _backfill_bitflyer(context: Context, args: argparse.Namespace) -> int:
+    code = 0
+    with single_instance(context.data_dir / "backfill.lock"):
+        with Store(context.config.db_path, busy_timeout_s=_IMPORT_BUSY_TIMEOUT_S) as store:
+            for product in context.config.bitflyer_products:
+                try:
+                    count = backfill_executions(
+                        partial(bitflyer.fetch_executions, get=context.history_get),
+                        store,
+                        product,
+                        context.now_ms(),
+                        notify=partial(print, flush=True),
+                    )
+                except (FetchError, HttpStatusError, SourceError, TimeBasisError) as error:
+                    print(f"{product}: 失敗: {error}", file=sys.stderr, flush=True)
+                    code = 1
+                    continue
+                if store.execution_time_range(bitflyer.SOURCE, product) is None:
+                    print(f"{product}: 約定がないため飛ばしました", flush=True)
+                    continue
+                bars = rebuild_execution_bars(store, product, context.now_ms())
+                print(f"{product}: 約定 {count}件を追加、1分足 {bars}件を更新", flush=True)
+    return code
+
+
+# {
+#   "責務": {"_record": "現在価格の記録を、停止されるまで続ける"},
+#   "処理": ["気配の記録のロック、ログ、処理番号のファイルで記録を実行する"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "停止の操作で0"},
+#   "エラー": {"AlreadyRunning": "記録が実行中"}
+# }
+def _record(context: Context, args: argparse.Namespace) -> int:
+    return _keep_recording(
+        context, _run_recorder, lock="recorder.lock", log="record.log", pid="recorder.pid"
+    )
+
+
+# {
+#   "責務": {"_record_book": "板と約定の記録を、停止されるまで続ける"},
+#   "処理": ["板の記録のロック、ログ、処理番号のファイルで記録を実行する"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "停止の操作で0"},
+#   "エラー": {"AlreadyRunning": "板の記録が実行中"}
+# }
+def _record_book(context: Context, args: argparse.Namespace) -> int:
+    return _keep_recording(
+        context, _run_book_recorder, lock="book.lock", log="book.log", pid="book.pid"
+    )
+
+
+# {
+#   "責務": {"_keep_recording": "同じ記録が1つだけ動くようにして、記録を続ける"},
+#   "処理": ["排他ロックを取る", "ログを用意する", "処理番号を書く", "記録を実行する"],
+#   "引数": {
+#     "context": "実行の情報", "run": "記録を実行する非同期の関数",
+#     "lock": "ロックファイルの名前", "log": "ログファイルの名前",
+#     "pid": "処理番号のファイルの名前"
+#   },
+#   "戻り値": {"code": "停止の操作で0"},
+#   "エラー": {"AlreadyRunning": "同じ記録が実行中"}
+# }
+def _keep_recording(
+    context: Context, run: Callable[[Context], Coroutine], *, lock: str, log: str, pid: str
+) -> int:
+    with single_instance(context.data_dir / lock):
+        _setup_log(context.data_dir / "logs" / log)
+        (context.data_dir / pid).write_text(str(os.getpid()), encoding="ascii")
+        _record_until_stopped(context, run)
+        return 0
+
+
+# {
+#   "責務": {"_record_until_stopped": "記録が失敗しても、理由を残して再開し続ける"},
+#   "処理": [
+#     "記録を実行する", "停止の操作なら終わる",
+#     "失敗はログに残し、待ちを倍にしながら再開する。長く動いた後は待ちを戻す"
+#   ],
+#   "引数": {"context": "実行の情報", "run": "記録を実行する非同期の関数"},
+#   "戻り値": []
+# }
+def _record_until_stopped(context: Context, run: Callable[[Context], Coroutine]) -> None:
+    logger = logging.getLogger("fx_trader")
+    delay = 1
+    while True:
+        started = time.monotonic()
+        try:
+            asyncio.run(run(context))
+            return
+        except KeyboardInterrupt:
+            logger.info("停止の操作を受けました")
+            return
+        except Exception:
+            # 現在の価格と板は後から取れないため、保存の失敗などでも止めたままにしない
+            logger.exception("記録が失敗しました。再開します")
+        if time.monotonic() - started >= _STABLE_RUN_S:
+            delay = 1
+        time.sleep(delay)
+        delay = min(delay * 2, _MAX_RESTART_DELAY_S)
+
+
+# {
+#   "責務": {"_setup_log": "日ごとのログファイルと画面への出力を設定する"},
+#   "処理": ["フォルダを作る", "0時で切り替えるログを追加する"],
+#   "引数": {"path": "ログファイル"},
+#   "戻り値": [],
+#   "副作用": {"logging": "全体のログの設定を変える"}
+# }
+def _setup_log(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file_handler = TimedRotatingFileHandler(path, when="midnight", backupCount=30, encoding="utf-8")
+    # 別プロセスでは画面がないため、ログの二重の書き込みを避ける
+    console = [logging.StreamHandler()] if sys.stderr and sys.stderr.isatty() else []
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        handlers=[file_handler, *console],
+    )
+    # 接続の詳細な通知は残さない
+    logging.getLogger("websockets").setLevel(logging.WARNING)
+
+
+# {
+#   "責務": {"_run_recorder": "FX、bitFlyer、GMOコインの暗号資産の記録を同時に動かす"},
+#   "処理": ["保存先を開く", "受信と取得と監視を起動する", "どれかが失敗したら全部止める"],
+#   "引数": {"context": "実行の情報"},
+#   "戻り値": []
+# }
+async def _run_recorder(context: Context) -> None:
+    config = context.config
+    stop = asyncio.Event()
+    expected = (
+        [(gmo.FX_SOURCE, s) for s in config.gmo_fx_symbols]
+        + [(gmo.CRYPTO_SOURCE, s) for s in config.gmo_crypto_symbols]
+        + [(bitflyer.SOURCE, s) for s in config.bitflyer_products]
+    )
+    with Store(config.db_path) as store:
+        sink = QuoteSink(store, config.quote_min_interval_ms)
+        logging.getLogger("fx_trader").info("記録を開始します: %d銘柄", len(expected))
+        async with asyncio.TaskGroup() as group:
+            group.create_task(
+                record_stream(
+                    lambda: websockets.connect(gmo.FX_WS_URL, user_agent_header="fx-trader"),
+                    config.gmo_fx_symbols,
+                    sink,
+                    stop,
+                )
+            )
+            group.create_task(
+                poll_products(
+                    config.bitflyer_products,
+                    partial(bitflyer.fetch_ticker, get=context.ticker_get),
+                    sink,
+                    stop,
+                    interval_s=config.bitflyer_poll_s,
+                )
+            )
+            group.create_task(
+                poll_tickers(
+                    partial(gmo.fetch_crypto_tickers, config.gmo_crypto_symbols, context.gmo_get),
+                    sink,
+                    stop,
+                    interval_s=config.gmo_crypto_poll_s,
+                )
+            )
+            group.create_task(watch_stale(sink, expected, stop))
+            group.create_task(_daily_reconcile(context, stop))
+
+
+# {
+#   "責務": {"_run_book_recorder": "GMOコインの暗号資産とbitFlyerの板と約定の記録を同時に動かす"},
+#   "処理": [
+#     "板の保存先を開き、2つの取得元で共有する集計を用意する",
+#     "取得元ごとの受信、区切りを閉じる処理、届かない銘柄の監視を起動する",
+#     "どれかが失敗したら全部止める"
+#   ],
+#   "引数": {"context": "実行の情報"},
+#   "戻り値": [],
+#   "エラー": {"ExceptionGroup": "保存の失敗などを含む"}
+# }
+async def _run_book_recorder(context: Context) -> None:
+    config = context.config
+    stop = asyncio.Event()
+    expected = [(gmo.CRYPTO_SOURCE, s) for s in config.gmo_crypto_symbols] + [
+        (bitflyer.SOURCE, s) for s in config.bitflyer_products
+    ]
+    with BookStore(config.book_db_path) as store:
+        books = BookAggregator(config.book_interval_s, config.book_stale_s)
+        logging.getLogger("fx_trader").info("板の記録を開始します: %d銘柄", len(expected))
+        async with asyncio.TaskGroup() as group:
+            group.create_task(
+                record_book_stream(
+                    lambda: websockets.connect(
+                        book_feeds.GMO_WS_URL, user_agent_header="fx-trader"
+                    ),
+                    gmo.CRYPTO_SOURCE,
+                    book_feeds.gmo_subscriptions(config.gmo_crypto_symbols),
+                    book_feeds.parse_gmo_book,
+                    books,
+                    store,
+                    stop,
+                    subscribe_interval_s=_GMO_BOOK_SUBSCRIBE_S,
+                )
+            )
+            group.create_task(
+                record_book_stream(
+                    lambda: websockets.connect(
+                        book_feeds.BITFLYER_WS_URL,
+                        user_agent_header="fx-trader",
+                        max_size=_BITFLYER_BOOK_MAX_BYTES,
+                    ),
+                    bitflyer.SOURCE,
+                    book_feeds.bitflyer_subscriptions(config.bitflyer_products),
+                    book_feeds.parse_bitflyer_book,
+                    books,
+                    store,
+                    stop,
+                    subscribe_interval_s=_BITFLYER_BOOK_SUBSCRIBE_S,
+                )
+            )
+            group.create_task(flush_books(books, stop))
+            group.create_task(watch_stale(books, expected, stop))
+
+
+# {
+#   "責務": {"_maintenance_wait": "メンテナンスの終了を、上限の回数まで待つ関数を作る"},
+#   "処理": ["待ち始めを表示し、決まった秒数だけ待つ。上限を超えたら待たない"],
+#   "引数": {"sleep": "待つ関数"},
+#   "戻り値": {"wait": "待ったらTrue、上限を超えたらFalseを返す関数"}
+# }
+def _maintenance_wait(sleep: Callable[[float], None]) -> Callable[[], bool]:
+    waited = 0
+
+    def wait() -> bool:
+        nonlocal waited
+        if waited >= _MAINTENANCE_WAITS:
+            return False
+        if waited == 0:
+            print(
+                f"取得元がメンテナンス中です。{_MAINTENANCE_WAIT_S // 60}分ごとに取り直します",
+                flush=True,
+            )
+        waited += 1
+        sleep(_MAINTENANCE_WAIT_S)
+        return True
+
+    return wait
+
+
+# {
+#   "責務": {"_backfill": "GMOコインの過去の足を取り込む"},
+#   "処理": [
+#     "排他ロックを取る", "系列ごとに開始日を決めて取り込む",
+#     "メンテナンス中は、実行全体で最大12時間まで待って続ける",
+#     "件数、飛ばした理由、失敗を表示する。失敗した系列があっても次へ進む"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "全部成功なら0、失敗があれば1"},
+#   "エラー": {"AlreadyRunning": "足の取り込みが実行中"}
+# }
+def _backfill(context: Context, args: argparse.Namespace) -> int:
+    code = 0
+    wait = _maintenance_wait(context.sleep)
+    with single_instance(context.data_dir / "klines.lock"):
+        with Store(context.config.db_path, busy_timeout_s=_IMPORT_BUSY_TIMEOUT_S) as store:
+            jobs = kline_jobs(context.config, context.gmo_get)
+            for source, symbol, price_type, fetch in jobs:
+                now_ms = context.now_ms()
+                end = gmo.business_date(now_ms)
+                start = clamp_start(source, end - timedelta(days=context.config.history_days))
+                result = backfill_klines(
+                    fetch,
+                    store,
+                    key=f"{source}:{symbol}:{price_type}",
+                    start=start,
+                    end=end,
+                    now_ms=now_ms,
+                    wait=wait,
+                )
+                print(
+                    f"{source} {symbol} {price_type}: {result.days}日、{result.bars}件、"
+                    f"失敗{len(result.errors)}件",
+                    flush=True,
+                )
+                for note in result.notes:
+                    print(note, flush=True)
+                for error in result.errors:
+                    print(error, file=sys.stderr, flush=True)
+                    code = 1
+    return code
+
+
+# {
+#   "責務": {"_backfill_fxcm": "FXCMの2012年以降の1分足を取り込む"},
+#   "処理": ["排他ロックを取る", "銘柄ごとに取り込む", "件数と失敗を表示する"],
+#   "引数": {"context": "実行の情報", "args": "開始の年を含む引数"},
+#   "戻り値": {"code": "失敗がなければ0、あれば1"},
+#   "エラー": {"AlreadyRunning": "FXCMの取り込みが実行中"}
+# }
+def _backfill_fxcm(context: Context, args: argparse.Namespace) -> int:
+    code = 0
+
+    # {
+    #   "責務": {"fetch": "1週間分のファイルを取得する"},
+    #   "処理": ["URLを作って取得する"],
+    #   "引数": {"symbol": "銘柄", "year": "年", "week": "週"},
+    #   "戻り値": {"body": "圧縮ファイル"}
+    # }
+    def fetch(symbol: str, year: int, week: int) -> bytes:
+        return context.download(fxcm.candle_url(symbol, year, week))
+
+    with single_instance(context.data_dir / "fxcm.lock"):
+        with Store(context.config.db_path, busy_timeout_s=_IMPORT_BUSY_TIMEOUT_S) as store:
+            for symbol in context.config.gmo_fx_symbols:
+                result = backfill_fxcm(fetch, store, symbol, args.from_year, context.now_ms())
+                print(
+                    f"fxcm {symbol}: {result.weeks}週、{result.bars}件、"
+                    f"ファイルなし{result.missing}週、失敗{len(result.errors)}件",
+                    flush=True,
+                )
+                for error in result.errors:
+                    print(error, file=sys.stderr, flush=True)
+                    code = 1
+    return code
+
+
+# {
+#   "責務": {"_import_histdata": "HistDataの1分足ファイルを取り込む"},
+#   "処理": ["ファイルを取り込み、件数を表示する"],
+#   "引数": {"context": "実行の情報", "args": "ファイルの場所を含む引数"},
+#   "戻り値": {"code": "成功は0、失敗は1"}
+# }
+def _import_histdata(context: Context, args: argparse.Namespace) -> int:
+    with Store(context.config.db_path) as store:
+        try:
+            count = histdata.import_file(store, args.path)
+        except SourceError as error:
+            print(error, file=sys.stderr)
+            return 1
+    print(f"{args.path.name}: {count}件を取り込みました")
+    return 0
+
+
+# {
+#   "責務": {"_quality": "品質を判定してレポートを出力する"},
+#   "処理": ["判定してCSVに書き、要約を表示する"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"}
+# }
+def _quality(context: Context, args: argparse.Namespace) -> int:
+    directory = context.data_dir / "reports"
+    with Store(context.config.db_path) as store:
+        for line in write_quality(store, context.config, directory, context.now_ms()):
+            print(line)
+    print(f"レポート: {directory}")
+    return 0
+
+
+# {
+#   "責務": {"_stats": "時間帯ごとの統計を出力する"},
+#   "処理": ["統計を書いて場所を表示する"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"}
+# }
+def _stats(context: Context, args: argparse.Namespace) -> int:
+    with Store(context.config.db_path) as store:
+        path = write_stats(store, context.config, context.data_dir / "reports", context.now_ms())
+    print(f"統計: {path}")
+    return 0
+
+
+# {
+#   "責務": {"_run_reconcile": "専用の接続で照合を1回実行する"},
+#   "処理": ["保存先を開いて照合する"],
+#   "引数": {"context": "実行の情報"},
+#   "戻り値": {"failures": "失敗の一覧"}
+# }
+def _run_reconcile(context: Context) -> list[str]:
+    with Store(context.config.db_path) as store:
+        return reconcile(context.config, store, context.get, context.now_ms())
+
+
+# {
+#   "責務": {"_reconcile": "照合を実行して失敗を表示する"},
+#   "処理": ["照合して結果を表示する"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "失敗がなければ0、あれば1"}
+# }
+def _reconcile(context: Context, args: argparse.Namespace) -> int:
+    failures = _run_reconcile(context)
+    for failure in failures:
+        print(failure, file=sys.stderr)
+    print(f"照合が終わりました。失敗{len(failures)}件")
+    return 1 if failures else 0
+
+
+# {
+#   "責務": {"_daily_reconcile": "記録の実行中に、毎日7時10分に照合する"},
+#   "処理": ["次の時刻まで待つ", "別のスレッドで照合する", "失敗を記録して記録は続ける"],
+#   "引数": {"context": "実行の情報", "stop": "停止の指示"},
+#   "戻り値": []
+# }
+async def _daily_reconcile(context: Context, stop: asyncio.Event) -> None:
+    logger = logging.getLogger("fx_trader.reconcile")
+    while not stop.is_set():
+        wait_s = (next_reconcile_ms(context.now_ms()) - context.now_ms()) / 1000
+        try:
+            await asyncio.wait_for(stop.wait(), wait_s)
+            return
+        except TimeoutError:
+            pass
+        try:
+            failures = await asyncio.to_thread(_run_reconcile, context)
+        except Exception:
+            # 照合の失敗で価格の記録を止めない
+            logger.exception("照合に失敗しました")
+            continue
+        logger.info("照合が終わりました。失敗%d件", len(failures))
+        for failure in failures:
+            logger.warning(failure)
+
+
+# {
+#   "責務": {"_train": "指定の手法と全部の方式の版を学習して検証し、組ごとの要約を表示する"},
+#   "処理": [
+#     "予測の設定を読む",
+#     "進み具合を表示しながら学習する",
+#     "成功した組ごとに1行の要約を表示し、その後で失敗した試行ごとに理由を表示する",
+#     "試行を保存できない場合は、理由と、保存できなかった内容を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "銘柄、時間幅、取得元、手法の一覧を含む引数"},
+#   "戻り値": {"code": "全部成功は0、1件でも失敗があるか保存の失敗は1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"},
+#   "補足": ["模型のライブラリは大きいので、使うコマンドの中だけで読み込みます"]
+# }
+def _train(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.predict.evaluate import ResultNotSaved, train
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        try:
+            records = train(
+                store,
+                config,
+                context.data_dir / "models",
+                symbol=args.symbol,
+                horizon_min=args.horizon,
+                source=args.source,
+                methods=args.method,
+                now_ms=context.now_ms(),
+                progress=partial(print, flush=True),
+            )
+        except ResultNotSaved as error:
+            return _show_unsaved(error, error.records)
+    for record in (record for record in records if record["status"] == "ok"):
+        results = record["results"]
+        trades, ratio = results["trades"], results["daily"]["win_day_ratio"]
+        print(
+            f"{record['method']} {record['decision']} 取引 {trades['count']}件、"
+            f"費用後の損益の合計 {trades['total_pnl_rate']:+.4%}、"
+            f"勝ちの日 {'なし' if ratio is None else f'{ratio:.1%}'}、"
+            f"採用 {'する' if record['adopted'] else 'しない'}、版: {record['version']}"
+        )
+    failed = [record for record in records if record["status"] != "ok"]
+    for record in failed:
+        # 途中で除いた手法の失敗は、手法の名前を持つ
+        method = f"{record['method']}: " if "method" in record else ""
+        print(f"学習に失敗しました: {method}{record['reason']}", file=sys.stderr)
+    return 1 if failed else 0
+
+
+# {
+#   "責務": {"_methods": "学習のコマンドの手法の指定を、手法の一覧にする"},
+#   "処理": [
+#     "allは全部の手法にする",
+#     "それ以外はカンマで分けて前後の空白を除く",
+#     "知らない名前と重複を断る"
+#   ],
+#   "引数": {"text": "カンマ区切りの手法か、all"},
+#   "戻り値": {"methods": "指定の順の手法の一覧"},
+#   "エラー": {"ArgumentTypeError": "知らない名前、空の名前、重複"},
+#   "補足": ["他のコマンドで模型のライブラリを読まないように、手法の一覧はここで読み込みます"]
+# }
+def _methods(text: str) -> list[str]:
+    from fx_trader.predict.models import METHODS
+
+    if text.strip() == "all":
+        return list(METHODS)
+    names = [name.strip() for name in text.split(",")]
+    unknown = [name for name in names if name not in METHODS]
+    if unknown:
+        raise argparse.ArgumentTypeError(
+            f"知らない手法です: {unknown}。使える手法: {', '.join(METHODS)}、all"
+        )
+    if len(set(names)) != len(names):
+        raise argparse.ArgumentTypeError(f"手法が重複しています: {text}")
+    return names
+
+
+# {
+#   "責務": {"_show_unsaved": "保存できなかった試行の理由と内容を表示する"},
+#   "処理": ["理由を標準エラーに、内容の一覧をJSONで標準出力に表示する"],
+#   "引数": {"error": "保存の失敗の例外", "records": "保存できなかった試行の内容の一覧"},
+#   "戻り値": {"code": "1"}
+# }
+def _show_unsaved(error: Exception, records: list[dict]) -> int:
+    print(error, file=sys.stderr)
+    print(json.dumps(records, ensure_ascii=False, indent=1))
+    return 1
+
+
+# {
+#   "責務": {"_final_check": "版の最終確認を1回だけ実行して、結果を表示する"},
+#   "処理": [
+#     "確認して記録を表示する",
+#     "拒否と使用済みは理由を表示する",
+#     "結果を保存できない場合も、理由と結果を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "版を含む引数"},
+#   "戻り値": {"code": "成功は0、拒否、使用済み、失敗、保存の失敗は1"}
+# }
+def _final_check(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.evaluate import FinalCheckRejected, ResultNotSaved, final_check
+    from fx_trader.predict.trials import HoldoutUsed
+
+    with Store(context.config.db_path) as store:
+        try:
+            record = final_check(
+                store,
+                context.data_dir / "models",
+                args.version,
+                now_ms=context.now_ms(),
+                fx_holidays=context.config.fx_holidays,
+            )
+        except ResultNotSaved as error:
+            return _show_unsaved(error, error.records)
+        except (FinalCheckRejected, HoldoutUsed, ValueError) as error:
+            print(error, file=sys.stderr)
+            return 1
+    print(json.dumps(record, ensure_ascii=False, indent=1))
+    return 0 if record["status"] == "ok" else 1
+
+
+# {
+#   "責務": {"_predict": "保存した版の最新の予測をJSONで表示する"},
+#   "処理": [
+#     "最新の予測を作る",
+#     "予測がなければ理由を表示する",
+#     "有限でない値はJSONのnullにして表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "版を含む引数"},
+#   "戻り値": {"code": "予測を表示したら0、できなければ1"}
+# }
+def _predict(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.registry import ModelMismatch, predict_latest
+
+    with Store(context.config.db_path) as store:
+        try:
+            prediction = predict_latest(
+                store, context.data_dir / "models", args.version, context.now_ms()
+            )
+        except (ModelMismatch, ValueError, KeyError, OSError) as error:
+            print(f"予測できません: {type(error).__name__}: {error}", file=sys.stderr)
+            return 1
+    if prediction is None:
+        print(
+            "予測できません: 最新の足が古いか、予測の時刻の特徴に必要な足がそろっていないか、"
+            "版の時間幅で予想しない時刻です",
+            file=sys.stderr,
+        )
+        return 1
+    values = {
+        name: None if isinstance(value, float) and not math.isfinite(value) else value
+        for name, value in asdict(prediction).items()
+    }
+    print(json.dumps(values, ensure_ascii=False, indent=1, allow_nan=False))
+    return 0
+
+
+# {
+#   "責務": {"_portfolio": "版の組み合わせを選び、確かめる期間で判定して試行を記録する"},
+#   "処理": [
+#     "候補を集めて選び、試行を1件記録する",
+#     "選んだ版の数、選ぶ期間と確かめる期間の勝ちの日の割合と1日の平均、採用の可否を表示する",
+#     "失敗した場合は理由を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "取得元のカンマ区切りを含む引数"},
+#   "戻り値": {"code": "記録の状態がokなら0、失敗は1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"}
+# }
+def _portfolio(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.predict.portfolio import run_portfolio
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        record = run_portfolio(
+            store, context.data_dir / "models", config, args.source, context.now_ms()
+        )
+    if record["status"] != "ok":
+        print(f"組み合わせを選べません: {record['reason']}", file=sys.stderr)
+        return 1
+
+    # {
+    #   "責務": {"text": "期間の成績を1行の文にする"},
+    #   "処理": ["勝ちの日の割合と1日の平均を、ない場合はなしにする"],
+    #   "引数": {"summary": "期間の成績"},
+    #   "戻り値": {"text": "文"}
+    # }
+    def text(summary: dict) -> str:
+        ratio, mean = summary["win_day_ratio"], summary["mean"]
+        ratio_text = "なし" if ratio is None else f"{ratio:.1%}"
+        mean_text = "なし" if mean is None else f"{mean:+,.0f}円"
+        return f"勝ちの日 {ratio_text}、1日の平均 {mean_text}、取引 {summary['trades']}件"
+
+    print(f"選んだ版: {len(record['chosen'])}件(候補 {len(record['candidates'])}件)")
+    print(f"選ぶ期間: {text(record['select'])}")
+    print(f"確かめる期間: {text(record['confirm'])}")
+    print(f"採用: {'する' if record['adopted'] else 'しない'}")
+    return 0
+
+
+# {
+#   "責務": {"_report": "予測の試行のレポートを出力する"},
+#   "処理": ["全部の試行をHTMLにして場所を表示する"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"}
+# }
+def _report(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.report import write_report
+
+    with Store(context.config.db_path) as store:
+        path = write_report(store, context.data_dir / "reports", context.now_ms())
+    print(f"レポート: {path}")
+    return 0
+
+
+# {
+#   "責務": {"build_parser": "コマンドと引数の定義を作る"},
+#   "処理": ["共通の引数とコマンドを追加する"],
+#   "引数": {},
+#   "戻り値": {"parser": "引数の定義"}
+# }
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python -m fx_trader")
+    parser.add_argument("--config", type=Path, default=Path("config/default.toml"))
+    parser.add_argument(
+        "--predict-config",
+        type=Path,
+        default=Path("config/predict.toml"),
+        help="予測の設定ファイル",
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    probe = commands.add_parser("probe", help="公開APIを実データで確かめる")
+    probe.add_argument("--json", action="store_true", help="JSONで出力する")
+    probe.set_defaults(run=_probe)
+    markets = commands.add_parser("markets", help="取り扱いの全銘柄を表示する")
+    markets.add_argument("--json", type=Path, metavar="パス", help="結果を保存するJSONファイル")
+    markets.set_defaults(run=_markets)
+    record = commands.add_parser("record", help="現在価格を記録し続ける")
+    record.set_defaults(run=_record)
+    book = commands.add_parser("record-book", help="板と約定を記録し続ける")
+    book.set_defaults(run=_record_book)
+    history = commands.add_parser("backfill-bitflyer", help="bitFlyerの約定履歴を取り込む")
+    history.set_defaults(run=_backfill_bitflyer)
+    klines = commands.add_parser("backfill", help="GMOコインの過去の足を取り込む")
+    klines.set_defaults(run=_backfill)
+    old = commands.add_parser("backfill-fxcm", help="FXCMの過去の1分足を取り込む")
+    old.add_argument("--from-year", type=int, default=fxcm.FIRST_YEAR, help="開始の年")
+    old.set_defaults(run=_backfill_fxcm)
+    files = commands.add_parser("import-histdata", help="HistDataの1分足ファイルを取り込む")
+    files.add_argument("path", type=Path)
+    files.set_defaults(run=_import_histdata)
+    quality = commands.add_parser("quality", help="品質を判定してレポートを出す")
+    quality.set_defaults(run=_quality)
+    stats = commands.add_parser("stats", help="時間帯ごとの統計を出す")
+    stats.set_defaults(run=_stats)
+    check = commands.add_parser("reconcile", help="直近の足と約定を取り直して照合する")
+    check.set_defaults(run=_reconcile)
+    train = commands.add_parser("train", help="予測の版を学習して過去データで検証する")
+    train.add_argument("--symbol", required=True, help="銘柄")
+    train.add_argument("--horizon", type=int, required=True, help="予想の時間幅(分)")
+    train.add_argument("--source", required=True, help="学習の取得元")
+    train.add_argument(
+        "--method",
+        type=_methods,
+        default="all",
+        help="手法。カンマ区切りかall(省略時)。全部の建てる判定の方式で評価する。"
+        "allに含むtcnはPyTorchが必要",
+    )
+    train.set_defaults(run=_train)
+    report = commands.add_parser("report", help="予測の試行のレポートを出す")
+    report.set_defaults(run=_report)
+    final = commands.add_parser("final-check", help="版を残した期間で1回だけ確認する")
+    final.add_argument("--version", required=True, help="版の名前")
+    final.set_defaults(run=_final_check)
+    portfolio = commands.add_parser(
+        "portfolio", help="版の組み合わせを選び、確かめる期間で判定する"
+    )
+    portfolio.add_argument("--source", required=True, help="取得元。カンマ区切りで複数を指定できる")
+    portfolio.set_defaults(run=_portfolio)
+    predict = commands.add_parser("predict", help="版の最新の予測を表示する")
+    predict.add_argument("--version", required=True, help="版の名前")
+    predict.set_defaults(run=_predict)
+    return parser
+
+
+# {
+#   "責務": {"main": "コマンドを実行して終了コードを返す"},
+#   "処理": ["引数と設定を読む", "コマンドを実行する", "二重起動は2にする"],
+#   "引数": {
+#     "argv": "引数", "get": "差し替える取得関数", "now_ms": "固定の現在時刻",
+#     "download": "差し替えるファイルの取得関数"
+#   },
+#   "戻り値": {"code": "0は成功、1は失敗、2は二重起動"}
+# }
+def main(
+    argv: list[str] | None = None,
+    *,
+    get: Getter | None = None,
+    now_ms: int | None = None,
+    download: Callable[[str], bytes] | None = None,
+    sleep: Callable[[float], None] | None = None,
+) -> int:
+    args = build_parser().parse_args(argv)
+    try:
+        config = load_config(args.config)
+        return args.run(Context(config, get, now_ms, download, sleep), args)
+    except ConfigError as error:
+        print(error, file=sys.stderr)
+        return 1
+    except AlreadyRunning as error:
+        print(error, file=sys.stderr)
+        return 2

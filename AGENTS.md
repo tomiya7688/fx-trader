@@ -1,0 +1,10 @@
+# AGENTS.md（リンク集）
+
+- 設計書の入口: [docs/README.md](docs/README.md)（変更対象の行の設計書を読む）
+- 設計書の検査: [docs/README.md の検証](docs/README.md#検証)
+- 設計書ルール: [DESIGN_DOCS_RULES.md](../templates/design-docs/DESIGN_DOCS_RULES.md)
+- コメントルール: [COMMENT_RULES.md](../templates/comment-rules/COMMENT_RULES.md)
+- 環境の準備: [scripts/setup.ps1](scripts/setup.ps1)
+- 整形の確認・検査・テスト: [scripts/check.ps1](scripts/check.ps1)
+- 記録と取り込みの操作: [データ収集の操作](docs/features/data-collection.md#操作)
+- レビュー手順: [REVIEW_OPERATIONS.md](../REVIEW_OPERATIONS.md)

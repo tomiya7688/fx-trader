@@ -1,0 +1,3 @@
+# 改行はリポジトリではLFにする。クラウド(Linux)でも同じ内容にする
+* text=auto eol=lf
+*.npz binary

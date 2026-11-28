@@ -1,0 +1,68 @@
+# 予測と過去データでの検証の初期値。根拠は docs/features/prediction-entry.md と docs/plans/2026-11-28-prediction-entry.md
+horizons = [15, 60, 240, 1440]  # 予想の時間幅(分)。1から1200と、当日の終わり(次の日本時間3時30分)までを表す1440
+threshold = 0.55  # 上がる見込みと下がる見込みの高い方がこれ未満なら「どちらとも言えない」
+delay_min = 1  # 予測の時刻から約定の足の開始までの分
+atr_multiple = 2.0  # 損切りの幅。時間幅の足(当日の終わりは240分の足)のATR(14本)の何倍か
+slippage_spreads = 0.5  # 片道のすべり。スプレッドの何倍か
+train_days = 365
+calibrate_days = 30
+test_days = 30
+holdout_days = 90  # 最終確認用に残す最後の期間
+adopt_win_day_ratio = 0.8  # 版の採用に必要な勝ちの日の割合の下限。市場が開いた日に対する割合
+# 特徴に一緒に使う銘柄の組。対象を含む組の残りを「他の銘柄」にする
+groups = [
+    ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "EUR_USD"],
+    ["BTC", "ETH"],
+    ["BTC_JPY", "ETH_JPY"],
+]
+
+# 時間幅(分)ごとの、予測の時刻の間隔(分)
+[step_minutes]
+"15" = 5
+"60" = 15
+"240" = 30
+"1440" = 60
+
+# 取得元ごとの、1回の約定にかかる手数料の割合。FXの過去データの取得元はGMOコインのFXの値を使う
+[fee_rates]
+gmo_fx = 0.00002
+fxcm = 0.00002
+histdata = 0.00002
+gmo_crypto = 0.0005
+bitflyer = 0.0015
+
+# 組み合わせの選択と口座の模擬。根拠は docs/features/portfolio-selection.md と docs/features/risk-and-allocation.md
+[portfolio]
+budget_yen = 100000  # 基準予算(円)
+trade_risk_share = 0.02  # 1回の損失の見込みの、基準予算に対する上限
+open_risk_share = 0.06  # 同時の損失の見込みの合計の上限
+symbol_share = 0.4  # 1銘柄の証拠金の上限
+group_share = 0.6  # 1グループの証拠金の上限
+daily_loss_share = 0.1  # 日の確定損失がこの割合に達したら、その日は新しく建てない
+limit_minutes = 5  # 建ての指値の有効な分
+take_profit_atr = [0, 1.5, 3.0]  # 利益確定の幅の候補(ATRの倍率)。0は利益確定なし
+hour_min_trades = 20  # 時間帯を除くのに必要な取引の数
+select_share = 0.667  # 検証の期間のうち、前から選ぶ期間にする割合
+max_candidates = 40  # 組み合わせに足す候補の版の数の上限。選ぶ期間の1日の平均損益の順
+max_selected = 20  # 組み合わせに選ぶ版の数の上限
+confirm_min_days = 60  # 確かめる期間の市場が開いた日がこれより少なければ、全体の基準を判定せず不採用
+kelly_fraction = 0.25  # 賭ける割合の、ケリー基準に対する倍率
+kelly_shrink_trades = 100  # 平均を0に近づける件数。平均×件数÷(件数+この値)
+research_budget_yen = 1000000  # 研究の口座の予算(円)。選択と判定には使わない
+# 証拠金の上限をまとめて数えるFXの銘柄のグループ。ない通貨ペアはそれぞれ単独のグループ。
+# 暗号資産の取引先(gmo_crypto、bitflyer)の銘柄は、全部が1つのグループ
+money_groups = [
+    ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"],
+]
+
+# 取得元ごとの、銘柄の最小数量(取引の単位)。"*"はその取得元の全部の銘柄。ない銘柄は切り下げない
+[portfolio.lot_sizes]
+gmo_fx = { "*" = 100 }
+gmo_crypto = { BTC = 0.00001, ETH = 0.001, BTC_JPY = 0.001, ETH_JPY = 0.01 }
+bitflyer = { BTC_JPY = 0.001, ETH_JPY = 0.01, FX_BTC_JPY = 0.001 }
+
+# 研究の口座の区分ごとのレバレッジ。1銘柄とグループの上限に掛ける
+[portfolio.research_leverage]
+fx = 3
+crypto_margin = 2
+crypto_spot = 1

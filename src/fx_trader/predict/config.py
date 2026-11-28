@@ -1,0 +1,305 @@
+# {
+#   "責務": {"predict.config": "予測の設定ファイル(TOML)を読み込み、値を検査する"}
+# }
+import math
+import tomllib
+from dataclasses import dataclass, fields
+from pathlib import Path
+from statistics import NormalDist
+
+from fx_trader.config import ConfigError
+from fx_trader.predict.sessions import EOD_HORIZON
+
+# 分の数で指定する時間幅の上限
+_MAX_FIXED_HORIZON_MIN = 1200
+# 研究の口座のレバレッジの区分
+RESEARCH_CLASSES = ("fx", "crypto_margin", "crypto_spot")
+# 組み合わせの試行の候補の行で、版の数の上限を超えて外した版の理由
+OVER_MAX_CANDIDATES = "over_max_candidates"
+
+
+# {
+#   "責務": {"PortfolioConfig": "組み合わせの選択と口座の模擬の設定値を保持する"},
+#   "フィールド": {
+#     "budget_yen": "基準予算(円)",
+#     "trade_risk_share": "1回の損失の見込みの、基準予算に対する上限",
+#     "open_risk_share": "同時の損失の見込みの合計の、基準予算に対する上限",
+#     "symbol_share": "1銘柄の証拠金の、基準予算に対する上限",
+#     "group_share": "1グループの証拠金の、基準予算に対する上限",
+#     "daily_loss_share": "その日に新しく建てなくなる、日の確定損失の基準予算に対する割合",
+#     "limit_minutes": "建ての指値の有効な分",
+#     "take_profit_atr": "利益確定の幅の候補(ATRの倍率)。0は利益確定なし",
+#     "hour_min_trades": "時間帯を除くのに必要な取引の数",
+#     "select_share": "検証の期間のうち、前から選ぶ期間にする割合",
+#     "max_candidates": "組み合わせに足す候補の版の数の上限",
+#     "max_selected": "組み合わせに選ぶ版の数の上限",
+#     "confirm_min_days": "全体の基準を判定するのに必要な、確かめる期間の市場が開いた日の数",
+#     "money_groups": "証拠金の上限をまとめて数えるFXの銘柄のグループ。暗号資産は取引先で決める",
+#     "kelly_fraction": "賭ける割合の、ケリー基準に対する倍率",
+#     "kelly_shrink_trades": "平均を0に近づける件数",
+#     "lot_sizes": "取得元ごとの、銘柄の最小数量。キー*はその取得元の全部の銘柄",
+#     "research_budget_yen": "研究の口座の予算(円)",
+#     "research_leverage": "研究の口座の区分(fx、crypto_margin、crypto_spot)ごとのレバレッジ"
+#   }
+# }
+@dataclass(frozen=True)
+class PortfolioConfig:
+    budget_yen: float
+    trade_risk_share: float
+    open_risk_share: float
+    symbol_share: float
+    group_share: float
+    daily_loss_share: float
+    limit_minutes: int
+    take_profit_atr: tuple[float, ...]
+    hour_min_trades: int
+    select_share: float
+    max_candidates: int
+    max_selected: int
+    confirm_min_days: int
+    money_groups: tuple[tuple[str, ...], ...]
+    kelly_fraction: float
+    kelly_shrink_trades: int
+    lot_sizes: dict[str, dict[str, float]]
+    research_budget_yen: float
+    research_leverage: dict[str, float]
+
+
+# {
+#   "責務": {"PredictConfig": "予測と過去データでの検証の設定値を保持する"},
+#   "フィールド": {
+#     "horizons": "予想の時間幅(分)。1から1200と、当日の終わりまでを表す1440",
+#     "step_minutes": "時間幅(分)ごとの、予測の時刻の間隔(分)",
+#     "threshold": "方向を出すのに必要な見込みの下限",
+#     "delay_min": "予測の時刻から約定の足の開始までの分",
+#     "atr_multiple": "損切りの幅のATRに対する倍率",
+#     "slippage_spreads": "片道のすべりのスプレッドに対する倍率",
+#     "fee_rates": "取得元ごとの、1回の約定の手数料の割合",
+#     "train_days": "学習の日数",
+#     "calibrate_days": "自信の補正の日数",
+#     "test_days": "検証の日数",
+#     "holdout_days": "最終確認用に残す日数",
+#     "adopt_win_day_ratio": "版の採用に必要な、市場が開いた日のうち勝ちの日の割合の下限",
+#     "groups": "特徴に一緒に使う銘柄の組。1つの銘柄は1つの組だけに入る",
+#     "portfolio": "組み合わせの選択と口座の模擬の設定"
+#   }
+# }
+@dataclass(frozen=True)
+class PredictConfig:
+    horizons: tuple[int, ...]
+    step_minutes: dict[int, int]
+    threshold: float
+    delay_min: int
+    atr_multiple: float
+    slippage_spreads: float
+    fee_rates: dict[str, float]
+    train_days: int
+    calibrate_days: int
+    test_days: int
+    holdout_days: int
+    adopt_win_day_ratio: float
+    groups: tuple[tuple[str, ...], ...]
+    portfolio: PortfolioConfig
+
+
+# {
+#   "責務": {"win_day_z": "勝ちの日の割合の下限に必要な、平均÷ぶれ×√Nの値を返す"},
+#   "処理": ["正規分布で、下限の割合になる位置を小数2桁にする。80%は0.84"],
+#   "引数": {"ratio": "勝ちの日の割合の下限"},
+#   "戻り値": {"z": "必要な値。下限が50%以下か100%以上で目安にできない場合はNone"}
+# }
+def win_day_z(ratio: float) -> float | None:
+    if not 0.5 < ratio < 1:
+        return None
+    return round(NormalDist().inv_cdf(ratio), 2)
+
+
+# {
+#   "責務": {"load_predict_config": "予測の設定を読み込み、検査済みのPredictConfigを返す"},
+#   "処理": ["TOMLを読む", "項目の過不足を調べる", "型と範囲を検査する", "PredictConfigを作る"],
+#   "引数": {"path": "設定ファイルの場所"},
+#   "戻り値": {"config": "検査済みの設定"},
+#   "エラー": {"ConfigError": "読めない、項目の過不足、型や範囲の違反"}
+# }
+def load_predict_config(path: Path) -> PredictConfig:
+    try:
+        raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
+        raise ConfigError(f"設定を読めません: {path}: {error}") from error
+    names = {field.name for field in fields(PredictConfig)}
+    if set(raw) != names:
+        raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
+
+    horizons = raw["horizons"]
+    if not isinstance(horizons, list) or not horizons:
+        raise ConfigError("horizons は空でない一覧にします")
+    for value in horizons:
+        _positive_int("horizons", value)
+        # 長すぎる固定の時間幅は、当日のうちに決済できる時刻がほとんどない
+        if value > _MAX_FIXED_HORIZON_MIN and value != EOD_HORIZON:
+            allowed = f"{_MAX_FIXED_HORIZON_MIN}以下か、当日の終わりまでの{EOD_HORIZON}"
+            raise ConfigError(f"horizons は{allowed}にします: {value}")
+    if len(set(horizons)) != len(horizons):
+        raise ConfigError("horizons に重複があります")
+    raw["horizons"] = tuple(horizons)
+
+    # TOMLの表のキーは文字列なので、時間幅の整数に直す
+    steps = raw["step_minutes"]
+    if not isinstance(steps, dict) or set(steps) != {str(value) for value in horizons}:
+        raise ConfigError("step_minutes は horizons と同じ時間幅の表にします")
+    for value in steps.values():
+        _positive_int("step_minutes", value)
+    raw["step_minutes"] = {int(key): value for key, value in steps.items()}
+
+    for name in ("train_days", "calibrate_days", "test_days", "holdout_days"):
+        _positive_int(name, raw[name])
+    if type(raw["delay_min"]) is not int or raw["delay_min"] < 0:
+        raise ConfigError("delay_min は0以上の整数にします")
+
+    raw["threshold"] = _finite("threshold", raw["threshold"])
+    if not 0.5 <= raw["threshold"] < 1:
+        raise ConfigError("threshold は0.5以上1未満にします")
+    ratio = _finite("adopt_win_day_ratio", raw["adopt_win_day_ratio"])
+    if not 0 < ratio <= 1:
+        raise ConfigError("adopt_win_day_ratio は0より大きく1以下にします")
+    raw["adopt_win_day_ratio"] = ratio
+    raw["atr_multiple"] = _finite("atr_multiple", raw["atr_multiple"])
+    if raw["atr_multiple"] <= 0:
+        raise ConfigError("atr_multiple は正の数にします")
+    raw["slippage_spreads"] = _finite("slippage_spreads", raw["slippage_spreads"])
+    if raw["slippage_spreads"] < 0:
+        raise ConfigError("slippage_spreads は0以上にします")
+
+    rates = raw["fee_rates"]
+    if not isinstance(rates, dict) or not rates:
+        raise ConfigError("fee_rates は空でない表にします")
+    raw["fee_rates"] = {source: _finite("fee_rates", value) for source, value in rates.items()}
+    if not all(0 <= value < 1 for value in raw["fee_rates"].values()):
+        raise ConfigError("fee_rates は0以上1未満にします")
+    raw["groups"] = _groups(raw["groups"])
+    raw["portfolio"] = _portfolio(raw["portfolio"])
+    return PredictConfig(**raw)
+
+
+# {
+#   "責務": {"_portfolio": "組み合わせの設定の表を検査して、PortfolioConfigにする"},
+#   "処理": [
+#     "項目の過不足を調べる",
+#     "予算と割合の範囲、整数の項目、利益確定の幅の一覧を調べる",
+#     "グループを銘柄の組と同じ決まりで調べる",
+#     "賭ける割合の倍率、縮める件数、最小数量の表、研究の口座の値を調べる"
+#   ],
+#   "引数": {"value": "設定の表"},
+#   "戻り値": {"config": "検査済みの設定"},
+#   "エラー": {"ConfigError": "形、過不足、範囲の違反"}
+# }
+def _portfolio(value: object) -> PortfolioConfig:
+    if not isinstance(value, dict):
+        raise ConfigError("portfolio は表にします")
+    names = {field.name for field in fields(PortfolioConfig)}
+    if set(value) != names:
+        raise ConfigError(f"portfolio の項目の過不足があります: {sorted(set(value) ^ names)}")
+    raw = dict(value)
+    raw["budget_yen"] = _finite("budget_yen", raw["budget_yen"])
+    if raw["budget_yen"] <= 0:
+        raise ConfigError("budget_yen は正の数にします")
+    for name in (
+        "trade_risk_share",
+        "open_risk_share",
+        "symbol_share",
+        "group_share",
+        "daily_loss_share",
+    ):
+        raw[name] = _finite(name, raw[name])
+        if not 0 < raw[name] <= 1:
+            raise ConfigError(f"{name} は0より大きく1以下にします")
+    raw["select_share"] = _finite("select_share", raw["select_share"])
+    # 両方の期間が必要なので、0と1は除く
+    if not 0 < raw["select_share"] < 1:
+        raise ConfigError("select_share は0より大きく1未満にします")
+    _positive_int("limit_minutes", raw["limit_minutes"])
+    for name in ("hour_min_trades", "max_candidates", "max_selected", "confirm_min_days"):
+        _positive_int(name, raw[name])
+    widths = raw["take_profit_atr"]
+    if not isinstance(widths, list) or not widths:
+        raise ConfigError("take_profit_atr は空でない一覧にします")
+    widths = tuple(_finite("take_profit_atr", width) for width in widths)
+    if any(width < 0 for width in widths) or len(set(widths)) != len(widths):
+        raise ConfigError("take_profit_atr は重複のない0以上の数にします")
+    raw["take_profit_atr"] = widths
+    raw["money_groups"] = _groups(raw["money_groups"])
+    raw["kelly_fraction"] = _finite("kelly_fraction", raw["kelly_fraction"])
+    if not 0 < raw["kelly_fraction"] <= 1:
+        raise ConfigError("kelly_fraction は0より大きく1以下にします")
+    # 0件の縮めなしも許す
+    if type(raw["kelly_shrink_trades"]) is not int or raw["kelly_shrink_trades"] < 0:
+        raise ConfigError("kelly_shrink_trades は0以上の整数にします")
+    lots = raw["lot_sizes"]
+    if not isinstance(lots, dict) or not all(isinstance(table, dict) for table in lots.values()):
+        raise ConfigError("lot_sizes は取得元ごとの表にします")
+    raw["lot_sizes"] = {
+        source: {name: _finite("lot_sizes", size) for name, size in table.items()}
+        for source, table in lots.items()
+    }
+    if any(size <= 0 for table in raw["lot_sizes"].values() for size in table.values()):
+        raise ConfigError("lot_sizes は正の数にします")
+    raw["research_budget_yen"] = _finite("research_budget_yen", raw["research_budget_yen"])
+    if raw["research_budget_yen"] <= 0:
+        raise ConfigError("research_budget_yen は正の数にします")
+    leverage = raw["research_leverage"]
+    if not isinstance(leverage, dict) or set(leverage) != set(RESEARCH_CLASSES):
+        raise ConfigError(f"research_leverage は {', '.join(RESEARCH_CLASSES)} の表にします")
+    raw["research_leverage"] = {
+        name: _finite("research_leverage", leverage[name]) for name in RESEARCH_CLASSES
+    }
+    if any(value < 1 for value in raw["research_leverage"].values()):
+        raise ConfigError("research_leverage は1以上にします")
+    return PortfolioConfig(**raw)
+
+
+# {
+#   "責務": {"_groups": "銘柄の組の設定を検査して、変えられない一覧にする"},
+#   "処理": [
+#     "組の一覧と、各組が空でない文字列の一覧か調べる",
+#     "同じ銘柄が2回出ないか調べる"
+#   ],
+#   "引数": {"value": "設定値"},
+#   "戻り値": {"groups": "銘柄の組"},
+#   "エラー": {"ConfigError": "形の違反か、銘柄の重複"}
+# }
+def _groups(value: object) -> tuple[tuple[str, ...], ...]:
+    if not isinstance(value, list) or not all(isinstance(group, list) and group for group in value):
+        raise ConfigError("groups は空でない一覧の一覧にします")
+    names = [name for group in value for name in group]
+    if not value or not all(isinstance(name, str) and name for name in names):
+        raise ConfigError("groups は銘柄の組の一覧にします")
+    # 2つの組に入る銘柄があると、一緒に使う銘柄が決まらない
+    if len(set(names)) != len(names):
+        raise ConfigError("groups に同じ銘柄が2回あります")
+    return tuple(tuple(group) for group in value)
+
+
+# {
+#   "責務": {"_positive_int": "設定値が正の整数か調べる"},
+#   "処理": ["型と符号を検査する"],
+#   "引数": {"name": "項目名", "value": "設定値"},
+#   "戻り値": [],
+#   "エラー": {"ConfigError": "正の整数でない"}
+# }
+def _positive_int(name: str, value: object) -> None:
+    # boolはintの派生型なので、型の一致で調べる
+    if type(value) is not int or value <= 0:
+        raise ConfigError(f"{name} は正の整数にします")
+
+
+# {
+#   "責務": {"_finite": "整数か小数の設定値を有限の小数にする"},
+#   "処理": ["型と有限性を検査する", "小数にする"],
+#   "引数": {"name": "項目名", "value": "設定値"},
+#   "戻り値": {"number": "小数の値"},
+#   "エラー": {"ConfigError": "数値でない、有限でない"}
+# }
+def _finite(name: str, value: object) -> float:
+    if type(value) not in (int, float) or not math.isfinite(value):
+        raise ConfigError(f"{name} は有限の数値にします")
+    return float(value)

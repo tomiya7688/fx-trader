@@ -1,0 +1,16 @@
+db_path = "data/fx_trader.sqlite3"
+# 取引先の公開APIの全銘柄(markets コマンドで2026-11-28に取得)
+gmo_fx_symbols = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "NZD_JPY", "CAD_JPY", "CHF_JPY", "EUR_USD", "TRY_JPY", "ZAR_JPY", "MXN_JPY", "GBP_USD", "AUD_USD", "NZD_USD", "HUF_JPY", "SEK_JPY", "EUR_GBP", "AUD_NZD", "AUD_CAD", "NZD_CAD", "NOK_SEK"]
+gmo_crypto_symbols = ["BTC", "ETH", "BCH", "LTC", "XRP", "XLM", "DOT", "ATOM", "FCR", "ADA", "LINK", "DOGE", "SOL", "ASTR", "NAC", "WILD", "SUI", "MNT", "BNB", "BTC_JPY", "ETH_JPY", "BCH_JPY", "LTC_JPY", "XRP_JPY", "DOT_JPY", "ATOM_JPY", "ADA_JPY", "LINK_JPY", "DOGE_JPY", "SOL_JPY", "SUI_JPY", "MNT_JPY", "BNB_JPY"]  # _JPYで終わるものは証拠金取引
+bitflyer_products = ["BTC_JPY", "XRP_JPY", "ETH_JPY", "XLM_JPY", "MONA_JPY", "ELF_JPY", "ETH_BTC", "BCH_BTC", "FX_BTC_JPY"]
+gmo_crypto_poll_s = 5.0
+bitflyer_poll_s = 5.0  # 銘柄ごとの間隔。回数の上限は取得側で守る
+quote_min_interval_ms = 10000  # 保存容量を抑える。1分足には届いた気配を全部反映する
+history_days = 2100  # GMOコインが足を提供する全期間(暗号資産は2021-04-15から)を含む
+required_days = 730
+max_missing_ratio = 0.01
+jump_ratio = 0.05
+fx_holidays = ["01-01", "12-25"]
+book_db_path = "data/book.sqlite3"  # 板と約定の記録の保存先。足の保存先とは別のファイル
+book_interval_s = 10  # 板の1行の区切り(秒)
+book_stale_s = 30  # 区切りの終わりで、これ以上古い板は行にしない(秒)。区切り以上

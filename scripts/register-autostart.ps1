@@ -1,0 +1,41 @@
+# サインインした時に価格の記録と板の記録を始めるタスクを登録する。-Remove で両方の登録を解除する。
+# 管理者の権限とパスワードの保存は使わない。サインインする前は記録しない。
+param([switch]$Remove)
+$ErrorActionPreference = 'Stop'
+$tasks = @(
+    @{ Name = 'fx_trader-recorder'; Command = 'record'; Description = 'fx_trader の価格の記録' }
+    @{ Name = 'fx_trader-book'; Command = 'record-book'; Description = 'fx_trader の板と約定の記録' }
+)
+if ($Remove) {
+    foreach ($task in $tasks) {
+        $name = $task.Name
+        if (Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue) {
+            Unregister-ScheduledTask -TaskName $name -Confirm:$false
+            Write-Output "登録を解除しました: $name"
+        } else {
+            Write-Output "登録されていません: $name"
+        }
+    }
+    exit 0
+}
+$root = Split-Path -Parent $PSScriptRoot
+$python = Join-Path $root '.venv\Scripts\pythonw.exe'
+if (-not (Test-Path $python)) {
+    Write-Output '先に scripts/setup.ps1 を実行してください。'
+    exit 1
+}
+$user = "$env:USERDOMAIN\$env:USERNAME"
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
+$principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+# 実行時間の上限(既定は3日)をなくし、電池でも止めない。二重には起動しない
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
+    -MultipleInstances IgnoreNew -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
+foreach ($task in $tasks) {
+    $name = $task.Name
+    $action = New-ScheduledTaskAction -Execute $python -Argument "-m fx_trader $($task.Command)" `
+        -WorkingDirectory $root
+    Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal `
+        -Settings $settings -Description $task.Description -Force | Out-Null
+    Write-Output "登録しました: $name (次のサインインから自動で始まります)"
+}

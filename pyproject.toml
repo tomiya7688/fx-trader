@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fx-trader"
+version = "0.1.0"
+authors = [{ name = "Tomiya" }]
+requires-python = ">=3.14"
+dependencies = ["websockets==17.4", "numpy==2.5.5", "scikit-learn==1.9.1"]
+
+[project.optional-dependencies]
+dev = ["pytest==9.2.0", "ruff==0.17.6"]
+# 手法tcnで使う。入手元はPyTorchの配布先 https://download.pytorch.org/whl/cu126 (CUDA 12.6)。
+# GTX 1080に対応する配布は2.14が最後なので、版を固定する
+deep = ["torch==2.14.1+cu126"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# テストは作業フォルダを消すため、保存データ(data)の外に置く
+addopts = "--basetemp=.pytest-tmp"
+
+[tool.ruff]
+line-length = 100
+target-version = "py314"
+extend-exclude = [".venv", "data", "data.*", ".superpowers", "docs", ".pytest-tmp", ".cache"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

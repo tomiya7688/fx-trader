@@ -1,0 +1,311 @@
+# {
+#   "責務": {
+#     "metrics": "予測と模擬の売買の成績、日ごとの採用の基準、比較用の指標の多数決を計算する"
+#   },
+#   "補足": [
+#     "対象の行がない値はNoneにします",
+#     "結果は記録できるように、Pythonの型で返します"
+#   ]
+# }
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from typing import Any
+
+import numpy as np
+from numpy.typing import ArrayLike
+
+from fx_trader.predict.backtest import Trade
+from fx_trader.predict.features import Features
+
+# 符号の向きに投票する指標
+_TREND_NAMES = ("ma_cross", "macd_hist", "donchian", "ret_15")
+# 行き過ぎた時に逆向きに投票する指標。中心が0の値
+_REVERSAL_NAMES = ("rsi", "stoch", "bollinger")
+# 行き過ぎとみなす、中心からの大きさ
+_REVERSAL_LIMIT = 0.2
+
+
+# {
+#   "責務": {"accuracy": "方向を出して値が動いた行の、的中の割合を求める"},
+#   "処理": ["予想か正解が0の行を除く", "予想と正解が同じ行の割合を求める"],
+#   "引数": {"pred": "予想の向き(1、-1、0)", "direction": "正解の向き(1、-1、0)"},
+#   "戻り値": ["数えた行の件数", "的中の割合。件数が0ならNone"]
+# }
+def accuracy(pred: ArrayLike, direction: ArrayLike) -> tuple[int, float | None]:
+    pred, direction = np.asarray(pred), np.asarray(direction)
+    counted = (pred != 0) & (direction != 0)
+    count = int(counted.sum())
+    return count, _mean(pred[counted] == direction[counted])
+
+
+# {
+#   "責務": {"brier": "上がる見込みと結果の差の2乗の平均を求める"},
+#   "処理": ["正解が変化なしの行を除く", "上を1、下を0として差の2乗の平均を求める"],
+#   "引数": {"prob_up": "上がる見込み(0から1)", "direction": "正解の向き(1、-1、0)"},
+#   "戻り値": {"score": "小さいほど良い値。対象の行がなければNone"}
+# }
+def brier(prob_up: ArrayLike, direction: ArrayLike) -> float | None:
+    prob_up, direction = np.asarray(prob_up, dtype=np.float64), np.asarray(direction)
+    counted = direction != 0
+    return _mean((prob_up[counted] - (direction[counted] > 0)) ** 2)
+
+
+# {
+#   "責務": {"calibration_table": "自信の区間ごとに、件数、自信の平均、的中の割合をまとめる"},
+#   "処理": [
+#     "隣り合う境目を1つの区間にする",
+#     "下端以上で上端未満の行を選ぶ。最後の区間は上端も含める"
+#   ],
+#   "引数": {
+#     "confidence": "行ごとの自信", "correct": "行ごとの的中の有無。変化なしの行は入れない",
+#     "edges": "区間の境目(昇順)"
+#   },
+#   "戻り値": {
+#     "table": "区間の順の一覧。キーはlow、high、count、mean_confidence、accuracy"
+#   },
+#   "補足": [
+#     "行がない区間のmean_confidenceとaccuracyはNoneです",
+#     "区間の外の行は数えません"
+#   ]
+# }
+def calibration_table(
+    confidence: ArrayLike,
+    correct: ArrayLike,
+    edges: Sequence[float] = (0.55, 0.60, 0.65, 0.70, 0.75, 1.0),
+) -> list[dict[str, Any]]:
+    confidence = np.asarray(confidence, dtype=np.float64)
+    correct = np.asarray(correct, dtype=bool)
+    table = []
+    for position, (low, high) in enumerate(zip(edges[:-1], edges[1:], strict=True)):
+        last = position == len(edges) - 2
+        below = confidence <= high if last else confidence < high
+        inside = (confidence >= low) & below
+        table.append(
+            {
+                "low": float(low),
+                "high": float(high),
+                "count": int(inside.sum()),
+                "mean_confidence": _mean(confidence[inside]),
+                "accuracy": _mean(correct[inside]),
+            }
+        )
+    return table
+
+
+# {
+#   "責務": {"coverage": "実際の変化が、予想した値幅に入った割合を求める"},
+#   "処理": ["下側以上で上側以下の行の割合を求める"],
+#   "引数": {"low": "値幅の下側", "high": "値幅の上側", "change": "実際の変化"},
+#   "戻り値": {"share": "入った割合。行がなければNone"},
+#   "補足": ["正解がない行は、呼ぶ側で除きます"]
+# }
+def coverage(low: ArrayLike, high: ArrayLike, change: ArrayLike) -> float | None:
+    change = np.asarray(change)
+    return _mean((np.asarray(low) <= change) & (change <= np.asarray(high)))
+
+
+# {
+#   "責務": {"daily_totals": "取引の損益の割合を、決済した日ごとに合計する"},
+#   "処理": ["決済の時刻の日ごとに足し合わせる", "日の順に並べる"],
+#   "引数": {"trades": "取引の一覧", "day_of": "UTCのエポックミリ秒から、順に並ぶ日を返す関数"},
+#   "戻り値": {"daily": "取引がある日の合計を、古い順に並べた一覧"}
+# }
+def daily_totals(trades: Sequence[Trade], day_of: Callable[[int], Any]) -> list[float]:
+    totals: dict[Any, float] = {}
+    for trade in trades:
+        day = day_of(trade.exit_ms)
+        totals[day] = totals.get(day, 0.0) + trade.pnl_rate
+    return [float(totals[day]) for day in sorted(totals)]
+
+
+# {
+#   "責務": {"max_drawdown": "損益の累計が、それまでの最高から下がった幅の最大を求める"},
+#   "処理": ["0を起点に累計を足し、最高との差の最大を残す"],
+#   "引数": {"daily": "日の順の損益"},
+#   "戻り値": {"drawdown": "0以上の下落の幅。下落がなければ0"}
+# }
+def max_drawdown(daily: Sequence[float]) -> float:
+    total = peak = worst = 0.0
+    for value in daily:
+        total += value
+        peak = max(peak, total)
+        worst = max(worst, peak - total)
+    return float(worst)
+
+
+# {
+#   "責務": {"trade_summary": "模擬の取引の成績をまとめる"},
+#   "処理": [
+#     "件数、勝った割合、損益の平均を求める",
+#     "利益の合計を損失の合計の大きさで割る",
+#     "日ごとの損益の累計から、最大の下落を求める"
+#   ],
+#   "引数": {"trades": "取引の一覧", "day_of": "UTCのエポックミリ秒から、順に並ぶ日を返す関数"},
+#   "戻り値": {
+#     "summary": "キーはcount、win_rate、profit_factor、mean_pnl_rate、max_drawdown"
+#   },
+#   "補足": [
+#     "取引がなければmax_drawdownは0で、他の割合と平均はNoneです",
+#     "損失の合計が0なら、profit_factorはNoneです"
+#   ]
+# }
+def trade_summary(trades: Sequence[Trade], day_of: Callable[[int], Any]) -> dict[str, Any]:
+    pnl = np.array([trade.pnl_rate for trade in trades], dtype=np.float64)
+    loss = float(-pnl[pnl < 0].sum())
+    return {
+        "count": len(trades),
+        "win_rate": _mean(pnl > 0),
+        "profit_factor": float(pnl[pnl > 0].sum()) / loss if loss > 0 else None,
+        "mean_pnl_rate": _mean(pnl),
+        "max_drawdown": max_drawdown(daily_totals(trades, day_of)),
+    }
+
+
+# {
+#   "責務": {"bootstrap_interval": "日ごとの損益の平均の区間を、再抽出で見積もる"},
+#   "処理": [
+#     "同じ日数を重複ありで選び直して、平均を繰り返し求める",
+#     "平均の分布の両側から、同じ割合を除いた区間を返す"
+#   ],
+#   "引数": {
+#     "daily_pnl": "日ごとの損益", "samples": "再抽出の回数", "level": "区間に含める割合",
+#     "seed": "乱数の種。同じ値なら同じ結果"
+#   },
+#   "戻り値": {"interval": "(下側, 上側)。日がなければNone"}
+# }
+def bootstrap_interval(
+    daily_pnl: Sequence[float], *, samples: int = 2000, level: float = 0.9, seed: int = 0
+) -> tuple[float, float] | None:
+    values = np.asarray(daily_pnl, dtype=np.float64)
+    if not len(values):
+        return None
+    generator = np.random.default_rng(seed)
+    # 1回ずつ選び直して、回数と日数の積の大きさの配列を作らない
+    means = np.fromiter(
+        (values[generator.integers(len(values), size=len(values))].mean() for _ in range(samples)),
+        dtype=np.float64,
+        count=samples,
+    )
+    tail = (1 - level) / 2
+    low, high = np.quantile(means, (tail, 1 - tail))
+    return float(low), float(high)
+
+
+# {
+#   "責務": {"daily_performance": "市場が開いた日の全部で、日ごとの損益の成績をまとめる"},
+#   "処理": [
+#     "渡された開いた日と、取引の決済日を合わせて、市場が開いた日にする",
+#     "取引がない日の損益を0にして、日の順に並べる",
+#     "勝ちの日の割合、平均とその90%の区間、最悪の日、損失の連続、最大の下落を求める"
+#   ],
+#   "引数": {
+#     "trades": "取引の一覧",
+#     "day_of": "取引のexit_ms(UTCのエポックミリ秒)から、取引日の整数を返す関数",
+#     "open_days": "市場が開いた取引日の整数。順は自由で、重複してよい"
+#   },
+#   "戻り値": {
+#     "performance": {
+#       "days": "市場が開いた日の数",
+#       "win_day_ratio": "開いた日のうち、勝ちの日の割合",
+#       "mean": "日の平均損益",
+#       "interval": "日の平均損益の90%の区間(下側, 上側)",
+#       "worst": "1日の損益の最小",
+#       "longest_losing_streak": "損失の日の最長の連続",
+#       "max_drawdown": "日の損益の累計の、最大の下落",
+#       "traded_day_ratio": "開いた日のうち、取引を決済した日の割合",
+#       "total": "取引の損益の合計",
+#       "daily": "日の順の[日, 損益]の一覧"
+#     }
+#   },
+#   "補足": [
+#     "勝ちの日は損益が0より大きい日です。損益が0の日は損失の連続を切ります",
+#     "開いた日がなければ、割合、平均、区間、最悪の日はNoneで、件数、下落、合計は0です"
+#   ]
+# }
+def daily_performance(
+    trades: Sequence[Trade], day_of: Callable[[int], int], open_days: Iterable[int]
+) -> dict[str, Any]:
+    # daily_totalsは取引がある日の合計を日の順に返すので、同じ順の日と組にする
+    traded = sorted({int(day_of(trade.exit_ms)) for trade in trades})
+    totals = dict(zip(traded, daily_totals(trades, day_of), strict=True))
+    days = sorted({int(day) for day in open_days} | totals.keys())
+    pnl = [totals.get(day, 0.0) for day in days]
+    values = np.array(pnl, dtype=np.float64)
+    streak = longest = 0
+    for value in pnl:
+        streak = streak + 1 if value < 0 else 0
+        longest = max(longest, streak)
+    return {
+        "days": len(days),
+        "win_day_ratio": _mean(values > 0),
+        "mean": _mean(values),
+        "interval": bootstrap_interval(pnl),
+        "worst": min(pnl, default=None),
+        "longest_losing_streak": longest,
+        "max_drawdown": max_drawdown(pnl),
+        "traded_day_ratio": len(traded) / len(days) if days else None,
+        "total": float(sum(trade.pnl_rate for trade in trades)),
+        "daily": [[day, value] for day, value in zip(days, pnl, strict=True)],
+    }
+
+
+# {
+#   "責務": {"meets_criteria": "日ごとの成績が、版の採用の基準を満たすか調べる"},
+#   "処理": [
+#     "日の平均損益の区間の下限が0より大きいか調べる",
+#     "勝ちの日の割合が下限以上か調べる",
+#     "損益の合計が多数決より大きいか調べる",
+#     "全部を満たす場合に採用にする"
+#   ],
+#   "引数": {
+#     "performance": "daily_performanceの結果。interval、win_day_ratio、totalを使う",
+#     "baseline_total": "同じ費用の条件の多数決の、損益の合計",
+#     "win_day_ratio": "必要な勝ちの日の割合の下限"
+#   },
+#   "戻り値": {
+#     "criteria": "キーはinterval_low_positive、win_days、beats_baseline、adopted(いずれも真偽)"
+#   },
+#   "補足": ["値がNoneの条件は、満たさないとみなします"]
+# }
+def meets_criteria(
+    performance: Mapping[str, Any], baseline_total: float, win_day_ratio: float
+) -> dict[str, bool]:
+    interval, ratio = performance["interval"], performance["win_day_ratio"]
+    criteria = {
+        "interval_low_positive": interval is not None and bool(interval[0] > 0),
+        "win_days": ratio is not None and bool(ratio >= win_day_ratio),
+        "beats_baseline": bool(performance["total"] > baseline_total),
+    }
+    return criteria | {"adopted": all(criteria.values())}
+
+
+# {
+#   "責務": {"vote_signals": "比較の基準として、指標の単純な多数決で向きを決める"},
+#   "処理": [
+#     "傾向の指標は、符号の向きに投票する",
+#     "行き過ぎの指標は、中心から0.2を超えた時だけ逆向きに投票する",
+#     "票の合計の符号を返す"
+#   ],
+#   "引数": {"features": "特徴。投票する列は名前で探す"},
+#   "戻り値": {"signals": "行ごとの向き(int8の1、-1、0)"},
+#   "エラー": {"ValueError": "投票する列がない"}
+# }
+def vote_signals(features: Features) -> np.ndarray:
+    total = np.zeros(len(features.matrix), dtype=np.int8)
+    for name in _TREND_NAMES:
+        total += np.sign(features.matrix[:, features.names.index(name)]).astype(np.int8)
+    for name in _REVERSAL_NAMES:
+        column = features.matrix[:, features.names.index(name)]
+        # float32のまま比べるので、ちょうど0.2の値は超えたとみなさない
+        total -= (column > _REVERSAL_LIMIT).astype(np.int8)
+        total += (column < -_REVERSAL_LIMIT).astype(np.int8)
+    return np.sign(total)
+
+
+# {
+#   "責務": {"_mean": "値の平均を返す"},
+#   "処理": ["空ならNone、それ以外は平均をfloatにする"],
+#   "引数": {"values": "数値か真偽の配列"},
+#   "戻り値": {"mean": "平均かNone"}
+# }
+def _mean(values: np.ndarray) -> float | None:
+    return float(values.mean()) if values.size else None
