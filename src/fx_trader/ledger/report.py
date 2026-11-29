@@ -1,0 +1,408 @@
+# {
+#   "責務": {"ledger.report": "記録した予測と取引から、正解率と損益のHTMLとCSVのレポートを作る"},
+#   "補足": [
+#     "表の値はすべてHTMLとしてエスケープします。外部の部品は読み込みません",
+#     "仮想口座と実口座は別の節に分け、合算しません",
+#     "年間の損益は、FXと暗号資産を分けます。税の区分が異なるためです",
+#     "割合は、件数が0なら表示せず、件数0と示します"
+#   ]
+# }
+from collections.abc import Callable, Sequence
+from datetime import datetime
+from html import escape
+from pathlib import Path
+from typing import Any
+
+from fx_trader.ledger.analytics import (
+    Pair,
+    direction_metrics,
+    group_metrics,
+    join_outcomes,
+    period_pnl,
+    pnl_by_symbol_day,
+    trade_metrics,
+)
+from fx_trader.ledger.journal import load
+from fx_trader.ledger.records import Outcome, Prediction, Trade
+from fx_trader.reports import JST, jst_text, write_csv
+from fx_trader.storage import Store
+
+_ZERO = "件数0"
+_NONE = "-"
+_ACCOUNTS = {"virtual": "仮想", "real": "実際"}
+_ASSETS = {"fx": "FX", "crypto": "暗号資産"}
+_NOTES = (
+    "仮想口座と実際の口座の損益は区別し、合算しません。",
+    "取引日は、日本時間の7時から翌日の7時までです。",
+    "方向の正解率は、方向を出して実際に値が動いた予測だけで数えます。"
+    "大きさがスプレッド以下の値動きは「変化なし」として別に数えます。",
+    "取引しなかった予測も含めています。",
+    "年間の損益は、FXと暗号資産を分けています。税の区分が異なるためです。",
+    "国内の店頭FXには特定口座の源泉徴収がありません。利益は利用者が申告します。",
+    "正式な金額は、業者の年間の損益報告書で確認します。このレポートの集計は照合用です。",
+)
+# 分類の名前と、表とCSVの区分の表示
+_GROUPS = (
+    ("symbol", "銘柄"),
+    ("day", "日"),
+    ("hour", "時間帯(日本時間の時)"),
+    ("band", "自信の帯"),
+)
+_DIRECTION_HEADER = (
+    "予測を判定した件数",
+    "方向を判定した件数",
+    "方向の正解率",
+    "変化なし",
+    "どちらとも言えない",
+    "値幅の平均誤差(価格)",
+    "値幅の平均誤差(%)",
+    "範囲に入った割合",
+    "達成率(中央値)",
+    "ブライアスコア",
+)
+_STYLE = """
+:root { color-scheme: light dark; }
+body { font-family: system-ui, sans-serif; margin: 1.5rem; line-height: 1.5; }
+.table { overflow-x: auto; margin-bottom: 1.5rem; }
+table { border-collapse: collapse; }
+caption { text-align: left; font-weight: bold; padding-bottom: 0.25rem; }
+th, td { border: 1px solid #888; padding: 0.25rem 0.5rem; text-align: left; white-space: nowrap; }
+"""
+
+
+# {
+#   "責務": {"write_ledger_report": "記録のレポートを、日本時間の日付の名前でHTMLとCSVに出力する"},
+#   "処理": ["HTMLを作って書く", "取引、正解率、損益のCSVを書く"],
+#   "引数": {"store": "保存先", "directory": "出力先のフォルダ", "now_ms": "現在の時刻"},
+#   "戻り値": {"path": "HTMLのファイル"},
+#   "副作用": {"ファイル": "同じ日のレポートは上書きする"}
+# }
+def write_ledger_report(store: Store, directory: Path, now_ms: int) -> Path:
+    stamp = datetime.fromtimestamp(now_ms // 1000, JST).strftime("%Y%m%d")
+    folder = Path(directory)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"ledger-{stamp}.html"
+    path.write_text(render_ledger_report(store, now_ms), encoding="utf-8")
+    pairs, _ = _pairs(store)
+    trades = load(store, Trade)
+    write_csv(folder / f"ledger-trades-{stamp}.csv", *_trade_csv(trades))
+    write_csv(folder / f"ledger-accuracy-{stamp}.csv", *_accuracy_csv(pairs))
+    write_csv(folder / f"ledger-pnl-{stamp}.csv", *_pnl_csv(trades))
+    return path
+
+
+# {
+#   "責務": {"render_ledger_report": "記録から、レポートのHTMLを作る"},
+#   "処理": [
+#     "注意と、予測の判定の件数を作る",
+#     "予測の指標を、銘柄、日、時間帯、自信の帯ごとに作る",
+#     "口座ごとに、損益の指標と、銘柄と日、月、年の損益を作る"
+#   ],
+#   "引数": {"store": "保存先", "now_ms": "現在の時刻"},
+#   "戻り値": {"html": "レポートの全体"}
+# }
+def render_ledger_report(store: Store, now_ms: int) -> str:
+    pairs, waiting = _pairs(store)
+    trades = load(store, Trade)
+    parts = [
+        "<h1>記録と成績のレポート</h1>",
+        f"<p>作成: {escape(jst_text(now_ms))}(日本時間)</p>",
+        "<ul>" + "".join(f"<li>{escape(note)}</li>" for note in _NOTES) + "</ul>",
+        "<h2>予測の成績</h2>",
+        f"<p>結果が分かった予測: {len(pairs)}件、結果がまだない予測: {waiting}件</p>",
+    ]
+    if pairs:
+        for by, label in _GROUPS:
+            rows = group_metrics(pairs, by)
+            parts.append(_table(f"{label}ごとの成績", [label, *_DIRECTION_HEADER], _rows(rows)))
+        parts.append(_calibration(pairs))
+    else:
+        parts.append(f"<p>予測の成績: {_ZERO}</p>")
+    for account, name in (("virtual", "仮想口座の損益"), ("real", "実口座の損益")):
+        parts.append(f"<h2>{name}</h2>")
+        parts.append(_account(name, [t for t in trades if t.account == account]))
+    body = "\n".join(parts)
+    return (
+        '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
+        '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f"<title>記録と成績</title><style>{_STYLE}</style></head>\n<body>\n{body}\n</body></html>\n"
+    )
+
+
+# {
+#   "責務": {"_pairs": "予測と結果を結び付け、結果がまだない予測の件数を数える"},
+#   "処理": ["予測と結果を読み、結果がある予測を組にする"],
+#   "引数": {"store": "保存先"},
+#   "戻り値": {"pairs": "(予測, 結果)の一覧", "waiting": "結果がまだない予測の件数"}
+# }
+def _pairs(store: Store) -> tuple[list[Pair], int]:
+    predictions = load(store, Prediction)
+    pairs = join_outcomes(predictions, load(store, Outcome))
+    return pairs, len(predictions) - len(pairs)
+
+
+# {
+#   "責務": {"_cell": "割合の表示の文字を作る。基準の件数が0なら件数0とする"},
+#   "処理": ["値がなければ、基準の件数が0のときは件数0、他は横棒にする", "値があれば整形する"],
+#   "引数": {"value": "値", "form": "整形の関数", "base": "値の基準にした件数"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def _cell(value: float | None, form: Callable[[float], str], base: int) -> str:
+    if value is None:
+        return _ZERO if base == 0 else _NONE
+    return form(value)
+
+
+# {
+#   "責務": {"_percent": "割合を、小数1桁の%にする"},
+#   "処理": ["百分率にする"],
+#   "引数": {"value": "割合"},
+#   "戻り値": {"text": "文字"}
+# }
+def _percent(value: float) -> str:
+    return f"{value:.1%}"
+
+
+# {
+#   "責務": {"_number": "数を、桁区切りの小数にする"},
+#   "処理": ["指定の桁数で整形する"],
+#   "引数": {"value": "数", "digits": "小数の桁数"},
+#   "戻り値": {"text": "文字"}
+# }
+def _number(value: float, digits: int = 2) -> str:
+    return f"{value:,.{digits}f}"
+
+
+# {
+#   "責務": {"_rows": "予測の指標の行を、表の文字にする"},
+#   "処理": ["指標ごとに、基準の件数に合わせて文字を作る"],
+#   "引数": {"rows": "group_metricsの行"},
+#   "戻り値": {"table": "文字の行の一覧"}
+# }
+def _rows(rows: Sequence[dict[str, Any]]) -> list[list[str]]:
+    return [
+        [
+            str(row["group"]),
+            str(row["count"]),
+            str(row["directional"]),
+            _cell(row["accuracy"], _percent, row["directional"]),
+            str(row["no_change"]),
+            str(row["abstained"]),
+            _cell(row["mae_price"], lambda v: _number(v, 4), row["count"]),
+            _cell(row["mae_rate"], lambda v: f"{v:.3%}", row["count"]),
+            _cell(row["coverage"], _percent, row["count"]),
+            _cell(row["achievement"], _number, row["count"]),
+            _cell(row["brier"], lambda v: f"{v:.4f}", row["count"] - row["no_change"]),
+        ]
+        for row in rows
+    ]
+
+
+# {
+#   "責務": {"_calibration": "自信と正解率の対応表を作る"},
+#   "処理": ["全体の自信の帯ごとの件数と、自信の平均と、正解率を並べる"],
+#   "引数": {"pairs": "(予測, 結果)の一覧"},
+#   "戻り値": {"html": "表"}
+# }
+def _calibration(pairs: Sequence[Pair]) -> str:
+    rows = [
+        [
+            f"{row['low']:.0%}-{row['high']:.0%}",
+            str(row["count"]),
+            _cell(row["mean_confidence"], _percent, row["count"]),
+            _cell(row["accuracy"], _percent, row["count"]),
+        ]
+        for row in direction_metrics(pairs)["calibration"]
+    ]
+    return _table(
+        "自信と正解率の対応表(方向を判定した件数)",
+        ["自信の帯", "件数", "自信の平均", "正解率"],
+        rows,
+    )
+
+
+# {
+#   "責務": {"_account": "1つの口座の損益の節を作る"},
+#   "処理": [
+#     "全銘柄と銘柄ごとの損益の指標の表を作る",
+#     "銘柄と日ごと、月ごと、年ごとの損益の表を作る"
+#   ],
+#   "引数": {"name": "節の名前", "trades": "この口座の取引"},
+#   "戻り値": {"html": "節の中身"}
+# }
+def _account(name: str, trades: Sequence[Trade]) -> str:
+    if not trades:
+        return f"<p>{escape(name)}: {_ZERO}</p>"
+    symbols = sorted({trade.symbol for trade in trades})
+    groups = [("全銘柄", list(trades))] + [
+        (symbol, [t for t in trades if t.symbol == symbol]) for symbol in symbols
+    ]
+    metrics_rows = [_trade_row(label, trade_metrics(group)) for label, group in groups]
+    header = [
+        "銘柄",
+        "件数",
+        "勝率",
+        "利益合計÷損失合計",
+        "1回あたりの平均損益",
+        "損益の正解率",
+        "資産の最大の下落",
+        "平均損益の90%の区間(取引日単位)",
+        "損益の合計",
+    ]
+    parts = [_table(f"{name}の指標", header, metrics_rows)]
+    days = [
+        [r["symbol"], r["day"], str(r["count"]), _number(r["pnl"], 0)]
+        for r in pnl_by_symbol_day(trades)
+    ]
+    parts.append(_table(f"{name}: 銘柄と日ごとの損益", ["銘柄", "取引日", "件数", "損益"], days))
+    for period, label in (("month", "月"), ("year", "年")):
+        rows = [
+            [_ASSETS[r["asset"]], r["period"], str(r["count"]), _number(r["pnl"], 0)]
+            for r in period_pnl(trades, period)
+        ]
+        parts.append(_table(f"{name}: {label}ごとの損益", ["種類", "期間", "件数", "損益"], rows))
+    return "\n".join(parts)
+
+
+# {
+#   "責務": {"_trade_row": "損益の指標を、表の1行の文字にする"},
+#   "処理": ["割合は件数が0なら件数0、利益合計÷損失合計は損失なしを示す"],
+#   "引数": {"label": "行の名前", "metrics": "trade_metricsの値"},
+#   "戻り値": {"row": "文字の行"}
+# }
+def _trade_row(label: str, metrics: dict[str, Any]) -> list[str]:
+    count = metrics["count"]
+    factor = "損失なし" if metrics["no_loss"] else _cell(metrics["profit_factor"], _number, count)
+    interval = metrics["interval"]
+    return [
+        label,
+        str(count),
+        _cell(metrics["win_rate"], _percent, count),
+        factor,
+        _cell(metrics["mean_pnl"], lambda v: _number(v, 0), count),
+        _cell(metrics["pnl_accuracy"], _percent, count),
+        _number(metrics["max_drawdown"], 0),
+        _NONE if interval is None else f"{_number(interval[0], 0)}から{_number(interval[1], 0)}",
+        _number(metrics["total"], 0),
+    ]
+
+
+# {
+#   "責務": {"_table": "見出しと文字の行から、HTMLの表を作る"},
+#   "処理": ["行がなければ件数0の文を返す", "全部の文字をエスケープして表にする"],
+#   "引数": {"caption": "表の見出し", "header": "列の見出し", "rows": "文字の行"},
+#   "戻り値": {"html": "表"}
+# }
+def _table(caption: str, header: Sequence[str], rows: Sequence[Sequence[str]]) -> str:
+    if not rows:
+        return f"<p>{escape(caption)}: {_ZERO}</p>"
+    head = "".join(f'<th scope="col">{escape(name)}</th>' for name in header)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{escape(cell)}</td>" for cell in row) + "</tr>\n" for row in rows
+    )
+    return (
+        f'<div class="table"><table>\n<caption>{escape(caption)}</caption>\n'
+        f"<thead><tr>{head}</tr></thead>\n<tbody>\n{body}</tbody>\n</table></div>"
+    )
+
+
+# {
+#   "責務": {"_raw": "CSVの値を作る。値がなければ空にする"},
+#   "処理": ["Noneは空の文字にする"],
+#   "引数": {"value": "値"},
+#   "戻り値": {"cell": "CSVの値"}
+# }
+def _raw(value: Any) -> Any:
+    return "" if value is None else value
+
+
+# {
+#   "責務": {"_trade_csv": "取引の一覧のCSVの見出しと行を作る"},
+#   "処理": ["取引ごとに、口座の表示と日本時間の時刻を付けた行にする"],
+#   "引数": {"trades": "取引"},
+#   "戻り値": {"header": "見出し", "rows": "行"}
+# }
+def _trade_csv(trades: Sequence[Trade]) -> tuple[list[str], list[list]]:
+    header = [
+        "口座", "銘柄", "取引番号", "種類", "売買", "数量", "レバレッジ", "建てた時刻",
+        "決済した時刻", "建値", "決済の価格", "費用", "損益", "決済の理由", "予測の鍵",
+    ]  # fmt: skip
+    rows = [
+        [
+            _ACCOUNTS[t.account],
+            t.symbol,
+            t.trade_id,
+            _ASSETS[t.asset],
+            t.side,
+            t.qty,
+            t.leverage,
+            jst_text(t.entry_ms),
+            jst_text(t.exit_ms),
+            t.entry_price,
+            t.exit_price,
+            t.cost,
+            t.pnl,
+            t.exit_reason,
+            _raw(t.prediction_key),
+        ]  # fmt: skip
+        for t in trades
+    ]
+    return header, rows
+
+
+# {
+#   "責務": {"_accuracy_csv": "予測の指標のCSVの見出しと行を作る"},
+#   "処理": ["分類ごとの指標を、割合は数値のまま並べる"],
+#   "引数": {"pairs": "(予測, 結果)の一覧"},
+#   "戻り値": {"header": "見出し", "rows": "行"}
+# }
+def _accuracy_csv(pairs: Sequence[Pair]) -> tuple[list[str], list[list]]:
+    header = ["区分", "分類", *_DIRECTION_HEADER]
+    rows = []
+    for by, label in _GROUPS:
+        for row in group_metrics(pairs, by):
+            rows.append(
+                [
+                    label,
+                    row["group"],
+                    row["count"],
+                    row["directional"],
+                    _raw(row["accuracy"]),
+                    row["no_change"],
+                    row["abstained"],
+                    _raw(row["mae_price"]),
+                    _raw(row["mae_rate"]),
+                    _raw(row["coverage"]),
+                    _raw(row["achievement"]),
+                    _raw(row["brier"]),
+                ]  # fmt: skip
+            )
+    return header, rows
+
+
+# {
+#   "責務": {"_pnl_csv": "損益のCSVの見出しと行を作る"},
+#   "処理": ["日、月、年ごとの損益を、口座別に並べる"],
+#   "引数": {"trades": "取引"},
+#   "戻り値": {"header": "見出し", "rows": "行"}
+# }
+def _pnl_csv(trades: Sequence[Trade]) -> tuple[list[str], list[list]]:
+    header = ["口座", "区分", "期間", "銘柄の種類", "銘柄", "件数", "損益"]
+    rows: list[list] = [
+        [_ACCOUNTS[r["account"]], "日", r["day"], "", r["symbol"], r["count"], r["pnl"]]
+        for r in pnl_by_symbol_day(trades)
+    ]
+    for period, label in (("month", "月"), ("year", "年")):
+        rows += [
+            [
+                _ACCOUNTS[r["account"]],
+                label,
+                r["period"],
+                _ASSETS[r["asset"]],
+                "",
+                r["count"],
+                r["pnl"],
+            ]
+            for r in period_pnl(trades, period)
+        ]
+    return header, rows

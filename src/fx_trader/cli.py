@@ -932,6 +932,24 @@ def _report(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_ledger_report": "記録と成績のレポートを出力し、記録のファイルを複製する"},
+#   "処理": ["HTMLとCSVのレポートを書く", "記録のファイルのバックアップを作る"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"}
+# }
+def _ledger_report(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.ledger.backup import backup_ledger
+    from fx_trader.ledger.report import write_ledger_report
+
+    with Store(context.config.db_path) as store:
+        path = write_ledger_report(store, context.data_dir / "reports", context.now_ms())
+    backup = backup_ledger(context.config.db_path, context.data_dir / "backups", context.now_ms())
+    print(f"記録のレポート: {path}")
+    print(f"バックアップ: {backup}")
+    return 0
+
+
+# {
 #   "責務": {"build_parser": "コマンドと引数の定義を作る"},
 #   "処理": ["共通の引数とコマンドを追加する"],
 #   "引数": {},
@@ -997,6 +1015,10 @@ def build_parser() -> argparse.ArgumentParser:
     compare.set_defaults(run=_compare)
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)
+    ledger = commands.add_parser(
+        "ledger-report", help="記録と成績のレポートを出し、バックアップする"
+    )
+    ledger.set_defaults(run=_ledger_report)
     final = commands.add_parser("final-check", help="版を残した期間で1回だけ確認する")
     final.add_argument("--version", required=True, help="版の名前")
     final.set_defaults(run=_final_check)
