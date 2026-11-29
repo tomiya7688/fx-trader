@@ -6,19 +6,21 @@
 #     "前と後は、銘柄、時間幅、取得元、手法、方式、境目が同じ組にします"
 #   ]
 # }
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from fx_trader.equities import YAHOO_SOURCE, trading_venue
+from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Costs, simulate
-from fx_trader.predict.config import PredictConfig
+from fx_trader.predict.config import PredictConfig, rate_of
 from fx_trader.predict.metrics import daily_performance
 from fx_trader.predict.registry import load_meta, load_signals
-from fx_trader.predict.series import load_series, spread_from_table
-from fx_trader.predict.sessions import no_entry, trading_day
+from fx_trader.predict.series import load_equity_series, load_series, spread_from_table
+from fx_trader.predict.sessions import rule_of
 from fx_trader.storage import Store
 
 # 組を決める項目。前と後で全部が同じでなければならない
@@ -49,6 +51,7 @@ def compare_versions(
     config: PredictConfig,
     before: Sequence[str],
     after: Sequence[str],
+    exchanges: Mapping[str, Exchange] | None = None,
 ) -> dict[str, Any]:
     first, second = _index(root, before, "前"), _index(root, after, "後")
     if first.keys() != second.keys():
@@ -61,8 +64,8 @@ def compare_versions(
         end_ms = min(old["end_ms"], new["end_ms"])
         if start_ms > end_ms:
             raise ValueError(f"検証の期間の重なりがありません: {key}")
-        before_result = _perform(store, root, config, old, start_ms, end_ms)
-        after_result = _perform(store, root, config, new, start_ms, end_ms)
+        before_result = _perform(store, root, config, old, start_ms, end_ms, exchanges)
+        after_result = _perform(store, root, config, new, start_ms, end_ms, exchanges)
         names = dict(zip(_KEYS, key, strict=True))
         diff = _difference(before_result["mean"], after_result["mean"])
         pairs.append(
@@ -97,8 +100,9 @@ def run_compare(
     before: Sequence[str],
     after: Sequence[str],
     now_ms: int,
+    exchanges: Mapping[str, Exchange] | None = None,
 ) -> dict[str, Any]:
-    result = compare_versions(store, root, config, before, after)
+    result = compare_versions(store, root, config, before, after, exchanges)
     record = {
         "kind": "compare",
         "status": "ok",
@@ -153,7 +157,8 @@ def _index(root: Path, versions: Sequence[str], label: str) -> dict[tuple, dict[
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "config": "予測の設定",
-#     "item": "_indexの値", "start_ms": "期間の最初の予測の時刻", "end_ms": "最後の予測の時刻"
+#     "item": "_indexの値", "start_ms": "期間の最初の予測の時刻", "end_ms": "最後の予測の時刻",
+#     "exchanges": "取引所の表。株式の版に必要"
 #   },
 #   "戻り値": {
 #     "performance": "meanは1日の平均損益、win_day_ratio、trades、worst、daysを持つ表"
@@ -167,26 +172,33 @@ def _perform(
     item: dict[str, Any],
     start_ms: int,
     end_ms: int,
+    exchanges: Mapping[str, Exchange] | None = None,
 ) -> dict[str, Any]:
     meta, version = item["meta"], item["version"]
     arrays = load_signals(root, version)
     inputs = meta["input"]
     venue, symbol = inputs["source"], inputs["symbol"]
-    if venue not in config.fee_rates:
-        raise ValueError(f"手数料の設定がありません: {venue}")
+    cost_venue = trading_venue(venue, symbol)
+    rule = rule_of(venue, symbol, exchanges, config.sessions)
+    if cost_venue not in config.fee_rates:
+        raise ValueError(f"手数料の設定がありません: {cost_venue}")
     holdout_ms = int(meta["holdout_start"])
     ts_ms = np.asarray(arrays["ts_ms"], dtype=np.int64)
     inside = (ts_ms >= start_ms) & (ts_ms <= end_ms)
     stop_width = np.asarray(arrays["stop_width"], dtype=np.float64)
     with np.errstate(invalid="ignore"):
         usable = inside & (np.asarray(arrays["direction"]) != 0) & (stop_width > 0)
-    usable &= ~no_entry(ts_ms + MINUTE_MS)
+    usable &= ~np.asarray(rule.no_entry(ts_ms + MINUTE_MS))
     table = (inputs.get("spread_tables") or {}).get(symbol)
     spread = spread_from_table(table, f"{venue} {symbol}") if table else None
     # 最終確認の境目以後に始まる足は読まない
-    series = load_series(
-        store, venue, symbol, start_ms - _LEAD_MS, holdout_ms, spread, prefer_quotes=True
-    )
+    if venue == YAHOO_SOURCE:
+        rate = config.assumed_spread_rates[cost_venue]
+        series = load_equity_series(store, venue, symbol, start_ms - _LEAD_MS, holdout_ms, rate)
+    else:
+        series = load_series(
+            store, venue, symbol, start_ms - _LEAD_MS, holdout_ms, spread, prefer_quotes=True
+        )
     if not len(series.ts_ms):
         raise ValueError(f"検証の期間の価格がありません: {venue} {symbol}")
     position = np.searchsorted(series.ts_ms, ts_ms - MINUTE_MS)
@@ -201,10 +213,14 @@ def _perform(
         zip(position[chosen].tolist(), directions, strict=True),
         horizon_min=int(meta["horizon_min"]),
         stop=stop,
-        costs=Costs(config.fee_rates[venue], config.slippage_spreads),
+        costs=Costs(
+            rate_of(config.fee_rates, config.fx_conversion_rates, cost_venue),
+            config.slippage_spreads,
+        ),
+        rule=rule,
     )
-    open_days = set(trading_day(ts_ms[inside]).tolist())
-    result = daily_performance(trades, lambda ms: int(trading_day(ms)), open_days)
+    open_days = set(np.asarray(rule.trading_day(ts_ms[inside])).tolist())
+    result = daily_performance(trades, lambda ms: int(rule.trading_day(ms)), open_days)
     return {
         "mean": result["mean"],
         "win_day_ratio": result["win_day_ratio"],

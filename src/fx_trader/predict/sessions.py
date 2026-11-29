@@ -9,11 +9,12 @@
 #     "株式の市場は、SessionRuleで資産の種類ごとの規則を持ちます"
 #   ]
 # }
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import numpy as np
 
-from fx_trader.equities import VENUE_EXCHANGE
+from fx_trader.equities import VENUE_EXCHANGE, trading_venue
 from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 
@@ -35,6 +36,15 @@ _CLOSE_ALL_MS = 3 * _HOUR_MS + 30 * MINUTE_MS
 _ALL_DAY_MAX_HORIZON_MIN = 60
 # 当日の終わりまでの損切りの幅に使う足の分
 _EOD_STOP_BASIS_MIN = 240
+# 前の取引日とみなす足の本数。FXと暗号資産は1日が長い。株式は日本の立会(325本)を含めるため低くし、
+# 半日の立会(米国210本)は短い日として除く
+_FX_MIN_DAY_BARS = 360
+_EQUITY_MIN_DAY_BARS = 300
+# 市場が開いた日とみなす、予想する時刻の分の合計。株式は予想できる時刻が午後に限られるため低い
+_FX_OPEN_DAY_MIN = 360
+_EQUITY_OPEN_DAY_MIN = 120
+# 株式の損切りの幅に使う足の分の上限。240分の足は、昼休みと立会の始めと終わりで全部の分がそろわない
+_EQUITY_STOP_BASIS_MAX_MIN = 60
 
 
 # {
@@ -135,6 +145,26 @@ class SessionRule:
     eod_min_remaining_min: int = 60
 
     # {
+    #   "責務": {"min_day_bars": "前の取引日とみなす足の本数を返す"},
+    #   "処理": ["取引所がなければ360、あれば300"],
+    #   "引数": {},
+    #   "戻り値": {"count": "本数"}
+    # }
+    @property
+    def min_day_bars(self) -> int:
+        return _FX_MIN_DAY_BARS if self.exchange is None else _EQUITY_MIN_DAY_BARS
+
+    # {
+    #   "責務": {"open_day_min": "市場が開いた日とみなす、予想する時刻の分の合計を返す"},
+    #   "処理": ["取引所がなければ360、あれば120"],
+    #   "引数": {},
+    #   "戻り値": {"minutes": "分"}
+    # }
+    @property
+    def open_day_min(self) -> int:
+        return _FX_OPEN_DAY_MIN if self.exchange is None else _EQUITY_OPEN_DAY_MIN
+
+    # {
     #   "責務": {"trading_day": "時刻を、取引日の番号にする"},
     #   "処理": ["取引所があれば現地の日付、なければ日本時間7時区切りにする"],
     #   "引数": {"ts_ms": "UTCのエポックミリ秒"},
@@ -212,6 +242,17 @@ class SessionRule:
         return result.item() if np.ndim(ts_ms) == 0 else result
 
     # {
+    #   "責務": {"stop_basis_min": "損切りの幅のATRに使う足の分を返す"},
+    #   "処理": ["取引所がなければ、モジュールのstop_basis_min", "あれば、時間幅と60分の小さい方"],
+    #   "引数": {"horizon_min": "予想の時間幅(分)"},
+    #   "戻り値": {"basis_min": "まとめる足の分"}
+    # }
+    def stop_basis_min(self, horizon_min: int) -> int:
+        if self.exchange is None:
+            return stop_basis_min(horizon_min)
+        return min(horizon_min, _EQUITY_STOP_BASIS_MAX_MIN)
+
+    # {
     #   "責務": {"label_end_ms": "予測の時刻ごとに、正解の終わりの時刻を返す"},
     #   "処理": ["当日の終わりまでは次の全決済の時刻、他は時間幅の後の時刻にする"],
     #   "引数": {"ts_ms": "予測の時刻のUTCエポックミリ秒", "horizon_min": "予想の時間幅(分)"},
@@ -245,3 +286,29 @@ def rule_for(venue: str, exchanges: dict[str, Exchange], sessions: dict[str, dic
     if venue not in sessions:
         raise ValueError(f"取引日の設定がありません: {venue}")
     return SessionRule(exchanges[VENUE_EXCHANGE[venue]], **sessions[venue])
+
+
+# {
+#   "責務": {"rule_of": "価格の取得元と銘柄から、取引日と全決済の規則を返す"},
+#   "処理": ["取得元と銘柄から取引先の名前を決め、rule_forで規則にする"],
+#   "引数": {
+#     "source": "価格の取得元", "symbol": "銘柄",
+#     "exchanges": "取引所の名前から取引所への表。FXと暗号資産だけなら省略できる",
+#     "sessions": "予測の設定のsessions"
+#   },
+#   "戻り値": {"rule": "規則"},
+#   "エラー": {"ValueError": "株式の取引先なのに、取引所か取引日の設定がない"}
+# }
+def rule_of(
+    source: str,
+    symbol: str,
+    exchanges: Mapping[str, Exchange] | None = None,
+    sessions: Mapping[str, Mapping[str, int]] | None = None,
+) -> SessionRule:
+    venue = trading_venue(source, symbol)
+    if venue not in VENUE_EXCHANGE:
+        return FX_CRYPTO_RULE
+    exchanges = exchanges or {}
+    if VENUE_EXCHANGE[venue] not in exchanges:
+        raise ValueError(f"取引所の指定がありません: {venue}")
+    return rule_for(venue, dict(exchanges), dict(sessions or {}))

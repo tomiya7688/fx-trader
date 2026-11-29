@@ -8,7 +8,7 @@
 # }
 import math
 import sqlite3
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -66,6 +66,7 @@ def _to_dict(review: Review) -> dict[str, Any]:
                 "count": e.count,
                 "target": e.target,
                 "share": e.share,
+                "reason": e.reason,
             }
             for e in review.entries
         ],
@@ -112,6 +113,7 @@ def _from_dict(body: Any) -> Review:
                     int(_number(raw["count"])),
                     _number(raw["target"]),
                     share,
+                    str(raw.get("reason", "")),
                 )
             )
         return Review(int(_number(body["ts_ms"])), int(_number(body["day"])), tuple(entries))
@@ -177,7 +179,8 @@ def restore(reviews: Iterable[Review], skipped: int = 0) -> AllocationState:
 #   "引数": {
 #     "store": "保存先", "state": "状態", "as_of_ms": "今の時刻",
 #     "symbols": "対象の商品の名前。新しい商品が入ったら、ここに加える",
-#     "trades": "取引の一覧", "pairs": "(予測, 結果)の一覧", "config": "設定"
+#     "trades": "取引の一覧", "pairs": "(予測, 結果)の一覧", "config": "設定",
+#     "ineligible_of": "適格性がない商品の名前と、除外の理由の文を返す関数。見直しの時にだけ呼ぶ"
 #   },
 #   "戻り値": {"review": "行った見直し。時期でなければNone"},
 #   "エラー": {"LedgerWriteError": "保存できない(状態は変えない)"}
@@ -190,12 +193,17 @@ def review_if_due(
     trades: Sequence[Trade],
     pairs: Sequence[Pair],
     config: AllocationConfig,
+    ineligible_of: Callable[[], Mapping[str, str]] | None = None,
 ) -> Review | None:
     if not is_due(state.latest, as_of_ms, config):
         return None
     names = sorted(set(symbols))
     scores = score_symbols(names, trades, pairs, as_of_ms, config)
-    made = decide_review(as_of_ms, [scores[name] for name in names], state.latest, config)
+    # 予算や価格が変われば適格性も変わるので、見直しのたびに判定し直す
+    ineligible = ineligible_of() if ineligible_of is not None else None
+    made = decide_review(
+        as_of_ms, [scores[name] for name in names], state.latest, config, ineligible
+    )
     save_review(store, made)
     state.reviews.append(made)
     return made

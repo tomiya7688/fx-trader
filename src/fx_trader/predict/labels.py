@@ -7,7 +7,7 @@ import numpy as np
 
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.series import Series
-from fx_trader.predict.sessions import label_end_ms
+from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
 
 
 # {
@@ -37,16 +37,19 @@ class Labels:
 #   ],
 #   "引数": {
 #     "series": "1分足", "index": "予測で使う最後の足の位置",
-#     "horizon_min": "予想の時間幅(分)。1440は当日の終わりまで"
+#     "horizon_min": "予想の時間幅(分)。1440は当日の終わりまで",
+#     "rule": "取引日の規則。既定はFXと暗号資産"
 #   },
 #   "戻り値": {"labels": "indexと同じ順と長さの正解"},
 #   "補足": ["当日の終わりまでの正解の終わりは、予測の時刻より後の最初の全決済の時刻です"]
 # }
-def make_labels(series: Series, index: np.ndarray, horizon_min: int) -> Labels:
+def make_labels(
+    series: Series, index: np.ndarray, horizon_min: int, rule: SessionRule = FX_CRYPTO_RULE
+) -> Labels:
     ts = series.ts_ms
     start_ms = ts[index]
     # 正解の足の開始
-    last_ms = label_end_ms(start_ms + MINUTE_MS, horizon_min) - MINUTE_MS
+    last_ms = rule.label_end_ms(start_ms + MINUTE_MS, horizon_min) - MINUTE_MS
     end = np.searchsorted(ts, last_ms)
     valid = end < len(ts)
     valid[valid] = ts[end[valid]] == last_ms[valid]

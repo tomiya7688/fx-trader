@@ -3,7 +3,8 @@
 # }
 import math
 import tomllib
-from dataclasses import dataclass, field, fields
+from collections.abc import Mapping
+from dataclasses import dataclass, field, fields, replace
 from pathlib import Path
 from statistics import NormalDist
 
@@ -110,6 +111,10 @@ class PredictConfig:
     feature_groups: tuple[str, ...] = ()
     fx_conversion_rates: dict[str, float] = field(default_factory=dict)
     sessions: dict[str, dict[str, int]] = field(default_factory=dict)
+    periods: dict[str, dict[str, int]] = field(default_factory=dict)
+    source_step_minutes: dict[str, dict[int, int]] = field(default_factory=dict)
+    assumed_spread_rates: dict[str, float] = field(default_factory=dict)
+    min_units: int = 3
 
 
 # {
@@ -141,6 +146,10 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("feature_groups", [])
     raw.setdefault("fx_conversion_rates", {})
     raw.setdefault("sessions", {})
+    raw.setdefault("periods", {})
+    raw.setdefault("source_step_minutes", {})
+    raw.setdefault("assumed_spread_rates", {})
+    raw.setdefault("min_units", 3)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -192,6 +201,10 @@ def load_predict_config(path: Path) -> PredictConfig:
         raise ConfigError("fee_rates は0以上1未満にします")
     raw["fx_conversion_rates"] = _conversion_rates(raw["fx_conversion_rates"], raw["fee_rates"])
     raw["sessions"] = _sessions(raw["sessions"])
+    raw["periods"] = _periods(raw["periods"])
+    raw["source_step_minutes"] = _source_steps(raw["source_step_minutes"])
+    raw["assumed_spread_rates"] = _spread_rates(raw["assumed_spread_rates"])
+    _positive_int("min_units", raw["min_units"])
     raw["groups"] = _groups(raw["groups"])
     raw["portfolio"] = _portfolio(raw["portfolio"])
     raw["feature_groups"] = _feature_groups(raw["feature_groups"])
@@ -206,7 +219,41 @@ def load_predict_config(path: Path) -> PredictConfig:
 #   "エラー": {"KeyError": "取引先の手数料の設定がない"}
 # }
 def one_way_cost_rate(config: PredictConfig, venue: str) -> float:
-    return config.fee_rates[venue] + config.fx_conversion_rates.get(venue, 0.0)
+    return rate_of(config.fee_rates, config.fx_conversion_rates, venue)
+
+
+# {
+#   "責務": {"rate_of": "取引先の片道の費用の割合を、手数料の表と為替費用の表から返す"},
+#   "処理": ["手数料に、為替費用(なければ0)を足す"],
+#   "引数": {"fee_rates": "手数料の表", "conversion_rates": "為替費用の表", "venue": "取引先"},
+#   "戻り値": {"rate": "片道の費用の割合"},
+#   "エラー": {"KeyError": "手数料の設定がない取引先"},
+#   "補足": ["保存した版の設定(辞書)にも使えます"]
+# }
+def rate_of(
+    fee_rates: Mapping[str, float], conversion_rates: Mapping[str, float] | None, venue: str
+) -> float:
+    return fee_rates[venue] + (conversion_rates or {}).get(venue, 0.0)
+
+
+# {
+#   "責務": {"periods_for": "取得元ごとの学習の日数を、設定の日数に重ねる"},
+#   "処理": [
+#     "取得元の表があれば、学習、補正、検証、最終確認の日数を置き換える",
+#     "取得元ごとの予測の間隔の表があれば、その時間幅の間隔を置き換える"
+#   ],
+#   "引数": {"config": "予測の設定", "source": "学習の取得元"},
+#   "戻り値": {"config": "日数を置き換えた設定。表がなければそのまま"}
+# }
+def periods_for(config: PredictConfig, source: str) -> PredictConfig:
+    table = config.periods.get(source)
+    steps = config.source_step_minutes.get(source)
+    changes = dict(table or {})
+    if steps:
+        # 設定にない時間幅の間隔は、使わない
+        known = {horizon: step for horizon, step in steps.items() if horizon in config.step_minutes}
+        changes["step_minutes"] = {**config.step_minutes, **known}
+    return replace(config, **changes) if changes else config
 
 
 # {
@@ -259,6 +306,42 @@ def _sessions(value: object) -> dict[str, dict[str, int]]:
 #   "戻り値": {"groups": "検査済みの群の名前。空も受け付ける"},
 #   "エラー": {"ConfigError": "一覧でない、知らない名前、重複"}
 # }
+def _periods(value: object) -> dict[str, dict[str, int]]:
+    names = ("train_days", "calibrate_days", "test_days", "holdout_days")
+    if not isinstance(value, dict):
+        raise ConfigError("periods は表にします")
+    for source, table in value.items():
+        if not isinstance(table, dict) or set(table) != set(names):
+            raise ConfigError(f"periods.{source} は {', '.join(names)} の表にします")
+        for name in names:
+            _positive_int(f"periods.{source}.{name}", table[name])
+    return {source: dict(table) for source, table in value.items()}
+
+
+def _source_steps(value: object) -> dict[str, dict[int, int]]:
+    if not isinstance(value, dict):
+        raise ConfigError("source_step_minutes は表にします")
+    result = {}
+    for source, table in value.items():
+        if not isinstance(table, dict):
+            raise ConfigError(f"source_step_minutes.{source} は表にします")
+        for number in table.values():
+            _positive_int(f"source_step_minutes.{source}", number)
+        if not all(key.isdigit() for key in table):
+            raise ConfigError(f"source_step_minutes.{source} の時間幅は整数の文字にします")
+        result[source] = {int(key): number for key, number in table.items()}
+    return result
+
+
+def _spread_rates(value: object) -> dict[str, float]:
+    if not isinstance(value, dict):
+        raise ConfigError("assumed_spread_rates は表にします")
+    rates = {venue: _finite("assumed_spread_rates", rate) for venue, rate in value.items()}
+    if not all(0 <= rate < 1 for rate in rates.values()):
+        raise ConfigError("assumed_spread_rates は0以上1未満にします")
+    return rates
+
+
 def _feature_groups(value: object) -> tuple[str, ...]:
     if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
         raise ConfigError("feature_groups は文字列の一覧にします")

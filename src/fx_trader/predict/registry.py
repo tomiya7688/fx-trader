@@ -19,8 +19,11 @@ from pathlib import Path
 import numpy as np
 import sklearn
 
+from fx_trader.equities import YAHOO_SOURCE, trading_venue
+from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Costs
+from fx_trader.predict.config import rate_of
 from fx_trader.predict.decision import DECISIONS, decide, entry_cost, expected_values
 from fx_trader.predict.features import (
     FEATURE_VERSION,
@@ -37,8 +40,8 @@ from fx_trader.predict.models import (
     range_confidence,
 )
 from fx_trader.predict.sequence import TorchMissing, build_bars, inputs_for, require_torch
-from fx_trader.predict.series import Series, load_series, spread_from_table
-from fx_trader.predict.sessions import prediction_window
+from fx_trader.predict.series import Series, load_equity_series, load_series, spread_from_table
+from fx_trader.predict.sessions import rule_of
 from fx_trader.storage import Store
 
 # 版の形式の番号。保存する模型の組の構成を変えた時に上げる
@@ -318,7 +321,7 @@ def _check_signals(arrays: Mapping[str, np.ndarray]) -> None:
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "version": "版の名前",
-#     "now_ms": "現在のUTCエポックミリ秒"
+#     "now_ms": "現在のUTCエポックミリ秒", "exchanges": "取引所の表。株式の版に必要"
 #   },
 #   "戻り値": {
 #     "prediction": "予測。足がないか古い、時刻の行がない、窓の外、履歴が足りない場合はNone"
@@ -333,10 +336,18 @@ def _check_signals(arrays: Mapping[str, np.ndarray]) -> None:
 #     "気配の足がない場合だけ約定か買値の足と、版に保存した表を使います。表は作り直しません"
 #   ]
 # }
-def predict_latest(store: Store, root: Path, version: str, now_ms: int) -> Prediction | None:
+def predict_latest(
+    store: Store,
+    root: Path,
+    version: str,
+    now_ms: int,
+    exchanges: Mapping[str, Exchange] | None = None,
+) -> Prediction | None:
     models, meta = load_model(root, version)
     inputs = meta["input"]
     source = inputs["source"]
+    rule = rule_of(source, inputs["symbol"], exchanges, meta["config"].get("sessions"))
+    cost_venue = trading_venue(source, inputs["symbol"])
 
     # {
     #   "責務": {"load": "版の入力の取得元から、終わった足を履歴の期間だけ読み込む"},
@@ -345,11 +356,14 @@ def predict_latest(store: Store, root: Path, version: str, now_ms: int) -> Predi
     #   "戻り値": {"series": "中値の足"}
     # }
     def load(symbol: str) -> Series:
-        table = inputs["spread_tables"].get(symbol)
-        spread = spread_from_table(table, f"{source} {symbol}") if table else None
         # 足の終わりが現在以前になるのは、開始が1分前以前の足
         end_ms = now_ms - MINUTE_MS + 1
         start_ms = now_ms - HISTORY_MS
+        if source == YAHOO_SOURCE:
+            rate = meta["config"]["assumed_spread_rates"][cost_venue]
+            return load_equity_series(store, source, symbol, start_ms, end_ms, rate)
+        table = inputs["spread_tables"].get(symbol)
+        spread = spread_from_table(table, f"{source} {symbol}") if table else None
         # 記録は気配の足だけを作り、約定の足は手動の取り込みまで古いままになる
         return load_series(store, source, symbol, start_ms, end_ms, spread, prefer_quotes=True)
 
@@ -361,10 +375,10 @@ def predict_latest(store: Store, root: Path, version: str, now_ms: int) -> Predi
         return None
     others = {name: load(symbol) for name, symbol in inputs["others"].items()}
     features = build_features(
-        series, step_min=meta["step_min"], others=others, groups=_feature_groups(meta)
+        series, step_min=meta["step_min"], others=others, groups=_feature_groups(meta), rule=rule
     )
     # 学習と同じく、予想する時刻の行だけを使う
-    features = subset(features, prediction_window(features.ts_ms, meta["horizon_min"]))
+    features = subset(features, rule.prediction_window(features.ts_ms, meta["horizon_min"]))
     # 行がない時刻を、古い時刻の行で代用しない
     step_ms = meta["step_min"] * MINUTE_MS
     row = np.flatnonzero(features.ts_ms == last_end_ms // step_ms * step_ms)
@@ -388,7 +402,10 @@ def predict_latest(store: Store, root: Path, version: str, now_ms: int) -> Predi
     # 費用は、予測で使う最後の足の値で見積もる。模擬の売買と同じ式にする
     last = int(features.index[row[0]])
     config = meta["config"]
-    costs = Costs(config["fee_rates"][source], config["slippage_spreads"])
+    costs = Costs(
+        rate_of(config["fee_rates"], config.get("fx_conversion_rates"), cost_venue),
+        config["slippage_spreads"],
+    )
     cost = entry_cost(series.close[last], series.spread[last], costs)
     size, change = models.move.predict(inputs_of_row)
     by_size, by_change = expected_values(prob_up, size, change)

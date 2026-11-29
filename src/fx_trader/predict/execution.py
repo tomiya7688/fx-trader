@@ -18,6 +18,7 @@ from fx_trader.predict.backtest import (
     _trade,
 )
 from fx_trader.predict.series import Series
+from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
 
 _ENTRIES = ("market", "limit")
 
@@ -68,7 +69,8 @@ class Plan:
 #     "direction": "買いが1、売りが-1、建てないが0", "stop_width": "損切りの幅(価格差)",
 #     "atr": "合図の時のATR(価格差)。利益確定を置かない場合は使わない",
 #     "horizon_min": "建玉を持つ最長の分。約定した足の開始から数える",
-#     "plan": "約定の方式と利益確定の条件", "costs": "費用の条件"
+#     "plan": "約定の方式と利益確定の条件", "costs": "費用の条件",
+#     "rule": "取引日と全決済の規則。既定はFXと暗号資産"
 #   },
 #   "戻り値": {"trade": "決済まで終えた取引。建てないか指値が約定しなければNone"},
 #   "エラー": {"IndexError": "合図の位置が系列の外"},
@@ -86,6 +88,7 @@ def execute(
     horizon_min: int,
     plan: Plan,
     costs: Costs,
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> Trade | None:
     ts = series.ts_ms
     # 負の位置は末尾から数えてしまうので、ここで失敗させる
@@ -101,14 +104,14 @@ def execute(
         target_offset = float(plan.take_profit_atr * atr)
         if not target_offset > 0:
             return None
-    first = _entry_bar(ts, position)
+    first = _entry_bar(ts, position, rule)
     if first is None:
         return None
     entry, limit_price = first, None
     if plan.entry == "limit":
         # 予測の時刻に分かる値(合図の足の終値とスプレッド)で、決済と同じ側の気配に置く
         limit_price = _quote(series.close[position], series.spread[position], -direction)
-        entry = _limit_fill_bar(series, first, direction, limit_price, plan.limit_minutes)
+        entry = _limit_fill_bar(series, first, direction, limit_price, plan.limit_minutes, rule)
         if entry is None:
             return None
     return _trade(
@@ -120,6 +123,7 @@ def execute(
         costs,
         limit_price=limit_price,
         target_offset=target_offset,
+        rule=rule,
     )
 
 
@@ -132,17 +136,23 @@ def execute(
 #   ],
 #   "引数": {
 #     "series": "1分足", "first": "注文が有効になる足の位置", "direction": "買いが1、売りが-1",
-#     "price": "指値", "minutes": "有効な足の本数"
+#     "price": "指値", "minutes": "有効な足の本数",
+#     "rule": "取引日と全決済の規則"
 #   },
 #   "戻り値": {"bar": "約定する足の位置。約定しなければNone"}
 # }
 def _limit_fill_bar(
-    series: Series, first: int, direction: int, price: float, minutes: int
+    series: Series,
+    first: int,
+    direction: int,
+    price: float,
+    minutes: int,
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> int | None:
     ts = series.ts_ms
     for offset, bar in enumerate(range(first, min(first + minutes, len(ts)))):
         now_ms = int(ts[bar])
-        if now_ms != int(ts[first]) + offset * MINUTE_MS or _no_entry(now_ms):
+        if now_ms != int(ts[first]) + offset * MINUTE_MS or _no_entry(now_ms, rule):
             return None
         if _passed(series, bar, direction, price):
             return bar

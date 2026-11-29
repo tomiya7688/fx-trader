@@ -20,6 +20,7 @@ def describe_entry(entry: Entry) -> str:
     return (
         f"{rank:>3} {entry.symbol} ({entry.kind}) {_STATUS[entry.status]}"
         f" 割合 {entry.share:.1%} 信頼度 {entry.trust:+.2f} 取引 {entry.count}件"
+        + (f" {entry.reason}" if entry.reason else "")
     )
 
 

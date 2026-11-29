@@ -12,7 +12,7 @@ import numpy as np
 
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.series import Series
-from fx_trader.predict.sessions import next_close_all, no_entry
+from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
 
 # 予測の時刻から、約定する足の開始までの時間(1分後の始値)
 _DELAY_MS = MINUTE_MS
@@ -68,7 +68,8 @@ class Trade:
 #     "signals": "(合図の足の位置, 方向)の一覧。順は自由。方向は1、-1、0",
 #     "horizon_min": "建玉を持つ最長の分",
 #     "stop": "系列の位置ごとの損切りの幅(価格差)。合図の位置の値を使う",
-#     "costs": "費用の条件"
+#     "costs": "費用の条件",
+#     "rule": "取引日と全決済の規則。既定はFXと暗号資産"
 #   },
 #   "戻り値": {"trades": "建てた順の取引の一覧"},
 #   "エラー": {
@@ -88,6 +89,7 @@ def simulate(
     horizon_min: int,
     stop: np.ndarray,
     costs: Costs,
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> list[Trade]:
     ts = series.ts_ms
     if len(stop) != len(ts):
@@ -106,10 +108,10 @@ def simulate(
         width = float(stop[position])
         if not width > 0:
             continue
-        entry = _entry_bar(ts, position)
+        entry = _entry_bar(ts, position, rule)
         if entry is None:
             continue
-        trade = _trade(series, entry, int(direction), width, horizon_min, costs)
+        trade = _trade(series, entry, int(direction), width, horizon_min, costs, rule=rule)
         trades.append(trade)
         free_ms = trade.exit_ms
     return trades
@@ -124,10 +126,10 @@ def simulate(
 #   "引数": {"ts": "足の開始のUTCエポックミリ秒(昇順)", "position": "合図の足の位置"},
 #   "戻り値": {"entry": "建てられる足の位置。建てない場合はNone"}
 # }
-def _entry_bar(ts: np.ndarray, position: int) -> int | None:
+def _entry_bar(ts: np.ndarray, position: int, rule: SessionRule = FX_CRYPTO_RULE) -> int | None:
     entry_ms = int(ts[position]) + MINUTE_MS + _DELAY_MS
     entry = int(np.searchsorted(ts, entry_ms))
-    if entry == len(ts) or ts[entry] != entry_ms or _no_entry(entry_ms):
+    if entry == len(ts) or ts[entry] != entry_ms or _no_entry(entry_ms, rule):
         return None
     return entry
 
@@ -138,8 +140,8 @@ def _entry_bar(ts: np.ndarray, position: int) -> int | None:
 #   "引数": {"ts_ms": "足の開始のUTCエポックミリ秒"},
 #   "戻り値": {"closed": "建てない時間帯ならTrue"}
 # }
-def _no_entry(ts_ms: int) -> bool:
-    return no_entry(ts_ms)
+def _no_entry(ts_ms: int, rule: SessionRule = FX_CRYPTO_RULE) -> bool:
+    return bool(rule.no_entry(ts_ms))
 
 
 # {
@@ -176,6 +178,7 @@ def _trade(
     *,
     limit_price: float | None = None,
     target_offset: float = 0.0,
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> Trade:
     ts = series.ts_ms
     entry_ms = int(ts[entry])
@@ -189,7 +192,7 @@ def _trade(
         target_from = entry + 1
     level = entry_price - direction * width
     target = float(entry_price + direction * target_offset) if target_offset > 0 else None
-    close_all_ms = _next_close_all(entry_ms)
+    close_all_ms = _next_close_all(entry_ms, rule)
     horizon_ms = entry_ms + horizon_min * MINUTE_MS
 
     # {
@@ -335,5 +338,5 @@ def _fill(mid: float, spread: float, side: int, costs: Costs) -> float:
 #   "引数": {"ts_ms": "UTCのエポックミリ秒"},
 #   "戻り値": {"close_ms": "決済する時刻のUTCエポックミリ秒"}
 # }
-def _next_close_all(ts_ms: int) -> int:
-    return next_close_all(ts_ms)
+def _next_close_all(ts_ms: int, rule: SessionRule = FX_CRYPTO_RULE) -> int:
+    return int(rule.next_close_all(ts_ms))

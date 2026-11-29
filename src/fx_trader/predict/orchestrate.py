@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.blend import (
     METHODS,
@@ -59,7 +60,7 @@ from fx_trader.predict.portfolio import (
 )
 from fx_trader.predict.registry import load_meta
 from fx_trader.predict.series import Series, load_series
-from fx_trader.predict.sessions import label_end_ms, prediction_window, stop_basis_min
+from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
 from fx_trader.predict.splits import walk_forward
 from fx_trader.storage import Store
 
@@ -204,7 +205,8 @@ def compare_blends(
 #     "store": "価格と試行の保存先", "root": "模型の保存先", "config": "予測の設定",
 #     "source": "取得元。カンマ区切りの文字か一覧", "now_ms": "現在のUTCミリ秒",
 #     "decision": "予想役にする版の、建てる判定の方式", "settings": "合算の設定",
-#     "progress": "進み具合の文を受け取る関数。Noneは知らせない"
+#     "progress": "進み具合の文を受け取る関数。Noneは知らせない",
+#     "exchanges": "取引所の表。株式の版に必要"
 #   },
 #   "戻り値": {"records": "記録した試行の一覧。版がなければ空"},
 #   "副作用": {"データベース": "kind=orchestrateの試行をまとまりごとに保存する"}
@@ -219,12 +221,17 @@ def run_orchestration(
     decision: str = DECISIONS[0],
     settings: BlendSettings | None = None,
     progress: Callable[[str], None] | None = None,
+    exchanges: Mapping[str, Exchange] | None = None,
 ) -> list[dict[str, Any]]:
     if decision not in DECISIONS:
         raise ValueError(f"知らない建てる判定の方式です: {decision!r}")
     settings = settings or BlendSettings()
     report = progress or (lambda _: None)
-    found = [item for item in candidates(store, root, source) if item.decision == decision]
+    found = [
+        item
+        for item in candidates(store, root, source, exchanges=exchanges)
+        if item.decision == decision
+    ]
     groups: dict[tuple, list[Candidate]] = {}
     for item in found:
         groups.setdefault((item.source, item.symbol, item.horizon_min), []).append(item)
@@ -310,7 +317,7 @@ def _run_group(
     report("価格の読み込み")
     prices = load_prices(store, used, config, split_ms=split_ms)
     report("指標の予想役の学習")
-    rows = indicator_rows(store, meta, settings, start_ms, split_ms)
+    rows = indicator_rows(store, meta, settings, start_ms, split_ms, base.rule)
     common = rows.ts_ms
     for item in used:
         common = np.intersect1d(common, item.signals["ts_ms"])
@@ -363,33 +370,40 @@ def _run_group(
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "meta": "版の情報", "settings": "合算の設定",
-#     "start_ms": "選ぶ期間の開始", "split_ms": "選ぶ期間の終わり"
+#     "start_ms": "選ぶ期間の開始", "split_ms": "選ぶ期間の終わり",
+#     "rule": "版の取引日と全決済の規則。既定はFXと暗号資産"
 #   },
 #   "戻り値": {"rows": "検証の行の指標の予想役の値"},
 #   "エラー": {"ValueError": "足か特徴がない、特徴の名前が版と違う、検証の分割がない"}
 # }
 def indicator_rows(
-    store: Store, meta: dict, settings: BlendSettings, start_ms: int, split_ms: int
+    store: Store,
+    meta: dict,
+    settings: BlendSettings,
+    start_ms: int,
+    split_ms: int,
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> IndicatorRows:
     source, symbol = meta["source"], meta["symbol"]
     horizon_min, step_min = int(meta["horizon_min"]), int(meta["step_min"])
     holdout_ms = int(meta["holdout_start"])
     saved = meta["config"]
-    series = _load_before(store, source, symbol, holdout_ms)
+    rates = saved.get("assumed_spread_rates")
+    series = _load_before(store, source, symbol, holdout_ms, rates)
     if not len(series.ts_ms):
         raise ValueError(f"学習の取得元に足がありません: {source} {symbol}")
     others = {}
     for name in sorted(meta.get("others") or ()):
-        loaded = _load_before(store, source, name, holdout_ms)
+        loaded = _load_before(store, source, name, holdout_ms, rates)
         if len(loaded.ts_ms):
             others[name] = Series(loaded.ts_ms, *(loaded.close,) * 5)
-    features = build_features(series, step_min=step_min, others=others)
-    features = subset(features, prediction_window(features.ts_ms, horizon_min))
+    features = build_features(series, step_min=step_min, others=others, rule=rule)
+    features = subset(features, rule.prediction_window(features.ts_ms, horizon_min))
     if list(features.names) != list(meta["features"]):
         raise ValueError("特徴の名前が版と違います。版を作った時と同じ足が必要です")
-    labels = make_labels(series, features.index, horizon_min)
+    labels = make_labels(series, features.index, horizon_min, rule)
     multiple = float(saved["atr_multiple"])
-    atr = stop_widths(series, stop_basis_min(horizon_min), multiple)[features.index] / multiple
+    atr = stop_widths(series, rule.stop_basis_min(horizon_min), multiple)[features.index] / multiple
     inputs = expert_inputs(features)
     # ATRを1とした変化。ATRか正解がない行はnan
     with np.errstate(invalid="ignore", divide="ignore"):
@@ -426,7 +440,7 @@ def indicator_rows(
     adx = features.matrix[:, features.names.index("adx")]
     high = atr_rate > trailing_mean(features.ts_ms, atr_rate, settings.vol_window_days * _DAY_MS)
     scene = scene_codes(features.ts_ms, high, adx >= settings.adx_min)
-    ends = label_end_ms(features.ts_ms, horizon_min)
+    ends = rule.label_end_ms(features.ts_ms, horizon_min)
     known = np.where(labels.valid, ends, NEVER_KNOWN_MS)
     return IndicatorRows(
         ts_ms=ts_ms,
@@ -449,13 +463,21 @@ def indicator_rows(
 #   },
 #   "戻り値": {"series": "境目より前の中値の足。足がなければ長さ0"}
 # }
-def _load_before(store: Store, source: str, symbol: str, holdout_ms: int) -> Series:
+def _load_before(
+    store: Store,
+    source: str,
+    symbol: str,
+    holdout_ms: int,
+    spread_rates: Mapping[str, float] | None = None,
+) -> Series:
     assumed = _assumed_price_type(store, source, symbol, holdout_ms)
     if assumed is None:
         loaded = load_series(store, source, symbol, 0, holdout_ms)
     else:
         marker = {"spread_table_includes_holdout": False}
-        loaded = _load_assumed(store, marker, source, symbol, assumed, holdout_ms, holdout_ms)
+        loaded = _load_assumed(
+            store, marker, source, symbol, assumed, holdout_ms, holdout_ms, spread_rates
+        )
     return _slice(loaded, 0, int(np.searchsorted(loaded.ts_ms, holdout_ms)))
 
 

@@ -19,10 +19,19 @@ from typing import Any
 
 import numpy as np
 
-from fx_trader.market_hours import is_open
+from fx_trader.config import Config, quality_standard
+from fx_trader.equities import (
+    EQUITY_MIN_HORIZON_MIN,
+    EQUITY_MIN_STEP_MIN,
+    YAHOO_SOURCE,
+    build_exchanges,
+    exchange_name,
+    trading_venue,
+)
+from fx_trader.market_hours import Exchange, is_open
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Costs, Trade, simulate
-from fx_trader.predict.config import PredictConfig
+from fx_trader.predict.config import PredictConfig, periods_for, rate_of
 from fx_trader.predict.decision import DECISIONS, decide, entry_cost, method_expected_value
 from fx_trader.predict.features import HISTORY_MS, Features, build_features, subset
 from fx_trader.predict.indicators import atr
@@ -65,6 +74,7 @@ from fx_trader.predict.sequence import (
 from fx_trader.predict.series import (
     Series,
     floor_spread,
+    load_equity_series,
     load_series,
     resample,
     spread_from_table,
@@ -72,9 +82,10 @@ from fx_trader.predict.series import (
     training_spread_table,
     venue_spread_table,
 )
-from fx_trader.predict.sessions import prediction_window, stop_basis_min, trading_day
+from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule, rule_of
 from fx_trader.predict.splits import holdout_rows, walk_forward
 from fx_trader.predict.trials import holdout_start, use_holdout
+from fx_trader.quality import assess
 from fx_trader.reports import jst_text
 from fx_trader.storage import Store
 
@@ -181,6 +192,7 @@ class _Evaluation:
     decision: str
     win_day_ratio: float
     step_min: int
+    rule: SessionRule = FX_CRYPTO_RULE
 
 
 # {
@@ -250,7 +262,8 @@ def stop_widths(series: Series, basis_min: int, multiple: float) -> np.ndarray:
 #     "symbol": "対象の銘柄", "horizon_min": "予想の時間幅(分)", "source": "学習の取得元",
 #     "methods": "METHODSのうち学習する手法の並び", "now_ms": "現在のUTCエポックミリ秒",
 #     "progress": "進み具合の文を受け取る関数",
-#     "feature_groups": "特徴に足す群。Noneなら設定の値"
+#     "feature_groups": "特徴に足す群。Noneなら設定の値",
+#     "data_config": "データ側の設定。株式の取引所と、品質の基準に使う。Noneなら品質を判定しない"
 #   },
 #   "戻り値": {
 #     "records": "記録した試行の内容の一覧。成功は手法と方式の順、失敗は1件。除いた手法の失敗は末尾"
@@ -276,9 +289,12 @@ def train(
     now_ms: int,
     progress: Callable[[str], None] = print,
     feature_groups: Sequence[str] | None = None,
+    data_config: Config | None = None,
 ) -> list[dict[str, Any]]:
     started = time.monotonic()
     methods = list(methods)
+    # 取得元ごとに日数を置き換える設定がある場合は、試行の設定にも置き換えた値を残す
+    config = periods_for(config, source)
     if feature_groups is not None:
         # 引数で群を指定した場合は、設定の値より優先する。試行の設定にも指定の値を残す
         config = replace(config, feature_groups=tuple(feature_groups))
@@ -299,7 +315,16 @@ def train(
     try:
         _check_methods(methods)
         outcomes = _run_training(
-            store, config, Path(root), shared, methods, now_ms, progress, versions, dropped
+            store,
+            config,
+            Path(root),
+            shared,
+            methods,
+            now_ms,
+            progress,
+            versions,
+            dropped,
+            data_config,
         )
     except BaseException as error:
         failure = error
@@ -343,7 +368,8 @@ def train(
 #   ],
 #   "引数": {
 #     "store": "価格と試行の保存先", "root": "模型の保存先", "version": "確認する版",
-#     "now_ms": "現在のUTCエポックミリ秒", "fx_holidays": "FXの休日(MM-DD)"
+#     "now_ms": "現在のUTCエポックミリ秒", "fx_holidays": "FXの休日(MM-DD)",
+#     "exchanges": "取引所の名前から取引所への表。株式の版に必要"
 #   },
 #   "戻り値": {"record": "記録した試行の内容"},
 #   "副作用": {"データベース": "使った版と期間と、試行を1件保存する。版のファイルは変えない"},
@@ -354,11 +380,19 @@ def train(
 #   }
 # }
 def final_check(
-    store: Store, root: Path, version: str, *, now_ms: int, fx_holidays: Sequence[str]
+    store: Store,
+    root: Path,
+    version: str,
+    *,
+    now_ms: int,
+    fx_holidays: Sequence[str],
+    exchanges: Mapping[str, Exchange] | None = None,
 ) -> dict[str, Any]:
     # 期間を使う前に失敗できることは、成績の計算と記録の形への変換まで、ここで全部実行する
     try:
-        record, evaluation = _prepare_check(store, Path(root), version, now_ms, fx_holidays)
+        record, evaluation = _prepare_check(
+            store, Path(root), version, now_ms, fx_holidays, exchanges
+        )
         results = _score(evaluation)
         record["results"] = results
         record["criteria"] = results["criteria"]
@@ -440,8 +474,10 @@ def _run_training(
     progress: Callable[[str], None],
     versions: list[str],
     dropped: dict[str, str],
+    data_config: Config | None = None,
 ) -> list[dict[str, Any]]:
     symbol, source = record["symbol"], record["source"]
+    exchanges = build_exchanges(data_config) if data_config is not None else {}
     horizon_min = record["horizon_min"]
     if source in _UNUSABLE_SOURCES:
         raise ValueError(f"{source}は学習の取得元にできません。{_UNUSABLE_SOURCES[source]}")
@@ -453,11 +489,21 @@ def _run_training(
         # 時間のかかる読み込みと学習の前に失敗する
         require_torch()
     step_min = config.step_minutes[horizon_min]
+    if source == YAHOO_SOURCE and (
+        horizon_min < EQUITY_MIN_HORIZON_MIN or step_min < EQUITY_MIN_STEP_MIN
+    ):
+        raise ValueError(
+            f"株式は{EQUITY_MIN_HORIZON_MIN}分以上の時間幅、{EQUITY_MIN_STEP_MIN}分以上の間隔で扱います:"
+            f" {horizon_min}分、間隔{step_min}分"
+        )
     embargo_min = horizon_min + config.delay_min + 1
     embargo_ms = embargo_min * MINUTE_MS
     # 終わった足だけを読む。足の終わりが現在以前になるのは、開始が1分前以前の足
     end_ms = now_ms - MINUTE_MS + 1
 
+    # 品質の基準に届かなくても学習は続け、参考の印を試行の記録に残す
+    record["quality"] = _quality_mark(store, data_config, exchanges, source, symbol, now_ms)
+    record["reference"] = None if record["quality"] is None else record["quality"].get("reference")
     progress(f"読み込み: {source} {symbol}")
     assumed = _assumed_price_type(store, source, symbol, end_ms)
     # 仮定のスプレッドの表は境目で変わるので、その場合は境目を決めてから足を読む
@@ -491,7 +537,9 @@ def _run_training(
     # 仮定のスプレッドの表を使ったか。使った場合は、最終確認の期間の気配を含み得るか
     record["spread_table_includes_holdout"] = None
     if assumed is not None:
-        full = _load_assumed(store, record, source, symbol, assumed, end_ms, holdout_ms)
+        full = _load_assumed(
+            store, record, source, symbol, assumed, end_ms, holdout_ms, config.assumed_spread_rates
+        )
     # ここから先は、境目より前に始まる足だけを使う
     series = _slice(full, 0, int(np.searchsorted(full.ts_ms, holdout_ms)))
     del full
@@ -505,7 +553,16 @@ def _run_training(
         if assumed is None:
             loaded = load_series(store, source, name, 0, other_end_ms)
         else:
-            loaded = _load_assumed(store, record, source, name, assumed, other_end_ms, holdout_ms)
+            loaded = _load_assumed(
+                store,
+                record,
+                source,
+                name,
+                assumed,
+                other_end_ms,
+                holdout_ms,
+                config.assumed_spread_rates,
+            )
         if not len(loaded.ts_ms):
             excluded_others.append(name)
             continue
@@ -517,9 +574,15 @@ def _run_training(
 
     venue, venue_symbol, venue_others = input_for(source, symbol, others)
     record["input"] = {"source": venue, "symbol": venue_symbol, "others": venue_others}
-    if venue not in config.fee_rates:
-        raise ValueError(f"手数料の設定がありません: {venue}")
-    costs = Costs(config.fee_rates[venue], config.slippage_spreads)
+    # 費用と最小数量と取引日の規則は、取引先の名前(yahooは市場ごと)で決める
+    cost_venue = trading_venue(venue, venue_symbol)
+    if cost_venue not in config.fee_rates:
+        raise ValueError(f"手数料の設定がありません: {cost_venue}")
+    record["trading_venue"] = cost_venue
+    rule = rule_of(venue, venue_symbol, exchanges, config.sessions)
+    costs = Costs(
+        rate_of(config.fee_rates, config.fx_conversion_rates, cost_venue), config.slippage_spreads
+    )
     tables, record["input_missing_spread_hours"] = _input_tables(
         store, venue, (venue_symbol, *venue_others.values())
     )
@@ -539,19 +602,19 @@ def _run_training(
 
     progress("特徴を作成")
     features = build_features(
-        series, step_min=step_min, others=others, groups=config.feature_groups
+        series, step_min=step_min, others=others, groups=config.feature_groups, rule=rule
     )
     # 予想する時刻の行だけを、学習、検証、合図に使う
-    features = subset(features, prediction_window(features.ts_ms, horizon_min))
+    features = subset(features, rule.prediction_window(features.ts_ms, horizon_min))
     # 足ごとの値は1つだけ作り、全部の分割で使う
     bars = build_bars(series, others) if SEQUENCE_METHOD in methods else None
     del others
     record["features"] = list(features.names)
     if not len(features.ts_ms):
         raise ValueError("特徴を作れる予測の時刻がありません")
-    labels = make_labels(series, features.index, horizon_min)
+    labels = make_labels(series, features.index, horizon_min, rule)
     record["excluded"] = _excluded(
-        series, features, labels, step_min, horizon_min, holdout_ms - embargo_ms
+        series, features, labels, step_min, horizon_min, holdout_ms - embargo_ms, rule
     )
 
     valid = np.flatnonzero(labels.valid)
@@ -657,7 +720,7 @@ def _run_training(
     evaluation = _Evaluation(
         # 費用に使うスプレッドだけを置き換える。特徴、正解、損切りの幅は変えない
         segment=floor_spread(_slice(series, first, stop), venue_table),
-        stop=stop_widths(series, stop_basis_min(horizon_min), config.atr_multiple)[first:stop],
+        stop=stop_widths(series, rule.stop_basis_min(horizon_min), config.atr_multiple)[first:stop],
         positions=features.index[rows] - first,
         ts_ms=test_ts,
         predicted=predictions[active[0]],
@@ -670,6 +733,7 @@ def _run_training(
         decision=DECISIONS[0],
         win_day_ratio=config.adopt_win_day_ratio,
         step_min=step_min,
+        rule=rule,
     )
     outcomes = []
     # 版と一緒に保存する合図。市場の値は全部の組で共有する。試行の記録には入れない
@@ -732,6 +796,8 @@ def _run_training(
         "config": record["config"],
         "input": record["input"] | {"spread_tables": tables},
         "holdout_start": holdout_ms,
+        "reference": record["reference"],
+        "trading_venue": cost_venue,
         "signals": True,
         # 合図の最初と最後の予測の時刻
         "test_period": {"start_ms": periods["test_first_ms"], "end_ms": periods["test_last_ms"]},
@@ -752,6 +818,72 @@ def _run_training(
             outcome["device"] = bundles[SEQUENCE_METHOD].direction.model.device
         progress(f"保存: {version}")
     return outcomes
+
+
+# {
+#   "責務": {"_quality_mark": "学習する系列の品質を、取得元の基準で判定し、参考の印を決める"},
+#   "処理": [
+#     "取得元の基準(設定のquality。なければ全体の基準)を求める",
+#     "約定の足があればそれ、なければ買値と売値を、基準の日数の期間で判定する",
+#     "全部が基準を満たさなければ、参考にする"
+#   ],
+#   "引数": {
+#     "store": "保存先", "data_config": "データ側の設定。Noneなら判定しない",
+#     "exchanges": "取引所の表", "source": "取得元", "symbol": "銘柄", "now_ms": "現在の時刻"
+#   },
+#   "戻り値": {
+#     "mark": "基準、欠け、理由、参考かを持つ表。判定しない場合はNone。判定できない場合は参考もNone"
+#   },
+#   "補足": ["基準に届かなくても学習は続けます。印は試行と版の記録に残り、レポートに出ます"]
+# }
+def _quality_mark(
+    store: Store,
+    data_config: Config | None,
+    exchanges: Mapping[str, Exchange],
+    source: str,
+    symbol: str,
+    now_ms: int,
+) -> dict[str, Any] | None:
+    if data_config is None:
+        return None
+    standard = quality_standard(data_config, source)
+    mark: dict[str, Any] = {
+        "required_days": standard.required_days,
+        "max_missing_ratio": standard.max_missing_ratio,
+    }
+    try:
+        equity = source == YAHOO_SOURCE
+        trade = _has_bars(store, source, symbol, "trade", _ALL_END_MS)
+        types = ("trade",) if trade else ("bid", "ask")
+        start_ms = now_ms - standard.required_days * _DAY_MS
+        reports = []
+        for price_type in types:
+            span = store.bar_time_range(source, symbol, price_type, _ALL_END_MS)
+            reports.append(
+                assess(
+                    store.iter_bars(source, symbol, price_type, start_ms, _ALL_END_MS),
+                    source=source,
+                    end_ms=now_ms,
+                    required_days=standard.required_days,
+                    max_missing_ratio=standard.max_missing_ratio,
+                    jump_ratio=data_config.jump_ratio,
+                    fx_holidays=data_config.fx_holidays,
+                    exchange=exchanges[exchange_name(symbol)] if equity else None,
+                    measure_from_first=equity,
+                    known_first_ms=None if span is None else span[0],
+                )
+            )
+    except Exception as error:
+        return mark | {"error": _reason(error), "reference": None}
+    eligible = all(report.eligible for report in reports)
+    return mark | {
+        "expected": sum(report.expected for report in reports),
+        "present": sum(report.present for report in reports),
+        "missing_ratio": max(report.missing_ratio for report in reports),
+        "eligible": eligible,
+        "reasons": [reason for report in reports for reason in report.reasons],
+        "reference": not eligible,
+    }
 
 
 # {
@@ -781,13 +913,20 @@ def _run_training(
 #   ]
 # }
 def _prepare_check(
-    store: Store, root: Path, version: str, now_ms: int, fx_holidays: Sequence[str]
+    store: Store,
+    root: Path,
+    version: str,
+    now_ms: int,
+    fx_holidays: Sequence[str],
+    exchanges: Mapping[str, Exchange] | None = None,
 ) -> tuple[dict[str, Any], _Evaluation]:
     bundle, meta = load_model(root, version)
     config, inputs = meta["config"], meta["input"]
     holdout_ms, horizon_min = int(meta["holdout_start"]), meta["horizon_min"]
     source, symbol = inputs["source"], inputs["symbol"]
     start_ms, end_ms = holdout_ms - HISTORY_MS, now_ms - MINUTE_MS + 1
+    rule = rule_of(source, symbol, exchanges, config.get("sessions"))
+    cost_venue = trading_venue(source, symbol)
 
     # {
     #   "責務": {"load": "版の入力の取得元の足を、気配の足の優先で履歴の期間から読み込む"},
@@ -796,6 +935,9 @@ def _prepare_check(
     #   "戻り値": {"series": "中値の足"}
     # }
     def load(name: str) -> Series:
+        if source == YAHOO_SOURCE:
+            rate = config["assumed_spread_rates"][cost_venue]
+            return load_equity_series(store, source, name, start_ms, end_ms, rate)
         table = inputs["spread_tables"].get(name)
         spread = spread_from_table(table, f"{source} {name}") if table else None
         return load_series(store, source, name, start_ms, end_ms, spread, prefer_quotes=True)
@@ -803,9 +945,13 @@ def _prepare_check(
     series = load(symbol)
     others = {name: load(other) for name, other in inputs["others"].items()}
     features = build_features(
-        series, step_min=meta["step_min"], others=others, groups=meta.get("feature_groups", [])
+        series,
+        step_min=meta["step_min"],
+        others=others,
+        groups=meta.get("feature_groups", []),
+        rule=rule,
     )
-    features = subset(features, prediction_window(features.ts_ms, horizon_min))
+    features = subset(features, rule.prediction_window(features.ts_ms, horizon_min))
     sequential = bundle.direction.kind == SEQUENCE_METHOD
     bars = build_bars(series, others) if sequential else None
     # 足りない銘柄の説明に使うので、時刻だけを残す
@@ -822,7 +968,7 @@ def _prepare_check(
     #   "戻り値": {"text": "説明の文"}
     # }
     def lacking() -> str:
-        return _lacking(source, bar_times, holdout_ms, int(required_ms), fx_holidays)
+        return _lacking(source, bar_times, holdout_ms, int(required_ms), fx_holidays, rule)
 
     rows = holdout_rows(features.ts_ms, holdout_ms)
     if not len(rows):
@@ -836,6 +982,9 @@ def _prepare_check(
     }
     quoted = np.intersect1d(times["bid"], times["ask"], assume_unique=True)
     present = np.union1d(np.union1d(times["trade"], times["bid"]), times["ask"])
+    if source == YAHOO_SOURCE:
+        # 買値と売値の記録がないので、約定の足を全部そろっているものとして扱う
+        quoted = present = times["trade"]
     share = len(quoted) / len(present)
     if share < _MIN_QUOTE_COVERAGE:
         raise ValueError(
@@ -849,7 +998,7 @@ def _prepare_check(
             f"({holdout_days}日の{_MIN_PERIOD_SHARE:.0%}以上が必要)"
         )
     # 何も記録していない時間は上の割合に現れないので、市場が開いている分に対しても調べる
-    minutes = _open_times(source, holdout_ms, data_end_ms, MINUTE_MS, 0, fx_holidays)
+    minutes = _open_times(source, holdout_ms, data_end_ms, MINUTE_MS, 0, fx_holidays, rule)
     open_coverage = _share_found(minutes, quoted)
     if open_coverage < _MIN_OPEN_COVERAGE:
         raise ValueError(
@@ -858,7 +1007,7 @@ def _prepare_check(
         )
 
     positions = features.index[rows]
-    labels = make_labels(series, positions, horizon_min)
+    labels = make_labels(series, positions, horizon_min, rule)
     predicted = _predict(bundle, features, rows, config["threshold"], bars)
     # 他の銘柄の欠けでも行は減るので、実際に採点する行を調べる
     scored = features.ts_ms[rows][labels.valid]
@@ -870,9 +1019,11 @@ def _prepare_check(
         )
     step_ms = meta["step_min"] * MINUTE_MS
     # 予測の時刻は、直前の分に市場が開いていれば数える
-    expected = _open_times(source, holdout_ms, data_end_ms + 1, step_ms, MINUTE_MS, fx_holidays)
+    expected = _open_times(
+        source, holdout_ms, data_end_ms + 1, step_ms, MINUTE_MS, fx_holidays, rule
+    )
     # 予想しない時刻は、採点する行がなくて当然なので数えない
-    expected = expected[prediction_window(expected, horizon_min)]
+    expected = expected[rule.prediction_window(expected, horizon_min)]
     scored_share = _share_found(expected, scored)
     if scored_share < _MIN_SCORED_SHARE:
         raise ValueError(
@@ -884,7 +1035,7 @@ def _prepare_check(
     first = int(positions[0])
     evaluation = _Evaluation(
         segment=_slice(series, first, len(series.ts_ms)),
-        stop=stop_widths(series, stop_basis_min(horizon_min), config["atr_multiple"])[first:],
+        stop=stop_widths(series, rule.stop_basis_min(horizon_min), config["atr_multiple"])[first:],
         positions=positions - first,
         ts_ms=features.ts_ms[rows],
         predicted=predicted,
@@ -892,16 +1043,20 @@ def _prepare_check(
         truth=labels.direction,
         change=labels.change,
         valid=labels.valid,
-        costs=Costs(config["fee_rates"][source], config["slippage_spreads"]),
+        costs=Costs(
+            rate_of(config["fee_rates"], config.get("fx_conversion_rates"), cost_venue),
+            config["slippage_spreads"],
+        ),
         horizon_min=horizon_min,
         decision=meta["decision"],
         win_day_ratio=config["adopt_win_day_ratio"],
         step_min=meta["step_min"],
+        rule=rule,
     )
 
     ends = series.ts_ms + MINUTE_MS
     times = ends[(ends >= holdout_ms) & (ends % step_ms == 0)]
-    prediction_times = int(np.count_nonzero(prediction_window(times, horizon_min)))
+    prediction_times = int(np.count_nonzero(rule.prediction_window(times, horizon_min)))
     invalid = len(rows) - int(labels.valid.sum())
     record = {
         "kind": "final_check",
@@ -957,11 +1112,14 @@ def _open_times(
     step_ms: int,
     back_ms: int,
     fx_holidays: Sequence[str],
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> np.ndarray:
     first = -(-start_ms // step_ms) * step_ms
     times = np.arange(first, end_ms, step_ms, dtype=np.int64)
     # 休日の日付の判定は再利用されるので、90日分の分の数でも短い時間で終わる
-    opened = (is_open(source, ts - back_ms, fx_holidays) for ts in times.tolist())
+    opened = (
+        is_open(source, ts - back_ms, fx_holidays, exchange=rule.exchange) for ts in times.tolist()
+    )
     return times[np.fromiter(opened, dtype=bool, count=len(times))]
 
 
@@ -997,13 +1155,14 @@ def _lacking(
     holdout_ms: int,
     required_ms: int,
     fx_holidays: Sequence[str],
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> str:
     ends = {
         name: int(times[-1]) + MINUTE_MS if len(times) else None
         for name, times in bar_times.items()
     }
     end_ms = max([holdout_ms + required_ms, *(end for end in ends.values() if end is not None)])
-    minutes = _open_times(source, holdout_ms, end_ms, MINUTE_MS, 0, fx_holidays)
+    minutes = _open_times(source, holdout_ms, end_ms, MINUTE_MS, 0, fx_holidays, rule)
     shares = {name: _share_found(minutes, times) for name, times in bar_times.items()}
     short = [name for name, share in shares.items() if share < _MIN_OPEN_COVERAGE]
     label = "足が足りない入力の銘柄"
@@ -1061,7 +1220,8 @@ def _input_tables(
 #   ],
 #   "引数": {
 #     "store": "保存先", "record": "試行の内容", "source": "取得元", "symbol": "銘柄",
-#     "assumed": "仮定を付ける足の種類", "end_ms": "終了(含まない)", "holdout_ms": "最終確認の境目"
+#     "assumed": "仮定を付ける足の種類", "end_ms": "終了(含まない)", "holdout_ms": "最終確認の境目",
+#     "spread_rates": "取引先ごとの、仮定のスプレッドの割合。取得元yahooで使う"
 #   },
 #   "戻り値": {"series": "中値の足。足がなければ長さ0"},
 #   "副作用": {"record": "spread_table_includes_holdoutを書く。一度Trueにした値は残る"},
@@ -1075,7 +1235,15 @@ def _load_assumed(
     assumed: str,
     end_ms: int,
     holdout_ms: int,
+    spread_rates: Mapping[str, float] | None = None,
 ) -> Series:
+    if source == YAHOO_SOURCE:
+        # 買値と売値の記録がないので、取引先の仮定のスプレッドの割合を価格に掛ける
+        venue = trading_venue(source, symbol)
+        rate = (spread_rates or {}).get(venue)
+        if rate is None:
+            raise ValueError(f"仮定のスプレッドの割合の設定がありません: {venue}")
+        return load_equity_series(store, source, symbol, 0, end_ms, rate)
     venue, name = source, symbol
     if assumed != "trade":
         venue, name, _ = input_for(source, symbol, ())
@@ -1189,11 +1357,12 @@ def _excluded(
     step_min: int,
     horizon_min: int,
     limit_ms: int,
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> dict[str, Any]:
     ends = series.ts_ms + MINUTE_MS
     times = ends[(ends < limit_ms) & (ends % (step_min * MINUTE_MS) == 0)]
     # 窓の外の時刻は予想しないので、欠けに数えない
-    count = int(np.count_nonzero(prediction_window(times, horizon_min)))
+    count = int(np.count_nonzero(rule.prediction_window(times, horizon_min)))
     rows = int(np.searchsorted(features.ts_ms, limit_ms))
     return _excluded_counts(count, rows, int(np.count_nonzero(~labels.valid[:rows])))
 
@@ -1456,14 +1625,16 @@ def _score(data: _Evaluation) -> dict[str, Any]:
             horizon_min=data.horizon_min,
             stop=data.stop,
             costs=data.costs,
+            rule=data.rule,
         )
 
     price, cost, sides = _decisions(data)
     signal = sides != 0
     model_trades = trade(signal, sides)
     vote_trades = trade(data.votes != 0, data.votes)
-    model, baseline = _trade_results(model_trades), _trade_results(vote_trades)
-    daily = _daily_results(model_trades, data.ts_ms, data.step_min)
+    model = _trade_results(model_trades, data.rule)
+    baseline = _trade_results(vote_trades, data.rule)
+    daily = _daily_results(model_trades, data.ts_ms, data.step_min, data.rule)
     cost_rate = cost / price
     cost_rate = cost_rate[np.isfinite(cost_rate)]
     direction_count, share = accuracy(predicted.direction[valid], truth[valid])
@@ -1529,11 +1700,15 @@ def _score(data: _Evaluation) -> dict[str, Any]:
 #   },
 #   "戻り値": {"daily": "daily_performanceの結果に、数えなかった取引日の数thin_daysを加えた表"}
 # }
-def _daily_results(trades: Sequence[Trade], ts_ms: np.ndarray, step_min: int) -> dict[str, Any]:
-    rows = Counter(_trading_day(ts) for ts in ts_ms.tolist())
-    open_days = {day for day, count in rows.items() if count * step_min >= _OPEN_DAY_MIN}
-    exit_days = {_trading_day(trade.exit_ms) for trade in trades}
-    daily = daily_performance(trades, _trading_day, open_days)
+def _daily_results(
+    trades: Sequence[Trade], ts_ms: np.ndarray, step_min: int, rule: SessionRule = FX_CRYPTO_RULE
+) -> dict[str, Any]:
+    day_of = partial(_trading_day, rule=rule)
+    rows = Counter(day_of(ts) for ts in ts_ms.tolist())
+    minimum = _OPEN_DAY_MIN if rule.exchange is None else rule.open_day_min
+    open_days = {day for day, count in rows.items() if count * step_min >= minimum}
+    exit_days = {day_of(trade.exit_ms) for trade in trades}
+    daily = daily_performance(trades, day_of, open_days)
     return daily | {"thin_days": len(rows.keys() - open_days - exit_days)}
 
 
@@ -1547,9 +1722,10 @@ def _daily_results(trades: Sequence[Trade], ts_ms: np.ndarray, step_min: int) ->
 #   "戻り値": {"results": "取引の成績"},
 #   "補足": ["区間の日には、取引のない日を含みません"]
 # }
-def _trade_results(trades: Sequence[Trade]) -> dict[str, Any]:
-    daily = daily_totals(trades, _trading_day)
-    return trade_summary(trades, _trading_day) | {
+def _trade_results(trades: Sequence[Trade], rule: SessionRule = FX_CRYPTO_RULE) -> dict[str, Any]:
+    day_of = partial(_trading_day, rule=rule)
+    daily = daily_totals(trades, day_of)
+    return trade_summary(trades, day_of) | {
         "total_pnl_rate": float(sum(item.pnl_rate for item in trades)),
         "trading_days": len(daily),
         "daily_interval": bootstrap_interval(daily),
@@ -1559,11 +1735,11 @@ def _trade_results(trades: Sequence[Trade]) -> dict[str, Any]:
 # {
 #   "責務": {"_trading_day": "時刻を、日本時間の7時で区切る取引日の番号にする"},
 #   "処理": ["sessionsの取引日の番号を求める"],
-#   "引数": {"ts_ms": "UTCのエポックミリ秒"},
+#   "引数": {"ts_ms": "UTCのエポックミリ秒", "rule": "取引日の規則。既定はFXと暗号資産"},
 #   "戻り値": {"day": "順に並ぶ日の番号"}
 # }
-def _trading_day(ts_ms: int) -> int:
-    return trading_day(ts_ms)
+def _trading_day(ts_ms: int, rule: SessionRule = FX_CRYPTO_RULE) -> int:
+    return int(rule.trading_day(ts_ms))
 
 
 # {

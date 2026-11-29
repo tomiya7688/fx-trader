@@ -101,7 +101,8 @@ class _Gaps:
 #     "required_days": "必要な日数", "max_missing_ratio": "許容する欠けの割合",
 #     "jump_ratio": "異常とみなす値動きの割合", "fx_holidays": "FXの休日",
 #     "exchange": "株式の取得元(yahoo)の取引所。時間外と休場は欠けに数えない",
-#     "measure_from_first": "Trueなら、期間内の最初の足より前を欠けに数えない"
+#     "measure_from_first": "Trueなら、期間内の最初の足より前を欠けに数えない",
+#     "known_first_ms": "系列の最初の足の開始。barsが途中からの足だけの場合の、期間不足の判定に使う"
 #   },
 #   "戻り値": {"report": "判定結果"}
 # }
@@ -116,13 +117,14 @@ def assess(
     fx_holidays: Sequence[str],
     exchange: Exchange | None = None,
     measure_from_first: bool = False,
+    known_first_ms: int | None = None,
 ) -> QualityReport:
     end = end_ms - end_ms % MINUTE_MS
     window_start = end - required_days * _DAY_MS
     limit = Decimal(str(jump_ratio))
     tracker = _Gaps()
     jumps: list[int] = []
-    first_ms: int | None = None
+    first_ms: int | None = known_first_ms
     previous: Decimal | None = None
     cursor = window_start
     started = False

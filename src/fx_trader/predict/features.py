@@ -25,7 +25,7 @@ from fx_trader.predict.indicators import (
     stochastic,
 )
 from fx_trader.predict.series import Series, resample
-from fx_trader.predict.sessions import trading_day
+from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
 
 # 特徴の計算方法の版。保存した模型の版と違えば読み込まない
 FEATURE_VERSION = 3
@@ -44,8 +44,6 @@ _NEGLIGIBLE_ATR = 1e-9
 # 予測の時刻の特徴を学習の時と同じ値にするために、さかのぼって読み込む期間
 HISTORY_MS = 40 * _DAY_MS
 
-# 前の取引日とみなすのに必要な足の本数。週末、休日、短い日は前の取引日にしない
-_MIN_DAY_BARS = 360
 # 前の取引日を探す日数。読み込む期間(HISTORY_MS)に、前の取引日の全部と今の日の始めが入る
 _PREVIOUS_DAY_LIMIT = 39
 # 1分の変化の大きさを比べる、短い期間と長い期間の足の本数
@@ -132,7 +130,8 @@ def feature_names(others: Iterable[str], groups: Iterable[str] = ()) -> tuple[st
 #   "引数": {
 #     "series": "予測する銘柄の1分足", "step_min": "予測の時刻の間隔(分)。UTCの境目にそろえる",
 #     "others": "同じ取得元の他の銘柄の名前と1分足。予測する銘柄は入れない",
-#     "groups": "足す群の名前。空なら版2と同じ列"
+#     "groups": "足す群の名前。空なら版2と同じ列",
+#     "rule": "取引日の規則。取得元からrule_ofで決める。既定はFXと暗号資産"
 #   },
 #   "戻り値": {"features": "特徴。条件を満たす時刻がなければ0行"},
 #   "補足": [
@@ -142,7 +141,12 @@ def feature_names(others: Iterable[str], groups: Iterable[str] = ()) -> tuple[st
 #   ]
 # }
 def build_features(
-    series: Series, *, step_min: int, others: dict[str, Series], groups: Iterable[str] = ()
+    series: Series,
+    *,
+    step_min: int,
+    others: dict[str, Series],
+    groups: Iterable[str] = (),
+    rule: SessionRule = FX_CRYPTO_RULE,
 ) -> Features:
     symbols = sorted(others)
     chosen = _chosen_groups(groups)
@@ -169,7 +173,7 @@ def build_features(
         for symbol in symbols:
             matrix[:, next(columns)] = _change_until(others[symbol], ts_ms, _CROSS_MINUTES)
         for group in chosen:
-            for column in _GROUP_BUILDERS[group](series, index, ts_ms):
+            for column in _GROUP_BUILDERS[group](series, index, ts_ms, rule):
                 matrix[:, next(columns)] = column
     # 他の銘柄の足がない行や、極端な値で有限にならない行は作らない
     complete = np.isfinite(matrix).all(axis=1)
@@ -369,7 +373,9 @@ def _per_scale(difference: np.ndarray, scale: np.ndarray) -> np.ndarray:
 #     "本数に足りない行はnan、長い期間の二乗平均が0なら比は0にします"
 #   ]
 # }
-def _trend_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Iterator[np.ndarray]:
+def _trend_columns(
+    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
+) -> Iterator[np.ndarray]:
     close = series.close
     for bars in (240, 1440):
         change = np.full(len(index), np.nan)
@@ -405,16 +411,18 @@ def _trend_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Iter
 #     "39日以内に前の取引日がなければnan。当日の高値と安値は、iまでの足だけの累積です"
 #   ]
 # }
-def _levels_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Iterator[np.ndarray]:
+def _levels_columns(
+    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
+) -> Iterator[np.ndarray]:
     close = series.close[index]
     scale = _atr_scale(series, ts_ms, close)
-    day = trading_day(series.ts_ms)
+    day = rule.trading_day(series.ts_ms)
     starts = np.flatnonzero(np.diff(day, prepend=day[0] - 1) != 0)
     ends = np.append(starts[1:], len(day))
     group = np.cumsum(np.isin(np.arange(len(day)), starts)) - 1
     row_group = group[index]
     del group
-    valid = (ends - starts) >= _MIN_DAY_BARS
+    valid = (ends - starts) >= rule.min_day_bars
     newest = np.maximum.accumulate(np.where(valid, np.arange(len(starts)), -1))
     # 各取引日の直前にある、足が十分な取引日
     previous = np.concatenate(([-1], newest[:-1]))[row_group]
@@ -452,7 +460,9 @@ def _levels_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Ite
 #   "戻り値": {"columns": "round_gapの列"},
 #   "補足": ["区切りは150円で0.5円、1.08ドルで0.005、1500万円で5万円です"]
 # }
-def _round_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Iterator[np.ndarray]:
+def _round_columns(
+    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
+) -> Iterator[np.ndarray]:
     close = series.close[index]
     step = 0.5 * 10.0 ** (np.floor(np.log10(2 * close)) - 2)
     yield _per_scale(close - step * np.round(close / step), _atr_scale(series, ts_ms, close))
@@ -475,13 +485,15 @@ def _round_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Iter
 #     "取引日の日付は、日本時間7時の区切りの日付です"
 #   ]
 # }
-def _session_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Iterator[np.ndarray]:
+def _session_columns(
+    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
+) -> Iterator[np.ndarray]:
     minute = ((ts_ms + _JST_MS) % _DAY_MS) // MINUTE_MS
     yield ((minute >= 9 * 60) & (minute < 15 * 60)).astype(np.float64)
     yield ((minute >= 16 * 60) | (minute < 60)).astype(np.float64)
     yield ((minute >= 22 * 60) | (minute < 6 * 60)).astype(np.float64)
     yield ((_FIXING_MINUTE - minute) % _MINUTES_PER_DAY) / _MINUTES_PER_DAY
-    days = trading_day(series.ts_ms[index])
+    days = rule.trading_day(series.ts_ms[index])
     yield _calendar_flags(days, _is_gotobi)
     yield _calendar_flags(days, _is_month_end)
 
@@ -493,12 +505,16 @@ def _session_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> It
 #   "戻り値": {"columns": "nfp_dayの列"},
 #   "補足": ["雇用統計の日の例外は扱いません。第1金曜の規則だけです"]
 # }
-def _events_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Iterator[np.ndarray]:
-    yield _calendar_flags(trading_day(series.ts_ms[index]), _is_first_friday)
+def _events_columns(
+    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
+) -> Iterator[np.ndarray]:
+    yield _calendar_flags(rule.trading_day(series.ts_ms[index]), _is_first_friday)
 
 
 # 群の名前から、列を作る関数
-_GROUP_BUILDERS: dict[str, Callable[[Series, np.ndarray, np.ndarray], Iterator[np.ndarray]]] = {
+_GROUP_BUILDERS: dict[
+    str, Callable[[Series, np.ndarray, np.ndarray, SessionRule], Iterator[np.ndarray]]
+] = {
     "trend": _trend_columns,
     "levels": _levels_columns,
     "round": _round_columns,

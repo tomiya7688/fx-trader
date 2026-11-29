@@ -9,6 +9,8 @@ calibrate_days = 30
 test_days = 30
 holdout_days = 90  # 最終確認用に残す最後の期間
 adopt_win_day_ratio = 0.8  # 版の採用に必要な勝ちの日の割合の下限。市場が開いた日に対する割合
+# 取引の適格性。予算内で建てられる単位数(日本株は100株、米国株は1株が1単位)の下限。これより少なければ取引の対象から除く
+min_units = 3
 # 特徴に足す群。空の一覧なら基本の列だけ。根拠は docs/features/signal-orchestration.md
 feature_groups = ["trend", "levels", "round", "session", "events"]
 # 特徴に一緒に使う銘柄の組。対象を含む組の残りを「他の銘柄」にする
@@ -50,6 +52,27 @@ eod_min_remaining_min = 60  # 当日の終わりまでの予想に必要な、�
 no_entry_open_min = 5
 close_all_before_close_min = 10
 eod_min_remaining_min = 60
+
+# 取得元ごとの、学習、補正、検証、最終確認の日数。ある取得元は、上の日数を置き換える。
+# yahooの1分足は貯まった日数が少ない(品質の基準は20日)ため、短くする。日数が貯まったら見直す(未確認の仮置き)
+[periods.yahoo]
+train_days = 8
+calibrate_days = 2
+test_days = 3
+holdout_days = 5
+
+# 取得元ごとの、時間幅(分)ごとの予測の間隔(分)。ある時間幅は、上のstep_minutesを置き換える。
+# 株式は、1日の足が短い(米国390本、日本355本)ので、15分の間隔では指標に必要な34本がそろわない。5分にそろえる
+# (株式の間隔は5分以上。利用者の指示 2026-11-29)
+[source_step_minutes.yahoo]
+"60" = 5
+"240" = 5
+"1440" = 5
+
+# 買値と売値の記録がない取得元(株式)の、仮定のスプレッドの割合(価格に対する割合)。取引先名で持つ。未確認の仮置き
+[assumed_spread_rates]
+yahoo_jp = 0.0003
+yahoo_us = 0.0002
 
 # 組み合わせの選択と口座の模擬。根拠は docs/features/portfolio-selection.md と docs/features/risk-and-allocation.md
 [portfolio]

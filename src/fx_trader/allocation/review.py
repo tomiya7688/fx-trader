@@ -7,7 +7,7 @@
 #     "成績が負の商品は、平滑化せずにすぐ0にします(損失を続けさせないため)"
 #   ]
 # }
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
 from fx_trader.allocation.config import AllocationConfig, kind_of
@@ -38,6 +38,7 @@ class Entry:
     count: int
     target: float
     share: float
+    reason: str = ""
 
 
 # {
@@ -86,8 +87,12 @@ def decide_review(
     scores: Sequence[Score],
     previous: Review | None,
     config: AllocationConfig,
+    ineligible: Mapping[str, str] | None = None,
 ) -> Review:
+    ineligible = ineligible or {}
     status = {item.symbol: _status(item, config) for item in scores}
+    # 取引の適格性がない商品は、成績に関わらず除外する(統計と記録は続ける)
+    status |= {name: "excluded" for name in ineligible if name in status}
     probation = [item.symbol for item in scores if status[item.symbol] == "probation"]
     ranked = sorted(
         (item for item in scores if status[item.symbol] == "ranked"),
@@ -130,6 +135,7 @@ def decide_review(
             by_symbol[name].count,
             target[name],
             share[name] if name in rank else 0.0,
+            ineligible.get(name, ""),
         )
         for name in share
     ]

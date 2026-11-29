@@ -30,6 +30,7 @@ _STEPS = {
     "fx": (1.0, 2.0, 4.0, 8.0),
     "crypto_margin": (1.0, 2.0),
     "crypto_spot": (1.0,),
+    "equity": (1.0,),
 }
 # 数量の切り下げの、誤差の許し
 _TOLERANCE = 1e-9
@@ -415,7 +416,8 @@ def stop_price(entry_price: float, side: int, width: float) -> float | None:
 #     "rate": "価格の通貨を円に直す値", "margin": "割り当てた証拠金(円)",
 #     "leverage": "レバレッジ", "lot": "業者の最小数量。分からなければNone",
 #     "risk_base": "損失の割合を掛ける元の額(risk_base)",
-#     "open_risk_used": "今の建玉の損失の見込みの合計(円)"
+#     "open_risk_used": "今の建玉の損失の見込みの合計(円)",
+#     "min_units": "建てる最小の単位数(最小数量の何個分か)。株は設定のmin_units、他は1"
 #   }
 # }
 @dataclass(frozen=True)
@@ -431,13 +433,14 @@ class SizeInput:
     lot: float | None
     risk_base: float
     open_risk_used: float
+    min_units: int = 1
 
 
 # {
 #   "責務": {"Sizing": "注文数量の計算結果を保持する"},
 #   "フィールド": {
 #     "units": "注文する数量。取引しない場合は0",
-#     "reason": "ok、または取引しない理由(invalid、leverage、no_lot、open_risk、lot)",
+#     "reason": "ok、または取引しない理由(invalid、leverage、no_lot、open_risk、lot、granularity)",
 #     "sized_by": "数量を決めた制約。lossは損失の上限、open_riskは同時の損失の上限、marginは証拠金",
 #     "expected_loss": "損切りに届いた時の損失の見込み(円。費用を含む)",
 #     "margin": "使う証拠金(円)"
@@ -493,6 +496,9 @@ def size_order(item: SizeInput, config: RiskConfig) -> Sizing:
     units = math.floor(limits[sized_by] / item.lot + _TOLERANCE) * item.lot
     if units < item.lot * (1 - _TOLERANCE):
         return Sizing(0.0, "lot", sized_by)
+    # 粒度が粗くて、最小の単位数に満たない商品は建てない
+    if units < item.lot * item.min_units * (1 - _TOLERANCE):
+        return Sizing(0.0, "granularity", sized_by)
     margin = units * item.price * item.rate / item.leverage
     return Sizing(units, "ok", sized_by, units * loss_per_unit, margin)
 

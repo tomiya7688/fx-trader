@@ -1130,6 +1130,10 @@ def _judge(row: Mapping[str, Any], latest: Mapping[str, Any]) -> tuple[int, str,
     if row.get("status") == "rejected":
         label = "候補にできない"
         return 0, f"{label}: {row.get('reason') or _NONE}", label
+    if row.get("status") == "excluded":
+        # 費用が高い株は、統計と記録は取るが、取引の対象にしない
+        label = row.get("reason") or "除外"
+        return 0, f"{label}。学習の統計と記録は続けます", label
     if latest.get("status") != "ok":
         label = "最新の組み合わせの試行が失敗しました"
         return 0, f"{label}: {latest.get('reason') or _NONE}", label
@@ -1349,6 +1353,7 @@ _ID_COLUMNS: tuple[_Column, ...] = (
     ("取得元", _field("source")),
     ("手法", _listed("method", "methods")),
     ("方式", _field("decision")),
+    ("品質", _value(lambda value: "参考(基準未満)" if value else "基準内", "reference")),
 )
 _VERSION_COLUMN: _Column = ("版", _listed("version", "versions"))
 _LIST_COLUMNS: tuple[_Column, ...] = (

@@ -759,6 +759,7 @@ def _train(context: Context, args: argparse.Namespace) -> int:
                 now_ms=context.now_ms(),
                 progress=partial(print, flush=True),
                 feature_groups=args.feature_groups,
+                data_config=context.config,
             )
         except ResultNotSaved as error:
             return _show_unsaved(error, error.records)
@@ -839,6 +840,7 @@ def _compare(context: Context, args: argparse.Namespace) -> int:
                 args.before,
                 args.after,
                 context.now_ms(),
+                build_exchanges(context.config),
             )
         except (ValueError, FileNotFoundError) as error:
             print(f"比べられません: {error}", file=sys.stderr)
@@ -919,6 +921,7 @@ def _final_check(context: Context, args: argparse.Namespace) -> int:
                 args.version,
                 now_ms=context.now_ms(),
                 fx_holidays=context.config.fx_holidays,
+                exchanges=build_exchanges(context.config),
             )
         except ResultNotSaved as error:
             return _show_unsaved(error, error.records)
@@ -945,7 +948,11 @@ def _predict(context: Context, args: argparse.Namespace) -> int:
     with Store(context.config.db_path) as store:
         try:
             prediction = predict_latest(
-                store, context.data_dir / "models", args.version, context.now_ms()
+                store,
+                context.data_dir / "models",
+                args.version,
+                context.now_ms(),
+                build_exchanges(context.config),
             )
         except (ModelMismatch, ValueError, KeyError, OSError) as error:
             print(f"予測できません: {type(error).__name__}: {error}", file=sys.stderr)
@@ -983,7 +990,12 @@ def _portfolio(context: Context, args: argparse.Namespace) -> int:
     config = load_predict_config(args.predict_config)
     with Store(context.config.db_path) as store:
         record = run_portfolio(
-            store, context.data_dir / "models", config, args.source, context.now_ms()
+            store,
+            context.data_dir / "models",
+            config,
+            args.source,
+            context.now_ms(),
+            exchanges=build_exchanges(context.config),
         )
     if record["status"] != "ok":
         print(f"組み合わせを選べません: {record['reason']}", file=sys.stderr)
@@ -1033,6 +1045,7 @@ def _orchestrate(context: Context, args: argparse.Namespace) -> int:
             context.now_ms(),
             decision=args.decision,
             progress=print,
+            exchanges=build_exchanges(context.config),
         )
     if not records:
         print("合算できる版がありません。先に学習します", file=sys.stderr)

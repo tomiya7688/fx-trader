@@ -385,3 +385,21 @@ def spread_from_table(table: Mapping[int | str, float], label: str) -> Callable[
 # }
 def _jst_hour(ts_ms: int) -> int:
     return (ts_ms // _HOUR_MS + _JST_HOURS) % 24
+
+
+# {
+#   "責務": {"load_equity_series": "株式とETFの約定の足を、割合のスプレッドを付けて読み込む"},
+#   "処理": ["気配の記録がないので、スプレッド0で読む", "スプレッドを、終値に割合を掛けた値にする"],
+#   "引数": {
+#     "store": "保存先", "source": "取得元(yahoo)", "symbol": "銘柄",
+#     "start_ms": "開始(含む)", "end_ms": "終了(含まない)",
+#     "spread_rate": "スプレッドの、価格に対する割合(設定のassumed_spread_rates)"
+#   },
+#   "戻り値": {"series": "中値の足。足がなければ長さ0"},
+#   "補足": ["買値と売値の記録がない取得元の仮定のスプレッドです。株価が変わっても割合で追えます"]
+# }
+def load_equity_series(
+    store: Store, source: str, symbol: str, start_ms: int, end_ms: int, spread_rate: float
+) -> Series:
+    series = load_series(store, source, symbol, start_ms, end_ms, lambda ts_ms: 0.0)
+    return replace(series, spread=series.close * spread_rate)

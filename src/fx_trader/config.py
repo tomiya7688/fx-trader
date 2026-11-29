@@ -3,7 +3,7 @@
 # }
 import re
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from datetime import date
 from pathlib import Path
 
@@ -52,6 +52,16 @@ class ConfigError(Exception):
 #     "us_early_closes": "米国が13時に閉じる日(YYYY-MM-DD)"
 #   }
 # }
+# {
+#   "責務": {"QualityStandard": "品質の判定の基準(必要な日数と、許す欠けの割合)を表す"},
+#   "フィールド": {"required_days": "必要な日数", "max_missing_ratio": "許す欠けの割合"}
+# }
+@dataclass(frozen=True)
+class QualityStandard:
+    required_days: int
+    max_missing_ratio: float
+
+
 @dataclass(frozen=True)
 class Config:
     db_path: Path
@@ -77,6 +87,7 @@ class Config:
     jp_holidays: tuple[str, ...]
     us_holidays: tuple[str, ...]
     us_early_closes: tuple[str, ...]
+    quality: dict[str, QualityStandard] = field(default_factory=dict)
 
 
 # {
@@ -91,7 +102,8 @@ def load_config(path: Path) -> Config:
         raw = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"設定を読めません: {path}: {error}") from error
-    names = {field.name for field in fields(Config)}
+    names = {item.name for item in fields(Config)}
+    raw.setdefault("quality", {})
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -160,7 +172,41 @@ def load_config(path: Path) -> Config:
         raw[name] = _number(name, raw[name])
         if not 0 < raw[name] < 1:
             raise ConfigError(f"{name} は0より大きく1より小さい値にします")
+    raw["quality"] = _quality(raw["quality"])
     return Config(**raw)
+
+
+# {
+#   "責務": {"quality_standard": "取得元の品質の基準を返す"},
+#   "処理": ["取得元の表があればそれ、なければ全体の必要な日数と欠けの割合"],
+#   "引数": {"config": "設定", "source": "取得元"},
+#   "戻り値": {"standard": "基準"}
+# }
+def quality_standard(config: Config, source: str) -> QualityStandard:
+    return config.quality.get(source) or QualityStandard(
+        config.required_days, config.max_missing_ratio
+    )
+
+
+def _quality(value: object) -> dict[str, QualityStandard]:
+    if not isinstance(value, dict):
+        raise ConfigError("quality は取得元ごとの表にします")
+    result = {}
+    for source, table in value.items():
+        if not isinstance(table, dict) or set(table) != {"required_days", "max_missing_ratio"}:
+            raise ConfigError(
+                f"quality.{source} は required_days と max_missing_ratio の表にします"
+            )
+        required = table["required_days"]
+        if type(required) is not int or required <= 0:
+            raise ConfigError(f"quality.{source}.required_days は正の整数にします")
+        missing = _number(f"quality.{source}.max_missing_ratio", table["max_missing_ratio"])
+        if not 0 < missing < 1:
+            raise ConfigError(
+                f"quality.{source}.max_missing_ratio は0より大きく1より小さい値にします"
+            )
+        result[source] = QualityStandard(required, missing)
+    return result
 
 
 # {

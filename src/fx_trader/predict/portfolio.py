@@ -23,15 +23,24 @@ from typing import Any
 
 import numpy as np
 
+from fx_trader.equities import VENUE_EXCHANGE, YAHOO_SOURCE, trading_venue
+from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import evaluate
 from fx_trader.predict.backtest import Costs, Trade
-from fx_trader.predict.config import OVER_MAX_CANDIDATES, PredictConfig, win_day_z
+from fx_trader.predict.config import OVER_MAX_CANDIDATES, PredictConfig, rate_of, win_day_z
+from fx_trader.predict.eligibility import Eligibility, exclusion_text, judge
 from fx_trader.predict.execution import Plan, execute
 from fx_trader.predict.metrics import daily_performance
 from fx_trader.predict.registry import load_meta, load_signals
-from fx_trader.predict.series import Series, _quote_table, load_series, spread_from_table
-from fx_trader.predict.sessions import no_entry
+from fx_trader.predict.series import (
+    Series,
+    _quote_table,
+    load_equity_series,
+    load_series,
+    spread_from_table,
+)
+from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule, rule_of
 from fx_trader.storage import Store
 
 _ENTRIES = ("market", "limit")
@@ -61,8 +70,11 @@ _RATE_LEAD_MS = 60 * MINUTE_MS
 #     "venue": "入力の取得元(取引先)", "venue_symbol": "入力の銘柄",
 #     "signals": "load_signalsの配列",
 #     "holdout_ms": "最終確認の期間の境目。これ以後の価格は使わない",
-#     "spread_table": "入力の銘柄の時間帯別のスプレッドの表。ない場合はNone"
-#   }
+#     "spread_table": "入力の銘柄の時間帯別のスプレッドの表。ない場合はNone",
+#     "rule": "取引日と全決済の規則。株式は市場の規則。既定はFXと暗号資産",
+#     "reference": "学習の品質が基準未満で、参考として学習した版か。記録がなければNone"
+#   },
+#   "補足": ["費用と最小数量と規則を決める取引先は、yahooなら市場の取引先名(trade_venue)です"]
 # }
 @dataclass(frozen=True, eq=False)
 class Candidate:
@@ -79,6 +91,18 @@ class Candidate:
     signals: dict[str, np.ndarray]
     holdout_ms: int
     spread_table: dict | None = None
+    rule: SessionRule = FX_CRYPTO_RULE
+    reference: bool | None = None
+
+    # {
+    #   "責務": {"trade_venue": "費用と最小数量を決める取引先の名前を返す"},
+    #   "処理": ["取得元がyahooなら銘柄の市場の取引先名、他は入力の取引先"],
+    #   "引数": {},
+    #   "戻り値": {"venue": "取引先の名前"}
+    # }
+    @property
+    def trade_venue(self) -> str:
+        return trading_venue(self.venue, self.venue_symbol)
 
 
 # {
@@ -222,16 +246,32 @@ def _quote_currency(symbol: str) -> str:
 
 
 # {
+#   "責務": {"_currency_of": "版の価格の通貨を返す"},
+#   "処理": ["米国株(yahoo_us)は米ドル、他は銘柄の名前から決める"],
+#   "引数": {"candidate": "版"},
+#   "戻り値": {"currency": "通貨の名前"},
+#   "補足": ["米ドルは、既存のFXの取得元(gmo_fx)のUSD_JPYの中値で円に直します"]
+# }
+def _currency_of(candidate: Candidate) -> str:
+    if candidate.trade_venue == "yahoo_us":
+        return "USD"
+    return _quote_currency(candidate.venue_symbol)
+
+
+# {
 #   "責務": {"_market_class": "取引先と銘柄の区分(fx、crypto_margin、crypto_spot)を決める"},
 #   "処理": [
 #     "gmo_cryptoは_JPYで終わる銘柄を証拠金、他を現物にする",
 #     "bitflyerはFX_で始まる銘柄を証拠金、他を現物にする",
+#     "株式の取引先(yahoo_jp、yahoo_us)はequity(現物でレバレッジ1、売りは建てない)にする",
 #     "それ以外の取引先はfxにする"
 #   ],
 #   "引数": {"venue": "取引先", "symbol": "取引先の銘柄"},
 #   "戻り値": {"name": "区分。研究の口座のレバレッジと、現物の売りの判定に使う"}
 # }
 def _market_class(venue: str, symbol: str) -> str:
+    if venue in VENUE_EXCHANGE:
+        return "equity"
     if venue == "gmo_crypto":
         margin = symbol.endswith("_JPY")
     elif venue == "bitflyer":
@@ -248,8 +288,8 @@ def _market_class(venue: str, symbol: str) -> str:
 #   "戻り値": {"blocked": "建てない場合はTrue"}
 # }
 def _spot_sell(candidate: Candidate, direction: int) -> bool:
-    market = _market_class(candidate.venue, candidate.venue_symbol)
-    return market == "crypto_spot" and direction < 0
+    market = _market_class(candidate.trade_venue, candidate.venue_symbol)
+    return market in ("crypto_spot", "equity") and direction < 0
 
 
 # {
@@ -293,7 +333,7 @@ def group_name(venue: str, names: Sequence[str], groups: Sequence[Sequence[str]]
 #   "戻り値": {"lot": "最小数量。設定がなければNone"}
 # }
 def _lot_size(candidate: Candidate, config: PredictConfig) -> float | None:
-    return lot_for(config, candidate.venue, candidate.venue_symbol)
+    return lot_for(config, candidate.trade_venue, candidate.venue_symbol)
 
 
 # {
@@ -315,9 +355,13 @@ def lot_for(config: PredictConfig, venue: str, symbol: str) -> float | None:
 #   "エラー": {"ValueError": "取引先の手数料の設定がない"}
 # }
 def _costs(candidate: Candidate, config: PredictConfig) -> Costs:
-    if candidate.venue not in config.fee_rates:
-        raise ValueError(f"手数料の設定がありません: {candidate.venue}")
-    return Costs(config.fee_rates[candidate.venue], config.slippage_spreads)
+    venue = candidate.trade_venue
+    if venue not in config.fee_rates:
+        raise ValueError(f"手数料の設定がありません: {venue}")
+    # 米国株は、為替費用を手数料に足す
+    return Costs(
+        rate_of(config.fee_rates, config.fx_conversion_rates, venue), config.slippage_spreads
+    )
 
 
 # {
@@ -354,7 +398,8 @@ def _cut(series: Series, end_ms: int) -> Series:
 #   "引数": {
 #     "store": "試行の保存先", "root": "模型の保存先",
 #     "source": "取得元。カンマ区切りの文字か一覧", "rejected": "除いた版と理由を足す一覧",
-#     "progress": "進み具合の文を受け取る関数。Noneは知らせない"
+#     "progress": "進み具合の文を受け取る関数。Noneは知らせない",
+#     "exchanges": "取引所の表。株式の版の規則を作るのに必要。ない場合、株式の版は理由を残して除く"
 #   },
 #   "戻り値": {"candidates": "版の名前の順の候補"},
 #   "副作用": {"rejected": "除いた版を書き足す"}
@@ -366,6 +411,7 @@ def candidates(
     *,
     rejected: list[dict[str, Any]] | None = None,
     progress: Callable[[str], None] | None = None,
+    exchanges: Mapping[str, Exchange] | None = None,
 ) -> list[Candidate]:
     sources = _sources(source)
     rejected = [] if rejected is None else rejected
@@ -385,7 +431,7 @@ def candidates(
             if progress is not None:
                 progress(f"版の読み込み: {trial['version']}")
             try:
-                found.append(_candidate(root, trial))
+                found.append(_candidate(root, trial, exchanges))
                 break
             except Exception as error:
                 rejected.append(_row(trial) | {"status": "rejected", "reason": _reason(error)})
@@ -403,7 +449,9 @@ def candidates(
 #   "戻り値": {"candidate": "候補"},
 #   "エラー": {"FileNotFoundError": "合図がない", "ValueError": "情報が不正、境目以後の合図"}
 # }
-def _candidate(root: Path, trial: dict) -> Candidate:
+def _candidate(
+    root: Path, trial: dict, exchanges: Mapping[str, Exchange] | None = None
+) -> Candidate:
     version = trial["version"]
     meta = load_meta(root, version)
     if meta.get("signals") is not True:
@@ -414,6 +462,8 @@ def _candidate(root: Path, trial: dict) -> Candidate:
         raise ValueError(f"最終確認の境目以後の合図があります: {version}")
     inputs = meta["input"]
     tables = inputs.get("spread_tables") or {}
+    sessions = (meta.get("config") or {}).get("sessions")
+    rule = rule_of(inputs["source"], inputs["symbol"], exchanges, sessions)
     return Candidate(
         version=version,
         trial_id=int(trial["id"]),
@@ -428,6 +478,8 @@ def _candidate(root: Path, trial: dict) -> Candidate:
         signals=arrays,
         holdout_ms=holdout_ms,
         spread_table=tables.get(inputs["symbol"]),
+        rule=rule,
+        reference=meta.get("reference"),
     )
 
 
@@ -473,10 +525,18 @@ def kelly_share(r: np.ndarray, config: PredictConfig) -> dict[str, Any]:
 #     "利益確定を置く場合は、幅が正の行だけにする",
 #     "建てない時間帯に約定の足が始まる行を除く"
 #   ],
-#   "引数": {"signals": "合図", "plan": "1件の取引の条件", "rows": "使う行はTrue"},
+#   "引数": {
+#     "signals": "合図", "plan": "1件の取引の条件", "rows": "使う行はTrue",
+#     "rule": "版の取引日と全決済の規則"
+#   },
 #   "戻り値": {"usable": "行ごとの真偽"}
 # }
-def _usable(signals: Mapping[str, np.ndarray], plan: Plan, rows: np.ndarray) -> np.ndarray:
+def _usable(
+    signals: Mapping[str, np.ndarray],
+    plan: Plan,
+    rows: np.ndarray,
+    rule: SessionRule = FX_CRYPTO_RULE,
+) -> np.ndarray:
     ts_ms = np.asarray(signals["ts_ms"], dtype=np.int64)
     direction = np.asarray(signals["direction"])
     stop = np.asarray(signals["stop_width"], dtype=np.float64)
@@ -488,7 +548,7 @@ def _usable(signals: Mapping[str, np.ndarray], plan: Plan, rows: np.ndarray) -> 
         if plan.take_profit_atr > 0:
             usable &= plan.take_profit_atr * atr > 0
     # 建てない時間帯は予測の時刻に分かる。約定の足の開始は予測の時刻の1分後
-    return usable & ~no_entry(ts_ms + MINUTE_MS)
+    return usable & ~np.asarray(rule.no_entry(ts_ms + MINUTE_MS))
 
 
 # {
@@ -534,7 +594,7 @@ def _trade_table(
     atr = np.asarray(signals["atr"], dtype=np.float64)
     cost = np.asarray(signals["cost"], dtype=np.float64)
     ev = np.asarray(signals["ev"], dtype=np.float64)
-    index = np.flatnonzero(_usable(signals, plan, rows))
+    index = np.flatnonzero(_usable(signals, plan, rows, candidate.rule))
     position, inside = _find_bars(series, ts_ms[index] - MINUTE_MS)
     index, position = index[inside], position[inside]
 
@@ -571,6 +631,7 @@ def _trade_table(
                 candidate.horizon_min,
                 plan,
                 costs,
+                candidate.rule,
             )
         trade = memo[key]
         if trade is None:
@@ -679,7 +740,7 @@ def _run_account(
     groups = [_group_of(candidate, settings.money_groups) for candidate, _, _ in items]
     lots = [_lot_size(candidate, config) for candidate, _, _ in items]
     leverage = [
-        account.leverage.get(_market_class(candidate.venue, candidate.venue_symbol), 1.0)
+        account.leverage.get(_market_class(candidate.trade_venue, candidate.venue_symbol), 1.0)
         for candidate, _, _ in items
     ]
 
@@ -720,7 +781,7 @@ def _run_account(
             if day_loss >= budget * settings.daily_loss_share * (1 - _TOLERANCE):
                 skipped["daily_loss"] += 1
                 continue
-            currency = _quote_currency(candidate.venue_symbol)
+            currency = _currency_of(candidate)
             rate = rates.at(currency, now)
             if rate is None or not rate > 0:
                 skipped["no_rate"] += 1
@@ -812,7 +873,8 @@ def _run_account(
 def _open_days(candidate: Candidate, rows: np.ndarray) -> set[int]:
     times = np.asarray(candidate.signals["ts_ms"], dtype=np.int64)[rows]
     counts = Counter(trading_day(value) for value in times.tolist())
-    minimum = evaluate._OPEN_DAY_MIN
+    rule = candidate.rule
+    minimum = evaluate._OPEN_DAY_MIN if rule.exchange is None else rule.open_day_min
     return {day for day, count in counts.items() if count * candidate.step_min >= minimum}
 
 
@@ -1390,7 +1452,7 @@ def load_prices(
         assumed.add(key)
         if item.spread_table:
             tables.setdefault(key, item.spread_table)
-        currency = _quote_currency(item.venue_symbol)
+        currency = _currency_of(item)
         if currency != _HOME:
             symbol = f"{currency}_{_HOME}"
             rate = (price_key(_RATE_SOURCE, symbol), (_RATE_SOURCE, symbol))
@@ -1408,12 +1470,73 @@ def load_prices(
         else:
             spread = _no_spread
         try:
-            prices[key] = load_series(store, venue, symbol, *spans[key], spread, prefer_quotes=True)
+            if venue == YAHOO_SOURCE:
+                # 買値と売値の記録がないので、取引先の仮定のスプレッドの割合を使う
+                rate = config.assumed_spread_rates[trading_venue(venue, symbol)]
+                prices[key] = load_equity_series(store, venue, symbol, *spans[key], rate)
+            else:
+                prices[key] = load_series(
+                    store, venue, symbol, *spans[key], spread, prefer_quotes=True
+                )
         except Exception as error:
             if failures is None:
                 raise
             failures[key] = _reason(error)
     return prices
+
+
+# {
+#   "責務": {"equity_eligibility": "株の版が、基準予算と最新の価格で取引できるかを判定する"},
+#   "処理": [
+#     "株(取引所のある版)だけを判定する。FXと暗号資産はNone",
+#     "読み込んだ価格の最後の終値と、その時刻までの最後の損切りの幅と費用を、円にする",
+#     "1単位の必要証拠金、1単位の損失、建てられる単位数をjudgeで判定する"
+#   ],
+#   "引数": {
+#     "candidate": "版", "prices": "価格の対応表(円に直す値の価格を含む)", "config": "設定",
+#     "end_ms": "この時刻より後の価格を使わない。省略すると最終確認の境目"
+#   },
+#   "戻り値": {"result": "判定結果。株でない、最小数量か価格か円に直す値がない場合はNone"},
+#   "補足": ["予算や価格が変われば結果も変わるので、見直しの周期ごとに呼び直します"]
+# }
+def equity_eligibility(
+    candidate: Candidate,
+    prices: Mapping[str, Series],
+    config: PredictConfig,
+    end_ms: int | None = None,
+) -> Eligibility | None:
+    if candidate.rule.exchange is None:
+        return None
+    lot = _lot_size(candidate, config)
+    series = prices.get(price_key(candidate.venue, candidate.venue_symbol))
+    if lot is None or series is None:
+        return None
+    series = _cut(series, min(end_ms or candidate.holdout_ms, candidate.holdout_ms))
+    if not len(series.ts_ms):
+        return None
+    now = int(series.ts_ms[-1]) + MINUTE_MS
+    rate = _Rates(prices).at(_currency_of(candidate), now)
+    ts_ms = np.asarray(candidate.signals["ts_ms"], dtype=np.int64)
+    known = np.flatnonzero(ts_ms <= now)
+    if rate is None or not rate > 0 or not len(known):
+        return None
+    last = int(known[-1])
+    stop = float(candidate.signals["stop_width"][last])
+    cost = float(candidate.signals["cost"][last])
+    if not (np.isfinite(stop) and stop > 0 and np.isfinite(cost) and cost >= 0):
+        return None
+    settings = config.portfolio
+    return judge(
+        price_yen=float(series.close[-1]) * rate,
+        stop_width_yen=stop * rate,
+        cost_yen=cost * rate,
+        lot=lot,
+        budget_yen=settings.budget_yen,
+        symbol_share=settings.symbol_share,
+        trade_risk_share=settings.trade_risk_share,
+        leverage=1.0,
+        min_units=config.min_units,
+    )
 
 
 # {
@@ -1428,7 +1551,7 @@ def _price_problem(
     key = price_key(candidate.venue, candidate.venue_symbol)
     if key in failures:
         return f"価格を読めません: {key}: {failures[key]}"
-    currency = _quote_currency(candidate.venue_symbol)
+    currency = _currency_of(candidate)
     rate = price_key(_RATE_SOURCE, f"{currency}_{_HOME}")
     if currency != _HOME and rate in failures:
         return f"円に直す値の価格を読めません: {rate}: {failures[rate]}"
@@ -1455,7 +1578,7 @@ def _missing_price_signals(
         min(end_ms, candidate.holdout_ms),
     )
     rows = _window(candidate, start_ms, end_ms)
-    index = np.flatnonzero(_usable(candidate.signals, Plan("market", 0.0, 1), rows))
+    index = np.flatnonzero(_usable(candidate.signals, Plan("market", 0.0, 1), rows, candidate.rule))
     ts_ms = np.asarray(candidate.signals["ts_ms"], dtype=np.int64)
     _, inside = _find_bars(series, ts_ms[index] - MINUTE_MS)
     return int(np.count_nonzero(~inside))
@@ -1476,7 +1599,8 @@ def _missing_price_signals(
 #   "引数": {
 #     "store": "価格と試行の保存先", "root": "模型の保存先", "config": "設定",
 #     "source": "取得元。カンマ区切りの文字か一覧", "now_ms": "現在のUTCミリ秒",
-#     "progress": "進み具合の文を受け取る関数。Noneはすぐに表示する"
+#     "progress": "進み具合の文を受け取る関数。Noneはすぐに表示する",
+#     "exchanges": "取引所の表。株式の版に必要"
 #   },
 #   "戻り値": {"record": "記録した試行"},
 #   "副作用": {"データベース": "kind=portfolioの試行を1件保存する"}
@@ -1489,6 +1613,7 @@ def run_portfolio(
     now_ms: int,
     *,
     progress: Callable[[str], None] | None = None,
+    exchanges: Mapping[str, Exchange] | None = None,
 ) -> dict[str, Any]:
     started = time.monotonic()
     show = progress or partial(print, flush=True)
@@ -1515,6 +1640,27 @@ def run_portfolio(
     def reject(candidate: Candidate, reason: str) -> None:
         rejected.append(_row(candidate) | {"status": "rejected", "reason": reason})
 
+    # {
+    #   "責務": {"exclude": "取引の対象にできない株を除いて、理由を残す"},
+    #   "処理": ["版の項目に、除外の状態と理由、1単位の必要額を足して一覧に加える"],
+    #   "引数": {"candidate": "版", "result": "適格性の判定結果"},
+    #   "戻り値": []
+    # }
+    def exclude(candidate: Candidate, result: Eligibility) -> None:
+        rejected.append(
+            _row(candidate)
+            | {
+                "status": "excluded",
+                "reason": exclusion_text(result.reason or ""),
+                "exclusion": result.reason,
+                "eligibility": {
+                    "units": result.units,
+                    "unit_margin_yen": result.unit_margin_yen,
+                    "unit_loss_yen": result.unit_loss_yen,
+                },
+            }
+        )
+
     record: dict[str, Any] = {
         "kind": "portfolio",
         "status": "ok",
@@ -1530,11 +1676,13 @@ def run_portfolio(
     }
     try:
         found = []
-        for candidate in candidates(store, root, sources, rejected=rejected, progress=report):
-            if candidate.venue in config.fee_rates:
+        for candidate in candidates(
+            store, root, sources, rejected=rejected, progress=report, exchanges=exchanges
+        ):
+            if candidate.trade_venue in config.fee_rates:
                 found.append(candidate)
             else:
-                reject(candidate, f"手数料の設定がありません: {candidate.venue}")
+                reject(candidate, f"手数料の設定がありません: {candidate.trade_venue}")
         if not found:
             raise ValueError("候補の版がありません")
         loaded_split = None
@@ -1558,10 +1706,15 @@ def run_portfolio(
             usable = []
             for item in found:
                 reason = _price_problem(item, prices, failures)
-                if reason is None:
-                    usable.append(item)
-                else:
+                if reason is not None:
                     reject(item, reason)
+                    continue
+                # 費用が高すぎる株は、統計と記録は取るが、組み合わせの候補にしない
+                result = equity_eligibility(item, prices, config)
+                if result is not None and not result.eligible:
+                    exclude(item, result)
+                else:
+                    usable.append(item)
             found = usable
             if not found:
                 raise ValueError("価格のある候補の版がありません")
@@ -1724,7 +1877,12 @@ def _chosen_row(item: Chosen) -> dict[str, Any]:
 #   "戻り値": {"row": "表"}
 # }
 def _venue_row(candidate: Candidate) -> dict[str, Any]:
-    venue = {"venue": candidate.venue, "venue_symbol": candidate.venue_symbol}
+    venue = {
+        "venue": candidate.venue,
+        "venue_symbol": candidate.venue_symbol,
+        "trade_venue": candidate.trade_venue,
+        "reference": candidate.reference,
+    }
     return _row(candidate) | venue
 
 

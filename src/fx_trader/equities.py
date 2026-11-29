@@ -8,6 +8,11 @@ JPX = "jpx"
 US = "us"
 # 取引先の名前と、市場の取引所の名前
 VENUE_EXCHANGE = {"yahoo_jp": JPX, "yahoo_us": US}
+# 株式とETFの価格の取得元の名前
+YAHOO_SOURCE = "yahoo"
+# 株式の時間幅(分)と、予測の時刻の間隔(分)の下限。利用者の指示(2026-11-29)で、1分ごとには取引しない
+EQUITY_MIN_HORIZON_MIN = 15
+EQUITY_MIN_STEP_MIN = 5
 _JP_VENUE = "yahoo_jp"
 _US_VENUE = "yahoo_us"
 # 立会の時間(現地の0時からの分)。日本取引所は2024年11月5日から15時30分まで
@@ -39,6 +44,16 @@ def exchange_name(symbol: str) -> str:
 # }
 def venue_of(symbol: str) -> str:
     return _JP_VENUE if symbol.endswith(JP_SUFFIX) else _US_VENUE
+
+
+# {
+#   "責務": {"trading_venue": "取得元と銘柄から、費用と最小数量と規則を決める取引先の名前を返す"},
+#   "処理": ["取得元がyahooなら、市場の取引先名(yahoo_jp、yahoo_us)にする", "他は取得元のまま"],
+#   "引数": {"source": "価格の取得元", "symbol": "銘柄"},
+#   "戻り値": {"venue": "取引先の名前"}
+# }
+def trading_venue(source: str, symbol: str) -> str:
+    return venue_of(symbol) if source == YAHOO_SOURCE else source
 
 
 # {
