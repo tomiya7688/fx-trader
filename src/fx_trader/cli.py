@@ -1065,6 +1065,37 @@ def _allocation(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_run_virtual": "採用した版で、仮想口座の運用を停止の操作まで続ける"},
+#   "処理": [
+#     "二重起動を防ぐロックを取り、ログと処理番号のファイルを用意する",
+#     "設定を読み、仮想運用の常駐を実行する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "版の名前(複数)と運用モードの設定ファイルを含む引数"},
+#   "戻り値": {"code": "停止の操作で0"},
+#   "エラー": {"AlreadyRunning": "仮想運用が実行中", "ConfigError": "設定が読めないか不正"}
+# }
+def _run_virtual(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.modes.config import load_modes_config
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.runtime import app
+
+    with single_instance(context.data_dir / "runtime.lock"):
+        _setup_log(context.data_dir / "logs" / "runtime.log")
+        (context.data_dir / "runtime.pid").write_text(str(os.getpid()), encoding="ascii")
+        return app.run_virtual(
+            db_path=context.config.db_path,
+            status_path=context.data_dir / "status.sqlite3",
+            models_root=context.data_dir / "models",
+            versions=args.versions,
+            clock=context.now_ms,
+            sleep=context.sleep,
+            predict_config=load_predict_config(args.predict_config),
+            modes_config=load_modes_config(args.modes_config),
+            fx_holidays=context.config.fx_holidays,
+        )
+
+
+# {
 #   "責務": {"build_parser": "コマンドと引数の定義を作る"},
 #   "処理": ["共通の引数とコマンドを追加する"],
 #   "引数": {},
@@ -1167,6 +1198,21 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("action", nargs="?", choices=["serve", "stop"], default="serve")
     status.add_argument("--port", type=int, default=8765, help="画面のポート(127.0.0.1のみ)")
     status.set_defaults(run=_status)
+    virtual = commands.add_parser("run-virtual", help="採用した版で仮想口座の運用を続ける")
+    virtual.add_argument(
+        "--version",
+        dest="versions",
+        action="append",
+        required=True,
+        help="採用した版。複数指定できる",
+    )
+    virtual.add_argument(
+        "--modes-config",
+        type=Path,
+        default=Path("config/modes.toml"),
+        help="運用モードの設定ファイル",
+    )
+    virtual.set_defaults(run=_run_virtual)
     predict = commands.add_parser("predict", help="版の最新の予測を表示する")
     predict.add_argument("--version", required=True, help="版の名前")
     predict.set_defaults(run=_predict)
