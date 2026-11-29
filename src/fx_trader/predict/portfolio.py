@@ -262,13 +262,28 @@ def _spot_sell(candidate: Candidate, direction: int) -> bool:
 #   "戻り値": {"group": "グループの名前。設定にない銘柄は銘柄の名前で単独"}
 # }
 def _group_of(candidate: Candidate, groups: Sequence[Sequence[str]]) -> str:
-    if candidate.venue in _CRYPTO_VENUES:
+    return group_name(candidate.venue, (candidate.venue_symbol, candidate.symbol), groups)
+
+
+# {
+#   "責務": {"group_name": "取引先と銘柄の名前から、証拠金の上限をまとめるグループを決める"},
+#   "処理": [
+#     "暗号資産の取引先の銘柄は、全部同じグループにする",
+#     "それ以外は、名前の順に設定のグループを探す"
+#   ],
+#   "引数": {
+#     "venue": "取引先", "names": "銘柄の名前の候補(入力の銘柄、学習の銘柄の順)",
+#     "groups": "設定のFXのグループ"
+#   },
+#   "戻り値": {"group": "グループの名前。設定にない銘柄は最初の名前で単独"}
+# }
+def group_name(venue: str, names: Sequence[str], groups: Sequence[Sequence[str]]) -> str:
+    if venue in _CRYPTO_VENUES:
         return _CRYPTO_GROUP
-    names = (candidate.venue_symbol, candidate.symbol)
     for number, group in enumerate(groups):
         if any(name in group for name in names):
             return f"group{number}"
-    return candidate.venue_symbol
+    return names[0]
 
 
 # {
@@ -278,8 +293,18 @@ def _group_of(candidate: Candidate, groups: Sequence[Sequence[str]]) -> str:
 #   "戻り値": {"lot": "最小数量。設定がなければNone"}
 # }
 def _lot_size(candidate: Candidate, config: PredictConfig) -> float | None:
-    table = config.portfolio.lot_sizes.get(candidate.venue, {})
-    return table.get(candidate.venue_symbol, table.get("*"))
+    return lot_for(config, candidate.venue, candidate.venue_symbol)
+
+
+# {
+#   "責務": {"lot_for": "取引先と銘柄の最小数量を返す"},
+#   "処理": ["銘柄の値、なければ取引先の*の値を返す"],
+#   "引数": {"config": "設定", "venue": "取引先", "symbol": "取引先の銘柄"},
+#   "戻り値": {"lot": "最小数量。設定がなければNone"}
+# }
+def lot_for(config: PredictConfig, venue: str, symbol: str) -> float | None:
+    table = config.portfolio.lot_sizes.get(venue, {})
+    return table.get(symbol, table.get("*"))
 
 
 # {
