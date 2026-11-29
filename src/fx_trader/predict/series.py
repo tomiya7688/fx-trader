@@ -3,8 +3,8 @@
 # }
 from array import array
 from collections.abc import Callable, Iterable, Iterator, Mapping
+from contextlib import closing
 from dataclasses import dataclass, replace
-from itertools import chain
 
 import numpy as np
 
@@ -46,7 +46,9 @@ class Series:
 #     "store": "価格の保存先", "source": "取得元", "symbol": "銘柄",
 #     "start_ms": "開始(含む)", "end_ms": "終了(含まない)",
 #     "assumed_spread": "時刻から仮定のスプレッドを返す関数。約定の足か買値だけの場合に必要",
-#     "prefer_quotes": "Trueなら、期間内に買値と売値の足があれば約定の足より優先する"
+#     "prefer_quotes": "Trueなら、期間内に買値と売値の足があれば約定の足より優先する",
+#     "quotes_only": "Trueなら、買値と売値の足がそろう分だけを使う。仮定のスプレッドは使わない",
+#     "choose_from_ms": "中値の作り方は、この時刻から終了までの足の有無で選ぶ。Noneは開始から"
 #   },
 #   "戻り値": {"series": "中値の足。該当する足がなければ長さ0"},
 #   "エラー": {"ValueError": "仮定が必要なのにassumed_spreadがない、仮定の値が求められない"}
@@ -60,15 +62,30 @@ def load_series(
     assumed_spread: Callable[[int], float] | None = None,
     *,
     prefer_quotes: bool = False,
+    quotes_only: bool = False,
+    choose_from_ms: int | None = None,
 ) -> Series:
     times = array("q")
     # 始値、高値、安値、終値、スプレッドの順
     columns = tuple(array("d") for _ in range(5))
-    rows = _mid_rows(store, source, symbol, start_ms, end_ms, assumed_spread, prefer_quotes)
-    for ts_ms, *values in rows:
-        times.append(ts_ms)
-        for column, value in zip(columns, values, strict=True):
-            column.append(value)
+    if quotes_only:
+        rows = _quote_rows(store, source, symbol, start_ms, end_ms)
+    else:
+        rows = _mid_rows(
+            store,
+            source,
+            symbol,
+            start_ms,
+            end_ms,
+            assumed_spread,
+            prefer_quotes,
+            start_ms if choose_from_ms is None else choose_from_ms,
+        )
+    with closing(rows):
+        for ts_ms, *values in rows:
+            times.append(ts_ms)
+            for column, value in zip(columns, values, strict=True):
+                column.append(value)
     return Series(
         np.frombuffer(times, dtype=np.int64),
         *(np.frombuffer(column, dtype=np.float64) for column in columns),
@@ -76,8 +93,29 @@ def load_series(
 
 
 # {
+#   "責務": {"_quote_rows": "買値と売値の足がそろう分から、中値の足を1件ずつ作る"},
+#   "処理": ["両方の読み出しを開いて組にする", "片方が先に終わっても、両方の読み出しを閉じる"],
+#   "引数": {
+#     "store": "価格の保存先", "source": "取得元", "symbol": "銘柄",
+#     "start_ms": "開始(含む)", "end_ms": "終了(含まない)"
+#   },
+#   "戻り値": {"rows": "(開始時刻, 始値, 高値, 安値, 終値, スプレッド)の反復子"},
+#   "補足": ["読みかけを残すと、記録の処理の書き込みの整理が止まります"]
+# }
+def _quote_rows(
+    store: Store, source: str, symbol: str, start_ms: int, end_ms: int
+) -> Iterator[tuple[int, float, float, float, float, float]]:
+    with (
+        closing(store.iter_bars(source, symbol, "bid", start_ms, end_ms)) as bids,
+        closing(store.iter_bars(source, symbol, "ask", start_ms, end_ms)) as asks,
+    ):
+        yield from _paired_rows(bids, asks)
+
+
+# {
 #   "責務": {"_mid_rows": "保存した足から、中値の足を1件ずつ作る"},
 #   "処理": [
+#     "作り方を選ぶ期間の足の有無を調べる",
 #     "気配を優先して買値と売値がある場合を除き、約定の足があれば仮定のスプレッドを付ける",
 #     "約定の足を使わず売値の足があれば、買値と売値がそろう分だけを使う",
 #     "売値の足もなければ、買値の足に仮定のスプレッドを付ける"
@@ -85,12 +123,14 @@ def load_series(
 #   "引数": {
 #     "store": "価格の保存先", "source": "取得元", "symbol": "銘柄",
 #     "start_ms": "開始", "end_ms": "終了", "assumed_spread": "仮定のスプレッドを返す関数かNone",
-#     "prefer_quotes": "Trueなら、買値と売値の足の両方がある場合は約定の足を使わない"
+#     "prefer_quotes": "Trueなら、買値と売値の足の両方がある場合は約定の足を使わない",
+#     "choose_from_ms": "作り方を選ぶ期間の開始。終了は読む期間と同じ"
 #   },
 #   "戻り値": {"rows": "(開始時刻, 始値, 高値, 安値, 終値, スプレッド)の反復子"},
 #   "エラー": {"ValueError": "仮定のスプレッドが必要なのにない"},
 #   "補足": [
 #     "記録した気配は期間が短いので、指定がなければ約定の足がある時は気配の足を使いません",
+#     "作り方を選ぶ期間より前の足は、作り方を変えません。選んだ種類の足だけを前へ延ばします",
 #     "終値の売値が買値より低い分も残し、差の大きさをスプレッドにします"
 #   ]
 # }
@@ -102,21 +142,36 @@ def _mid_rows(
     end_ms: int,
     assumed_spread: Callable[[int], float] | None,
     prefer_quotes: bool,
+    choose_from_ms: int,
 ) -> Iterator[tuple[int, float, float, float, float, float]]:
-    trades = store.iter_bars(source, symbol, "trade", start_ms, end_ms)
-    trade = next(trades, None)
-    quoted = prefer_quotes and _has_both_sides(store, source, symbol, start_ms, end_ms)
-    if trade is not None and not quoted:
-        # 約定価格は中値とみなす(近似)
-        yield from _assumed_rows(chain((trade,), trades), 0.0, assumed_spread)
+    chosen = (choose_from_ms, end_ms)
+    quoted = prefer_quotes and _has_both_sides(store, source, symbol, *chosen)
+    if not quoted and _has_bars(store, source, symbol, "trade", *chosen):
+        with closing(store.iter_bars(source, symbol, "trade", start_ms, end_ms)) as trades:
+            # 約定価格は中値とみなす(近似)
+            yield from _assumed_rows(trades, 0.0, assumed_spread)
         return
-    asks = store.iter_bars(source, symbol, "ask", start_ms, end_ms)
+    paired = _has_bars(store, source, symbol, "ask", *chosen)
+    with closing(store.iter_bars(source, symbol, "bid", start_ms, end_ms)) as bids:
+        if not paired:
+            # 中値は、買値に仮定の半分を足す
+            yield from _assumed_rows(bids, 0.5, assumed_spread)
+            return
+        with closing(store.iter_bars(source, symbol, "ask", start_ms, end_ms)) as asks:
+            yield from _paired_rows(bids, asks)
+
+
+# {
+#   "責務": {"_paired_rows": "同じ時刻の買値と売値の足から、中値の足を作る"},
+#   "処理": ["買値の時刻まで売値を進め、同じ時刻の組だけを中値にする"],
+#   "引数": {"bids": "古い順の買値の足", "asks": "古い順の売値の足"},
+#   "戻り値": {"rows": "(開始時刻, 始値, 高値, 安値, 終値, スプレッド)の反復子"}
+# }
+def _paired_rows(
+    bids: Iterable[Bar], asks: Iterable[Bar]
+) -> Iterator[tuple[int, float, float, float, float, float]]:
+    asks = iter(asks)
     ask = next(asks, None)
-    bids = store.iter_bars(source, symbol, "bid", start_ms, end_ms)
-    if ask is None:
-        # 中値は、買値に仮定の半分を足す
-        yield from _assumed_rows(bids, 0.5, assumed_spread)
-        return
     for bid in bids:
         # 売値を買値と同じ時刻まで進める
         while ask is not None and ask.start_ms < bid.start_ms:
@@ -137,7 +192,7 @@ def _mid_rows(
 
 # {
 #   "責務": {"_has_both_sides": "期間内に買値と売値の足の両方があるか調べる"},
-#   "処理": ["それぞれの最初の1本を読む"],
+#   "処理": ["買値と売値のそれぞれに足があるか調べる"],
 #   "引数": {
 #     "store": "価格の保存先", "source": "取得元", "symbol": "銘柄",
 #     "start_ms": "開始(含む)", "end_ms": "終了(含まない)"
@@ -145,10 +200,23 @@ def _mid_rows(
 #   "戻り値": {"found": "両方あればTrue"}
 # }
 def _has_both_sides(store: Store, source: str, symbol: str, start_ms: int, end_ms: int) -> bool:
-    return all(
-        next(store.iter_bars(source, symbol, side, start_ms, end_ms), None) is not None
-        for side in ("bid", "ask")
-    )
+    return all(_has_bars(store, source, symbol, side, start_ms, end_ms) for side in ("bid", "ask"))
+
+
+# {
+#   "責務": {"_has_bars": "期間内に指定の価格の種類の足があるか調べる"},
+#   "処理": ["最初の1本を読んで、読み出しを閉じる"],
+#   "引数": {
+#     "store": "価格の保存先", "source": "取得元", "symbol": "銘柄",
+#     "price_type": "trade、bid、askのどれか", "start_ms": "開始(含む)", "end_ms": "終了(含まない)"
+#   },
+#   "戻り値": {"found": "あればTrue"}
+# }
+def _has_bars(
+    store: Store, source: str, symbol: str, price_type: str, start_ms: int, end_ms: int
+) -> bool:
+    with closing(store.iter_bars(source, symbol, price_type, start_ms, end_ms)) as bars:
+        return next(bars, None) is not None
 
 
 # {
@@ -314,6 +382,33 @@ def floor_spread(series: Series, table: Mapping[int, float]) -> Series:
         by_hour[hour] = value
     # fmaxは、表の値がないnanの時に足の値を残す
     return replace(series, spread=np.fmax(series.spread, by_hour[_jst_hour(series.ts_ms)]))
+
+
+# {
+#   "責務": {"with_assumed_spread": "足のスプレッドを、同じ日本時間の時の仮定の値に置き換える"},
+#   "処理": ["表を24時間の配列にする", "足の時の値にする。値がない時があれば失敗にする"],
+#   "引数": {
+#     "series": "1分足", "table": "日本時間の時と値の対応。時はJSONから読んだ文字列でもよい",
+#     "label": "エラーに表示する取得元と銘柄"
+#   },
+#   "戻り値": {"series": "スプレッドだけを置き換えた足。価格は元の配列"},
+#   "エラー": {"ValueError": "表がないか、足の時の値がない"},
+#   "補足": ["spread_from_tableを仮定のスプレッドにして読む、学習の読み方と同じ値です"]
+# }
+def with_assumed_spread(
+    series: Series, table: Mapping[int | str, float] | None, label: str
+) -> Series:
+    if table is None:
+        raise ValueError(f"仮定のスプレッドの表が版にありません: {label}")
+    by_hour = np.full(24, np.nan)
+    for hour, value in table.items():
+        by_hour[int(hour)] = float(value)
+    hours = _jst_hour(series.ts_ms)
+    spread = by_hour[hours]
+    if np.isnan(spread).any():
+        missing = int(hours[np.isnan(spread)][0])
+        raise ValueError(f"{missing}時(日本時間)の仮定のスプレッドの値がありません: {label}")
+    return replace(series, spread=spread)
 
 
 # {

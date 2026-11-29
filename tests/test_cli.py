@@ -7,7 +7,7 @@ import pytest
 
 from fx_trader import cli
 from fx_trader.cli import main
-from fx_trader.config import load_config
+from fx_trader.config import ConfigError, UnrecoverableError, load_config
 from fx_trader.locks import AlreadyRunning, single_instance
 from fx_trader.models import to_ms
 from fx_trader.probe import run_probe
@@ -167,6 +167,27 @@ def test_record_restarts_after_failure(config_path, monkeypatch, caplog):
     assert waits == [1, 2]
     errors = [r for r in caplog.records if r.levelname == "ERROR"]
     assert len(errors) == 2 and errors[0].exc_info
+
+
+# {
+#   "責務": {"test_record_stops_only_for_unrecoverable": "直せない失敗だけで終えることを確かめる"},
+#   "処理": ["普通の設定の失敗の後は再開し、直せない失敗で終了することを確かめる"],
+#   "引数": {"config_path": "設定ファイル", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_record_stops_only_for_unrecoverable(config_path, monkeypatch):
+    outcomes = [ConfigError("temporary"), UnrecoverableError("broken file")]
+    waits = []
+
+    async def fake_run(context):
+        raise outcomes.pop(0)
+
+    monkeypatch.setattr(cli, "_run_recorder", fake_run)
+    monkeypatch.setattr(cli, "_setup_log", lambda path: None)
+    monkeypatch.setattr(cli.time, "sleep", waits.append)
+    assert main(["--config", str(config_path), "record"]) == 1
+    assert outcomes == []
+    assert waits == [1]
 
 
 def test_stale_keys():

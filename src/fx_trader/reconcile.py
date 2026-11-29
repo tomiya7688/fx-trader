@@ -24,6 +24,10 @@ from fx_trader.storage import Store
 log = logging.getLogger("fx_trader.reconcile")
 # 照合を始める日本時間
 _HOUR, _MINUTE = 7, 10
+# 保存先の確認をする曜日(日本時間の土曜)
+_CHECK_WEEKDAY = 5
+# 照合で足を直した印のファイルの名前。仮想取引が読み、価格の保持を作り直す
+RECONCILE_MARKER = "reconcile.done"
 
 
 # {
@@ -41,18 +45,30 @@ def next_reconcile_ms(now_ms: int) -> int:
 
 
 # {
+#   "責務": {"is_check_day": "照合の時刻が、週に1回の保存先の確認をする日か調べる"},
+#   "処理": ["日本時間の土曜ならTrue"],
+#   "引数": {"ts_ms": "照合の予定の時刻(UTCのミリ秒)"},
+#   "戻り値": {"check": "確認する日ならTrue"}
+# }
+def is_check_day(ts_ms: int) -> bool:
+    return datetime.fromtimestamp(ts_ms / 1000, JST).weekday() == _CHECK_WEEKDAY
+
+
+# {
 #   "責務": {"reconcile": "直近の足と約定を取り直し、品質と統計を出力する"},
 #   "処理": [
 #     "直近の営業日の足を取り直す",
 #     "bitFlyerの約定を追加して足を作り直す",
 #     "取り込みが実行中の部分は飛ばして記録する",
+#     "足を直した印を書く",
 #     "品質と統計のレポートを書く"
 #   ],
 #   "引数": {
 #     "config": "設定", "store": "保存先", "get": "取得関数", "now_ms": "現在の時刻",
 #     "days": "取り直す営業日の数"
 #   },
-#   "戻り値": {"failures": "失敗の一覧"}
+#   "戻り値": {"failures": "失敗の一覧"},
+#   "副作用": {"ファイル": "足を直した印を、保存先と同じフォルダに書く"}
 # }
 def reconcile(config: Config, store: Store, get: Getter, now_ms: int, days: int = 3) -> list[str]:
     data_dir = config.db_path.parent
@@ -67,10 +83,41 @@ def reconcile(config: Config, store: Store, get: Getter, now_ms: int, days: int 
             failures += _executions(config, store, get, now_ms)
     except AlreadyRunning as error:
         log.warning("約定の照合を飛ばします: %s", error)
+    _mark_reconciled(data_dir / RECONCILE_MARKER, now_ms)
     reports: Path = data_dir / "reports"
     write_quality(store, config, reports, now_ms)
     write_stats(store, config, reports, now_ms)
     return failures
+
+
+# {
+#   "責務": {"read_reconcile_marker": "最後に足を直した照合の印を読む"},
+#   "処理": ["ファイルの整数を読む"],
+#   "引数": {"path": "印のファイル"},
+#   "戻り値": {"marker": "照合の時刻。ファイルがないか読めなければNone"}
+# }
+def read_reconcile_marker(path: Path) -> int | None:
+    try:
+        return int(path.read_text(encoding="ascii"))
+    except OSError, ValueError:
+        return None
+
+
+# {
+#   "責務": {"_mark_reconciled": "照合で足を直した印を書く"},
+#   "処理": ["照合の時刻を別の名前に書いてから、名前を変える", "失敗はログに残して照合を続ける"],
+#   "引数": {"path": "印のファイル", "now_ms": "照合の時刻"},
+#   "戻り値": [],
+#   "副作用": {"ファイル": "印を作るか置き換える"}
+# }
+def _mark_reconciled(path: Path, now_ms: int) -> None:
+    partial_path = path.with_name(path.name + ".part")
+    try:
+        partial_path.write_text(str(now_ms), encoding="ascii")
+        partial_path.replace(path)
+    except OSError as error:
+        # 仮想取引は、印がなくても決まった時間の後に読み直す
+        log.warning("照合の印を書けません: %s: %s", path, error)
 
 
 # {

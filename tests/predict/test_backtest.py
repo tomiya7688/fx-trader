@@ -1,11 +1,23 @@
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 
 import numpy as np
 import pytest
+from pipeline_data import REAL_CONFIG
 
 from fx_trader.models import MINUTE_MS, to_ms
-from fx_trader.predict.backtest import Costs, simulate
+from fx_trader.predict.backtest import (
+    Carry,
+    Costs,
+    InstrumentCarry,
+    Trade,
+    carry_days,
+    day_parts,
+    simulate,
+)
+from fx_trader.predict.config import load_predict_config
 from fx_trader.predict.series import Series
+from fx_trader.predict.sessions import trading_day
 
 JST = timezone(timedelta(hours=9))
 # 足の値は2進数で割り切れる値にする。半スプレッド0.25とすべり0.25で、片道の費用は0.5
@@ -329,3 +341,186 @@ def test_eod_trade_closes_at_close_all(hour, minute, day):
     (trade,) = run(series, [(position, 1)], horizon_min=1440)
     assert trade.reason == "close_all"
     assert trade.exit_ms == jst_ms(3, 30, day=11)
+
+
+# 1日後の建玉は3時30分の全決済で閉じず、24時間後に理由horizonで決済する
+def test_day_trade_ignores_close_all():
+    start = jst_ms(7)
+    series = flat((jst_ms(12, day=11) - start) // MINUTE_MS, start=start)
+    # 2024-01-10(水)の9時の予測
+    position = (jst_ms(9) - MINUTE_MS - start) // MINUTE_MS
+    widths = np.full(len(series.ts_ms), 50.0)
+    (trade,) = simulate(
+        series, [(position, 1)], horizon_min=11440, stop=widths, costs=COSTS, market="fx"
+    )
+    assert trade.entry_ms == jst_ms(9, 1)
+    assert (trade.exit_ms, trade.reason) == (jst_ms(9, day=11), "horizon")
+    with pytest.raises(ValueError):
+        simulate(series, [(position, 1)], horizon_min=11440, stop=widths, costs=COSTS)
+
+
+# 金曜の建玉は、土曜3時30分に理由horizonで決済する。暗号資産は24時間後
+@pytest.mark.parametrize(("market", "exit_clock"), [("fx", (3, 30)), ("crypto", (9, 0))])
+def test_day_trade_friday(market, exit_clock):
+    start = jst_ms(7, day=12)
+    series = flat((jst_ms(12, day=13) - start) // MINUTE_MS, start=start)
+    position = (jst_ms(9, day=12) - MINUTE_MS - start) // MINUTE_MS
+    widths = np.full(len(series.ts_ms), 50.0)
+    (trade,) = simulate(
+        series, [(position, 1)], horizon_min=11440, stop=widths, costs=COSTS, market=market
+    )
+    assert (trade.exit_ms, trade.reason) == (jst_ms(*exit_clock, day=13), "horizon")
+
+
+# 2024-01-10は水曜。水曜の取引日の番号
+WEDNESDAY = int(trading_day(jst_ms(12)))
+RATES = InstrumentCarry(buy=0.001, sell=0.002, triple_weekday=3)
+
+
+# 水曜7時から金曜12時までの、中値が揺れる足
+def wandering(seed=5):
+    start = jst_ms(7)
+    count = (jst_ms(12, day=12) - start) // MINUTE_MS
+    mid = 100 + np.random.default_rng(seed).normal(0.0, 0.05, count + 1).cumsum()
+    ts = start + np.arange(count, dtype=np.int64) * MINUTE_MS
+    open_, close = mid[:-1], mid[1:]
+    return Series(
+        ts,
+        open_,
+        np.maximum(open_, close),
+        np.minimum(open_, close),
+        close,
+        np.full(count, 0.02),
+    )
+
+
+def bar_at(series, ts_ms):
+    return int(np.searchsorted(series.ts_ms, ts_ms))
+
+
+# 水曜9時の予測の取引
+def day_trade(series, direction, carry=None, horizon_min=11440):
+    position = bar_at(series, jst_ms(9)) - 1
+    widths = np.full(len(series.ts_ms), 50.0)
+    (trade,) = simulate(
+        series,
+        [(position, direction)],
+        horizon_min=horizon_min,
+        stop=widths,
+        costs=COSTS,
+        market="fx",
+        carry=carry,
+    )
+    return trade
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_day_parts_sum(direction):
+    series = wandering()
+    trade = day_trade(series, direction, RATES)
+    assert (trade.exit_ms, trade.reason) == (jst_ms(9, day=11), "horizon")
+    assert [day for day, _ in trade.day_parts] == [WEDNESDAY, WEDNESDAY + 1]
+    assert sum(value for _, value in trade.day_parts) == pytest.approx(trade.pnl_rate, abs=1e-12)
+    # 区切りの値は、木曜7時以前に始まる最後の足の終値の中値
+    mid = series.close[bar_at(series, jst_ms(7, day=11))]
+    entry, exit_ = trade.entry_price, trade.exit_price
+    carry = RATES.rate(direction) * 3
+    first = (direction * (mid - entry) - COSTS.fee_rate * entry) / entry - carry
+    last = (direction * (exit_ - mid) - COSTS.fee_rate * exit_) / entry
+    assert [value for _, value in trade.day_parts] == pytest.approx([first, last], abs=1e-12)
+
+
+def test_day_parts_boundary_value_uses_the_last_bar_before_it():
+    series = wandering()
+    boundary = jst_ms(7, day=11)
+    trade = Trade(jst_ms(9, 1), jst_ms(9, day=11), 1, 100.0, 101.0, 0.00799, "horizon")
+    # 7時の足がなければ、6時59分の足
+    kept = series.ts_ms != boundary
+    holed = Series(*(getattr(series, name)[kept] for name in series.__dataclass_fields__))
+    parts = day_parts(trade, holed, [0.0])
+    mid = series.close[bar_at(series, boundary) - 1]
+    entry_fee = (0.01 - 0.00799) * 100.0 / 201.0
+    assert parts[0][1] == pytest.approx((mid - 100.0) / 100.0 - entry_fee, abs=1e-12)
+    assert [day for day, _ in parts] == [WEDNESDAY, WEDNESDAY + 1]
+    # 区切りちょうどに決済した場合は、決済より後に終わる7時の足を使わない
+    at_boundary = replace(trade, exit_ms=boundary)
+    assert day_parts(at_boundary, series, [0.0]) == parts
+
+
+def test_day_parts_of_several_boundaries():
+    series = wandering()
+    trade = Trade(jst_ms(9, 1), jst_ms(9, day=12), -1, 100.0, 99.0, 0.0075, "gap")
+    parts = day_parts(trade, series, [0.001, 0.0002])
+    assert [day for day, _ in parts] == [WEDNESDAY + number for number in range(3)]
+    assert sum(value for _, value in parts) == pytest.approx(trade.pnl_rate, abs=1e-12)
+    mids = [series.close[bar_at(series, jst_ms(7, day=day))] for day in (11, 12)]
+    assert parts[1][1] == pytest.approx(-(mids[1] - mids[0]) / 100.0 - 0.0002, abs=1e-12)
+    # 費用の数は、越えた区切りの数と同じにする
+    with pytest.raises(ValueError):
+        day_parts(trade, series, [0.001])
+    same_day = replace(trade, exit_ms=jst_ms(23))
+    assert day_parts(same_day, series, []) == ()
+
+
+def test_day_trade_is_split_without_carry():
+    series = wandering()
+    trade = day_trade(series, 1)
+    assert [day for day, _ in trade.day_parts] == [WEDNESDAY, WEDNESDAY + 1]
+    assert sum(value for _, value in trade.day_parts) == pytest.approx(trade.pnl_rate, abs=1e-12)
+
+
+def test_carry_counts_crossings():
+    entry = jst_ms(9, 1)
+    # 木曜7時の区切りは3回分
+    assert carry_days(entry, jst_ms(9, day=11), 3) == [(WEDNESDAY, 3)]
+    assert carry_days(entry, jst_ms(9, day=11), None) == [(WEDNESDAY, 1)]
+    assert carry_days(entry, jst_ms(9, day=13), 3) == [
+        (WEDNESDAY, 3),
+        (WEDNESDAY + 1, 1),
+        (WEDNESDAY + 2, 1),
+    ]
+    # 区切りまで持った場合は数え、区切りに建てた場合と区切りの前の決済は数えない
+    assert carry_days(entry, jst_ms(7, day=11), None) == [(WEDNESDAY, 1)]
+    assert carry_days(entry, jst_ms(6, 59, day=11), 3) == []
+    assert carry_days(jst_ms(7, day=11), jst_ms(9, day=11), 3) == []
+    series = wandering()
+    plain, charged = day_trade(series, 1), day_trade(series, 1, RATES)
+    assert plain.pnl_rate - charged.pnl_rate == pytest.approx(0.003, abs=1e-12)
+    assert (plain.exit_price, plain.exit_ms) == (charged.exit_price, charged.exit_ms)
+
+
+def test_carry_only_for_the_day_horizon():
+    series = wandering()
+    plain = day_trade(series, 1, horizon_min=60)
+    assert day_trade(series, 1, RATES, horizon_min=60) == plain
+    assert plain.day_parts == ()
+
+
+def test_carry_receive_side_zero():
+    carry = load_predict_config(REAL_CONFIG).portfolio.carry
+    assert carry.verified is False
+    for symbol in ("USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"):
+        found = carry.instrument("gmo_fx", symbol)
+        assert (found.rate(1), found.rate(-1), found.triple_weekday) == (0.0, 0.0003, 3)
+    euro = carry.instrument("gmo_fx", "EUR_USD")
+    assert (euro.rate(1), euro.rate(-1)) == (0.0003, 0.0)
+    # 表にないFXの銘柄は、受け取りの側が分からないので両方を支払いにする
+    other = carry.instrument("gmo_fx", "NZD_JPY")
+    assert (other.rate(1), other.rate(-1)) == (0.0003, 0.0003)
+    margin = carry.instrument("gmo_crypto", "BTC_JPY")
+    assert (margin.rate(1), margin.rate(-1), margin.triple_weekday) == (0.0004, 0.0004, None)
+    assert carry.instrument("bitflyer", "FX_BTC_JPY").rate(-1) == 0.0004
+    for venue, symbol in (("gmo_crypto", "BTC"), ("bitflyer", "BTC_JPY")):
+        spot = carry.instrument(venue, symbol)
+        assert (spot.rate(1), spot.rate(-1)) == (0.0, 0.0)
+    series = wandering()
+    usd = carry.instrument("gmo_fx", "USD_JPY")
+    assert day_trade(series, 1, usd).pnl_rate == day_trade(series, 1).pnl_rate
+    paid = day_trade(series, -1).pnl_rate - day_trade(series, -1, usd).pnl_rate
+    assert paid == pytest.approx(0.0009, abs=1e-12)
+
+
+def test_carry_without_a_default_rate_is_rejected():
+    carry = Carry({"USD_JPY": {"buy": 0.0, "sell": 0.1}}, 3, False)
+    with pytest.raises(ValueError):
+        carry.instrument("gmo_fx", "EUR_JPY")

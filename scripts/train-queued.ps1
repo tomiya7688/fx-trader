@@ -1,11 +1,14 @@
 # 予測の学習を、銘柄ごとに共通キューへ順に登録する。銘柄の間に他の作業が入れる。
 # 例: pwsh -File scripts/train-queued.ps1 -Symbol USD_JPY,EUR_JPY -Horizon 15,60
+# 追加の特徴の群(-FeatureGroups)はカンマ区切りか none。指定がなければ予測の設定の群を使う。
 param(
     [string[]]$Symbol = @("USD_JPY"),
     [string[]]$Horizon = @("15", "60"),
     [string]$Source = "gmo_fx",
     [string[]]$Method = @("all"),
-    [ValidateRange(1, 9)][int]$Priority = 5
+    # 指定がなければ、共通キューの標準の優先度を使う
+    [ValidateRange(1, 9)][int]$Priority,
+    [string[]]$FeatureGroups = @()
 )
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -23,13 +26,18 @@ $Symbol = @($Symbol | ForEach-Object { $_ -split "," })
 $Horizon = [int[]]@($Horizon | ForEach-Object { $_ -split "," })
 # 手法はカンマ区切りか all のまま渡す。1回の学習で全部の手法と方式を評価する
 $Method = @($Method | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() }) -join ","
+$groupList = @($FeatureGroups | ForEach-Object { $_ -split "," } | ForEach-Object { $_.Trim() } |
+    Where-Object { $_ }) -join ","
 
 $failed = 0
 foreach ($symbolName in $Symbol) {
     $command = "& scripts/train-all.ps1 -Symbol $symbolName -Horizon $($Horizon -join ',') " +
         "-Source $Source -Method $Method"
+    if ($groupList) { $command += " -FeatureGroups $groupList" }
+    $given = @()
+    if ($PSBoundParameters.ContainsKey("Priority")) { $given = @("-Priority", $Priority) }
     pwsh -NoProfile -File $queue -Resource gpu-training -Project fx_trader -WorkDir $root `
-        -Priority $Priority -Command $command
+        @given -Command $command
     if ($LASTEXITCODE -ne 0) {
         $failed++
         # 待ちの期限切れは再投入せず、残りも登録しない

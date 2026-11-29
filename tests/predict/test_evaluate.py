@@ -1,6 +1,6 @@
 import math
 import shutil
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -13,6 +13,7 @@ from pipeline_data import (
     END_MS,
     FX_SPREAD,
     HOLDOUT_MS,
+    REAL_CONFIG,
     SOURCE_SHIFT,
     START_MS,
     delete_rows,
@@ -23,9 +24,11 @@ from pipeline_data import (
     small_config,
 )
 
+from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS, Quote
 from fx_trader.predict import evaluate
 from fx_trader.predict.backtest import Trade
+from fx_trader.predict.config import load_predict_config
 from fx_trader.predict.decision import DECISIONS
 from fx_trader.predict.evaluate import (
     ResultNotSaved,
@@ -35,7 +38,7 @@ from fx_trader.predict.evaluate import (
     stop_widths,
     train,
 )
-from fx_trader.predict.features import build_features
+from fx_trader.predict.features import build_features, feature_names
 from fx_trader.predict.indicators import atr
 from fx_trader.predict.labels import make_labels
 from fx_trader.predict.metrics import vote_signals
@@ -664,12 +667,12 @@ def spy_calls(monkeypatch):
     # {
     #   "責務": {"labels": "足を残して、元の正解の作成を呼ぶ"},
     #   "処理": ["記録して呼ぶ"],
-    #   "引数": {"series": "足", "args": "残りの引数"},
+    #   "引数": {"series": "足", "args": "残りの引数", "kwargs": "名前付きの引数"},
     #   "戻り値": {"labels": "正解"}
     # }
-    def labels(series, *args):
+    def labels(series, *args, **kwargs):
         labelled.append(series)
-        return real_labels(series, *args)
+        return real_labels(series, *args, **kwargs)
 
     monkeypatch.setattr(evaluate, "simulate", simulate)
     monkeypatch.setattr(evaluate, "make_labels", labels)
@@ -1729,3 +1732,274 @@ def test_excluded_ignores_times_outside_the_window(eod_trained):
     assert excluded["prediction_times"] == len(window) < len(times)
     assert excluded["feature_rows"] == len(rows)
     assert excluded["no_features"] == len(window) - len(rows)
+
+
+# {
+#   "責務": {
+#     "test_feature_groups_reach_the_version_and_the_final_check":
+#       "設定の特徴の群が、学習、版、予測、最終確認で同じ列になることを確かめる"
+#   },
+#   "処理": ["群を指定して学習し、版の情報、予測、最終確認の列を調べる"],
+#   "引数": {"fx_db": "合成のFXの足の保存先", "tmp_path": "テストの一時フォルダ"},
+#   "戻り値": []
+# }
+def test_feature_groups_reach_the_version_and_the_final_check(fx_db, tmp_path):
+    groups = ("session", "events")
+    names = list(feature_names(["EUR_JPY"], groups))
+    root = tmp_path / "models"
+    with Store(fx_db) as store:
+        record = run_train(store, root, config=small_config(feature_groups=groups))[0]
+        assert record["status"] == "ok", record.get("reason")
+        _, meta = load_model(root, record["version"])
+        prediction = predict_latest(store, root, record["version"], END_MS)
+        checked = final_check(store, root, record["version"], now_ms=END_MS, fx_holidays=())
+    assert "nfp_day" in names
+    for item in (record, meta, checked):
+        assert item["features"] == names
+        assert item["feature_groups"] == list(groups)
+    assert prediction is not None
+
+
+# 1日後の学習のテストの、足を作る日数。START_MS(水曜の日本時間9時)から数える
+DAY_DB_DAYS = 44
+DAY_END_MS = START_MS + DAY_DB_DAYS * DAY_MS
+
+
+# {
+#   "責務": {"fx_closed": "合成のFXの足を置かない週末かを判定する"},
+#   "処理": ["市場が開いている時刻の決まりと反対の値を返す"],
+#   "引数": {"ts_ms": "足の開始"},
+#   "戻り値": {"closed": "週末ならTrue"}
+# }
+def fx_closed(ts_ms):
+    return not is_open("gmo_fx", ts_ms, ())
+
+
+# {
+#   "責務": {"make_day_db": "週末の欠けがある、6週間の合成のFXの足の保存先を作る"},
+#   "処理": [
+#     "24時間でも値が変わる周期の波に、種から作る小さな揺れを足す",
+#     "市場が開いている分だけ、2つの取得元の買値と売値の足を保存する"
+#   ],
+#   "引数": {"path": "SQLiteの場所"},
+#   "戻り値": [],
+#   "副作用": {"ファイル": "保存先を作る"}
+# }
+def make_day_db(path):
+    minutes = np.arange(DAY_DB_DAYS * 1440)
+    opened = ~np.array([fx_closed(START_MS + int(minute) * MINUTE_MS) for minute in minutes])
+    half = FX_SPREAD / 2
+    with Store(path) as store:
+        for seed, symbol in ((1, "USD_JPY"), (2, "EUR_JPY")):
+            noise = np.random.default_rng(seed).normal(0.0, 0.01, len(minutes))
+            mid = 150.0 + 0.5 * np.sin(2 * np.pi * minutes / 2100 + seed) + noise
+            for source in ("fxcm", "gmo_fx"):
+                bars = price_bars(source, symbol, mid, {"bid": -half, "ask": half})
+                store.upsert_bars([bar for bar in bars if not fx_closed(bar.start_ms)])
+    assert 0 < opened.sum() < len(minutes)
+
+
+# {
+#   "責務": {"DayTrained": "1日後の学習の結果と、学習と予測に使った行の時刻を保持する"},
+#   "フィールド": {
+#     "db": "保存先のファイル", "models": "模型の保存先", "record": "最初の方式の試行の内容",
+#     "signals": "最初の方式の版の合図",
+#     "fits": "学習ごとの(学習の行の時刻, 補正の行の時刻)",
+#     "predictions": "検証の分割ごとの、検証の行の時刻"
+#   }
+# }
+@dataclass(frozen=True, eq=False)
+class DayTrained:
+    db: Path
+    models: Path
+    record: dict
+    signals: dict
+    fits: list
+    predictions: list
+
+
+# {
+#   "責務": {"day_trained": "合成の価格で、1日後の時間幅を1回だけ学習する"},
+#   "処理": ["学習と予測の呼び出しの行の時刻を残しながら学習する", "版の合図を読む"],
+#   "引数": {"tmp_path_factory": "一時フォルダの作成"},
+#   "戻り値": {"trained": "学習の結果。テストは書き換えない"}
+# }
+@pytest.fixture(scope="module")
+def day_trained(tmp_path_factory):
+    root = tmp_path_factory.mktemp("day")
+    db, saved = root / "fx.sqlite3", root / "models"
+    make_day_db(db)
+    config = small_config(
+        train_days=7,
+        calibrate_days=7,
+        test_days=7,
+        holdout_days=14,
+        step_minutes={11440: 60},
+    )
+    fits, predictions = [], []
+    real_fit, real_predict = evaluate._fit, evaluate._predict
+
+    # {
+    #   "責務": {"fit": "学習と補正の行の時刻を残して、元の学習を呼ぶ"},
+    #   "処理": ["時刻を残す", "元の学習を呼ぶ"],
+    #   "引数": {
+    #     "features": "特徴", "labels": "正解", "methods": "手法", "train_rows": "学習の行",
+    #     "calibrate_rows": "補正の行", "args": "残りの引数"
+    #   },
+    #   "戻り値": {"bundles": "元の関数の戻り値"}
+    # }
+    def fit(features, labels, methods, train_rows, calibrate_rows, *args):
+        fits.append((features.ts_ms[train_rows], features.ts_ms[calibrate_rows]))
+        return real_fit(features, labels, methods, train_rows, calibrate_rows, *args)
+
+    # {
+    #   "責務": {"predict": "検証の行の時刻を残して、元の予測を呼ぶ"},
+    #   "処理": ["時刻を残す", "元の予測を呼ぶ"],
+    #   "引数": {"bundle": "模型", "features": "特徴", "rows": "行", "args": "残りの引数"},
+    #   "戻り値": {"predicted": "元の関数の戻り値"}
+    # }
+    def predict(bundle, features, rows, *args):
+        predictions.append(features.ts_ms[rows])
+        return real_predict(bundle, features, rows, *args)
+
+    with light_models(), pytest.MonkeyPatch.context() as patch, Store(db) as store:
+        patch.setattr(evaluate, "_fit", fit)
+        patch.setattr(evaluate, "_predict", predict)
+        record = run_train(store, saved, config=config, horizon_min=11440, now_ms=DAY_END_MS)[0]
+    assert record["status"] == "ok", record.get("reason")
+    signals = load_signals(saved, record["version"])
+    return DayTrained(db, saved, record, signals, fits, predictions)
+
+
+# 週末をまたぐ境目でも、学習の正解の終わりは次の区間の最初の時刻以前になる
+def test_day_embargo_weekend(day_trained):
+    holdout_ms = day_trained.record["periods"]["holdout_start_ms"]
+    fits, predictions = day_trained.fits, day_trained.predictions
+
+    # {
+    #   "責務": {"end": "行の時刻の正解の終わりの、最も後の時刻を返す"},
+    #   "処理": ["FXの1日後の正解の終わりの最大を求める"],
+    #   "引数": {"ts_ms": "予測の時刻"},
+    #   "戻り値": {"end_ms": "時刻"}
+    # }
+    def end(ts_ms):
+        return label_end_ms(ts_ms, 11440, market="fx").max()
+
+    assert len(fits) == len(predictions) + 1 > 1
+    for train_ts, calibrate_ts in fits:
+        assert len(train_ts) and len(calibrate_ts)
+        assert end(train_ts) <= calibrate_ts[0]
+    for (_, calibrate_ts), test_ts in zip(fits[:-1], predictions, strict=True):
+        assert end(calibrate_ts) <= test_ts[0]
+    assert end(fits[-1][1]) <= holdout_ms
+    # 学習の区間は週末をはさみ、土曜3時30分に決済する金曜の行を含む
+    train_ts = np.concatenate([train for train, _ in fits])
+    friday = label_end_ms(train_ts, 11440, market="fx") - train_ts < 1440 * MINUTE_MS
+    assert friday.any()
+    # 空ける分は、持つ最長の1440分と約定の遅れの1分と1分
+    limit_ms = holdout_ms - 1442 * MINUTE_MS
+    assert fits[-1][1][-1] < limit_ms
+    assert fits[-1][1][-1] >= limit_ms - 60 * MINUTE_MS
+    assert day_trained.record["excluded"]["feature_rows"] > 0
+
+
+# 学習の合図の行は1日後の窓の中で、損切りの幅は240分の足のATRに倍率と√6を掛けた値
+def test_day_stop_scale(day_trained):
+    holdout_ms = day_trained.record["periods"]["holdout_start_ms"]
+    with Store(day_trained.db) as store:
+        series = load_series(store, "fxcm", "USD_JPY", 0, holdout_ms)
+    ts_ms = day_trained.signals["ts_ms"]
+    assert len(ts_ms) > 20
+    assert prediction_window(ts_ms, 11440, market="fx").all()
+    assert (ts_ms % (60 * MINUTE_MS) == 0).all()
+    bars = resample(series, 240)
+    widths = 2.0 * atr(bars.high, bars.low, bars.close, 14) * math.sqrt(6)
+    count = np.searchsorted(bars.ts_ms + 240 * MINUTE_MS, ts_ms, "right")
+    expected = np.where(count > 0, widths[np.maximum(count - 1, 0)], np.nan)
+    assert np.isfinite(expected).any()
+    np.testing.assert_allclose(day_trained.signals["stop_width"], expected, rtol=1e-12)
+    np.testing.assert_allclose(day_trained.signals["atr"], expected / 2.0, rtol=1e-12)
+    assert load_model(day_trained.models, day_trained.record["version"])[1]["horizon_min"] == 11440
+
+
+# 1日後の版は、予測と最終確認でも同じ時刻の決まりと損切りの幅を使う
+def test_day_version_predicts_and_is_checked(day_trained, tmp_path, monkeypatch):
+    db, saved = tmp_path / "fx.sqlite3", tmp_path / "models"
+    shutil.copy(day_trained.db, db)
+    shutil.copytree(day_trained.models, saved)
+    version = day_trained.record["version"]
+    scored = []
+    real = evaluate._score
+
+    # {
+    #   "責務": {"score": "評価区間を残して、元の成績の計算を呼ぶ"},
+    #   "処理": ["残して呼ぶ"],
+    #   "引数": {"data": "評価区間"},
+    #   "戻り値": {"results": "成績"}
+    # }
+    def score(data):
+        scored.append(data)
+        return real(data)
+
+    monkeypatch.setattr(evaluate, "_score", score)
+    carried = []
+    real_simulate = evaluate.simulate
+
+    # {
+    #   "責務": {"simulate": "持ち越しの費用の条件と取引を残して、元の模擬の売買を呼ぶ"},
+    #   "処理": ["呼んで残す"],
+    #   "引数": {"series": "足", "signals": "合図", "kwargs": "条件"},
+    #   "戻り値": {"trades": "取引"}
+    # }
+    def simulate(series, signals, **kwargs):
+        trades = real_simulate(series, signals, **kwargs)
+        carried.append((kwargs["carry"], trades))
+        return trades
+
+    monkeypatch.setattr(evaluate, "simulate", simulate)
+    with Store(db) as store:
+        # 2026-04-16(木)の日本時間9時
+        now_ms = START_MS + 43 * DAY_MS
+        prediction = predict_latest(store, saved, version, now_ms)
+        checked = final_check(store, saved, version, now_ms=DAY_END_MS, fx_holidays=())
+        series = load_series(store, "gmo_fx", "USD_JPY", 0, DAY_END_MS)
+    assert prediction.ts_ms == now_ms
+    assert checked["status"] == "ok", checked.get("reason")
+    assert checked["horizon_min"] == 11440
+    (data,) = scored
+    assert (data.market, data.horizon_min) == ("fx", 11440)
+    assert prediction_window(data.ts_ms, 11440, market="fx").all()
+    first = int(np.searchsorted(series.ts_ms, data.segment.ts_ms[0]))
+    expected = stop_widths(series, 240, 2.0)[first:] * math.sqrt(6)
+    np.testing.assert_allclose(data.stop[-1440:], expected[-1440:], rtol=1e-12)
+    # 学習と最終確認は、版の入力の銘柄の持ち越しの費用を引き、未確認の印を残す
+    costs = load_predict_config(REAL_CONFIG).portfolio.carry.instrument("gmo_fx", "USD_JPY")
+    assert data.carry == costs
+    assert len(carried) == 2
+    for found, trades in carried:
+        assert found == costs
+        assert any(len(trade.day_parts) >= 2 for trade in trades)
+    assert checked["results"]["carry_verified"] is False
+    assert day_trained.record["results"]["carry_verified"] is False
+
+
+# 持ち越しの費用は1日後の版だけに使い、費用の設定がない以前の版は引かない
+def test_carry_of_a_version():
+    config = load_predict_config(REAL_CONFIG)
+    saved = asdict(config.portfolio.carry)
+    expected = config.portfolio.carry.instrument("gmo_fx", "EUR_USD")
+    assert evaluate.instrument_carry(saved, 11440, "gmo_fx", "EUR_USD") == expected
+    assert evaluate.instrument_carry(saved, 1440, "gmo_fx", "EUR_USD") is None
+    assert evaluate.instrument_carry(None, 11440, "gmo_fx", "EUR_USD") is None
+
+
+# 分けた損益だけが入る取引日は、数えなかった日にしない
+def test_thin_days_exclude_days_with_split_results():
+    day_ms = 86_400_000
+    ts_ms = np.array([0, day_ms, 2 * day_ms], dtype=np.int64)
+    first = evaluate._trading_day(0)
+    parts = ((first, 0.1), (first + 1, 0.2))
+    split = Trade(0, day_ms, 1, 1.0, 1.0, 0.3, "horizon", parts)
+    daily = evaluate._daily_results([split], ts_ms, 60)
+    assert daily["daily"] == [[first, 0.1], [first + 1, 0.2]]
+    assert daily["thin_days"] == 1

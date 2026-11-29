@@ -293,3 +293,19 @@ def test_four_winning_days_of_five_meet_the_ratio():
     trades = [trade(day * 1000, 1.0) for day in range(4)]
     performance = daily_performance(trades, day_of, range(5))
     assert meets_criteria(performance, 0.0, 0.8)["win_days"] is True
+
+
+# 日に分けた値がある取引は、決済した日でなく、分けた日に足す
+def test_daily_totals_uses_parts():
+    split = Trade(0, 2500, 1, 100.0, 100.0, 0.5, "horizon", ((1, 2.0), (2, -1.5)))
+    trades = [trade(1500, 1.0), split, trade(2600, 4.0)]
+    assert daily_totals(trades, day_of) == [3.0, 2.5]
+    performance = daily_performance(trades, day_of, [0])
+    assert performance["daily"] == [[0, 0.0], [1, 3.0], [2, 2.5]]
+    assert performance["total"] == 5.5
+    # 取引を決済した日の割合は、決済した日で数える
+    assert performance["traded_day_ratio"] == pytest.approx(2 / 3)
+    only = daily_performance([split], day_of, [])
+    assert only["daily"] == [[1, 2.0], [2, -1.5]]
+    assert only["traded_day_ratio"] == 0.5
+    assert trade_summary([split], day_of)["max_drawdown"] == 1.5

@@ -4,7 +4,7 @@
 
 - 目的: システムの目的、範囲、構成を示します。
 - 状態: 承認
-- 最終確認日: 2026-11-27
+- 最終確認日: 2026-11-28
 - 親ページ: [設計書の目次](../README.md)
 - 関連機能・ADR: [ADR-0001](../decisions/0001-structure.md)
 
@@ -61,7 +61,7 @@ flowchart LR
     live --> bf
     paper --> ledger[記録と分析]
     live --> ledger
-    ledger --> db
+    ledger --> book[(仮想取引のSQLite)]
     ledger --> mode
     ledger --> report[レポート]
     report --> user[利用者]
@@ -71,7 +71,7 @@ flowchart LR
     screen --> mode
 ```
 
-矢印はデータか指示の流れです。業者接続は、承認された銘柄でだけ働きます。
+矢印はデータか指示の流れです。業者接続は、承認された銘柄でだけ働きます。仮想取引の記録は、価格の記録と書き込みを奪い合わないように別のファイルにします（[仮想取引](../features/virtual-trading.md)）。
 
 ## 部品と設計書
 

@@ -12,6 +12,8 @@ __pycache__/
 .codegraph/
 
 # 保存データ、模型、ログ、秘密になり得るファイル(公開しない)
+*.sqlite
+*.sqlite-*
 *.sqlite3
 *.sqlite3-*
 *.db

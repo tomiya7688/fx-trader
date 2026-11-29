@@ -9,6 +9,8 @@ from pathlib import Path
 
 # 公開APIの現在価格は、これより短い間隔で呼び出さない
 _MIN_POLL_S = 5.0
+# 模型を保持するメモリの目安(MB)の初期値
+_DEFAULT_MODEL_CACHE_MB = 2000
 
 
 # {
@@ -16,6 +18,14 @@ _MIN_POLL_S = 5.0
 #   "フィールド": {}
 # }
 class ConfigError(Exception):
+    pass
+
+
+# {
+#   "責務": {"UnrecoverableError": "人が直すまで同じ失敗になり、常駐を再開しない失敗を表す"},
+#   "フィールド": {}
+# }
+class UnrecoverableError(ConfigError):
     pass
 
 
@@ -36,7 +46,9 @@ class ConfigError(Exception):
 #     "fx_holidays": "FXの休日(MM-DD)",
 #     "book_db_path": "板と約定の記録のSQLiteファイルの場所",
 #     "book_interval_s": "板と約定を1行にまとめる区切り(秒)",
-#     "book_stale_s": "区切りの終わりで、これ以上古い板は行にしない秒数"
+#     "book_stale_s": "区切りの終わりで、これ以上古い板は行にしない秒数",
+#     "paper_db_path": "仮想取引の記録のSQLiteファイルの場所",
+#     "paper_model_cache_mb": "仮想取引が模型を保持するメモリの目安(MB、100万バイト)"
 #   }
 # }
 @dataclass(frozen=True)
@@ -56,11 +68,17 @@ class Config:
     book_db_path: Path
     book_interval_s: int
     book_stale_s: int
+    paper_db_path: Path
+    paper_model_cache_mb: int
 
 
 # {
 #   "責務": {"load_config": "設定ファイルを読み込み、検査済みのConfigを返す"},
-#   "処理": ["TOMLを読む", "項目の過不足を調べる", "型と範囲を検査する", "Configを作る"],
+#   "処理": [
+#     "TOMLを読む", "仮想取引の記録の場所がなければ、価格の保存先と同じフォルダにする",
+#     "模型を保持するメモリの目安がなければ、2000MBにする",
+#     "項目の過不足を調べる", "型と範囲を検査する", "Configを作る"
+#   ],
 #   "引数": {"path": "設定ファイルの場所"},
 #   "戻り値": {"config": "検査済みの設定"},
 #   "エラー": {"ConfigError": "読めない、項目の過不足、型や範囲の違反"}
@@ -71,6 +89,10 @@ def load_config(path: Path) -> Config:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"設定を読めません: {path}: {error}") from error
     names = {field.name for field in fields(Config)}
+    # 以前の設定ファイルをそのまま使えるように、仮想取引の項目は省ける
+    if "paper_db_path" not in raw and isinstance(raw.get("db_path"), str) and raw["db_path"]:
+        raw["paper_db_path"] = (Path(raw["db_path"]).parent / "paper.sqlite").as_posix()
+    raw.setdefault("paper_model_cache_mb", _DEFAULT_MODEL_CACHE_MB)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -85,7 +107,7 @@ def load_config(path: Path) -> Config:
     for text in raw["fx_holidays"]:
         _check_month_day(text)
 
-    for name in ("db_path", "book_db_path"):
+    for name in ("db_path", "book_db_path", "paper_db_path"):
         if not isinstance(raw[name], str) or not raw[name]:
             raise ConfigError(f"{name} は空でない文字列にします")
         raw[name] = Path(raw[name])
@@ -96,6 +118,7 @@ def load_config(path: Path) -> Config:
         "required_days",
         "book_interval_s",
         "book_stale_s",
+        "paper_model_cache_mb",
     )
     for name in positive:
         if type(raw[name]) is not int or raw[name] <= 0:

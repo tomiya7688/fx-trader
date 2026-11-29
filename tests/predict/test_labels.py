@@ -139,3 +139,43 @@ def test_fixed_labels_unchanged(horizon_min):
     assert np.array_equal(labels.valid, valid)
     assert np.array_equal(labels.change, change, equal_nan=True)
     assert np.array_equal(labels.direction, np.where(moved, np.sign(change), 0))
+
+
+# 1日後の正解は24時間後に終わる足で決まり、間の欠けが1分でもあれば無効になる
+def test_day_label():
+    first, last = jst_minute(10, 7), jst_minute(11, 12)
+    minutes = np.arange(first, last)
+    gap = jst_minute(10, 9, 30)
+    series = counted_series(minutes[minutes != gap])
+    clocks = [jst_minute(10, 8, 59), jst_minute(10, 9, 59), jst_minute(10, 11, 59)]
+    index = np.searchsorted(series.ts_ms // MINUTE_MS, clocks[:2])
+    labels = make_labels(series, index, 11440, market="fx")
+    assert labels.valid.tolist() == [False, True]
+    # 10時の予測の正解は、翌日の10時に終わる足まで
+    assert labels.change[1] == 1440
+
+
+# 金曜の1日後の正解は、土曜3時30分に終わる足まで。暗号資産は24時間後まで
+def test_day_label_friday():
+    first, last = jst_minute(12, 8), jst_minute(13, 10)
+    series = counted_series(np.arange(first, last))
+    index = np.array([jst_minute(12, 8, 59) - first])
+    fx = make_labels(series, index, 11440, market="fx")
+    assert fx.change.tolist() == [jst_minute(13, 3, 29) - jst_minute(12, 8, 59)]
+    crypto = make_labels(series, index, 11440, market="crypto")
+    assert crypto.change.tolist() == [1440]
+
+
+# 休日の前に持てる全決済がない予想は、足がそろっていても正解を作らない
+def test_day_label_before_a_holiday_is_invalid():
+    def minute(day, hour, minute=0):
+        moment = datetime(2024, 12, day, hour, minute, tzinfo=timezone(timedelta(hours=9)))
+        return to_ms(moment) // MINUTE_MS
+
+    first = minute(23, 12)
+    series = counted_series(np.arange(first, minute(25, 12)))
+    index = np.array([minute(24, 0, 59) - first, minute(24, 8, 59) - first])
+    labels = make_labels(series, index, 11440, market="fx")
+    assert labels.valid.tolist() == [True, False]
+    assert labels.change[0] == minute(24, 3, 29) - minute(24, 0, 59)
+    assert np.isnan(labels.change[1]) and labels.direction[1] == 0

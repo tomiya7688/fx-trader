@@ -10,9 +10,16 @@ import pytest
 import sklearn
 
 from fx_trader.models import MINUTE_MS, Bar, Quote, to_ms
+from fx_trader.predict import registry
 from fx_trader.predict.backtest import Costs
 from fx_trader.predict.decision import decide, entry_cost, expected_values
-from fx_trader.predict.features import FEATURE_VERSION, build_features
+from fx_trader.predict.features import (
+    FEATURE_GROUPS,
+    FEATURE_VERSION,
+    HISTORY_MS,
+    build_features,
+)
+from fx_trader.predict.indicators import atr
 from fx_trader.predict.labels import make_labels
 from fx_trader.predict.models import (
     DirectionModel,
@@ -31,7 +38,13 @@ from fx_trader.predict.registry import (
     save_model,
     save_signals,
 )
-from fx_trader.predict.series import load_series, spread_from_table, spread_profile, spread_table
+from fx_trader.predict.series import (
+    load_series,
+    resample,
+    spread_from_table,
+    spread_profile,
+    spread_table,
+)
 from fx_trader.storage import Store
 
 # 月曜日の0時(UTC)
@@ -107,11 +120,14 @@ def crypto_bars(symbol, seed, minutes=range(COUNT)):
 # {
 #   "責務": {"train": "特徴と正解から、版にする模型と補正の値を作る"},
 #   "処理": ["正解がある行を前半と後半に分ける", "方向と値幅を学習する"],
-#   "引数": {"series": "1分足", "others": "他の銘柄の足", "move_kind": "大きさと変化の模型の種類"},
+#   "引数": {
+#     "series": "1分足", "others": "他の銘柄の足", "move_kind": "大きさと変化の模型の種類",
+#     "groups": "特徴の群"
+#   },
 #   "戻り値": ["模型の組", "学習に使った特徴"]
 # }
-def train(series, others, move_kind="logistic"):
-    features = build_features(series, step_min=5, others=others)
+def train(series, others, move_kind="logistic", groups=()):
+    features = build_features(series, step_min=5, others=others, groups=groups)
     labels = make_labels(series, features.index, HORIZON_MIN)
     rows = np.flatnonzero(labels.valid)
     first, second = np.split(rows, [len(rows) * 7 // 10])
@@ -175,6 +191,7 @@ def make_meta(features, **changes):
         "scores": {"accuracy": 0.5, "profit": None},
         "input": {"source": "gmo_fx", "symbol": "USD_JPY", "others": {}, "spread_tables": {}},
         "decision": "change",
+        "feature_groups": [],
     }
     return meta | changes
 
@@ -227,7 +244,7 @@ def test_round_trip(trained, store, root):
     version = save_model(root, bundle, meta, now_ms=to_ms(datetime(2026, 11, 27, tzinfo=UTC)))
     assert version == "USD_JPY_15m_20261127T000000000Z"
     loaded, loaded_meta = load_model(root, version)
-    added = {"versions": VERSIONS, "feature_version": 2, "model_format": 2}
+    added = {"versions": VERSIONS, "feature_version": 3, "model_format": 2}
     assert loaded_meta == meta | added
     # 呼ぶ側の辞書は変えない
     assert not added.keys() & meta.keys()
@@ -426,8 +443,14 @@ def test_failed_write_leaves_nothing(trained, root):
         {"versions": VERSIONS | {"scikit-learn": "0.0.0"}},
         {"versions": None},
         {"feature_version": 1},
-        {"feature_version": 3},
-        {"feature_version": "2"},
+        {"feature_version": 2},
+        {"feature_version": 4},
+        {"feature_version": "3"},
+        {"feature_groups": ["events"]},
+        {"feature_groups": ["unknown"]},
+        {"feature_groups": [["events"]]},
+        {"feature_groups": "events"},
+        {"feature_groups": None},
         {"feature_version": None},
         {"model_format": 1},
         {"model_format": 3},
@@ -634,7 +657,7 @@ def test_spread_table_round_trip(store):
 def test_missing_feature_version(trained, root):
     bundle, features = trained
     version = save_model(root, bundle, make_meta(features, feature_version=1))
-    assert load_model(root, version)[1]["feature_version"] == FEATURE_VERSION == 2
+    assert load_model(root, version)[1]["feature_version"] == FEATURE_VERSION == 3
     path = root / version / "meta.json"
     meta = json.loads(path.read_text(encoding="utf-8"))
     del meta["feature_version"]
@@ -951,3 +974,161 @@ def test_predicts_only_inside_the_window(trained, store, root, horizon_min, minu
         assert prediction.ts_ms == now_ms
     else:
         assert prediction is None
+
+
+# {
+#   "責務": {
+#     "test_prediction_loads_the_whole_history_of_its_time":
+#       "予測の時刻から履歴の長さより前までの足を、読み込むことを確認する"
+#   },
+#   "処理": [
+#     "足の読み込みの開始の時刻を記録して、最後の足の少し後の時刻で予測する",
+#     "開始が、予測の時刻の履歴の長さ前以前になることを調べる"
+#   ],
+#   "引数": {
+#     "trained": "学習済みの模型", "store": "保存先", "root": "模型の保存先",
+#     "monkeypatch": "読み込みの差し替え"
+#   },
+#   "戻り値": []
+# }
+def test_prediction_loads_the_whole_history_of_its_time(trained, store, root, monkeypatch):
+    bundle, features = trained
+    store.upsert_bars(fx_bars())
+    version = save_model(root, bundle, make_meta(features))
+    starts = []
+
+    # {
+    #   "責務": {"spy": "読み込みの開始の時刻を記録して、本物の読み込みを呼ぶ"},
+    #   "処理": ["開始の時刻を足して、足を読み込む"],
+    #   "引数": {"args": "load_seriesの引数", "options": "名前付きの引数"},
+    #   "戻り値": {"series": "中値の足"}
+    # }
+    def spy(*args, **options):
+        starts.append(args[3])
+        return load_series(*args, **options)
+
+    monkeypatch.setattr(registry, "load_series", spy)
+    prediction = predict_latest(store, root, version, END_MS + MINUTE_MS)
+    assert prediction.ts_ms == END_MS
+    assert starts and max(starts) <= prediction.ts_ms - HISTORY_MS
+
+
+# {
+#   "責務": {"test_v2_version_is_rejected": "特徴の版2の版を読まないことを確認する"},
+#   "処理": [
+#     "保存した版の情報を、版2の形(版番号2、特徴の群なし)に書き換える",
+#     "模型のファイルを壊して、読み出す前にModelMismatchになることを調べる"
+#   ],
+#   "引数": {"trained": "学習済みの模型", "store": "保存先", "root": "模型の保存先"},
+#   "戻り値": []
+# }
+def test_v2_version_is_rejected(trained, store, root):
+    bundle, features = trained
+    version = save_model(root, bundle, make_meta(features))
+    path = root / version / "meta.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    del meta["feature_groups"]
+    path.write_text(json.dumps(meta | {"feature_version": 2}), encoding="utf-8")
+    (root / version / "models.pkl").write_bytes(b"not a pickle")
+    with pytest.raises(ModelMismatch, match="版番号"):
+        load_model(root, version)
+    with pytest.raises(ModelMismatch, match="版番号"):
+        predict_latest(store, root, version, END_MS)
+
+
+# {
+#   "責務": {
+#     "test_save_rejects_unknown_feature_groups":
+#       "知らない形の特徴の群の版は保存しないことを確かめる"
+#   },
+#   "処理": ["保存が失敗して、フォルダができないことを調べる"],
+#   "引数": {"trained": "学習済みの模型", "root": "模型の保存先", "groups": "不正な群"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("groups", [None, "events", ["unknown"], [["events"]]])
+def test_save_rejects_unknown_feature_groups(trained, root, groups):
+    bundle, features = trained
+    with pytest.raises(ValueError, match="feature_groups"):
+        save_model(root, bundle, make_meta(features, feature_groups=groups))
+    assert not root.exists()
+
+
+# {
+#   "責務": {
+#     "test_feature_groups_round_trip":
+#       "版に保存した群で、予測の列と名前が学習と同じになることを確認する"
+#   },
+#   "処理": [
+#     "20日の変化がそろう長さの足を保存し、全部の群の特徴で学習して版を保存する",
+#     "最新の予測を、保存しない模型と学習の特徴から作った予測と比べる"
+#   ],
+#   "引数": {"store": "保存先", "root": "模型の保存先"},
+#   "戻り値": []
+# }
+def test_feature_groups_round_trip(store, root):
+    count = 30_000
+    end_ms = START_MS + count * MINUTE_MS
+    store.upsert_bars(fx_bars(range(count)))
+    series = load_series(store, "gmo_fx", "USD_JPY", START_MS, end_ms)
+    groups = tuple(FEATURE_GROUPS)
+    bundle, features = train(series, {}, groups=groups)
+    version = save_model(root, bundle, make_meta(features, feature_groups=list(groups)))
+    meta = load_model(root, version)[1]
+    assert meta["feature_groups"] == list(groups)
+    assert meta["features"] == list(features.names)
+    assert set(FEATURE_GROUPS["levels"]) <= set(meta["features"])
+    prediction = predict_latest(store, root, version, end_ms)
+    assert basic(prediction) == basic(expected_at(bundle, features, end_ms))
+
+
+# {
+#   "責務": {"long_bars": "240分の足のATRが求まる長さの、予測の入力を作る"},
+#   "処理": ["合成の足を保存して読み込み、240分の足のATRを求める"],
+#   "引数": {"store": "保存先", "count": "足の分の数"},
+#   "戻り値": ["予測の時刻", "予測の時刻までに終わった最後の240分の足のATR"]
+# }
+def long_bars(store, count):
+    store.upsert_bars(fx_bars(range(count)))
+    end_ms = START_MS + count * MINUTE_MS
+    series = load_series(store, "gmo_fx", "USD_JPY", START_MS, end_ms)
+    bars = resample(series, 240)
+    finished = bars.ts_ms + 240 * MINUTE_MS <= end_ms
+    width = atr(bars.high[finished], bars.low[finished], bars.close[finished], 14)[-1]
+    return end_ms, float(width)
+
+
+# 1日後を足す前の形の情報を持つ1440の版は、そのまま読めて、損切りの幅も変わらない
+def test_old_1440_version_loads(trained, store, root):
+    bundle, features = trained
+    config = CONFIG | {"atr_multiple": 2.0}
+    meta = make_meta(features, horizon_min=1440, step_min=60, config=config)
+    version = save_model(root, bundle, meta)
+    # 月曜の日本時間9時から62時間後は、水曜の23時
+    end_ms, width = long_bars(store, 62 * 60)
+
+    loaded, loaded_meta = load_model(root, version)
+    assert loaded_meta["horizon_min"] == 1440
+    prediction = predict_latest(store, root, version, end_ms)
+    assert prediction.ts_ms == end_ms
+    series = load_series(store, "gmo_fx", "USD_JPY", START_MS, end_ms)
+    signal = registry.predict_from_series(loaded, loaded_meta, series, {}, end_ms)
+    assert signal.stop_width == pytest.approx(2.0 * width, rel=1e-12)
+    assert signal.atr == pytest.approx(width, rel=1e-12)
+
+
+# 1日後の版の損切りの幅は、240分の足のATRに倍率と√6を掛けた値になる
+def test_day_version_signal(trained, store, root):
+    bundle, features = trained
+    config = CONFIG | {"atr_multiple": 2.0}
+    meta = make_meta(features, horizon_min=11440, step_min=60, config=config)
+    version = save_model(root, bundle, meta)
+    assert version.startswith("USD_JPY_11440m_")
+    end_ms, width = long_bars(store, 62 * 60)
+
+    loaded, loaded_meta = load_model(root, version)
+    series = load_series(store, "gmo_fx", "USD_JPY", START_MS, end_ms)
+    signal = registry.predict_from_series(loaded, loaded_meta, series, {}, end_ms)
+    assert signal.horizon_min == 11440
+    assert signal.stop_width == pytest.approx(2.0 * width * 6**0.5, rel=1e-12)
+    # 利益確定の幅に使う値は、合図の保存と同じく損切りの幅÷倍率
+    assert signal.atr == pytest.approx(signal.stop_width / 2.0, rel=1e-12)

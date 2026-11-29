@@ -15,17 +15,47 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
+from fx_trader.config import Config
 from fx_trader.predict.backtest import Trade
-from fx_trader.predict.config import OVER_MAX_CANDIDATES, win_day_z
+from fx_trader.predict.config import ADOPT_UNITS, OVER_MAX_CANDIDATES, win_day_z
 from fx_trader.predict.metrics import daily_performance
-from fx_trader.predict.sessions import EOD_HORIZON
-from fx_trader.reports import JST, jst_text
+from fx_trader.predict.sessions import EOD_HORIZON, is_day_horizon
+from fx_trader.reports import JST, jst_text, quality_series, read_quality
 from fx_trader.storage import Store
 
 _NONE = "-"
+# 持ち越しの費用を確かめていない成績の横に表示する文
+_CARRY_UNVERIFIED = "持ち越しの費用は未確認"
 # 値が動いた行だけで計算する列の、見出しに付ける言葉
 _MOVED = "(値が動いた行のみ)"
-_KINDS = {"train": "学習", "final_check": "最終確認", "portfolio": "組み合わせ"}
+_KINDS = {
+    "train": "学習",
+    "final_check": "最終確認",
+    "portfolio": "組み合わせ",
+    "compare": "比較",
+    "compare_exits": "早めの換金の比較",
+    "compare_positions": "建玉の数え方の比較",
+    "compare_orchestration": "合算の比較",
+}
+_CONDITION_LABELS = {
+    "none": "何もしない",
+    "rule_ma_cross": "単独の規則(移動平均の交差)",
+    "rule_rsi": "単独の規則(RSI)",
+    "rule_donchian": "単独の規則(ドンチャン)",
+    "single_model": "手法1つの版",
+    "tiered": "段階の倍率(選んだ条件)",
+}
+_METHOD_LABELS = {
+    "equal": "均等",
+    "performance": "成績で重み付け",
+    "learned": "学習で重み付け",
+}
+# 追加の予想役を含む組の、合算の条件の名前の末尾
+_EXT_SUFFIX = "_ext"
+# 予想役の組の表示
+_SET_LABELS = {"base": "指標まで", "ext": "追加の予想役あり"}
+# 上限を記録していない合算の比較の、偶然の確率の上限
+_OLD_PBO_MAX = 0.5
 _STATUSES = {"ok": "成功", "failed": "失敗"}
 # 基準の値を記録していない古い組み合わせの試行の、勝ちの日の割合の下限
 _OLD_WIN_TARGET = 0.8
@@ -37,6 +67,14 @@ _PERIODS = (
     ("confirm", "確かめる期間", "split_ms", "end_ms"),
 )
 _ENTRIES = {"market": "成行", "limit": "指値"}
+_EXIT_LABELS = {
+    "hold": "決めた時間まで持つ",
+    "take_profit": "決めた幅で利益確定",
+    "trail": "利益を追いかける",
+    "repredict": "予想し直して決済",
+}
+_MODE_LABELS = {"symbol": "1銘柄に1つ", "horizon": "時間幅ごと"}
+_DAY_ENTRY_LABELS = {"start": "日の初めだけ", "any": "予想する時刻の全部"}
 # 版の候補の条件の(候補の行のキー, 満たさない時の理由)
 _CONDITIONS = (
     ("positive", "選ぶ期間の平均損益がプラスでない"),
@@ -44,6 +82,17 @@ _CONDITIONS = (
 )
 # 条件の近さのうち、組み合わせに選ばれた版の値
 _CHOSEN_RANK = 5
+# 銘柄の段階の表の行の順
+_STAGE_ORDER = {"取引": 0, "研究": 1, "記録": 2}
+# 品質の判定の表示。対象外(no)は理由を付ける
+_VERDICTS = {"yes": "合格", "reference": "参考の判定"}
+# 学習した版がない銘柄の、次の段階に進むための状況
+_RECORDING_REASONS = {
+    "yes": "品質の判定は合格です",
+    "no": "品質の判定を通っていません",
+    "reference": "品質は参考の判定です",
+    None: "品質の判定の記録がありません。qualityコマンドで判定します",
+}
 _NOTES = (
     "ここに示す成績は過去データでの模擬の売買です。注文は送りません。"
     "予測が利益になる保証はありません。",
@@ -73,13 +122,26 @@ type _Column = tuple[str, Callable[[Mapping[str, Any]], str]]
 
 # {
 #   "責務": {"write_report": "全部の試行のレポートを、日付の名前のHTMLに出力する"},
-#   "処理": ["試行を読む", "HTMLを作る", "日本時間の日付の名前で保存する"],
-#   "引数": {"store": "保存先", "directory": "出力先のフォルダ", "now_ms": "現在の時刻"},
+#   "処理": [
+#     "試行と、出力先の最新の品質のレポートを読む",
+#     "HTMLを作る",
+#     "日本時間の日付の名前で保存する"
+#   ],
+#   "引数": {
+#     "store": "保存先", "directory": "出力先のフォルダ", "now_ms": "現在の時刻",
+#     "config": "記録する銘柄を持つ設定。Noneは学習の試行の銘柄だけを段階の表に出す"
+#   },
 #   "戻り値": {"path": "出力したファイル"},
 #   "副作用": {"ファイル": "同じ日のレポートは上書きする"}
 # }
-def write_report(store: Store, directory: Path, now_ms: int) -> Path:
-    text = render_report(store.trials())
+def write_report(store: Store, directory: Path, now_ms: int, config: Config | None = None) -> Path:
+    quality_name, quality = read_quality(directory)
+    text = render_report(
+        store.trials(),
+        quality=quality,
+        quality_name=quality_name,
+        symbols=() if config is None else quality_series(config),
+    )
     stamp = datetime.fromtimestamp(now_ms // 1000, JST).strftime("%Y%m%d")
     path = Path(directory) / f"predict-{stamp}.html"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -89,12 +151,32 @@ def write_report(store: Store, directory: Path, now_ms: int) -> Path:
 
 # {
 #   "責務": {"horizon_text": "時間幅の表示の文字を返す"},
-#   "処理": ["当日の終わりまでを表す1440は、言葉にする。他は分の数にする"],
+#   "処理": ["当日の終わりまでの1440と1日後の11440は、言葉にする。他は分の数にする"],
 #   "引数": {"horizon_min": "予想の時間幅(分)"},
 #   "戻り値": {"text": "表示の文字"}
 # }
 def horizon_text(horizon_min: int) -> str:
-    return "当日の終わり" if horizon_min == EOD_HORIZON else str(horizon_min)
+    if horizon_min == EOD_HORIZON:
+        return "当日の終わり"
+    return "1日後" if is_day_horizon(horizon_min) else str(horizon_min)
+
+
+# {
+#   "責務": {"adoption_text": "群の採用の判定の表示の文字を返す"},
+#   "処理": [
+#     "判定がある場合は、するかしないかにする",
+#     "判定がない場合は、見つかった組の数と、判定に必要な数を書く"
+#   ],
+#   "引数": {"group": "群の判定の行"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def adoption_text(group: Mapping[str, Any]) -> str:
+    adopted = group.get("adopted")
+    if adopted is not None:
+        return "する" if adopted else "しない"
+    tested = group.get("tested")
+    found = _NONE if tested is None else _count(tested)
+    return f"判定しない(組が{found}件。判定には{ADOPT_UNITS}件必要)"
 
 
 # {
@@ -104,13 +186,27 @@ def horizon_text(horizon_min: int) -> str:
 #     "最新の組み合わせの試行から、全体の判定と、銘柄の段階の表を作る",
 #     "試行の回数と試行の一覧を作る",
 #     "検証の成績がある学習の表と、採用した版を合わせた日ごとの成績の表を作る",
+#     "前と後の比較の表を作る",
+#     "早めの換金と建玉の数え方の比較の表を作る",
+#     "合算の比較の表を作る",
 #     "最終確認の成績の表を作る",
+#     "1日後の版がある成績の表には、持ち越しの費用の状態の列を足す",
 #     "自信の区分、除いた行、変化なしの合図、取得元の差の表を作る"
 #   ],
-#   "引数": {"records": "記録した順の試行の内容"},
+#   "引数": {
+#     "records": "記録した順の試行の内容", "quality": "最新の品質のレポートの銘柄ごとの判定",
+#     "quality_name": "品質のレポートのファイルの名前。なければNone",
+#     "symbols": "記録する(取得元, 銘柄)の一覧"
+#   },
 #   "戻り値": {"html": "レポートの全体"}
 # }
-def render_report(records: Sequence[Mapping[str, Any]]) -> str:
+def render_report(
+    records: Sequence[Mapping[str, Any]],
+    *,
+    quality: Sequence[Mapping[str, Any]] = (),
+    quality_name: str | None = None,
+    symbols: Sequence[tuple[str, str]] = (),
+) -> str:
     trained = [r for r in records if r.get("kind") == "train" and r.get("results")]
     checked = [r for r in records if r.get("kind") == "final_check"]
     scored = [r for r in records if r.get("results")]
@@ -121,7 +217,7 @@ def render_report(records: Sequence[Mapping[str, Any]]) -> str:
         "<h2>全体の判定</h2>",
         _overall(latest),
         "<h2>銘柄の段階と理由</h2>",
-        _stages(records, latest),
+        _stages(records, latest, quality, quality_name, symbols),
         "<h2>試行の回数</h2>",
         f"<p>試行の回数: {len(records)}回(失敗を含みます)</p>",
         _count_table(
@@ -143,6 +239,7 @@ def render_report(records: Sequence[Mapping[str, Any]]) -> str:
             (
                 *_ID_COLUMNS,
                 ("状態", _status),
+                *_carry_columns(trained, _results_carry),
                 *_DAILY_COLUMNS,
                 *_RESULT_COLUMNS,
                 ("取引先の費用", _venue_cost),
@@ -160,6 +257,14 @@ def render_report(records: Sequence[Mapping[str, Any]]) -> str:
         ),
         "<h2>採用した版を合わせた日ごとの成績</h2>",
         _portfolio(trained),
+        "<h2>前と後の比較</h2>",
+        _comparisons(records),
+        "<h2>早めの換金の比較</h2>",
+        _exit_comparisons(records),
+        "<h2>建玉の数え方の比較</h2>",
+        _position_comparisons(records),
+        "<h2>合算の比較</h2>",
+        _orchestration_comparisons(records),
         "<h2>最終確認の結果</h2>",
         _table(
             "最終確認の結果",
@@ -169,6 +274,7 @@ def render_report(records: Sequence[Mapping[str, Any]]) -> str:
                 ("版", _field("version")),
                 ("期間(日本時間)", _period),
                 ("買値と売値がそろう割合", _value(_share, "quote_coverage")),
+                *_carry_columns(checked, _results_carry),
                 *_DAILY_COLUMNS,
                 *_RESULT_COLUMNS,
                 ("理由", _field("reason")),
@@ -279,7 +385,8 @@ def _pair_count(records: Sequence[Mapping[str, Any]]) -> int | None:
 #   "処理": [
 #     "銘柄と時間幅ごとに版を1つ選ぶ。版がなければ、ないことを表示する",
 #     "選んだ版の日ごとの損益を日ごとに足して、版の成績と同じ計算で指標を求める",
-#     "合わせた成績の表と、版ごとの評価の期間を持つ合わせた版の表を作る"
+#     "合わせた成績の表と、版ごとの評価の期間を持つ合わせた版の表を作る",
+#     "持ち越しの費用を確かめていない1日後の版を合わせた場合は、注意を足す"
 #   ],
 #   "引数": {"records": "成績がある学習の試行"},
 #   "戻り値": {"html": "説明と表"},
@@ -301,6 +408,12 @@ def _portfolio(records: Sequence[Mapping[str, Any]]) -> str:
     # 取引した日の割合は、日ごとの損益からは分からないので表示しない
     performance = daily_performance(entries, lambda day: day, (entry.exit_ms for entry in entries))
     total = {"versions": len(chosen), "results": {"daily": performance}}
+    unverified = any(
+        is_day_horizon(record.get("horizon_min"))
+        and _get(record, "results", "carry_verified") is not True
+        for record in chosen
+    )
+    carry_note = (f"<p>1日後の版を含みます。{_CARRY_UNVERIFIED}です。</p>",) if unverified else ()
     return "\n".join(
         (
             "<p>銘柄と時間幅ごとに、採用した学習の版から、勝ちの日の割合が最も高い版"
@@ -310,10 +423,456 @@ def _portfolio(records: Sequence[Mapping[str, Any]]) -> str:
             "資金に対する収益率ではありません。同じ銘柄の違う時間幅も足します。"
             "評価の期間が違う版は、重ならない日を0として足します。</p>",
             "<p>検証の結果を見て版を選んでいるため、成績は実際より良く出やすくなります。</p>",
+            *carry_note,
             _table("採用した版を合わせた日ごとの成績", _PORTFOLIO_COLUMNS, [total]),
             _table("合わせた版", _CHOSEN_COLUMNS, chosen),
         )
     )
+
+
+# {
+#   "責務": {"_carry_columns": "1日後の行がある表に足す、持ち越しの費用の列を返す"},
+#   "処理": ["1日後の行があれば、行の確認の印を文字にする列を作る"],
+#   "引数": {"rows": "表の行の元の内容", "verified_of": "行から確認の印を返す関数"},
+#   "戻り値": {"columns": "列の定義。1日後の行がなければ空"}
+# }
+def _carry_columns(
+    rows: Sequence[Mapping[str, Any]], verified_of: Callable[[Mapping[str, Any]], Any]
+) -> tuple[_Column, ...]:
+    if not any(is_day_horizon(row.get("horizon_min")) for row in rows):
+        return ()
+
+    # {
+    #   "責務": {"cell": "1行の持ち越しの費用の状態の文字を返す"},
+    #   "処理": [
+    #     "1日後でない行は横棒にする",
+    #     "確かめていない、確かめた、引いていないのどれかにする"
+    #   ],
+    #   "引数": {"row": "行の元の内容"},
+    #   "戻り値": {"text": "表示の文字"}
+    # }
+    def cell(row: Mapping[str, Any]) -> str:
+        if not is_day_horizon(row.get("horizon_min")):
+            return _NONE
+        verified = verified_of(row)
+        if verified is None:
+            return "持ち越しの費用は引いていません"
+        return "確認済み" if verified else _CARRY_UNVERIFIED
+
+    return (("持ち越しの費用", cell),)
+
+
+# {
+#   "責務": {"_results_carry": "学習と最終確認の試行の、持ち越しの費用の確認の印を返す"},
+#   "処理": ["成績の項目を読む"],
+#   "引数": {"record": "試行の内容"},
+#   "戻り値": {"verified": "確認の印。記録がなければNone"}
+# }
+def _results_carry(record: Mapping[str, Any]) -> Any:
+    return _get(record, "results", "carry_verified")
+
+
+# {
+#   "責務": {"_pair_carry": "比較の行の、持ち越しの費用の確認の印を返す"},
+#   "処理": ["行の項目を読む"],
+#   "引数": {"pair": "比較の行"},
+#   "戻り値": {"verified": "確認の印。記録がなければNone"}
+# }
+def _pair_carry(pair: Mapping[str, Any]) -> Any:
+    return pair.get("carry_verified")
+
+
+# {
+#   "責務": {"_comparisons": "前と後の比較の、説明と表を作る"},
+#   "処理": [
+#     "成功した比較の試行の版の組を、試行の番号を付けた行にする",
+#     "群の採用の判定と、判定に使った銘柄と時間幅の行を作る",
+#     "組の表と、2つの群の表を作る"
+#   ],
+#   "引数": {"records": "記録した順の試行の内容"},
+#   "戻り値": {"html": "説明と表"},
+#   "補足": ["失敗した比較の理由は、試行の一覧に表示します"]
+# }
+def _comparisons(records: Sequence[Mapping[str, Any]]) -> str:
+    compared = [r for r in records if r.get("kind") == "compare" and r.get("status") == "ok"]
+    pairs = [
+        pair | {"id": record.get("id")} for record in compared for pair in record.get("pairs", ())
+    ]
+    groups = [
+        group | {"id": record.get("id")}
+        for record in compared
+        for group in record.get("groups", ())
+    ]
+    units = [
+        unit | {"id": group["id"], "group": group["group"]}
+        for group in groups
+        for unit in group["units"]
+    ]
+    return "\n".join(
+        (
+            "<p>前と後の版を、両方の検証の期間の重なりで、同じ価格と費用の模擬の売買にした"
+            "成績です。日の数は前と後で同じです。差は後から前を引いた値です。"
+            "最終確認の期間は使いません。</p>",
+            "<p>群の採用は、全部の群の版が、1つの群を外した版を1日の平均損益の中央値で上回る"
+            "銘柄と時間幅が、10組中6組以上の場合です。試した組が多いほど、偶然の結果が"
+            "出やすくなります。</p>",
+            _table(
+                "前と後の比較の組",
+                (*_carry_columns(pairs, _pair_carry), *_COMPARE_COLUMNS),
+                pairs,
+            ),
+            _table("群の採用の判定", _GROUP_COLUMNS, groups),
+            _table("群の判定の銘柄と時間幅", _UNIT_COLUMNS, units),
+        )
+    )
+
+
+# {
+#   "責務": {"exit_text": "決済の方式の表示の文字を返す"},
+#   "処理": ["方式の名前を言葉にする。知らない名前はそのままにする"],
+#   "引数": {"rule": "決済の方式の名前"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def exit_text(rule: str) -> str:
+    return _EXIT_LABELS.get(rule, str(rule))
+
+
+# {
+#   "責務": {"mode_text": "建玉の数え方の表示の文字を返す"},
+#   "処理": ["数え方の名前を言葉にする。知らない名前はそのままにする"],
+#   "引数": {"mode": "数え方の名前"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def mode_text(mode: str) -> str:
+    return _MODE_LABELS.get(mode, str(mode))
+
+
+# {
+#   "責務": {"_exit_comparisons": "早めの換金の比較の、説明と表を作る"},
+#   "処理": [
+#     "成功した比較の試行の、版と方式と幅の組を、試行の番号を付けた行にする",
+#     "版ごとに選んだ方式の、確かめる期間の行を作る",
+#     "1日後の版があれば、持ち越しの費用の状態の列を足す"
+#   ],
+#   "引数": {"records": "記録した順の試行の内容"},
+#   "戻り値": {"html": "説明と表"},
+#   "補足": ["失敗した比較の理由は、試行の一覧に表示します"]
+# }
+def _exit_comparisons(records: Sequence[Mapping[str, Any]]) -> str:
+    selected, confirmed = [], []
+    for record in records:
+        if record.get("kind") != "compare_exits" or record.get("status") != "ok":
+            continue
+        for version in record.get("compared", ()):
+            shared = {"id": record.get("id"), "carry_verified": record.get("carry_verified")}
+            names = ("version", "symbol", "horizon_min", "venue")
+            shared |= {name: version.get(name) for name in names}
+            selected += [
+                shared | variant | {"chosen": variant == version.get("chosen")}
+                for variant in version.get("variants", ())
+            ]
+            confirmed.append(shared | (version.get("confirm") or {}))
+    carry = _carry_columns(selected, _pair_carry)
+    columns = (*_EXIT_COLUMNS, *carry, *_METHOD_COLUMNS)
+    chosen = ("選んだ方式", _flag("chosen", "はい", "いいえ"))
+    return "\n".join(
+        (
+            "<p>版ごとに、決済の方式と幅の組を、同じ選ぶ期間の判定の口座(1版だけ、成行)で"
+            "比べます。損益は円です。組み合わせの目的の順で1つを選び、確かめる期間で1回だけ"
+            "模擬します。最終確認の期間は使いません。試した組が多いほど、偶然の結果が"
+            "出やすくなります。</p>",
+            _table("早めの換金の選ぶ期間", (*columns, chosen), selected),
+            _table("早めの換金の確かめる期間", columns, confirmed),
+        )
+    )
+
+
+# {
+#   "責務": {"_position_comparisons": "建玉の数え方の比較の、説明と表を作る"},
+#   "処理": [
+#     "成功した比較の試行の2つの数え方を、試行の番号を付けた行にする",
+#     "選んだ数え方の、確かめる期間の行と、使った版の条件の行を作る",
+#     "1日後の版がある試行があれば、持ち越しの費用の状態の列を足す"
+#   ],
+#   "引数": {"records": "記録した順の試行の内容"},
+#   "戻り値": {"html": "説明と表"},
+#   "補足": ["失敗した比較の理由は、試行の一覧に表示します"]
+# }
+def _position_comparisons(records: Sequence[Mapping[str, Any]]) -> str:
+    selected, confirmed, versions = [], [], []
+    for record in records:
+        if record.get("kind") != "compare_positions" or record.get("status") != "ok":
+            continue
+        shared = {"id": record.get("id"), "carry_verified": record.get("carry_verified")}
+        selected += [
+            shared | stats | {"position_mode": mode, "chosen": mode == record.get("chosen_mode")}
+            for mode, stats in (record.get("modes") or {}).items()
+        ]
+        confirmed.append(shared | (record.get("confirm") or {}))
+        versions += [row | {"id": record.get("id")} for row in record.get("compared", ())]
+    carry = ()
+    if any(row["carry_verified"] is not None for row in selected):
+        carry = (("持ち越しの費用", _value(_carry_text, "carry_verified")),)
+    columns = (*_POSITION_COLUMNS, *carry, *_METHOD_COLUMNS, _OPPOSITE_COLUMN)
+    chosen = ("選んだ数え方", _flag("chosen", "はい", "いいえ"))
+    return "\n".join(
+        (
+            "<p>同じ版と条件の全部を1つの判定の口座に入れて、2つの数え方を同じ選ぶ期間で"
+            "比べます。損益は円です。上限の値はどちらも同じで、時間幅ごとの場合は同じ銘柄の"
+            "建玉の合計に掛けます。選んだ数え方だけを、確かめる期間で1回模擬します。</p>",
+            _table("建玉の数え方の選ぶ期間", (*columns, chosen), selected),
+            _table("建玉の数え方の確かめる期間", columns, confirmed),
+            _table("建玉の数え方の比較の版", _POSITION_VERSION_COLUMNS, versions),
+        )
+    )
+
+
+# {
+#   "責務": {"condition_text": "合算の比較の条件の表示の文字を返す"},
+#   "処理": [
+#     "基準と段階の口座の名前は言葉にする",
+#     "合算の名前は、方式と二段目の閾値の言葉にする。知らない名前はそのままにする",
+#     "末尾が_extの合算の名前は、追加の予想役ありの言葉を足す"
+#   ],
+#   "引数": {"name": "条件の名前"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def condition_text(name: str) -> str:
+    if name in _CONDITION_LABELS:
+        return _CONDITION_LABELS[name]
+    text = str(name)
+    extended = text.endswith(_EXT_SUFFIX)
+    method, _, gate = text.removesuffix(_EXT_SUFFIX).partition("_")
+    if method not in _METHOD_LABELS:
+        return text
+    if gate == "nometa":
+        shown = f"{_METHOD_LABELS[method]}、二段目なし"
+    else:
+        shown = f"{_METHOD_LABELS[method]}、二段目{gate.removeprefix('meta')}以上"
+    return f"{shown}、{_SET_LABELS['ext']}" if extended else shown
+
+
+# {
+#   "責務": {"overfit_text": "偶然の確率の判定の表示の文字を返す"},
+#   "処理": [
+#     "判定できない場合は、その言葉にする",
+#     "上限以上は偶然の疑いが高い、小さければしきい値未満にする"
+#   ],
+#   "引数": {"overfit": "pboの結果", "limit": "採用を認める上限"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def overfit_text(overfit: Mapping[str, Any], limit: float) -> str:
+    probability = overfit.get("probability")
+    if not overfit.get("determinable") or probability is None:
+        return "判定できません"
+    return "偶然の疑いが高い" if probability >= limit else "しきい値未満"
+
+
+# {
+#   "責務": {"_orchestration_comparisons": "合算の比較の、説明と表を作る"},
+#   "処理": [
+#     "成功した合算の比較の試行を、試行の番号を付けた行にする",
+#     "試行ごとに、同じ確かめる期間を前に使った試行の番号を集める。失敗した試行も数える",
+#     "判定と偶然の確率、条件ごとの両方の期間の成績、基準との差、段階の倍率と1倍の成績、",
+#     "段階の表、外した版の表、組ごとの追加の予想役の表を作る",
+#     "1日後の版がある試行があれば、持ち越しの費用の状態の列を足す"
+#   ],
+#   "引数": {"records": "記録した順の試行の内容"},
+#   "戻り値": {"html": "説明と表"},
+#   "補足": ["失敗した比較の理由は、試行の一覧に表示します"]
+# }
+def _orchestration_comparisons(records: Sequence[Mapping[str, Any]]) -> str:
+    judged, selected, confirmed, gaps, leverage, tiers, dropped = ([] for _ in range(7))
+    extras: list[dict[str, Any]] = []
+    # 確かめる期間の模擬を始めた、前の試行
+    used: list[Mapping[str, Any]] = []
+    for record in records:
+        if record.get("kind") != "compare_orchestration":
+            continue
+        earlier = [item.get("id") for item in used if _periods_overlap(item, record)]
+        # 印のない記録は、成功していれば確かめる期間を使っている
+        if record.get("confirm_started", record.get("status") == "ok"):
+            used.append(record)
+        shared = {"id": record.get("id"), "carry_verified": record.get("carry_verified")}
+        dropped += [shared | row for row in record.get("dropped", ())]
+        if record.get("status") != "ok":
+            continue
+        overfit = record.get("overfit") or {}
+        limit = (record.get("orchestration") or {}).get("pbo_max", _OLD_PBO_MAX)
+        criteria = record.get("criteria") or {}
+        beats = criteria.get("beats")
+        judged.append(
+            shared
+            | {
+                "selected": record.get("selected"),
+                "selected_set": record.get("selected_set", "base"),
+                "adopted": record.get("adopted"),
+                "judge": _get(criteria, "judge", "adopted"),
+                "tiered": _get(criteria, "tiered", "adopted"),
+                "beats": None if beats is None else all(beats.values()),
+                "probability": overfit.get("probability"),
+                "overfit": overfit_text(overfit, limit),
+                "all_probability": _get(overfit, "all", "probability"),
+                "selectable_probability": _get(overfit, "selectable", "probability"),
+                "days": _get(overfit, "all", "days"),
+                "conditions": _get(overfit, "all", "conditions"),
+                "earlier_confirm": earlier,
+                "tried": record.get("tried_conditions"),
+            }
+        )
+        for group in record.get("groups", ()):
+            extras += _extra_rows(shared, group)
+        rows = {row["name"]: row for row in record.get("conditions", ())}
+        for name, row in rows.items():
+            head = shared | {"name": name}
+            selected.append(head | (row.get("select") or {}))
+            if row.get("confirm") is not None:
+                confirmed.append(head | row["confirm"])
+        for name, gap in (record.get("differences") or {}).items():
+            base = _get(rows, name, "confirm", "mean")
+            gaps.append(
+                shared | {"name": name, "base": base, "beats": (beats or {}).get(name)} | gap
+            )
+        for key, label in (("select", "選ぶ期間"), ("confirm", "確かめる期間")):
+            for name, account in ((record.get("selected"), "1倍"), ("tiered", "段階の倍率")):
+                stats = _get(rows, name, key)
+                if stats is not None:
+                    leverage.append(shared | stats | {"period": label, "account": account})
+        for item in record.get("tiers", ()):
+            table = item.get("table") or {}
+            edges = table.get("edges", [])
+            for number, row in enumerate(table.get("bins", ())):
+                tiers.append(
+                    shared
+                    | {name: item.get(name) for name in ("venue", "venue_symbol", "horizon_min")}
+                    | row
+                    | {"band": _band_text(edges, number)}
+                )
+    carry = ()
+    if any(row["carry_verified"] is not None for row in judged):
+        carry = (("持ち越しの費用", _value(_carry_text, "carry_verified")),)
+    stats = (*_ORCHESTRATION_COLUMNS, *carry, *_ORCHESTRATION_STATS)
+    return "\n".join(
+        (
+            "<p>予想の合算の条件と基準を、全部の銘柄を1つの判定の口座(円)に入れて、"
+            "同じ市場が開いた日で比べます。方式、二段目の閾値、倍率の段階は選ぶ期間だけで選び、"
+            "選んだ条件、段階の口座、基準を、確かめる期間で1回ずつ模擬します。"
+            "最終確認の期間は使いません。</p>",
+            "<p>採用は、1倍と段階の両方の口座が全体の基準と確かめる期間の日数を満たし、"
+            "1日の平均が全部の基準より大きく、偶然の確率が上限より小さい場合だけです。"
+            "偶然の確率は、選ぶ期間の日ごとの損益から、全部の条件と合算の条件だけの"
+            "2通りで求め、それぞれ平均の順と組み合わせの目的の順の大きい方にして、"
+            "2通りの大きい方で判定します。片方でも判定できなければ採用しません。"
+            "試した条件が多いほど、偶然の結果が出やすくなります。"
+            "8倍は、仮想の口座の確認がないので使いません。</p>",
+            "<p>同じ確かめる期間を前の合算の比較でも使った場合は、その試行の番号を"
+            "表示します。使うほど、偶然に良い結果を選びやすくなります。版の学習に使った"
+            "仮定のスプレッドの表は、確かめる期間の気配を含み得ます。</p>",
+            "<p>追加の予想役(類似チャート、テクニカル総合、建玉の偏り)がある場合は、"
+            "指標までの組と追加を含む組の両方を条件にし、偶然の確率と試した条件の数に"
+            "含めます。値が作れない予想役は、理由を表示して使いません。</p>",
+            _table("合算の比較の判定", (*_ORCHESTRATION_JUDGE, *carry), judged),
+            _table("合算の比較の選ぶ期間", stats, selected),
+            _table("合算の比較の確かめる期間", stats, confirmed),
+            _table("合算の比較の基準との差", _ORCHESTRATION_GAPS, gaps),
+            _table(
+                "合算の比較の段階の倍率と1倍",
+                (("番号", _field("id")), ("期間", _field("period")), ("口座", _field("account")))
+                + _ORCHESTRATION_STATS,
+                leverage,
+            ),
+            _table("合算の比較の倍率の段階", _ORCHESTRATION_TIERS, tiers),
+            _table("合算の比較で外した版", _ORCHESTRATION_DROPPED, dropped),
+            _table("合算の比較の追加の予想役", _ORCHESTRATION_EXTRA, extras),
+        )
+    )
+
+
+# {
+#   "責務": {"_extra_rows": "合算の比較の組の、追加の予想役ごとの行を作る"},
+#   "処理": [
+#     "使った予想役は、元の行の数と値がある割合の行にする",
+#     "値なしの予想役は、理由の行にする"
+#   ],
+#   "引数": {"shared": "試行の番号などの共通の値", "group": "組の記録"},
+#   "戻り値": {"rows": "行の一覧。追加の予想役の記録がなければ空"}
+# }
+def _extra_rows(shared: Mapping[str, Any], group: Mapping[str, Any]) -> list[dict[str, Any]]:
+    extra = group.get("extra")
+    if not extra:
+        return []
+    head = dict(shared) | {
+        "symbol": group.get("venue_symbol"),
+        "venue": group.get("venue"),
+        "horizon_min": group.get("horizon_min"),
+    }
+    rows = [
+        head
+        | {
+            "expert": name,
+            "state": "使用",
+            "rows": extra.get("rows", {}).get(name),
+            "share": extra.get("value_share", {}).get(name),
+            "reason": "",
+        }
+        for name in extra.get("experts", ())
+    ]
+    rows += [
+        head | {"expert": name, "state": "値なし", "rows": None, "share": None, "reason": reason}
+        for name, reason in extra.get("unavailable", {}).items()
+    ]
+    return rows
+
+
+# {
+#   "責務": {"_periods_overlap": "2つの合算の比較の、確かめる期間が重なるか調べる"},
+#   "処理": [
+#     "両方の境目から終了までの区間を比べる。どちらかの期間がなければ、重なるとする"
+#   ],
+#   "引数": {"first": "1つの試行", "second": "もう1つの試行"},
+#   "戻り値": {"overlap": "重なる場合はTrue"}
+# }
+def _periods_overlap(first: Mapping[str, Any], second: Mapping[str, Any]) -> bool:
+    spans = [
+        (_get(record, "periods", "split_ms"), _get(record, "periods", "end_ms"))
+        for record in (first, second)
+    ]
+    if any(value is None for span in spans for value in span):
+        return True
+    (start, end), (other_start, other_end) = spans
+    return start < other_end and other_start < end
+
+
+# {
+#   "責務": {"_earlier_text": "前に使った試行の番号の一覧を、表示の文字にする"},
+#   "処理": ["番号を読点でつなぐ。なければ「なし」にする"],
+#   "引数": {"numbers": "試行の番号の一覧"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def _earlier_text(numbers: Sequence[int]) -> str:
+    return "、".join(str(number) for number in numbers) or "なし"
+
+
+# {
+#   "責務": {"_band_text": "期待値÷費用の区分の範囲の表示の文字を返す"},
+#   "処理": ["区分の番号から、下と上の境目の言葉にする"],
+#   "引数": {"edges": "区分の境目", "number": "区分の番号"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def _band_text(edges: Sequence[float], number: int) -> str:
+    low = f"{edges[number - 1]:g}以上" if number > 0 else ""
+    high = f"{edges[number]:g}未満" if number < len(edges) else ""
+    return (low + high) or "全部"
+
+
+# {
+#   "責務": {"_carry_text": "持ち越しの費用の確認の印を、表示の文字にする"},
+#   "処理": ["確かめていないか、確かめたかの言葉にする"],
+#   "引数": {"verified": "確認の印"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def _carry_text(verified: bool) -> str:
+    return "確認済み" if verified else _CARRY_UNVERIFIED
 
 
 # {
@@ -504,11 +1063,15 @@ def _overall(record: Mapping[str, Any] | None) -> str:
             "実践に進みません。基準は下げません。</p>"
         )
     judge = (record.get("select"), record.get("confirm"))
+    carry_note: tuple[str, ...] = ()
+    if record.get("carry_verified") is False:
+        carry_note = (f"<p>1日後の版を含みます。{_CARRY_UNVERIFIED}です。</p>",)
     research = (_get(record, "research", "select"), _get(record, "research", "confirm"))
     return "\n".join(
         (
             verdict,
             marks,
+            *carry_note,
             "<p>この節の損益は円です。選ぶ期間は版と条件を選ぶのに使うため、成績が実際より"
             "良く出やすくなります。判定は、確かめる期間の値だけで行います。</p>",
             latest,
@@ -970,7 +1533,31 @@ def _contents(record: Mapping[str, Any]) -> str:
                 empty = {"trades": 0, "pnl_yen": 0.0}
                 parts[key] = contribution.get(item.get("version"), empty)
         rows.append(dict(item) | {"parts": parts})
-    return _table("組み合わせの中身", _CONTENT_COLUMNS, rows)
+    columns = (*_CONTENT_COLUMNS, *_method_columns(rows))
+    return _table("組み合わせの中身", columns, rows)
+
+
+# {
+#   "責務": {"_method_columns": "組み合わせの中身に足す、決済の方式の列を返す"},
+#   "処理": [
+#     "決済の方式を記録した行があれば、方式と追いかける幅の列にする",
+#     "その中に1日後の版があれば、建てる時刻の列も足す"
+#   ],
+#   "引数": {"rows": "組み合わせの版の行"},
+#   "戻り値": {"columns": "列の定義。方式の記録がない以前の試行は空"}
+# }
+def _method_columns(rows: Sequence[Mapping[str, Any]]) -> tuple[_Column, ...]:
+    recorded = [row for row in rows if "exit_rule" in row]
+    if not recorded:
+        return ()
+    columns: tuple[_Column, ...] = (
+        ("決済の方式", _value(exit_text, "exit_rule")),
+        ("追いかけ始める利益", _value(_take_profit, "trail_start_atr")),
+        ("追いかける幅", _value(_take_profit, "trail_gap_atr")),
+    )
+    if not any(is_day_horizon(row.get("horizon_min")) for row in recorded):
+        return columns
+    return (*columns, ("1日後を建てる時刻", _day_entry))
 
 
 # {
@@ -984,16 +1571,41 @@ def _take_profit(value: float) -> str:
 
 
 # {
-#   "責務": {"_stages": "学習した銘柄、時間幅、取得元ごとの、段階と理由の表を作る"},
+#   "責務": {"_day_entry": "1日後の版を建てる時刻の指定を表示する"},
+#   "処理": ["1日後の版で指定があれば言葉にする。他は横棒にする"],
+#   "引数": {"row": "組み合わせの版の行"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def _day_entry(row: Mapping[str, Any]) -> str:
+    value = row.get("day_entry")
+    if value is None or not is_day_horizon(row.get("horizon_min")):
+        return _NONE
+    return _DAY_ENTRY_LABELS.get(value, str(value))
+
+
+# {
+#   "責務": {"_stages": "銘柄の段階と理由の表を作る"},
 #   "処理": [
 #     "学習の試行を、銘柄、時間幅、取得元ごとに分ける",
 #     "最新の組み合わせの試行の候補の行を、同じ組に分ける",
-#     "組ごとに1行を作り、取引の段階の行を先に並べる"
+#     "品質の判定は、最新の品質のレポートを優先し、なければ組み合わせの試行の記録を使う",
+#     "組ごとに1行を作り、学習の取得元にも入力にもない記録の銘柄の行を足す",
+#     "取引、研究、記録の段階の順に並べる"
 #   ],
-#   "引数": {"records": "記録した順の試行", "latest": "最新の組み合わせの試行。なければNone"},
+#   "引数": {
+#     "records": "記録した順の試行", "latest": "最新の組み合わせの試行。なければNone",
+#     "quality": "最新の品質のレポートの判定", "quality_name": "品質のレポートの名前かNone",
+#     "symbols": "記録する(取得元, 銘柄)の一覧"
+#   },
 #   "戻り値": {"html": "説明と表"}
 # }
-def _stages(records: Sequence[Mapping[str, Any]], latest: Mapping[str, Any] | None) -> str:
+def _stages(
+    records: Sequence[Mapping[str, Any]],
+    latest: Mapping[str, Any] | None,
+    quality: Sequence[Mapping[str, Any]],
+    quality_name: str | None,
+    symbols: Sequence[tuple[str, str]],
+) -> str:
     trained: dict[tuple, list[Mapping[str, Any]]] = {}
     for record in records:
         if record.get("kind") == "train":
@@ -1001,13 +1613,36 @@ def _stages(records: Sequence[Mapping[str, Any]], latest: Mapping[str, Any] | No
     judged: dict[tuple, list[Mapping[str, Any]]] = {}
     for row in (latest or {}).get("candidates") or ():
         judged.setdefault(_stage_key(row), []).append(row)
-    rows = [_stage_row(trials, judged.get(key, []), latest) for key, trials in trained.items()]
-    rows.sort(key=lambda row: row["段階"] != "取引")
+    judgements = {
+        (item.get("source"), item.get("symbol")): item
+        for item in (*((latest or {}).get("quality") or ()), *quality)
+    }
+    rows = []
+    used: set[tuple[Any, Any]] = set()
+    for key, trials in trained.items():
+        venue = _venue_of(trials)
+        used |= {venue, (key[2], key[0])}
+        row = _stage_row(trials, judged.get(key, []), latest)
+        rows.append(row | _quality_cells(judgements.get(venue)))
+    rows += [
+        _recording_row(source, symbol, judgements.get((source, symbol)))
+        for source, symbol in symbols
+        if (source, symbol) not in used
+    ]
+    rows.sort(key=lambda row: _STAGE_ORDER[row["段階"]])
+    origin = (
+        "最新の組み合わせの試行の記録"
+        if quality_name is None
+        else f"品質のレポート {quality_name}(ない銘柄は組み合わせの試行の記録)"
+    )
     return "\n".join(
         (
             "<p>「取引」は、組み合わせの最新の試行が確かめる期間の全体の基準に合格した場合の、"
-            "選ばれた版がある行です。不合格か判定がない場合は、全部「研究」です。"
-            "「研究」は記録と予想を続けます。実際の注文は送りません。</p>",
+            "選ばれた版がある行です。不合格か判定がない場合、版がある行は全部「研究」です。"
+            "「研究」は記録と予想を続けます。「記録」は、学習した版がない銘柄です。"
+            "実際の注文は送りません。</p>",
+            "<p>品質とデータの量は、予測の入力の取引先の銘柄の値です。出どころは"
+            f"{escape(origin)}です。</p>",
             "<p>理由と版の値は、行の中で条件に最も近い版のものです。版の取引数と1件の平均損益は、"
             "選ぶ期間を、成行、利益確定なし、取引額の割合が上限の同じ条件で模擬した値です。</p>",
             _table("銘柄の段階と理由", _STAGE_COLUMNS, rows),
@@ -1026,9 +1661,76 @@ def _stage_key(item: Mapping[str, Any]) -> tuple[Any, Any, Any]:
 
 
 # {
+#   "責務": {"_venue_of": "学習の試行の組の、予測の入力の取引先と銘柄を返す"},
+#   "処理": [
+#     "新しい試行から順に、入力の記録を探す",
+#     "記録がなければ、学習の取得元と銘柄にする"
+#   ],
+#   "引数": {"trials": "組の学習の試行"},
+#   "戻り値": {"venue": "(取得元, 銘柄)"}
+# }
+def _venue_of(trials: Sequence[Mapping[str, Any]]) -> tuple[Any, Any]:
+    for trial in reversed(trials):
+        source, symbol = _get(trial, "input", "source"), _get(trial, "input", "symbol")
+        if source and symbol:
+            return source, symbol
+    symbol, _, source = _stage_key(trials[0])
+    return source, symbol
+
+
+# {
+#   "責務": {"_quality_cells": "品質の判定を、品質とデータの量の欄にする"},
+#   "処理": [
+#     "判定がなければ、記録なしにして、データの量は空にする",
+#     "対象外は、系列ごとの理由を付ける",
+#     "系列ごとの足の数、欠けの割合、調べた日数を書く"
+#   ],
+#   "引数": {"quality": "銘柄の品質の判定。なければNone"},
+#   "戻り値": {"cells": "品質とデータの量の欄"}
+# }
+def _quality_cells(quality: Mapping[str, Any] | None) -> dict[str, str]:
+    if quality is None:
+        return {"品質": "記録なし"}
+    series = quality.get("series") or ()
+    verdict = quality.get("verdict")
+    if verdict == "no":
+        reasons = " / ".join(
+            f"{row['price_type']}: {text}" for row in series for text in row["reasons"]
+        )
+        shown = f"対象外: {reasons}"
+    else:
+        shown = _VERDICTS.get(verdict, "記録なし")
+    amount = " / ".join(
+        f"{row['price_type']} {row['present']:,}/{row['expected']:,}分"
+        f"(欠け{row['missing_ratio']:.2%}、直近{row['days']}日)"
+        for row in series
+    )
+    return {"品質": shown, "データの量": amount or _NONE}
+
+
+# {
+#   "責務": {"_recording_row": "学習した版がない銘柄の、記録の段階の行を作る"},
+#   "処理": ["品質の判定の状況を理由にして、品質とデータの量の欄を足す"],
+#   "引数": {"source": "取得元", "symbol": "銘柄", "quality": "品質の判定。なければNone"},
+#   "戻り値": {"row": "表の行"}
+# }
+def _recording_row(source: str, symbol: str, quality: Mapping[str, Any] | None) -> dict[str, Any]:
+    verdict = None if quality is None else quality.get("verdict")
+    state = _RECORDING_REASONS.get(verdict, _RECORDING_REASONS[None])
+    shown = {
+        "銘柄": symbol,
+        "取得元": source,
+        "段階": "記録",
+        "理由": f"学習した版がありません。{state}",
+    }
+    return shown | _quality_cells(quality)
+
+
+# {
 #   "責務": {"_stage_row": "1つの銘柄、時間幅、取得元の、段階と理由の行を作る"},
 #   "処理": [
-#     "候補の版がなければ、研究にして、判定していない理由を書く",
+#     "成功した学習も候補の版もなければ、記録の段階にする",
+#     "候補の版がなければ、研究か記録にして、判定していない理由を書く",
 #     "版ごとに理由を調べ、条件に最も近い版を代表にする",
 #     "条件の近さが同じ版は、1件の平均損益が大きい版を代表にする",
 #     "全体の基準に合格した試行で代表が選ばれた版なら取引、他は研究にする",
@@ -1054,6 +1756,9 @@ def _stage_row(
         "調べた版の数": len(rows),
     }
     if not rows:
+        # 学習した版がない銘柄は、記録の段階
+        if not any(trial.get("status") == "ok" for trial in trials):
+            shown["段階"] = "記録"
         return shown | {"理由": _unjudged(trials, latest)}
     # 候補の行がある場合は、最新の組み合わせの試行がある
     judged = [(_judge(row, latest or {}), row) for row in rows]
@@ -1067,6 +1772,7 @@ def _stage_row(
         "版": best.get("version"),
         "版の取引数(選ぶ期間)": _value(_count, "select_trades")(best),
         "1件の平均損益(選ぶ期間)": _value(_yen, "mean_trade_yen")(best),
+        "1件の損益のぶれ(選ぶ期間)": _value(_size, "std_trade_yen")(best),
         "版ごとの理由の内訳": " / ".join(f"{label}: {count}版" for label, count in counts.items()),
     }
 
@@ -1475,6 +2181,66 @@ _ACCOUNT_ROWS: tuple[_Column, ...] = (
     ("損失の見込みで取引額が決まった割合", _sized("risk")),
     ("上限で取引額が決まった割合", _sized("limits")),
 )
+# 前と後の比較の成績の(見出し, 項目, 値の表示の関数, 差の表示の関数)
+_COMPARE_ITEMS: tuple[tuple[str, str, Callable[[Any], str], Callable[[Any], str]], ...] = (
+    ("1日の平均損益", "mean", _rate, _rate),
+    ("勝ちの日の割合", "win_day_ratio", _share, lambda value: f"{value:+.2%}"),
+    ("取引の数", "trades", _count, lambda value: f"{value:+,}"),
+    ("最悪の日", "worst", _rate, _rate),
+)
+_COMPARE_COLUMNS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("銘柄", _field("symbol")),
+    _HORIZON_COLUMN,
+    ("取得元", _field("source")),
+    ("手法", _field("method")),
+    ("方式", _field("decision")),
+    ("前の版", _field("before_version")),
+    ("後の版", _field("after_version")),
+    ("前の群", _value(lambda names: ", ".join(names) or "なし", "before_groups")),
+    ("後の群", _value(lambda names: ", ".join(names) or "なし", "after_groups")),
+    (
+        "期間(日本時間)",
+        _value(
+            lambda period: f"{jst_text(period['start_ms'])} から {jst_text(period['end_ms'])}",
+            "period",
+        ),
+    ),
+    ("日の数", _value(_count, "after", "days")),
+    # 追加の特徴が作れない時刻は、後の版では行がなく、その時刻の取引はなくなる
+    ("予測の行の数(前)", _value(_count, "before", "rows")),
+    ("予測の行の数(後)", _value(_count, "after", "rows")),
+    # 0でない場合は、価格の欠けで比べていない合図がある
+    ("合図の足が価格にない数(前)", _value(_count, "before", "missing_prices")),
+    ("合図の足が価格にない数(後)", _value(_count, "after", "missing_prices")),
+    *(
+        column
+        for name, key, form, change in _COMPARE_ITEMS
+        for column in (
+            (f"{name}(前)", _value(form, "before", key)),
+            (f"{name}(後)", _value(form, "after", key)),
+            (f"{name}(差)", _value(change, "difference", key)),
+        )
+    ),
+)
+_GROUP_COLUMNS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("群", _field("group")),
+    ("試した組の数", _value(_count, "tested")),
+    ("後が上回った組の数", _value(_count, "wins")),
+    ("採用", lambda row: adoption_text(row)),
+)
+_UNIT_COLUMNS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("群", _field("group")),
+    ("銘柄", _field("symbol")),
+    _HORIZON_COLUMN,
+    ("取得元", _field("source")),
+    ("手法と方式の組の数", _value(_count, "pairs")),
+    ("1日の平均損益の中央値(群を外した版)", _value(_rate, "before_median")),
+    ("1日の平均損益の中央値(全部の群の版)", _value(_rate, "after_median")),
+    ("上回った", _flag("won", "はい", "いいえ")),
+)
 _CONTENT_COLUMNS: tuple[_Column, ...] = (
     ("版", _field("version")),
     ("銘柄", _field("symbol")),
@@ -1511,7 +2277,109 @@ _STAGE_COLUMNS: tuple[_Column, ...] = tuple(
         "版",
         "版の取引数(選ぶ期間)",
         "1件の平均損益(選ぶ期間)",
+        "1件の損益のぶれ(選ぶ期間)",
         "調べた版の数",
         "版ごとの理由の内訳",
+        "品質",
+        "データの量",
     )
+)
+_METHOD_COLUMNS: tuple[_Column, ...] = (
+    ("日の数", _value(_count, "days")),
+    ("取引の数", _value(_count, "trades")),
+    ("1日の平均損益", _value(_yen, "mean")),
+    ("勝ちの日の割合", _value(_share, "win_day_ratio")),
+    ("損益の合計", _value(_yen, "total")),
+    ("最悪の日", _value(_yen, "worst")),
+)
+_EXIT_COLUMNS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("版", _field("version")),
+    ("銘柄", _field("symbol")),
+    _HORIZON_COLUMN,
+    ("取引先", _field("venue")),
+    ("決済の方式", _value(exit_text, "exit_rule")),
+    ("利益確定の幅", _value(_take_profit, "take_profit_atr")),
+    ("追いかけ始める利益", _value(_take_profit, "trail_start_atr")),
+    ("追いかける幅", _value(_take_profit, "trail_gap_atr")),
+)
+_POSITION_COLUMNS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("数え方", _value(mode_text, "position_mode")),
+)
+_OPPOSITE_COLUMN: _Column = ("反対の向きの割合", _value(_share, "opposite_share"))
+_POSITION_VERSION_COLUMNS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("版", _field("version")),
+    ("銘柄", _field("symbol")),
+    _HORIZON_COLUMN,
+    ("取引先", _field("venue")),
+    ("約定の方式", _value(lambda value: _ENTRIES.get(value, str(value)), "entry")),
+    ("決済の方式", _value(exit_text, "exit_rule")),
+    ("1回の損失の見込みの割合", _value(_share, "risk_share")),
+)
+_ORCHESTRATION_JUDGE: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("選んだ条件", _value(condition_text, "selected")),
+    ("選んだ予想役の組", _value(lambda value: _SET_LABELS.get(value, value), "selected_set")),
+    ("採用", _flag("adopted", "する", "しない")),
+    ("1倍の口座の全体の基準", _value(_passed, "judge")),
+    ("段階の口座の全体の基準", _value(_passed, "tiered")),
+    ("全部の基準を上回る", _flag("beats", "はい", "いいえ")),
+    ("偶然の確率", _value(_share, "probability")),
+    ("偶然の確率の判定", _field("overfit")),
+    ("全部の条件の偶然の確率", _value(_share, "all_probability")),
+    ("合算の条件だけの偶然の確率", _value(_share, "selectable_probability")),
+    ("確率を求めた日の数", _value(_count, "days")),
+    ("確率を求めた条件の数", _value(_count, "conditions")),
+    ("試した条件の数", _value(_count, "tried")),
+    ("同じ確かめる期間を前に使った試行", _value(_earlier_text, "earlier_confirm")),
+)
+_ORCHESTRATION_COLUMNS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("条件", _value(condition_text, "name")),
+)
+_ORCHESTRATION_STATS: tuple[_Column, ...] = (
+    *_METHOD_COLUMNS,
+    ("勝った日の平均", _value(_yen, "mean_win_day")),
+    ("負けた日の平均", _value(_yen, "mean_loss_day")),
+    ("勝った日と負けた日の平均の比", _value(lambda value: f"{value:.2f}", "win_loss_ratio")),
+)
+_ORCHESTRATION_GAPS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("基準", _value(condition_text, "name")),
+    ("基準の1日の平均(確かめる期間)", _value(_yen, "base")),
+    ("選んだ条件との差", _value(_yen, "judge")),
+    ("段階の倍率との差", _value(_yen, "tiered")),
+    ("両方が上回る", _flag("beats", "はい", "いいえ")),
+)
+_ORCHESTRATION_TIERS: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("取引先", _field("venue")),
+    ("銘柄", _field("venue_symbol")),
+    _HORIZON_COLUMN,
+    ("期待値÷費用の区分", _field("band")),
+    ("取引の数", _value(_count, "n")),
+    ("Rの平均", _value(lambda value: f"{value:+.3f}", "mean")),
+    ("Rの平均の下限", _value(lambda value: f"{value:+.3f}", "lower")),
+    ("倍率の段階(0は建てない)", _field("tier")),
+    ("8倍の仮想の口座の確認待ち", _flag("paper_pending", "はい", "いいえ")),
+)
+_ORCHESTRATION_EXTRA: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("取引先", _field("venue")),
+    ("銘柄", _field("symbol")),
+    _HORIZON_COLUMN,
+    ("予想役", _field("expert")),
+    ("状態", _field("state")),
+    ("元の行の数", _value(_count, "rows")),
+    ("値がある行の割合", _value(_share, "share")),
+    ("理由", _field("reason")),
+)
+_ORCHESTRATION_DROPPED: tuple[_Column, ...] = (
+    ("番号", _field("id")),
+    ("版", _field("version")),
+    ("銘柄", _field("symbol")),
+    _HORIZON_COLUMN,
+    ("理由", _field("reason")),
 )

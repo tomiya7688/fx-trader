@@ -1,12 +1,25 @@
+import hashlib
+from dataclasses import replace
+
 import numpy as np
 import pytest
 from test_backtest import COSTS, NOON, flat, jst_ms, set_bar
 
 from fx_trader.models import MINUTE_MS
-from fx_trader.predict.backtest import Costs, simulate
-from fx_trader.predict.execution import Plan, execute
+from fx_trader.predict.backtest import Costs, InstrumentCarry, simulate
+from fx_trader.predict.decision import entry_cost
+from fx_trader.predict.execution import (
+    ExitState,
+    Plan,
+    Reprediction,
+    execute,
+    repredict_exit,
+    step_exit,
+)
 from fx_trader.predict.series import Series
 
+OLD_COUNT = 6960
+OLD_DIGEST = "9b2ae975e107e54e520a5d64abefae080eb29b2a6089742a97d1612493f122ec"
 MARKET = Plan("market", 0.0, 5)
 LIMIT = Plan("limit", 0.0, 5)
 # flatの足(中値100、スプレッド0.5)の指値は、買いが99.75、売りが100.25。
@@ -375,3 +388,450 @@ def test_rejects_position_outside_the_series(position):
 def test_rejects_an_invalid_plan(entry, take_profit_atr, limit_minutes):
     with pytest.raises(ValueError):
         Plan(entry, take_profit_atr, limit_minutes)
+
+
+# 2時から9時まで足を抜いて、7時の区切りをまたいで欠けで決済する取引を作る
+def crossing_series(seed):
+    series = random_series(seed)
+    ts = series.ts_ms.copy()
+    ts[ts >= jst_ms(2)] += 7 * 3_600_000
+    return replace(series, ts_ms=ts)
+
+
+# 決めた時間まで持つ方式と利益確定は、早めの換金を足す前のexecuteと同じ取引になる。
+# 期待する値は、足す前のコードで同じ条件を実行して求めた
+def test_hold_matches_old():
+    found = []
+    for series in (random_series(0), random_series(1), crossing_series(2)):
+        for plan in (MARKET, LIMIT, Plan("market", 1.5, 5), Plan("limit", 1.5, 5)):
+            for width, horizon_min in ((0.05, 30), (0.5, 15), (50.0, 600), (50.0, 1440)):
+                for position in range(0, len(series.ts_ms), 3):
+                    for direction in (1, -1):
+                        trade = run(
+                            series,
+                            direction,
+                            plan,
+                            position=position,
+                            width=width,
+                            atr=0.02,
+                            horizon_min=horizon_min,
+                        )
+                        if trade is not None:
+                            found.append(trade)
+    assert all(getattr(trade, "day_parts", ()) == () for trade in found)
+    lines = (
+        f"{item.entry_ms},{item.exit_ms},{item.direction},{item.entry_price:.9f},"
+        f"{item.exit_price:.9f},{item.pnl_rate:.12f},{item.reason}"
+        for item in found
+    )
+    digest = hashlib.sha256(";".join(lines).encode()).hexdigest()
+    crossed = [item for item in found if item.entry_ms < jst_ms(7) <= item.exit_ms]
+    reasons = {item.reason for item in found}
+    assert reasons == {"stop", "gap", "close_all", "horizon", "end", "take_profit"}
+    assert (len(found), len(crossed) > 0, digest) == (OLD_COUNT, True, OLD_DIGEST)
+
+
+TRAIL = Plan("market", 0.0, 5, trail_start_atr=1.0, trail_gap_atr=0.5)
+REPREDICT = Plan("market", 0.0, 5, repredict=True)
+
+
+# 買いの値で指定した足を置く。売りは100を中心に上下を反対にする
+def mirrored(series, index, direction, open_, high=None, low=None, close=None):
+    high = open_ if high is None else high
+    low = open_ if low is None else low
+    close = open_ if close is None else close
+    if direction < 0:
+        open_, high, low, close = 200 - open_, 200 - low, 200 - high, 200 - close
+    set_bar(series, index, open_, high=high, low=low, close=close)
+
+
+# 位置2の始値で建て(建値は買い100.5、売り99.5)、位置3の高値で水準を102.25にする足
+def raised(direction, size=20):
+    series = flat(size)
+    mirrored(series, 3, direction, 100.0, high=103.0, close=102.75)
+    for index in range(4, size):
+        mirrored(series, index, direction, 102.75)
+    return series
+
+
+def test_trail_uses_closed_bars():
+    rng = np.random.default_rng(7)
+    plan = Plan("market", 0.0, 5, trail_start_atr=0.5, trail_gap_atr=0.5)
+    reasons = []
+    for seed in range(3):
+        series = random_series(seed)
+        for position in range(0, len(series.ts_ms), 4):
+            for direction in (1, -1):
+                kwargs = {"position": position, "width": 0.5, "atr": 0.03}
+                trade = run(series, direction, plan, **kwargs)
+                if trade is None:
+                    continue
+                reasons.append(trade.reason)
+                # 決済が決まった足以後の高値と安値を大きく変える。系列の最後の終値の決済は除く
+                bar = int(np.searchsorted(series.ts_ms, trade.exit_ms))
+                if bar == len(series.ts_ms):
+                    continue
+                high, low = series.high.copy(), series.low.copy()
+                high[bar:] += rng.random(len(high) - bar) * 5
+                low[bar:] -= rng.random(len(low) - bar) * 5
+                changed = replace(series, high=high, low=low)
+                assert run(changed, direction, plan, **kwargs) == trade
+    assert reasons.count("trail") > 20
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_trail_no_same_bar_exit(direction):
+    series = raised(direction)
+    # 位置3の安値は、この足で上げた水準より下
+    entry = 100.0 + direction * 0.5
+    state, hit = step_exit(ExitState(), series, 2, direction, entry, 1.0, TRAIL, COSTS)
+    assert (state.trail_level, hit) == (None, None)
+    state, hit = step_exit(state, series, 3, direction, entry, 1.0, TRAIL, COSTS)
+    assert hit is None
+    assert state.trail_level == 100.0 + direction * 2.25
+    assert state.best_quote == 100.0 + direction * 2.75
+    assert step_exit(state, series, 4, direction, entry, 1.0, TRAIL, COSTS) == (state, None)
+    trade = run(series, direction, TRAIL, horizon_min=10)
+    assert (trade.reason, trade.exit_ms) == ("horizon", int(series.ts_ms[12]))
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize(
+    ("touching", "next_open", "price"),
+    [
+        # 水準を越えて開いた足は、その始値が最も不利
+        ((101.0, 101.0, 101.0), 102.9, 100.5),
+        # 始値が水準の内側なら、水準で決済する
+        ((102.75, 102.75, 102.0), 103.0, 102.0),
+        # 次の始値がさらに不利なら、次の始値で決済する
+        ((102.75, 102.75, 102.0), 101.5, 101.0),
+    ],
+)
+def test_trail_gap_price(direction, touching, next_open, price):
+    series = raised(direction)
+    open_, high, low = touching
+    mirrored(series, 4, direction, open_, high=high, low=low)
+    mirrored(series, 5, direction, next_open)
+    trade = run(series, direction, TRAIL)
+    assert (trade.reason, trade.exit_ms) == ("trail", int(series.ts_ms[5]))
+    assert trade.exit_price == pytest.approx(price if direction > 0 else 200 - price)
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_trail_on_the_last_bar(direction):
+    series = raised(direction, size=5)
+    mirrored(series, 4, direction, 102.75, low=102.0)
+    trade = run(series, direction, TRAIL)
+    assert (trade.reason, trade.exit_ms) == ("trail", int(series.ts_ms[4]) + MINUTE_MS)
+    assert trade.exit_price == pytest.approx(102.0 if direction > 0 else 98.0)
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_stop_comes_before_trail_in_the_same_bar(direction):
+    series = raised(direction)
+    # 位置4は、水準102.25と、損切りの水準99.5の両方に届く
+    mirrored(series, 4, direction, 102.75, low=99.0)
+    trade = run(series, direction, TRAIL, width=1.0)
+    assert (trade.reason, trade.exit_ms) == ("stop", int(series.ts_ms[5]))
+    assert trade.exit_price == pytest.approx(99.25 if direction > 0 else 100.75)
+
+
+def test_trail_starts_only_beyond_the_start_width():
+    series = flat(6)
+    # 決済する側の気配がちょうど101.5では、利益が幅を超えていない
+    set_bar(series, 2, 100.0, high=101.75)
+    state, _ = step_exit(ExitState(), series, 2, 1, 100.5, 1.0, TRAIL, COSTS)
+    assert state == ExitState(101.5, None)
+    set_bar(series, 3, 100.0, high=102.25)
+    state, _ = step_exit(state, series, 3, 1, 100.5, 1.0, TRAIL, COSTS)
+    assert state == ExitState(102.0, 101.5)
+    # 有利な気配と水準は、不利な側へ戻らない
+    later_state, hit = step_exit(state, series, 4, 1, 100.5, 1.0, TRAIL, COSTS)
+    assert (later_state, hit) == (state, 101.5)
+    without, _ = step_exit(ExitState(), series, 3, 1, 100.5, 1.0, MARKET, COSTS)
+    assert without.trail_level is None
+
+
+# 手数料と決済のすべりを引く前の利益だけが開始の幅を超えても、追いかけ始めない
+@pytest.mark.parametrize("direction", [1, -1])
+def test_trail_counts_profit_after_costs(direction):
+    series = flat(6)
+    entry = 100.0 + direction * 0.5
+    # 最も有利な気配は建値から1.4。費用を引くと約0.95で、幅の1.0を超えない
+    mirrored(series, 3, direction, 100.0, high=102.15)
+    state, _ = step_exit(ExitState(), series, 3, direction, entry, 1.0, TRAIL, COSTS)
+    assert state == ExitState(100.0 + direction * 1.9, None)
+    free = Costs(0.0, 0.0)
+    state, _ = step_exit(ExitState(), series, 3, direction, entry, 1.0, TRAIL, free)
+    assert state.trail_level == 100.0 + direction * 1.4
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_trail_ignores_the_limit_entry_bar(direction):
+    series = flat(20)
+    # 指値で建てた足は高値と安値の順が分からないので、有利な気配に数えない
+    mirrored(series, 2, direction, 100.0, high=103.0, low=99.25)
+    plan = Plan("limit", 0.0, 5, trail_start_atr=1.0, trail_gap_atr=0.5)
+    trade = run(series, direction, plan, horizon_min=10)
+    assert trade.entry_ms == int(series.ts_ms[2])
+    assert trade.reason == "horizon"
+
+
+def test_trail_needs_atr():
+    assert run(flat(20), 1, TRAIL, atr=np.nan) is None
+    assert run(flat(20), 1, TRAIL, atr=0.0) is None
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"trail_start_atr": 1.0},
+        {"trail_gap_atr": -0.5},
+        {"trail_start_atr": -1.0, "trail_gap_atr": 0.5},
+        {"trail_start_atr": float("nan"), "trail_gap_atr": 0.5},
+        {"trail_gap_atr": float("nan")},
+    ],
+)
+def test_rejects_an_invalid_trail(changes):
+    with pytest.raises(ValueError):
+        Plan("market", 0.0, 5, **changes)
+
+
+# 位置3以後の値を指定の値にした足。位置2の始値で建てる
+def moved(direction, price, size=80):
+    series = flat(size)
+    for index in range(3, size):
+        mirrored(series, index, direction, price)
+    return series
+
+
+# (予測の時刻τ−1分に始まる足の次の足の位置, 向き, 期待値)の一覧から合図を作る。
+# 位置kの合図の予測の時刻は、位置kの足の開始
+def signals_at(series, *rows):
+    return Reprediction(
+        np.array([series.ts_ms[position] for position, _, _ in rows], dtype=np.int64),
+        np.array([direction for _, direction, _ in rows], dtype=np.int8),
+        np.array([ev for _, _, ev in rows], dtype=np.float64),
+    )
+
+
+def repredicted(series, direction, signals, horizon_min=60):
+    return execute(
+        series, 0, direction, 50.0, 1.0, horizon_min, REPREDICT, COSTS, reprediction=signals
+    )
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_repredict_exits_at_the_second_bar_after_the_decision(direction):
+    series = moved(direction, 103.0)
+    signals = signals_at(series, (6, -direction, -direction * 5.0))
+    trade = repredicted(series, direction, signals)
+    assert (trade.reason, trade.exit_ms) == ("repredict", int(series.ts_ms[7]))
+    assert trade.exit_price == (102.5 if direction > 0 else 97.5)
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize(
+    ("signal_side", "ev_side", "size", "exits"),
+    [
+        # 同じ向きで、残りの期待値が費用を超えれば持ち続ける
+        (1, 1, 10.0, False),
+        # 同じ向きでも、残りの期待値が費用以下なら決済する
+        (1, 1, 0.5, True),
+        # 向きのない合図は、期待値の向きで比べる
+        (0, 1, 10.0, False),
+        (0, -1, 10.0, True),
+        # 反対の向きの合図は、期待値の符号によらず負とする
+        (-1, 1, 10.0, True),
+    ],
+)
+def test_repredict_uses_the_edge_of_the_position(direction, signal_side, ev_side, size, exits):
+    series = moved(direction, 103.0)
+    signals = signals_at(series, (6, signal_side * direction, ev_side * direction * size))
+    trade = repredicted(series, direction, signals)
+    assert trade.reason == ("repredict" if exits else "horizon")
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_repredict_scales_the_edge_by_the_remaining_time(direction):
+    series = moved(direction, 103.0)
+    cost = float(entry_cost(103.0 if direction > 0 else 97.0, 0.5, COSTS))
+    # 残りが30.5分以下で、期待値×残り÷60が費用以下になる
+    ev = direction * cost * 60 / 30.5
+    signals = signals_at(series, *((index, direction, ev) for index in range(80)))
+    trade = repredicted(series, direction, signals)
+    # 時間の期限は位置62。残り30分の予測の時刻は位置32で、1分後の位置33の始値で決済する
+    assert (trade.reason, trade.exit_ms) == ("repredict", int(series.ts_ms[33]))
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize("price", [100.0, 101.0, 101.1])
+def test_repredict_needs_profit(direction, price):
+    # 101.1は手数料の前の利益はあるが、費用を引くと損になる
+    series = moved(direction, price)
+    signals = signals_at(series, *((index, -direction, -direction * 9.0) for index in range(80)))
+    trade = repredicted(series, direction, signals)
+    assert (trade.reason, trade.exit_ms) == ("horizon", int(series.ts_ms[62]))
+
+
+@pytest.mark.parametrize("direction", [1, -1])
+def test_repredict_ignores_signals_up_to_the_entry(direction):
+    series = moved(direction, 103.0)
+    # 建てた足(位置2)の値も利益が出る値にして、合図の時刻だけで除くことを確かめる
+    mirrored(series, 1, direction, 103.0)
+    mirrored(series, 2, direction, 100.0, high=103.0, close=103.0)
+    opposite = (-direction, -direction * 9.0)
+    # 予測の時刻が約定の足の開始以前の合図は、建てた後の予想ではない
+    signals = signals_at(series, (1, *opposite), (2, *opposite))
+    assert repredicted(series, direction, signals).reason == "horizon"
+    trade = repredicted(series, direction, signals_at(series, (3, *opposite)))
+    assert (trade.reason, trade.exit_ms) == ("repredict", int(series.ts_ms[4]))
+
+
+def test_repredict_future_signals_ignored():
+    rng = np.random.default_rng(11)
+    reasons = []
+    for seed in range(3):
+        series = random_series(seed)
+        size = len(series.ts_ms)
+        signals = Reprediction(
+            series.ts_ms.copy(),
+            rng.integers(-1, 2, size).astype(np.int8),
+            rng.normal(0.0, 0.3, size),
+        )
+        for position in range(0, size, 4):
+            for direction in (1, -1):
+                arguments = (series, position, direction, 0.5, 0.03, 60, REPREDICT, COSTS)
+                trade = execute(*arguments, reprediction=signals)
+                if trade is None:
+                    continue
+                reasons.append(trade.reason)
+                # 決済を決めた予測の時刻τより後の合図を、全部変える
+                after = signals.ts_ms > trade.exit_ms - MINUTE_MS
+                changed = Reprediction(
+                    signals.ts_ms,
+                    np.where(after, -direction, signals.direction).astype(np.int8),
+                    np.where(after, -direction * 9.0, signals.ev),
+                )
+                assert execute(*arguments, reprediction=changed) == trade
+    assert reasons.count("repredict") > 20
+
+
+# 当日の終わりの合図は次の3時30分までの期待値なので、1440分の割合で縮めない
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize(("ratio", "reason"), [(1.2, "end"), (0.8, "repredict")])
+def test_repredict_scales_the_end_of_day_edge_by_its_own_span(direction, ratio, reason):
+    series = moved(direction, 103.0)
+    cost = float(entry_cost(103.0 if direction > 0 else 97.0, 0.5, COSTS))
+    signals = signals_at(series, (6, direction, direction * ratio * cost))
+    trade = repredicted(series, direction, signals, horizon_min=1440)
+    assert trade.reason == reason
+
+
+# 判定は予測の時刻τより前に終わった足だけを使う。τに始まる足から後の終値と
+# スプレッドを変えても、決済の時刻と理由は同じ
+@pytest.mark.parametrize("direction", [1, -1])
+def test_repredict_reads_no_bar_from_the_decision_time(direction):
+    series = moved(direction, 103.0)
+    signals = signals_at(series, (6, -direction, -direction * 5.0))
+    trade = repredicted(series, direction, signals)
+    bar = int(np.searchsorted(series.ts_ms, trade.exit_ms))
+    assert (trade.reason, bar) == ("repredict", 7)
+    # 決済する足の1本前がτに始まる足。損の値と大きなスプレッドにする。
+    # 損切りの幅(50)には届かない
+    close, spread = series.close.copy(), series.spread.copy()
+    close[bar - 1 :] = 100.0 - direction * 10.0
+    spread[bar - 1 :] = 20.0
+    changed = repredicted(replace(series, close=close, spread=spread), direction, signals)
+    assert (changed.reason, changed.exit_ms) == (trade.reason, trade.exit_ms)
+
+
+# 1日後の利益は、それまでに越えた区切りの持ち越しの費用を引いて数える
+@pytest.mark.parametrize("direction", [1, -1])
+def test_repredict_day_profit_subtracts_the_accrued_carry(direction):
+    series = moved(direction, 103.0, size=1300)
+    # 費用は建値の2%で、価格の利益(約1.8)より大きい
+    carry = InstrumentCarry(0.02, 0.02, None)
+
+    # {
+    #   "責務": {"exited": "指定の位置に反対の合図がある場合の取引を返す"},
+    #   "処理": ["1日後の版として、指定の持ち越しの費用で模擬する"],
+    #   "引数": {"position": "合図の位置", "carried": "持ち越しの費用。Noneは費用なし"},
+    #   "戻り値": {"trade": "取引"}
+    # }
+    def exited(position, carried):
+        signals = signals_at(series, (position, -direction, -direction * 9.0))
+        return execute(
+            series,
+            0,
+            direction,
+            50.0,
+            1.0,
+            11440,
+            REPREDICT,
+            COSTS,
+            market="fx",
+            carry=carried,
+            reprediction=signals,
+        )
+
+    boundary = int(np.searchsorted(series.ts_ms, jst_ms(7, day=11)))
+    # 区切りの前は費用がまだないので、決済する
+    assert exited(boundary - 10, carry).reason == "repredict"
+    # 区切りの後は、費用を引くと損なので持ち続ける
+    assert exited(boundary + 10, carry).reason != "repredict"
+    assert exited(boundary + 10, None).reason == "repredict"
+
+
+def test_repredict_requires_signals():
+    with pytest.raises(ValueError):
+        execute(flat(20), 0, 1, 50.0, 1.0, 60, REPREDICT, COSTS)
+
+
+@pytest.mark.parametrize(
+    ("ts_ms", "direction", "ev"),
+    [([2, 1], [1, 1], [0.0, 0.0]), ([1, 1], [1, 1], [0.0, 0.0]), ([1, 2], [1], [0.0, 0.0])],
+)
+def test_rejects_invalid_reprediction(ts_ms, direction, ev):
+    with pytest.raises(ValueError):
+        Reprediction(np.array(ts_ms), np.array(direction), np.array(ev))
+
+
+def test_repredict_exit_conditions():
+    assert repredict_exit(0.1, 2.0, 30, 60, 1.0)
+    assert not repredict_exit(0.1, 2.0, 31, 60, 1.0)
+    assert repredict_exit(0.1, -2.0, 60, 60, 1.0)
+    assert not repredict_exit(0.0, -2.0, 60, 60, 1.0)
+    assert not repredict_exit(-0.1, -2.0, 60, 60, 1.0)
+    assert not repredict_exit(0.1, float("nan"), 30, 60, 1.0)
+    assert not repredict_exit(float("nan"), -2.0, 30, 60, 1.0)
+    # 残りが合図の分より長くても、期待値は大きくしない
+    assert repredict_exit(0.1, 0.8, 120, 60, 1.0)
+
+
+# {
+#   "責務": {
+#     "test_repredict_takes_the_cost_of_the_decision_bar": "費用を判定の足の値にすることを確認する"
+#   },
+#   "処理": ["判定の足だけスプレッドを変えて、費用の前後の期待値で調べる"],
+#   "引数": {
+#     "direction": "建玉の向き",
+#     "ratio": "費用に対する期待値の比",
+#     "exits": "決済する場合はTrue"
+#   },
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("direction", [1, -1])
+@pytest.mark.parametrize(("ratio", "exits"), [(0.999, True), (1.001, False)])
+def test_repredict_takes_the_cost_of_the_decision_bar(direction, ratio, exits):
+    series = moved(direction, 103.0)
+    spread = series.spread.copy()
+    # 合図の位置6の予測の時刻は位置6の足の開始。位置5の足だけ費用を大きくする
+    spread[5] = 0.8
+    series = replace(series, spread=spread)
+    cost = float(entry_cost(series.close[5], 0.8, COSTS))
+    assert cost > float(entry_cost(series.close[5], 0.5, COSTS)) * 1.01
+    # 期限(位置62)までの56分を、合図の表す60分で割って縮める
+    ev = direction * cost * 60 / 56 * ratio
+    trade = repredicted(series, direction, signals_at(series, (6, direction, ev)))
+    assert (trade.reason == "repredict") is exits

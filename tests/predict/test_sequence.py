@@ -3,6 +3,7 @@ import pickle
 import shutil
 import subprocess
 import sys
+import weakref
 
 import numpy as np
 import pytest
@@ -594,6 +595,24 @@ def test_prediction_without_gpu_uses_cpu(tcn_trained, monkeypatch):
     assert set(predicted) == {"cpu"}
 
 
+# {
+#   "責務": {
+#     "test_final_check_records_the_device_used":
+#       "最終確認が、予測に実際に使った装置を記録することを確かめる"
+#   },
+#   "処理": ["GPUがある環境に見せかけて最終確認を実行し、予測の装置と記録を比べる"],
+#   "引数": {"tcn_trained": "学習の結果の写し", "monkeypatch": "差し替えの道具"},
+#   "戻り値": []
+# }
+def test_final_check_records_the_device_used(tcn_trained, monkeypatch):
+    db, saved, records = tcn_trained
+    _, predicted = spy_devices(monkeypatch)
+    with Store(db) as store:
+        record = final_check(store, saved, records[3]["version"], now_ms=END_MS, fx_holidays=())
+    assert record["device"] == "cuda"
+    assert set(predicted) == {"cuda"}
+
+
 def test_diverged_loss_is_reported(quick, monkeypatch):
     monkeypatch.setitem(sequence._SETTINGS, "learning_rate", 1e30)
     with pytest.raises(sequence.TrainingDiverged, match="tcnの学習が発散"):
@@ -840,6 +859,7 @@ def test_auto_device(monkeypatch):
 #   "処理": [
 #     "既定を確かめる",
 #     "fp16指定でcudaだけ有効になることを確かめる",
+#     "分割回数は環境変数と設定の大きい方になることを確かめる",
 #     "不正な精度で失敗することを確かめる"
 #   ],
 #   "引数": {"monkeypatch": "pytestの差し替え"},
@@ -855,6 +875,11 @@ def test_gpu_options(monkeypatch):
     assert sequence._gpu_options("cuda") == (True, 4, False)
     # CPUではfp16にしない
     assert sequence._gpu_options("cpu") == (False, 4, False)
+    # 分割回数は、環境変数と設定の大きい方
+    monkeypatch.setitem(sequence._GPU_SETTINGS, "accumulation_steps", 8)
+    assert sequence._gpu_options("cuda") == (True, 8, False)
+    monkeypatch.setenv("FX_TRADER_TCN_ACCUMULATION", "16")
+    assert sequence._gpu_options("cuda") == (True, 16, False)
     monkeypatch.setenv("FX_TRADER_TCN_PRECISION", "bf16")
     with pytest.raises(ValueError, match="fp16"):
         sequence._gpu_options("cuda")
@@ -927,15 +952,202 @@ def test_out_of_memory_falls_back(monkeypatch):
             raise torch.cuda.OutOfMemoryError("mock")
         return {"w": np.zeros(1)}
 
+    monkeypatch.delenv("FX_TRADER_TCN_PRECISION", raising=False)
+    monkeypatch.delenv("FX_TRADER_TCN_ACCUMULATION", raising=False)
     monkeypatch.setattr(sequence, "_train_network", fake)
     monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
-    weights, device = sequence._train_resilient(torch, "cuda")
-    assert device == "cpu"
+    weights, device, precision = sequence._train_resilient(torch, "cuda")
+    assert (device, precision) == ("cpu", "fp32")
     assert [item[1] for item in seen[:4]] == [1, 2, 4, 8]
     assert seen[4] == ("cuda", 8, True)
     assert seen[-1] == ("cpu", 8, True)
     assert sequence._GPU_SETTINGS["accumulation_steps"] == 1
     assert sequence._GPU_SETTINGS["checkpoint"] is False
+
+
+# {
+#   "責務": {
+#     "test_out_of_memory_releases_before_the_next_step":
+#       "メモリ不足の後は、失敗した学習の値を手放してからGPUの領域を返すことを確かめる"
+#   },
+#   "処理": [
+#     "毎回、循環する参照を持つ値を作ってメモリ不足にするモックにする",
+#     "GPUの領域を返す時に、直前の値が残っていないか調べる"
+#   ],
+#   "引数": {"monkeypatch": "pytestの差し替え"},
+#   "戻り値": []
+# }
+def test_out_of_memory_releases_before_the_next_step(monkeypatch):
+    torch = sequence.require_torch()
+    held, alive = [], []
+
+    # {
+    #   "責務": {"Held": "失敗した学習が持つ値の代わり"},
+    #   "フィールド": {"own": "自分への参照。参照の数だけでは解放されない"}
+    # }
+    class Held:
+        pass
+
+    # {
+    #   "責務": {"fake": "値を持ったまま、GPUではメモリ不足にする"},
+    #   "処理": ["値を作って弱い参照を残し、GPUなら例外を出す"],
+    #   "引数": {"module": "torch", "device": "装置", "args": "使わない"},
+    #   "戻り値": {"weights": "仮の重み"},
+    #   "エラー": {"OutOfMemoryError": "装置がcuda"}
+    # }
+    def fake(module, device, *args):
+        value = Held()
+        value.own = value
+        held.append(weakref.ref(value))
+        if device == "cuda":
+            raise torch.cuda.OutOfMemoryError("mock")
+        return {"w": np.zeros(1)}
+
+    monkeypatch.delenv("FX_TRADER_TCN_PRECISION", raising=False)
+    monkeypatch.delenv("FX_TRADER_TCN_ACCUMULATION", raising=False)
+    monkeypatch.setattr(sequence, "_train_network", fake)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: alive.append(held[-1]() is not None))
+    sequence._train_resilient(torch, "cuda")
+    assert alive == [False] * 5
+
+
+# {
+#   "責務": {
+#     "test_out_of_memory_starts_from_the_larger_accumulation":
+#       "環境変数の分割回数から倍にして、同じ回数のやり直しをしないことを確かめる"
+#   },
+#   "処理": ["実際に使う分割回数を残すモックでメモリ不足を繰り返し、段階の順を調べる"],
+#   "引数": {"monkeypatch": "pytestの差し替え"},
+#   "戻り値": []
+# }
+def test_out_of_memory_starts_from_the_larger_accumulation(monkeypatch):
+    torch = sequence.require_torch()
+    seen = []
+
+    # {
+    #   "責務": {"fake": "実際に使う分割回数を残して、GPUではメモリ不足にする"},
+    #   "処理": ["装置、分割回数、チェックポイントを残し、GPUなら例外を出す"],
+    #   "引数": {"module": "torch", "device": "装置", "args": "使わない"},
+    #   "戻り値": {"weights": "仮の重み"},
+    #   "エラー": {"OutOfMemoryError": "装置がcuda"}
+    # }
+    def fake(module, device, *args):
+        _, steps, checkpoint = sequence._gpu_options(device)
+        seen.append((device, steps, checkpoint))
+        if device == "cuda":
+            raise torch.cuda.OutOfMemoryError("mock")
+        return {"w": np.zeros(1)}
+
+    monkeypatch.delenv("FX_TRADER_TCN_PRECISION", raising=False)
+    monkeypatch.setenv("FX_TRADER_TCN_ACCUMULATION", "3")
+    monkeypatch.setattr(sequence, "_train_network", fake)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    sequence._train_resilient(torch, "cuda")
+    # 同じ分割回数でのやり直しはせず、上限は超えない
+    assert seen == [
+        ("cuda", 3, False),
+        ("cuda", 6, False),
+        ("cuda", 8, False),
+        ("cuda", 8, True),
+        ("cpu", 8, True),
+    ]
+
+
+# {
+#   "責務": {
+#     "test_fp16_overflow_retries_once_in_fp32":
+#       "fp16の発散はfp32で1回だけやり直し、それ以外の発散は失敗のままにすることを確かめる"
+#   },
+#   "処理": [
+#     "指定の精度の時だけ発散するモックにする",
+#     "呼ばれた精度の順、結果の精度、設定が元に戻ることを調べる"
+#   ],
+#   "引数": {
+#     "monkeypatch": "pytestの差し替え", "requested": "環境変数で指定する精度",
+#     "diverges": "発散する時のfp16かの一覧", "calls": "期待する呼び出しのfp16かの順",
+#     "precision": "期待する結果の精度。Noneは発散の失敗"
+#   },
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("requested", "diverges", "calls", "precision"),
+    [
+        ("fp16", [True], [True, False], "fp32_retry"),
+        ("fp16", [], [True], "fp16"),
+        ("fp16", [True, False], [True, False], None),
+        ("fp32", [False], [False], None),
+    ],
+)
+def test_fp16_overflow_retries_once_in_fp32(monkeypatch, requested, diverges, calls, precision):
+    torch = sequence.require_torch()
+    seen = []
+
+    # {
+    #   "責務": {"fake": "fp16かを残して、指定の場合は発散にする"},
+    #   "処理": ["fp16かを残し、指定に含まれれば例外を出す"],
+    #   "引数": {"module": "torch", "device": "装置", "args": "使わない"},
+    #   "戻り値": {"weights": "仮の重み"},
+    #   "エラー": {"TrainingDiverged": "指定の精度"}
+    # }
+    def fake(module, device, *args):
+        mixed = sequence._gpu_options(device)[0]
+        seen.append(mixed)
+        if mixed in diverges:
+            raise sequence.TrainingDiverged("mock")
+        return {"w": np.zeros(1)}
+
+    monkeypatch.setenv("FX_TRADER_TCN_PRECISION", requested)
+    monkeypatch.delenv("FX_TRADER_TCN_ACCUMULATION", raising=False)
+    monkeypatch.setattr(sequence, "_train_network", fake)
+    monkeypatch.setattr(torch.cuda, "empty_cache", lambda: None)
+    before = dict(sequence._GPU_SETTINGS)
+    if precision is None:
+        with pytest.raises(sequence.TrainingDiverged):
+            sequence._train_resilient(torch, "cuda")
+    else:
+        _, device, used = sequence._train_resilient(torch, "cuda")
+        assert (device, used) == ("cuda", precision)
+    assert seen == calls
+    assert sequence._GPU_SETTINGS == before
+
+
+# {
+#   "責務": {
+#     "test_training_records_the_precision":
+#       "学習の精度と、fp32でやり直した回数が試行に残ることを確かめる"
+#   },
+#   "処理": ["最初の学習だけやり直しがあった結果にして学習し、試行の内容を調べる"],
+#   "引数": {
+#     "fx_db": "合成のFXの足の保存先", "tmp_path": "一時フォルダ",
+#     "monkeypatch": "pytestの差し替え", "light_training": "学習を軽くする"
+#   },
+#   "戻り値": []
+# }
+def test_training_records_the_precision(fx_db, tmp_path, monkeypatch, light_training):
+    monkeypatch.setitem(sequence._SETTINGS, "epochs", 1)
+    monkeypatch.setitem(sequence._SETTINGS, "width", 8)
+    monkeypatch.delenv("FX_TRADER_TCN_PRECISION", raising=False)
+    real = sequence._train_resilient
+    done = []
+
+    # {
+    #   "責務": {"retried": "最初の学習だけ、fp32のやり直しがあった結果にする"},
+    #   "処理": ["元の関数を呼び、1回目は精度の記録を置き換える"],
+    #   "引数": {"args": "元の引数"},
+    #   "戻り値": ["重み", "装置", "精度"]
+    # }
+    def retried(*args):
+        weights, device, precision = real(*args)
+        done.append(precision)
+        return weights, device, "fp32_retry" if len(done) == 1 else precision
+
+    monkeypatch.setattr(sequence, "_train_resilient", retried)
+    with Store(fx_db) as store:
+        records = run_tcn_train(store, tmp_path / "models", ["tcn"])
+        saved = store.trials()
+    assert [item["status"] for item in records] == ["ok"] * 3, records[0].get("reason")
+    for item in (*records, *saved):
+        assert (item["precision"], item["fp32_retries"]) == ("fp32", 1)
 
 
 # {
@@ -970,3 +1182,62 @@ def test_fp16_matches_fp32_on_gpu(monkeypatch):
     for name in single:
         assert np.isfinite(half[name]).all()
         assert np.allclose(single[name], half[name], atol=5e-2)
+
+
+# {
+#   "責務": {"_weights_after_fit": "小さい合成データで学習し、全部の重みを名前順の配列で返す"},
+#   "処理": ["fitted_pairで学習し、向きの模型の重みを取り出す"],
+#   "引数": {},
+#   "戻り値": ["層の名前と重みの配列の辞書"]
+# }
+def _weights_after_fit():
+    bars, table, change = pattern_data()
+    direction, _ = fitted_pair(bars, table, change)
+    return direction.model.weights
+
+
+# {
+#   "責務": {"test_preempt_resume": "保存して75で終了し、再開が一括実行と同じ重み"},
+#   "処理": [
+#     "3周の設定で、要求なしの一括実行の重みを求める",
+#     "要求ファイルを置いて実行し、1周目の後に保存してSystemExit(75)になることを確かめる",
+#     "要求を消してRESUME=1で再実行し、一括実行と同じ重みで、チェックポイントが消えることを確かめる"
+#   ],
+#   "引数": {"quick": "小さい設定", "monkeypatch": "差し替え", "tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_preempt_resume(quick, monkeypatch, tmp_path):
+    monkeypatch.setitem(sequence._SETTINGS, "epochs", 3)
+    monkeypatch.setenv("FX_TRADER_CHECKPOINT_DIR", str(tmp_path / "ckpt"))
+    for name in ("SHARED_QUEUE_PREEMPT_FILE", "SHARED_QUEUE_RESUME"):
+        monkeypatch.delenv(name, raising=False)
+    expected = _weights_after_fit()
+    assert not list((tmp_path / "ckpt").glob("*.pt"))
+    request = tmp_path / "preempt.request"
+    request.write_text("1", encoding="utf-8")
+    monkeypatch.setenv("SHARED_QUEUE_PREEMPT_FILE", str(request))
+    with pytest.raises(SystemExit) as stopped:
+        _weights_after_fit()
+    assert stopped.value.code == 75
+    assert len(list((tmp_path / "ckpt").glob("*.pt"))) == 1
+    request.unlink()
+    monkeypatch.setenv("SHARED_QUEUE_RESUME", "1")
+    resumed = _weights_after_fit()
+    assert resumed.keys() == expected.keys()
+    for name in expected:
+        assert np.allclose(resumed[name], expected[name], atol=1e-6), name
+    assert not list((tmp_path / "ckpt").glob("*.pt"))
+
+
+# {
+#   "責務": {"test_without_queue_env": "環境変数が無ければ保存も終了もしない"},
+#   "処理": ["環境変数を消して学習し、チェックポイントが作られないことを確かめる"],
+#   "引数": {"quick": "小さい設定", "monkeypatch": "差し替え", "tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_without_queue_env(quick, monkeypatch, tmp_path):
+    monkeypatch.setenv("FX_TRADER_CHECKPOINT_DIR", str(tmp_path / "ckpt"))
+    for name in ("SHARED_QUEUE_PREEMPT_FILE", "SHARED_QUEUE_RESUME"):
+        monkeypatch.delenv(name, raising=False)
+    _weights_after_fit()
+    assert not (tmp_path / "ckpt").exists()

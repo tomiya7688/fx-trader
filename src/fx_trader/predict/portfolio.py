@@ -6,9 +6,15 @@
 #     "1件の取引の結果は、価格、時間幅、条件、合図の値が同じなら版をまたいで1回だけ計算します",
 #     "口座は、予測の時刻から約定か指値の期限まで、建玉の枠、証拠金、損失の見込みを確保します",
 #     "暗号資産の現物の売りの合図は建てません",
+#     "同じ通貨の合図が同じ時刻に複数の取引先にある場合は、費用の小さい取引先を先にします",
+#     "品質の判定を通らない銘柄の版は、理由を記録して候補にしません",
 #     "選ぶ期間までの版や銘柄の失敗は、理由を記録してその版を外し、残りで続けます",
 #     "確かめる期間の模擬の失敗は、選び直さずに失敗の試行にします",
-#     "損益は円にし、確定した損益は決済の時刻に反映します"
+#     "損益は円にし、確定した損益は決済の時刻に反映します",
+#     "1日後の取引は、持ち越しの費用を引き、損益を取引日ごとに分けて反映します",
+#     "建玉の数え方はsymbol(1銘柄に1つ)かhorizon(銘柄と時間幅の組ごとに1つ)です",
+#     "段階の口座は、判定の口座の予算に、選ぶ期間の確定した取引から作った段階の倍率を使います。",
+#     "損失の上限は倍率を掛けても変えません"
 #   ]
 # }
 import heapq
@@ -23,29 +29,58 @@ from typing import Any
 
 import numpy as np
 
+from fx_trader.config import Config
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import evaluate
-from fx_trader.predict.backtest import Costs, Trade
-from fx_trader.predict.config import OVER_MAX_CANDIDATES, PredictConfig, win_day_z
-from fx_trader.predict.execution import Plan, execute
+from fx_trader.predict.backtest import Costs, InstrumentCarry, Trade
+from fx_trader.predict.config import (
+    OVER_MAX_CANDIDATES,
+    POSITION_MODES,
+    OrchestrationConfig,
+    PredictConfig,
+    win_day_z,
+)
+from fx_trader.predict.execution import Plan, Reprediction, execute
 from fx_trader.predict.metrics import daily_performance
 from fx_trader.predict.registry import load_meta, load_signals
 from fx_trader.predict.series import Series, _quote_table, load_series, spread_from_table
-from fx_trader.predict.sessions import no_entry
+from fx_trader.predict.sessions import (
+    CRYPTO_VENUES,
+    TRADING_DAY_SHIFT_MS,
+    day_start,
+    is_day_horizon,
+    market_kind,
+    no_entry,
+    venue_class,
+)
+from fx_trader.reports import symbol_quality
 from fx_trader.storage import Store
 
 _ENTRIES = ("market", "limit")
-# 暗号資産の取引先。通貨の名前とグループの決め方がFXと違う
-_CRYPTO_VENUES = ("gmo_crypto", "bitflyer")
+# 決済の方式。持ち切り、利益確定の指値、利益を追いかける決済、予想し直して決済
+EXIT_RULES = ("hold", "take_profit", "trail", "repredict")
+# 1日後の版を建てる時刻。startは日の初めだけ、anyは予想する時刻の全部
+DAY_ENTRIES = ("start", "any")
+_DAY_MS = 86_400_000
 # 暗号資産の取引先の銘柄が全部入るグループ
 _CRYPTO_GROUP = "crypto"
-# 円以外の損益を円に直す値の取得元
+# FXの円以外の損益を円に直す値の取得元。暗号資産の取引先は、同じ取引先の値を使う
 _RATE_SOURCE = "gmo_fx"
+# 費用が同じ場合に先に使う取引先の名前の始まり(GMOコイン)
+_PREFERRED_VENUE = "gmo_"
+# 取引先の費用を比べる有効な桁。これより小さい差は同じ費用にする
+_COST_DIGITS = 9
 _HOME = "JPY"
 # 上限の比較の計算の誤差の許し
 _TOLERANCE = 1e-9
 # これ以下の取引額は建てない(上限の残りが計算の誤差だけの場合)
 _MIN_AMOUNT_SHARE = 1e-9
+# 区分ごとに使える倍率の段階
+TIERS = {"fx": (1, 2, 4, 8), "crypto_margin": (1, 2), "crypto_spot": (1,)}
+# 仮想の口座の確認がない口座で使える、段階の倍率の上限
+_UNCONFIRMED_TIER = 4
+# 段階ごとに必要な、期待値÷費用の区分の確定した取引の件数
+TIER_MIN_ROWS = {1: 50, 2: 100, 4: 200, 8: 300}
 # 価格を読む期間の前の余り(合図の足)
 _LEAD_MS = 2 * MINUTE_MS
 # 円に直す値の足を、版の価格より前から読む長さ
@@ -88,8 +123,17 @@ class Candidate:
 #     "excluded_hours": "建てない日本時間の時",
 #     "risk_share": "1回の損失の見込みの基準予算に対する割合",
 #     "r_count": "取引額を決めた取引の数", "r_mean": "R(1単位の損益÷(損切りの幅+費用))の平均",
-#     "r_var": "Rの母分散"
-#   }
+#     "r_var": "Rの母分散",
+#     "exit_rule": "決済の方式の名前。予想し直して決済するかは、この値で決める",
+#     "trail_start_atr": "追いかけ始める利益の幅のATRの倍率",
+#     "trail_gap_atr": "追いかける水準までの幅のATRの倍率。0は追いかけない",
+#     "day_entry": "1日後の版を建てる時刻。他の時間幅では使わない"
+#   },
+#   "エラー": {"ValueError": "決済の方式か、建てる時刻の指定が不明"},
+#   "補足": [
+#     "利益確定と追いかける決済は、幅の値で決まります。",
+#     "以前の記録は決済の方式を持たず、幅の値だけで同じ結果になります"
+#   ]
 # }
 @dataclass(frozen=True)
 class Options:
@@ -100,16 +144,37 @@ class Options:
     r_count: int = 0
     r_mean: float | None = None
     r_var: float | None = None
+    exit_rule: str = "hold"
+    trail_start_atr: float = 0.0
+    trail_gap_atr: float = 0.0
+    day_entry: str = "start"
+
+    # {
+    #   "責務": {"__post_init__": "知らない方式の名前を、作る時に除く"},
+    #   "処理": ["決済の方式と、建てる時刻の指定を確かめる"],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "エラー": {"ValueError": "指定が不明"}
+    # }
+    def __post_init__(self) -> None:
+        if self.exit_rule not in EXIT_RULES:
+            raise ValueError(f"決済の方式が不明です: {self.exit_rule}")
+        if self.day_entry not in DAY_ENTRIES:
+            raise ValueError(f"建てる時刻の指定が不明です: {self.day_entry}")
 
 
 # {
 #   "責務": {"Chosen": "口座で模擬する版と、その条件を保持する"},
-#   "フィールド": {"candidate": "版", "options": "条件"}
+#   "フィールド": {
+#     "candidate": "版", "options": "条件",
+#     "tiers": "select_tiersの段階の表。段階の口座だけが使う。Noneは表なし"
+#   }
 # }
 @dataclass(frozen=True, eq=False)
 class Chosen:
     candidate: Candidate
     options: Options
+    tiers: dict | None = None
 
 
 # {
@@ -119,7 +184,8 @@ class Chosen:
 #     "positions": "建てた(指値を置いた)全部の記録。約定しない指値を含む",
 #     "daily": "daily_performanceの結果", "placed_limits": "置いた指値の数",
 #     "filled_limits": "約定した指値の数", "skipped": "建てなかった理由ごとの数",
-#     "unlotted": "最小数量の設定がなく、切り下げなかった数"
+#     "unlotted": "最小数量の設定がなく、切り下げなかった数",
+#     "opposite": "約定した建玉のうち、建てる判定の時に同じ銘柄の反対の向きの建玉があった数"
 #   }
 # }
 @dataclass(eq=False)
@@ -132,6 +198,7 @@ class AccountResult:
     filled_limits: int
     skipped: Counter
     unlotted: int
+    opposite: int = 0
 
 
 # {
@@ -139,10 +206,15 @@ class AccountResult:
 #   "フィールド": {
 #     "pred_ms": "予測の時刻", "direction": "向き", "rank": "期待値の大きさ÷費用",
 #     "risk_unit": "1単位の損切りの幅と費用の合計", "price": "合図の足の終値",
+#     "cost_ratio": "合図の往復の費用÷合図の足の終値。取引先の費用の比較に使う",
 #     "hour": "予測の時刻の日本時間の時", "filled": "建てたか", "entry_ms": "約定の足の開始",
 #     "exit_ms": "決済の時刻", "entry_price": "建値", "exit_price": "決済の価格",
-#     "pnl_unit": "手数料を引いた1単位の損益(価格の単位)", "release_ms": "枠を返す時刻",
-#     "reason": "決済の理由"
+#     "pnl_unit": "手数料と持ち越しの費用を引いた1単位の損益(価格の単位)",
+#     "release_ms": "枠を返す時刻", "reason": "決済の理由",
+#     "parts_unit": "取引日ごとの(日の番号, 1単位の損益)。日に分けない取引は空",
+#     "series": "取引を追った1分足。持っている建玉の評価に使う",
+#     "fee_rate": "1回の約定の手数料の割合",
+#     "tier": "段階の口座で使う、合図ごとの倍率。0は建てない。指定がなければ全部1"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -152,6 +224,7 @@ class _Table:
     rank: np.ndarray
     risk_unit: np.ndarray
     price: np.ndarray
+    cost_ratio: np.ndarray
     hour: np.ndarray
     filled: np.ndarray
     entry_ms: np.ndarray
@@ -161,16 +234,58 @@ class _Table:
     pnl_unit: np.ndarray
     release_ms: np.ndarray
     reason: np.ndarray
+    parts_unit: list[tuple[tuple[int, float], ...]]
+    series: Series
+    fee_rate: float
+    tier: np.ndarray | None = None
+
+    # {
+    #   "責務": {"__post_init__": "倍率の指定がない結果を、全部1倍にする"},
+    #   "処理": ["tierがなければ、合図の数の1を入れる"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def __post_init__(self) -> None:
+        if self.tier is None:
+            # 変更できないdataclassなので、objectの方法で入れる
+            object.__setattr__(self, "tier", np.ones(len(self.pred_ms), dtype=np.int8))
 
 
 # {
-#   "責務": {"_Account": "口座の予算と、区分ごとのレバレッジを保持する"},
-#   "フィールド": {"budget": "予算(円)", "leverage": "区分とレバレッジの対応"}
+#   "責務": {"_Holding": "持ち越し得る1日後の建玉の、評価損益に使う値を保持する"},
+#   "フィールド": {
+#     "entry_ms": "約定した足の開始", "direction": "向き", "entry_price": "建値",
+#     "units": "数量", "venue": "取引先", "currency": "価格の通貨",
+#     "rate": "建てる判定の時の円の値", "fee_rate": "手数料の割合", "series": "入力の1分足"
+#   }
+# }
+@dataclass(frozen=True, eq=False)
+class _Holding:
+    entry_ms: int
+    direction: int
+    entry_price: float
+    units: float
+    venue: str
+    currency: str
+    rate: float
+    fee_rate: float
+    series: Series
+
+
+# {
+#   "責務": {"_Account": "口座の予算と、レバレッジの決め方を保持する"},
+#   "フィールド": {
+#     "budget": "予算(円)", "leverage": "区分とレバレッジの対応",
+#     "tiered": "Trueなら、区分の対応の代わりに合図ごとの段階の倍率を使う",
+#     "paper_confirmed": "仮想の口座の確認を通った場合はTrue。Falseの段階の口座は4倍まで"
+#   }
 # }
 @dataclass(frozen=True)
 class _Account:
     budget: float
     leverage: dict[str, float] = field(default_factory=dict)
+    tiered: bool = False
+    paper_confirmed: bool = False
 
 
 # {
@@ -203,7 +318,7 @@ def trading_day(ts_ms: int) -> int:
 #   "戻り値": {"asset": "通貨の名前"}
 # }
 def asset_of(venue: str, symbol: str) -> str:
-    if venue not in _CRYPTO_VENUES:
+    if venue not in CRYPTO_VENUES:
         return symbol
     return symbol.removeprefix("FX_").removesuffix("_JPY")
 
@@ -222,23 +337,28 @@ def _quote_currency(symbol: str) -> str:
 
 
 # {
-#   "責務": {"_market_class": "取引先と銘柄の区分(fx、crypto_margin、crypto_spot)を決める"},
+#   "責務": {"_rate_pair": "価格の通貨を円に直す値の、取得元と銘柄を返す"},
 #   "処理": [
-#     "gmo_cryptoは_JPYで終わる銘柄を証拠金、他を現物にする",
-#     "bitflyerはFX_で始まる銘柄を証拠金、他を現物にする",
-#     "それ以外の取引先はfxにする"
+#     "暗号資産の取引先は同じ取引先、他はgmo_fxを取得元にする",
+#     "銘柄は、通貨と円の組にする"
 #   ],
+#   "引数": {"venue": "取引先", "currency": "価格の通貨(円以外)"},
+#   "戻り値": ["取得元", "銘柄"],
+#   "補足": ["BTC建ての銘柄は、同じ取引先のBTC_JPYの足で円に直します"]
+# }
+def _rate_pair(venue: str, currency: str) -> tuple[str, str]:
+    source = venue if venue in CRYPTO_VENUES else _RATE_SOURCE
+    return source, f"{currency}_{_HOME}"
+
+
+# {
+#   "責務": {"_market_class": "取引先と銘柄の区分(fx、crypto_margin、crypto_spot)を決める"},
+#   "処理": ["sessionsの区分を返す"],
 #   "引数": {"venue": "取引先", "symbol": "取引先の銘柄"},
 #   "戻り値": {"name": "区分。研究の口座のレバレッジと、現物の売りの判定に使う"}
 # }
 def _market_class(venue: str, symbol: str) -> str:
-    if venue == "gmo_crypto":
-        margin = symbol.endswith("_JPY")
-    elif venue == "bitflyer":
-        margin = symbol.startswith("FX_")
-    else:
-        return "fx"
-    return "crypto_margin" if margin else "crypto_spot"
+    return venue_class(venue, symbol)
 
 
 # {
@@ -262,7 +382,7 @@ def _spot_sell(candidate: Candidate, direction: int) -> bool:
 #   "戻り値": {"group": "グループの名前。設定にない銘柄は銘柄の名前で単独"}
 # }
 def _group_of(candidate: Candidate, groups: Sequence[Sequence[str]]) -> str:
-    if candidate.venue in _CRYPTO_VENUES:
+    if candidate.venue in CRYPTO_VENUES:
         return _CRYPTO_GROUP
     names = (candidate.venue_symbol, candidate.symbol)
     for number, group in enumerate(groups):
@@ -297,12 +417,103 @@ def _costs(candidate: Candidate, config: PredictConfig) -> Costs:
 
 # {
 #   "責務": {"_plan": "条件から、1件の取引の模擬の条件を作る"},
-#   "処理": ["建て方、利益確定の幅、指値の有効な分をPlanにする"],
+#   "処理": ["建て方、利益確定の幅、指値の有効な分、追いかける幅、予想し直しをPlanにする"],
 #   "引数": {"options": "条件", "config": "設定"},
 #   "戻り値": {"plan": "Plan"}
 # }
 def _plan(options: Options, config: PredictConfig) -> Plan:
-    return Plan(options.entry, options.take_profit_atr, config.portfolio.limit_minutes)
+    return Plan(
+        options.entry,
+        options.take_profit_atr,
+        config.portfolio.limit_minutes,
+        options.trail_start_atr,
+        options.trail_gap_atr,
+        options.exit_rule == "repredict",
+    )
+
+
+# {
+#   "責務": {"_market": "版の取引先の、1日後の時刻の決まりに使う市場の種類を返す"},
+#   "処理": ["取引先と銘柄の区分から決める"],
+#   "引数": {"candidate": "版"},
+#   "戻り値": {"market": "fxかcrypto"}
+# }
+def _market(candidate: Candidate) -> str:
+    return market_kind(_market_class(candidate.venue, candidate.venue_symbol))
+
+
+# {
+#   "責務": {"_carry": "版の取引に引く、持ち越しの費用の条件を返す"},
+#   "処理": ["1日後の版だけ、取引先と銘柄の条件にする"],
+#   "引数": {"candidate": "版", "config": "設定"},
+#   "戻り値": {"carry": "条件。1日後でなければNone"},
+#   "エラー": {"ValueError": "1日後で、使う費用の設定がない"}
+# }
+def _carry(candidate: Candidate, config: PredictConfig) -> InstrumentCarry | None:
+    if not is_day_horizon(candidate.horizon_min):
+        return None
+    return config.portfolio.carry.instrument(candidate.venue, candidate.venue_symbol)
+
+
+# {
+#   "責務": {"_entry_rows": "指定の行のうち、条件の建てる時刻の行を選ぶ"},
+#   "処理": ["1日後の版で日の初めだけの指定なら、予測の時刻が日の初めの行にする"],
+#   "引数": {"candidate": "版", "rows": "使う行はTrue", "day_entry": "startかany"},
+#   "戻り値": {"rows": "建てる対象の行はTrue"}
+# }
+def _entry_rows(candidate: Candidate, rows: np.ndarray, day_entry: str) -> np.ndarray:
+    if not is_day_horizon(candidate.horizon_min) or day_entry == "any":
+        return rows
+    ts_ms = np.asarray(candidate.signals["ts_ms"], dtype=np.int64)
+    return rows & day_start(ts_ms, _market(candidate))
+
+
+# {
+#   "責務": {"exit_variants": "比べる決済の方式と幅の組を、条件の一覧にする"},
+#   "処理": [
+#     "持ち切り、利益確定の幅の順にする",
+#     "続けて、追いかける決済の幅の組の全部、予想し直して決済の順にする",
+#     "取引額の割合は、比べる間は1回の上限にする"
+#   ],
+#   "引数": {"config": "設定", "entry": "建て方", "day_entry": "1日後の版を建てる時刻"},
+#   "戻り値": {"variants": "条件の一覧。成績が同じ場合に先の条件を使う順"}
+# }
+def exit_variants(
+    config: PredictConfig, entry: str = "market", day_entry: str = "start"
+) -> list[Options]:
+    settings = config.portfolio
+    base = Options(entry, 0.0, (), settings.trade_risk_share, day_entry=day_entry)
+    variants = [base]
+    variants += [
+        replace(base, exit_rule="take_profit", take_profit_atr=width)
+        for width in settings.take_profit_atr
+        if width > 0
+    ]
+    variants += [
+        replace(base, exit_rule="trail", trail_start_atr=start, trail_gap_atr=gap)
+        for start in settings.trail_start_atr
+        for gap in settings.trail_gap_atr
+    ]
+    return [*variants, replace(base, exit_rule="repredict")]
+
+
+# {
+#   "責務": {"_variants": "版の条件を選ぶ時に試す、条件の全部を返す"},
+#   "処理": [
+#     "建て方ごとに、決済の方式と幅の組を並べる",
+#     "1日後の版は、日の初めだけと全部の時刻の両方を、日の初めを先にして並べる"
+#   ],
+#   "引数": {"candidate": "版", "config": "設定"},
+#   "戻り値": {"variants": "条件の一覧"}
+# }
+def _variants(candidate: Candidate, config: PredictConfig) -> list[Options]:
+    day_entries = DAY_ENTRIES if is_day_horizon(candidate.horizon_min) else DAY_ENTRIES[:1]
+    return [
+        variant
+        for day_entry in day_entries
+        for entry in _ENTRIES
+        for variant in exit_variants(config, entry, day_entry)
+    ]
 
 
 # {
@@ -442,10 +653,183 @@ def kelly_share(r: np.ndarray, config: PredictConfig) -> dict[str, Any]:
 
 
 # {
+#   "責務": {"leverage_tiers": "期待値÷費用の区分ごとの過去の成績から、倍率の段階を決める"},
+#   "処理": [
+#     "値がない取引を除き、期待値÷費用をtier_edgesの区分に分ける",
+#     "区分ごとに、件数、平均、件数で0に近づけた平均、平均の90%の区間の下限を求める",
+#     "件数が50以上で縮めた平均がプラスなら1倍、さらに100以上で下限がプラスなら2倍",
+#     "2倍の条件を満たし、200以上で、下の区分より平均が悪くなければ4倍",
+#     "4倍の条件を満たし300以上の区分は、仮想の口座の確認がある時だけ8倍にする",
+#     "銘柄の区分で使える段階の最大までにする"
+#   ],
+#   "引数": {
+#     "rank": "取引ごとの期待値の大きさ÷費用", "r": "取引ごとのR。確定した取引だけにする",
+#     "market_class": "銘柄の区分。fx、crypto_margin、crypto_spot", "config": "合算の設定",
+#     "shrink_trades": "平均を0に近づける件数(kelly_shrink_trades)",
+#     "paper_confirmed": "仮想の口座で市場が開いた60日の確認を通った場合はTrue"
+#   },
+#   "戻り値": {
+#     "table": "market_class、paper_confirmed、edges、区分ごとのbins(件数、成績、tier)"
+#   },
+#   "エラー": {"ValueError": "知らない区分か、期待値÷費用とRの長さが違う"},
+#   "補足": [
+#     "標準偏差は件数-1で割る値です。下限が小さくなる側にします",
+#     "下の区分と比べられるのは、すぐ下の区分の件数が50以上の場合だけです。",
+#     "比べる場合は、件数が50以上の下の区分の全部より、平均が小さくないことを求めます",
+#     "paper_pendingは、仮想の口座の確認だけが足りない8倍の候補の区分で、表示に使います",
+#     "呼び出す側は選ぶ期間の取引だけを渡します。版から作る場合はselect_tiersを使います"
+#   ]
+# }
+def leverage_tiers(
+    rank: np.ndarray,
+    r: np.ndarray,
+    market_class: str,
+    config: OrchestrationConfig,
+    *,
+    shrink_trades: int,
+    paper_confirmed: bool = False,
+) -> dict[str, Any]:
+    if market_class not in TIERS:
+        raise ValueError(f"銘柄の区分が不明です: {market_class}")
+    rank = np.asarray(rank, dtype=np.float64)
+    r = np.asarray(r, dtype=np.float64)
+    if len(rank) != len(r):
+        raise ValueError("期待値÷費用とRは同じ長さにします")
+    known = np.isfinite(rank) & np.isfinite(r)
+    rank, r = rank[known], r[known]
+    edges = [float(edge) for edge in config.tier_edges]
+    number = np.searchsorted(edges, rank, side="right")
+    steps = TIERS[market_class]
+    bins: list[dict[str, Any]] = []
+    for index in range(len(edges) + 1):
+        values = r[number == index]
+        count = len(values)
+        mean = shrunk = lower = None
+        if count:
+            mean = float(values.mean())
+            shrunk = mean * count / (count + shrink_trades)
+        if count > 1:
+            lower = mean - config.tier_z * float(values.std(ddof=1)) / math.sqrt(count)
+        reached = 0
+        if count >= TIER_MIN_ROWS[1] and shrunk > 0:
+            reached = 1
+        if reached == 1 and count >= TIER_MIN_ROWS[2] and lower > 0:
+            reached = 2
+        # 件数の少ない区分の平均は偶然が大きいので、比べる材料にしない
+        compared = [row["mean"] for row in bins if row["n"] >= TIER_MIN_ROWS[1]]
+        comparable = bool(bins) and bins[-1]["n"] >= TIER_MIN_ROWS[1]
+        if reached == 2 and count >= TIER_MIN_ROWS[4] and comparable and mean >= max(compared):
+            reached = 4
+        eight = reached == 4 and count >= TIER_MIN_ROWS[8] and 8 in steps
+        if eight and paper_confirmed:
+            reached = 8
+        bins.append(
+            {
+                "n": count,
+                "mean": mean,
+                "shrunk_mean": shrunk,
+                "lower": lower,
+                "tier": max((step for step in steps if step <= reached), default=0),
+                "paper_pending": eight and not paper_confirmed,
+            }
+        )
+    return {
+        "market_class": market_class,
+        "paper_confirmed": paper_confirmed,
+        "edges": edges,
+        "bins": bins,
+    }
+
+
+# {
+#   "責務": {"tier_of": "合図ごとの倍率を、段階の表から求める"},
+#   "処理": ["期待値÷費用の区分の段階にする。値がない行は0にする"],
+#   "引数": {"rank": "合図ごとの期待値の大きさ÷費用", "table": "leverage_tiersの段階の表"},
+#   "戻り値": {"tier": "合図ごとの倍率(int8)。0は建てない"}
+# }
+def tier_of(rank: np.ndarray, table: Mapping[str, Any]) -> np.ndarray:
+    rank = np.asarray(rank, dtype=np.float64)
+    steps = np.array([row["tier"] for row in table["bins"]], dtype=np.int8)
+    found = steps[np.searchsorted(table["edges"], rank, side="right")]
+    return np.where(np.isfinite(rank), found, 0).astype(np.int8)
+
+
+# {
+#   "責務": {"select_tiers": "版の選ぶ期間の確定した取引だけから、段階の表を作る"},
+#   "処理": [
+#     "価格を、境目と版の最終確認の境目の早い方までに終わる足にする",
+#     "期間内の合図の取引の結果を、版の条件で求める",
+#     "版が建玉を1つずつ持つ場合に建てる取引を選ぶ",
+#     "境目までに決済の足が終わった取引の、期待値÷費用とRで段階を決める"
+#   ],
+#   "引数": {
+#     "item": "版と条件", "series": "版の入力の1分足",
+#     "start_ms": "選ぶ期間の開始(含む)", "split_ms": "選ぶ期間の終わり(含まない)",
+#     "config": "予測の設定", "cache": "取引の結果の使い回しの表。Noneは使わない"
+#   },
+#   "戻り値": {"table": "leverage_tiersの段階の表。仮想の口座の確認はなしにする"},
+#   "エラー": {"ValueError": "取引先の手数料か、持ち越しの費用の設定がない"},
+#   "補足": [
+#     "条件の除く時間帯は除きません。選ぶ期間で成績の悪い時間を除くと、段階が高く出るためです",
+#     "版ごとの成績なので、口座の金額の上限と日の損失の停止は掛けません"
+#   ]
+# }
+def select_tiers(
+    item: Chosen,
+    series: Series,
+    start_ms: int,
+    split_ms: int,
+    config: PredictConfig,
+    *,
+    cache: dict | None = None,
+) -> dict[str, Any]:
+    candidate = item.candidate
+    end_ms = min(split_ms, candidate.holdout_ms)
+    rows = _window(candidate, start_ms, end_ms)
+    table = _table_for(candidate, item.options, _cut(series, end_ms), rows, config, cache)
+    # 価格が途切れて終わった取引と、決済の足が境目より後に終わる取引は、確定していない
+    settled = _one_at_a_time(candidate, table) & table.filled & (table.reason != "end")
+    settled &= table.exit_ms + MINUTE_MS <= end_ms
+    return leverage_tiers(
+        table.rank[settled],
+        table.pnl_unit[settled] / table.risk_unit[settled],
+        _market_class(candidate.venue, candidate.venue_symbol),
+        config.orchestration,
+        shrink_trades=config.portfolio.kelly_shrink_trades,
+    )
+
+
+# {
+#   "責務": {"_one_at_a_time": "版が建玉を1つずつ持つ場合に、建てる合図を選ぶ"},
+#   "処理": [
+#     "予測の時刻の順に、前に建てた合図の枠が返った後の合図を選ぶ",
+#     "現物の売りは建てないので、選ばず枠も使わない"
+#   ],
+#   "引数": {"candidate": "版", "table": "予測の時刻の順の、合図ごとの結果"},
+#   "戻り値": {"taken": "建てる合図はTrue"},
+#   "補足": ["時間の重なる取引は独立でないので、全部を数えると段階が高く出ます"]
+# }
+def _one_at_a_time(candidate: Candidate, table: _Table) -> np.ndarray:
+    taken = np.zeros(len(table.pred_ms), dtype=bool)
+    free_ms = 0
+    signals = zip(
+        table.pred_ms.tolist(),
+        table.release_ms.tolist(),
+        table.direction.tolist(),
+        strict=True,
+    )
+    for number, (pred_ms, release_ms, direction) in enumerate(signals):
+        if pred_ms >= free_ms and not _spot_sell(candidate, direction):
+            taken[number] = True
+            free_ms = release_ms
+    return taken
+
+
+# {
 #   "責務": {"_usable": "予測の時刻に分かる値で、建てる対象になる合図の行を選ぶ"},
 #   "処理": [
 #     "行の指定と向きがあり、損切りの幅と費用が正で、期待値がある行を選ぶ",
-#     "利益確定を置く場合は、幅が正の行だけにする",
+#     "利益確定を置くか利益を追いかける場合は、幅が正の行だけにする",
 #     "建てない時間帯に約定の足が始まる行を除く"
 #   ],
 #   "引数": {"signals": "合図", "plan": "1件の取引の条件", "rows": "使う行はTrue"},
@@ -462,6 +846,8 @@ def _usable(signals: Mapping[str, np.ndarray], plan: Plan, rows: np.ndarray) -> 
         usable = rows & (direction != 0) & (stop > 0) & (cost > 0) & np.isfinite(ev)
         if plan.take_profit_atr > 0:
             usable &= plan.take_profit_atr * atr > 0
+        if plan.trail_gap_atr > 0:
+            usable &= atr > 0
     # 建てない時間帯は予測の時刻に分かる。約定の足の開始は予測の時刻の1分後
     return usable & ~no_entry(ts_ms + MINUTE_MS)
 
@@ -485,12 +871,14 @@ def _find_bars(series: Series, bar_ts: np.ndarray) -> tuple[np.ndarray, np.ndarr
 #     "行の指定と向きがある合図のうち、予測の時刻に分かる値で建てられない合図を除く",
 #     "合図の足が価格にない合図を除く",
 #     "現物の売りの合図は、向きの対立の判定に使うために残し、約定させない",
-#     "同じ価格、時間幅、条件、合図の値の結果は、使い回しの表から使う",
+#     "同じ価格、時間幅、条件、持ち越しの費用、合図の値の結果は、使い回しの表から使う",
+#     "予想し直す決済は、同じ版の合図を使い、結果を版ごとに分けて残す",
 #     "約定しない合図の枠を返す時刻は、予測の時刻+1分(指値は+有効な分)にする"
 #   ],
 #   "引数": {
 #     "candidate": "版", "plan": "1件の取引の条件", "series": "入力の1分足(切った後)",
-#     "rows": "使う行はTrue", "costs": "費用の条件", "cache": "使い回しの表。Noneは使わない"
+#     "rows": "使う行はTrue", "costs": "費用の条件", "cache": "使い回しの表。Noneは使わない",
+#     "carry": "銘柄の持ち越しの費用の条件。1日後でなければNone"
 #   },
 #   "戻り値": {"table": "合図ごとの結果"}
 # }
@@ -501,6 +889,8 @@ def _trade_table(
     rows: np.ndarray,
     costs: Costs,
     cache: dict | None,
+    *,
+    carry: InstrumentCarry | None = None,
 ) -> _Table:
     signals = candidate.signals
     ts_ms = np.asarray(signals["ts_ms"], dtype=np.int64)
@@ -521,9 +911,16 @@ def _trade_table(
         candidate.horizon_min,
         plan,
         costs,
+        carry,
+        # 予想し直す決済は版の合図の全部で結果が変わるので、版をまたいで使い回さない
+        candidate.version if plan.repredict else None,
     )
     memo = cache.setdefault(scope, {}) if cache is not None else {}
+    # 1日後の版の決済の時刻は、取引先の市場の種類で変わる
+    market = _market(candidate)
+    reprediction = Reprediction(ts_ms, direction, ev) if plan.repredict else None
     count = len(index)
+    parts_unit: list[tuple[tuple[int, float], ...]] = [()] * count
     filled = np.zeros(count, dtype=bool)
     entry_ms = np.zeros(count, dtype=np.int64)
     exit_ms = np.zeros(count, dtype=np.int64)
@@ -546,6 +943,9 @@ def _trade_table(
                 candidate.horizon_min,
                 plan,
                 costs,
+                market=market,
+                carry=carry,
+                reprediction=reprediction,
             )
         trade = memo[key]
         if trade is None:
@@ -554,6 +954,9 @@ def _trade_table(
         entry_ms[number], exit_ms[number] = trade.entry_ms, trade.exit_ms
         values[number] = (trade.entry_price, trade.exit_price, trade.pnl_rate * trade.entry_price)
         reason[number] = trade.reason
+        parts_unit[number] = tuple(
+            (day, value * trade.entry_price) for day, value in trade.day_parts
+        )
         release[number] = trade.exit_ms
     return _Table(
         pred_ms=ts_ms[index],
@@ -561,6 +964,7 @@ def _trade_table(
         rank=np.abs(ev[index]) / cost[index],
         risk_unit=stop[index] + cost[index],
         price=series.close[position].astype(np.float64),
+        cost_ratio=cost[index] / series.close[position].astype(np.float64),
         hour=((ts_ms[index] // 3_600_000 + 9) % 24).astype(np.int8),
         filled=filled,
         entry_ms=entry_ms,
@@ -570,12 +974,47 @@ def _trade_table(
         pnl_unit=values[:, 2],
         release_ms=release,
         reason=reason,
+        parts_unit=parts_unit,
+        series=series,
+        fee_rate=costs.fee_rate,
+    )
+
+
+# {
+#   "責務": {"_table_for": "版の合図の取引の結果を、条件に従って求める"},
+#   "処理": [
+#     "条件の建てる時刻の行にする",
+#     "条件の模擬の方式、版の費用、持ち越しの費用で、取引の結果を求める"
+#   ],
+#   "引数": {
+#     "candidate": "版", "options": "条件", "series": "入力の1分足(切った後)",
+#     "rows": "期間の行はTrue", "config": "設定", "cache": "使い回しの表。Noneは使わない"
+#   },
+#   "戻り値": {"table": "合図ごとの結果"},
+#   "エラー": {"ValueError": "取引先の手数料か、持ち越しの費用の設定がない"}
+# }
+def _table_for(
+    candidate: Candidate,
+    options: Options,
+    series: Series,
+    rows: np.ndarray,
+    config: PredictConfig,
+    cache: dict | None,
+) -> _Table:
+    return _trade_table(
+        candidate,
+        _plan(options, config),
+        series,
+        _entry_rows(candidate, rows, options.day_entry),
+        _costs(candidate, config),
+        cache,
+        carry=_carry(candidate, config),
     )
 
 
 # {
 #   "責務": {"_Rates": "円に直す値を、ある時刻に終わった足の終値で返す"},
-#   "フィールド": {"prices": "価格の対応表", "ends": "通貨ごとの足の終わりの時刻と終値"}
+#   "フィールド": {"prices": "価格の対応表", "ends": "値のキーごとの足の終わりの時刻と終値"}
 # }
 class _Rates:
     # {
@@ -590,19 +1029,18 @@ class _Rates:
 
     # {
     #   "責務": {"at": "指定の時刻以前に終わった最新の足の、円の値を返す"},
-    #   "処理": ["円は1", "他の通貨は、通貨と円の組の足の終わりで探す"],
-    #   "引数": {"currency": "通貨", "ts_ms": "時刻"},
+    #   "処理": ["円は1", "他の通貨は、取引先で決まる通貨と円の組の足の終わりで探す"],
+    #   "引数": {"currency": "通貨", "ts_ms": "時刻", "venue": "取引先"},
     #   "戻り値": {"rate": "円の値。足がなければNone"}
     # }
-    def at(self, currency: str, ts_ms: int) -> float | None:
+    def at(self, currency: str, ts_ms: int, venue: str) -> float | None:
         if currency == _HOME:
             return 1.0
-        if currency not in self.ends:
-            series = self.prices.get(price_key(_RATE_SOURCE, f"{currency}_{_HOME}"))
-            self.ends[currency] = (
-                None if series is None else (series.ts_ms + MINUTE_MS, series.close)
-            )
-        ends = self.ends[currency]
+        key = price_key(*_rate_pair(venue, currency))
+        if key not in self.ends:
+            series = self.prices.get(key)
+            self.ends[key] = None if series is None else (series.ts_ms + MINUTE_MS, series.close)
+        ends = self.ends[key]
         if ends is None:
             return None
         last = int(np.searchsorted(ends[0], ts_ms, side="right")) - 1
@@ -610,19 +1048,116 @@ class _Rates:
 
 
 # {
+#   "責務": {"_venue_order": "同じ時刻の合図を、同じ通貨は費用の小さい取引先が先になる順にする"},
+#   "処理": [
+#     "合図が1件以下なら、並べ替えずにそのまま返す",
+#     "通貨と取引先ごとに、建てられる合図の費用の割合の最小を求める",
+#     "同じ通貨の合図を、費用の割合、GMOコインを先、取引先の名前の順にする。同じ取引先は順位のまま",
+#     "通貨どうしは、通貨の合図の一番高い順位(期待値÷費用)の順にする"
+#   ],
+#   "引数": {
+#     "batch": "順位の順の(時刻, -順位, 版の番号, 行)", "items": "(版, 条件, 結果の表)の一覧",
+#     "assets": "版の番号ごとの通貨の名前"
+#   },
+#   "戻り値": {"rows": "建てる順の合図"},
+#   "補足": ["先の取引先で建てられない場合は、同じ通貨の次の取引先の合図を調べます"]
+# }
+def _venue_order(
+    batch: Sequence[tuple[int, float, int, int]],
+    items: Sequence[tuple[Candidate, Options, _Table]],
+    assets: Sequence[str],
+) -> list[tuple[int, float, int, int]]:
+    # 版が1つの口座ではほとんどの時刻が1件で、順は変わらない
+    if len(batch) < 2:
+        return list(batch)
+    costs: dict[tuple[str, str], float] = {}
+    for _, _, number, i in batch:
+        candidate, _, table = items[number]
+        if _spot_sell(candidate, int(table.direction[i])):
+            continue
+        key = (assets[number], candidate.venue)
+        # 計算の誤差の差で、取引先の順が変わらないように丸める
+        ratio = float(f"{table.cost_ratio[i]:.{_COST_DIGITS}g}")
+        costs[key] = min(costs.get(key, math.inf), ratio)
+
+    # {
+    #   "責務": {"venue_key": "合図の取引先の優先の順の値を返す"},
+    #   "処理": ["費用の割合、GMOコインでないか、取引先の名前の組にする"],
+    #   "引数": {"row": "合図"},
+    #   "戻り値": {"key": "小さいほど先の値の組"}
+    # }
+    def venue_key(row: tuple[int, float, int, int]) -> tuple[float, bool, str]:
+        venue = items[row[2]][0].venue
+        cost = costs.get((assets[row[2]], venue), math.inf)
+        return cost, not venue.startswith(_PREFERRED_VENUE), venue
+
+    grouped: dict[str, list[tuple[int, float, int, int]]] = {}
+    for row in batch:
+        grouped.setdefault(assets[row[2]], []).append(row)
+    ordered = [sorted(group, key=venue_key) for group in grouped.values()]
+    # 取引先の順で並べ替えた後の先頭ではなく、通貨の一番順位の高い合図で、通貨の順を決める
+    ordered.sort(key=lambda group: min(row[1:] for row in group))
+    return [row for group in ordered for row in group]
+
+
+# {
+#   "責務": {"_unrealized": "持っている建玉の、今の取引日の評価損益を円で求める"},
+#   "処理": [
+#     "判定の時刻までに終わった最後の足の終値(中値)で評価する",
+#     "取引日の区切りより前に建てた建玉は、区切りの値との差にする",
+#     "区切りの値は、区切り以前に始まり、判定の時刻までに終わった最後の足の終値にする",
+#     "この取引日に建てた建玉は、建値との差から建てた手数料を引く"
+#   ],
+#   "引数": {"holding": "建玉", "now_ms": "判定の時刻", "rates": "円に直す値"},
+#   "戻り値": {"value": "円の損益。建てた後に終わった足がなければ0"}
+# }
+def _unrealized(holding: _Holding, now_ms: int, rates: _Rates) -> float:
+    ts, close = holding.series.ts_ms, holding.series.close
+    # 判定の時刻に始まる足の終値は後の値なので、1分前までに始まる足にする
+    known_ms = now_ms - MINUTE_MS
+    last = int(np.searchsorted(ts, known_ms, side="right")) - 1
+    if last < 0 or ts[last] < holding.entry_ms:
+        return 0.0
+    start_ms = trading_day(now_ms) * _DAY_MS - TRADING_DAY_SHIFT_MS
+    reference, fee = holding.entry_price, holding.fee_rate * holding.entry_price
+    if holding.entry_ms < start_ms:
+        # 建てた手数料は、建てた日の損益に入っている
+        fee = 0.0
+        mark = int(np.searchsorted(ts, min(start_ms, known_ms), side="right")) - 1
+        if mark >= 0 and ts[mark] >= holding.entry_ms:
+            reference = float(close[mark])
+    rate = rates.at(holding.currency, now_ms, holding.venue)
+    value = holding.direction * (float(close[last]) - reference) - fee
+    return holding.units * value * (holding.rate if rate is None else rate)
+
+
+# {
 #   "責務": {"_run_account": "版ごとの合図の結果を、時刻の順に1つの口座で模擬する"},
 #   "処理": [
 #     "除く時間帯の合図を除き、全部の版の合図を時刻と期待値÷費用の順に並べる",
 #     "時刻ごとに、その時刻までの枠の返却と、確定した損益の反映を先に行う",
-#     "同じ時刻に同じ通貨で向きが反対の合図は、両方建てない",
+#     "建玉の枠は、数え方がsymbolなら通貨ごと、horizonなら通貨と時間幅の組ごとに1つにする",
+#     "同じ時刻に同じ枠で向きが反対の合図は、両方建てない",
+#     "同じ時刻の同じ通貨は、費用の小さい取引先(同じならGMOコイン)の合図を先に調べる",
 #     "現物の売りの合図は建てない",
+#     "段階の口座は、合図の段階と過去データの模擬の上限(max_tier_backtest)の小さい方以下で、",
+#     "区分で使える最大の段階を倍率にする。段階がない合図は建てず、理由tierを数える",
+#     "日の損失は、その取引日の確定した損益と、持っている1日後の建玉の評価損益の合計にする",
+#     "horizonでは、1回の損失の見込みは版の割合と、1回の上限から同じ通貨の建玉の分を",
+#     "引いた残りの、小さい方にする。1銘柄の証拠金の上限からも同じ通貨の建玉の分を引く",
+#     "使える予算から引くのは、確定した損と使用中の証拠金だけにする",
 #     "建玉の枠、日の損失、取引額の上限、最小数量を調べて建てる"
 #   ],
 #   "引数": {
 #     "items": "(版, 条件, 結果の表)の一覧", "rates": "円に直す値", "config": "設定",
-#     "account": "口座の予算とレバレッジ", "open_days": "市場が開いた取引日"
+#     "account": "口座の予算とレバレッジの決め方", "open_days": "市場が開いた取引日",
+#     "position_mode": "建玉の数え方。symbolかhorizon"
 #   },
-#   "戻り値": {"result": "口座の模擬の結果"}
+#   "戻り値": {"result": "口座の模擬の結果"},
+#   "補足": [
+#     "短い時間幅の建玉の評価損益は、日の損失に数えません",
+#     "1日後の取引の損益は、分けた取引日に反映します"
+#   ]
 # }
 def _run_account(
     items: Sequence[tuple[Candidate, Options, _Table]],
@@ -630,6 +1165,9 @@ def _run_account(
     config: PredictConfig,
     account: _Account,
     open_days: Iterable[int],
+    *,
+    position_mode: str = "symbol",
+    interval: bool = True,
 ) -> AccountResult:
     settings = config.portfolio
     budget = account.budget
@@ -644,19 +1182,33 @@ def _run_account(
     positions: list[dict[str, Any]] = []
     trades: list[Trade] = []
     versions: list[str] = []
-    busy: set[str] = set()
+    busy: set[tuple[str, int]] = set()
     group_margin: Counter = Counter()
+    asset_margin: Counter = Counter()
+    asset_risk: Counter = Counter()
+    # 約定した建玉の(通貨, 向き)ごとの数
+    sides_held: Counter = Counter()
+    # 評価損益を数える建玉。キーは建てた順の番号
+    holdings: dict[int, _Holding] = {}
     margin_used = risk_used = 0.0
     realized: Counter = Counter()
-    releases: list[tuple[int, int, dict, float | None, int]] = []
-    placed = filled_limits = unlotted = 0
+    releases: list[tuple[int, int, dict, float | None, int, tuple, int, tuple]] = []
+    placed = filled_limits = unlotted = opposite = 0
+    by_horizon = position_mode == "horizon"
     assets = [asset_of(candidate.venue, candidate.venue_symbol) for candidate, _, _ in items]
+    # 建玉の枠。symbolは通貨ごと、horizonは通貨と時間幅の組ごと
+    slots = [
+        (asset, candidate.horizon_min if by_horizon else 0)
+        for asset, (candidate, _, _) in zip(assets, items, strict=True)
+    ]
     groups = [_group_of(candidate, settings.money_groups) for candidate, _, _ in items]
     lots = [_lot_size(candidate, config) for candidate, _, _ in items]
-    leverage = [
-        account.leverage.get(_market_class(candidate.venue, candidate.venue_symbol), 1.0)
-        for candidate, _, _ in items
-    ]
+    markets = [_market_class(candidate.venue, candidate.venue_symbol) for candidate, _, _ in items]
+    leverage = [account.leverage.get(market, 1.0) for market in markets]
+    tier_limit = config.orchestration.max_tier_backtest
+    if not account.paper_confirmed:
+        # 設定の上限が8でも、確認のない口座は8倍を使わない
+        tier_limit = min(tier_limit, _UNCONFIRMED_TIER)
 
     start = 0
     while start < len(rows):
@@ -666,49 +1218,71 @@ def _run_account(
             stop += 1
         # この時刻までに返す枠と、確定した損益を先に反映する
         while releases and releases[0][0] <= now:
-            _, _, record, pnl, exit_ms = heapq.heappop(releases)
-            busy.discard(record["asset"])
+            _, order, record, pnl, exit_ms, slot, direction, parts = heapq.heappop(releases)
+            busy.discard(slot)
+            holdings.pop(order, None)
             group_margin[record["group"]] -= record["margin"]
+            asset_margin[record["asset"]] -= record["margin"]
+            asset_risk[record["asset"]] -= record["risk"]
             margin_used -= record["margin"]
             risk_used -= record["risk"]
             if pnl is not None:
-                realized[trading_day(exit_ms)] += pnl
+                sides_held[record["asset"], direction] -= 1
+                for day, value in parts or ((trading_day(exit_ms), pnl),):
+                    realized[day] += value
         batch = rows[start:stop]
         start = stop
-        sides: dict[str, set[int]] = {}
+        sides: dict[tuple[str, int], set[int]] = {}
         for _, _, number, i in batch:
-            asset = assets[number]
-            sides.setdefault(asset, set()).add(int(items[number][2].direction[i]))
-        day_loss = max(0.0, -realized[trading_day(now)])
-        for _, _, number, i in batch:
+            sides.setdefault(slots[number], set()).add(int(items[number][2].direction[i]))
+        today = realized[trading_day(now)]
+        # 使える予算は確定した損だけを引く。含み益で確定した損を打ち消して大きくしない
+        realized_loss = max(0.0, -today)
+        today += sum(_unrealized(holding, now, rates) for holding in holdings.values())
+        day_loss = max(0.0, -today)
+        for _, _, number, i in _venue_order(batch, items, assets):
             candidate, chosen, table = items[number]
-            asset = assets[number]
-            if len(sides[asset]) > 1:
+            asset, slot = assets[number], slots[number]
+            direction = int(table.direction[i])
+            if len(sides[slot]) > 1:
                 skipped["opposite"] += 1
                 continue
-            if _spot_sell(candidate, int(table.direction[i])):
+            if _spot_sell(candidate, direction):
                 skipped["spot_sell"] += 1
                 continue
-            if asset in busy:
+            lever = leverage[number]
+            if account.tiered:
+                # 表の値に関係なく、模擬の上限と、区分で使える段階を超えない
+                top = min(int(table.tier[i]), tier_limit)
+                lever = max((step for step in TIERS[markets[number]] if step <= top), default=0)
+                if not lever:
+                    skipped["tier"] += 1
+                    continue
+            if slot in busy:
                 skipped["symbol_busy"] += 1
                 continue
             if day_loss >= budget * settings.daily_loss_share * (1 - _TOLERANCE):
                 skipped["daily_loss"] += 1
                 continue
             currency = _quote_currency(candidate.venue_symbol)
-            rate = rates.at(currency, now)
+            rate = rates.at(currency, now, candidate.venue)
             if rate is None or not rate > 0:
                 skipped["no_rate"] += 1
                 continue
             price, risk_unit = float(table.price[i]), float(table.risk_unit[i])
-            lever = leverage[number]
+            # 1銘柄に複数の建玉を持つ数え方は、上限を同じ通貨の建玉の合計に掛ける
+            held_margin = asset_margin[asset] if by_horizon else 0.0
+            risk_cap = budget * chosen.risk_share
+            if by_horizon:
+                # 版の割合のままで、同じ通貨の合計は1回の上限までにする
+                risk_cap = min(risk_cap, budget * settings.trade_risk_share - asset_risk[asset])
             # 取引額と証拠金は円。証拠金は取引額÷レバレッジ
             limits = {
-                "risk": budget * chosen.risk_share * price / risk_unit,
-                "symbol": budget * settings.symbol_share * lever,
+                "risk": risk_cap * price / risk_unit,
+                "symbol": (budget * settings.symbol_share - held_margin) * lever,
                 "open_risk": (budget * settings.open_risk_share - risk_used) * price / risk_unit,
                 "group": (budget * settings.group_share - group_margin[groups[number]]) * lever,
-                "budget": (budget - day_loss - margin_used) * lever,
+                "budget": (budget - realized_loss - margin_used) * lever,
             }
             sized_by = min(limits, key=lambda name: limits[name])
             amount = limits[sized_by]
@@ -741,40 +1315,62 @@ def _run_account(
                 "filled": bool(table.filled[i]),
             }
             positions.append(record)
-            busy.add(asset)
+            busy.add(slot)
             group_margin[record["group"]] += record["margin"]
+            asset_margin[asset] += record["margin"]
+            asset_risk[asset] += record["risk"]
             margin_used += record["margin"]
             risk_used += record["risk"]
             if chosen.entry == "limit":
                 placed += 1
                 filled_limits += int(record["filled"])
             pnl = None
+            parts: tuple = ()
             exit_ms = int(table.exit_ms[i])
             if record["filled"]:
+                opposite += int(sides_held[asset, -direction] > 0)
+                sides_held[asset, direction] += 1
                 # 決済の時刻以前に終わった足の値で円に直す
-                exit_rate = rates.at(currency, exit_ms)
-                pnl = units * float(table.pnl_unit[i]) * (rate if exit_rate is None else exit_rate)
+                exit_rate = rates.at(currency, exit_ms, candidate.venue)
+                yen = units * (rate if exit_rate is None else exit_rate)
+                pnl = yen * float(table.pnl_unit[i])
+                # 日に分けた損益も同じ円の値にして、合計を取引の損益と同じにする
+                parts = tuple((day, yen * value) for day, value in table.parts_unit[i])
                 record["pnl"] = pnl
                 trades.append(
                     Trade(
                         int(table.entry_ms[i]),
                         exit_ms,
-                        int(table.direction[i]),
+                        direction,
                         float(table.entry_price[i]),
                         float(table.exit_price[i]),
                         pnl,
                         str(table.reason[i]),
+                        parts,
                     )
                 )
                 versions.append(candidate.version)
-            heapq.heappush(releases, (record["release_ms"], len(positions), record, pnl, exit_ms))
+                if is_day_horizon(candidate.horizon_min):
+                    holdings[len(positions)] = _Holding(
+                        int(table.entry_ms[i]),
+                        direction,
+                        float(table.entry_price[i]),
+                        units,
+                        candidate.venue,
+                        currency,
+                        rate,
+                        table.fee_rate,
+                        table.series,
+                    )
+            release = (record["release_ms"], len(positions), record, pnl, exit_ms)
+            heapq.heappush(releases, (*release, slot, direction, parts))
     # 時刻の順に並べ直す(決済の順は建てた順と違う)
     order = sorted(range(len(trades)), key=lambda k: (trades[k].exit_ms, k))
     trades = [trades[k] for k in order]
     versions = [versions[k] for k in order]
-    daily = daily_performance(trades, trading_day, open_days)
+    daily = daily_performance(trades, trading_day, open_days, interval=interval)
     return AccountResult(
-        trades, versions, positions, daily, placed, filled_limits, skipped, unlotted
+        trades, versions, positions, daily, placed, filled_limits, skipped, unlotted, opposite
     )
 
 
@@ -819,23 +1415,29 @@ def _account(config: PredictConfig, research: bool) -> _Account:
 #   "責務": {"simulate_account": "選んだ版の合図を、期間内で1つの口座で模擬する"},
 #   "処理": [
 #     "版ごとに、入力の価格を期間の終わりと最終確認の境目で切る",
-#     "期間内の合図の取引の結果を求める",
+#     "期間内の合図の取引の結果を求める。1日後の版は条件の建てる時刻の合図だけにする",
 #     "開いた日が指定されなければ、選んだ版の行から求める",
 #     "指定があれば、取引の結果を作れない版は理由を残して外す",
+#     "段階の口座は、版の段階の表で合図ごとの倍率を決める",
 #     "1つの口座で模擬する"
 #   ],
 #   "引数": {
 #     "chosen": "版と条件の一覧",
-#     "prices": "price_keyと1分足の対応。円以外の通貨はgmo_fxの対円の足",
+#     "prices": "price_keyと1分足の対応。円以外の通貨は_rate_pairの対円の足",
 #     "start_ms": "合図の予測の時刻の開始(含む)",
 #     "end_ms": "終了(含まない)。これ以後の価格は使わない",
 #     "config": "設定", "open_days": "市場が開いた取引日", "cache": "取引の結果の使い回しの表",
 #     "research": "研究の口座ならTrue",
-#     "failed": "失敗した版と理由を足す一覧。Noneは例外をそのまま起こす"
+#     "failed": "失敗した版と理由を足す一覧。Noneは例外をそのまま起こす",
+#     "position_mode": "建玉の数え方。symbolかhorizon",
+#     "tiered": "Trueなら段階の口座。判定の口座の予算で、版の段階の表の倍率を使う"
 #   },
 #   "戻り値": {"result": "口座の模擬の結果"},
 #   "副作用": {"failed": "失敗した版を書き足す"},
-#   "エラー": {"KeyError": "版の入力の価格がない", "ValueError": "取引先の手数料の設定がない"}
+#   "エラー": {
+#     "KeyError": "版の入力の価格がない",
+#     "ValueError": "手数料の設定がない、数え方が不明、段階の口座で表がないか研究の指定がある"
+#   }
 # }
 def simulate_account(
     chosen: Sequence[Chosen],
@@ -848,7 +1450,15 @@ def simulate_account(
     cache: dict | None = None,
     research: bool = False,
     failed: list[tuple[Candidate, str]] | None = None,
+    position_mode: str = "symbol",
+    tiered: bool = False,
 ) -> AccountResult:
+    if position_mode not in POSITION_MODES:
+        raise ValueError(f"建玉の数え方が不明です: {position_mode}")
+    if tiered and research:
+        raise ValueError("段階の口座は判定の口座の予算を使うので、研究の指定はできません")
+    if tiered and any(item.tiers is None for item in chosen):
+        raise ValueError("段階の口座には、全部の版の段階の表が必要です")
     items = []
     days: set[int] = set()
     for item in chosen:
@@ -859,8 +1469,9 @@ def simulate_account(
                 min(end_ms, candidate.holdout_ms),
             )
             rows = _window(candidate, start_ms, end_ms)
-            plan = _plan(item.options, config)
-            table = _trade_table(candidate, plan, series, rows, _costs(candidate, config), cache)
+            table = _table_for(candidate, item.options, series, rows, config, cache)
+            if tiered:
+                table = replace(table, tier=tier_of(table.rank, item.tiers))
         except Exception as error:
             if failed is None:
                 raise
@@ -870,15 +1481,18 @@ def simulate_account(
         days |= _open_days(candidate, rows)
     rates = _Rates({key: _cut(series, end_ms) for key, series in prices.items()})
     days = days if open_days is None else set(open_days)
-    return _run_account(items, rates, config, _account(config, research), days)
+    account = replace(_account(config, research), tiered=tiered)
+    return _run_account(items, rates, config, account, days, position_mode=position_mode)
 
 
 # {
-#   "責務": {"choose_options": "版の約定、利益確定、除く時間帯、取引額を選ぶ期間だけで決める"},
+#   "責務": {"choose_options": "版の約定、決済、除く時間帯、取引額を選ぶ期間だけで決める"},
 #   "処理": [
-#     "約定2通りと利益確定の幅の全部を、1つの版だけの口座で模擬する",
+#     "約定2通り、決済の方式と幅の全部を、1つの版だけの口座で模擬する",
+#     "使うのは日の平均だけなので、平均の区間は求めない",
+#     "1日後の版は、日の初めだけに建てる指定と、全部の時刻に建てる指定の両方を試す",
 #     "比べる時の取引額は、1回の上限の割合で求める",
-#     "1日の平均損益が最大の条件を選ぶ。同じなら先の条件(成行、利益確定なし)",
+#     "1日の平均損益が最大の条件を選ぶ。同じなら先の条件(日の初め、成行、持ち切り)",
 #     "その条件の取引を時ごとに集め、件数が下限以上で平均がマイナスの時を除く",
 #     "残った取引のRから、ケリー基準で1回の損失の見込みの割合を決める"
 #   ],
@@ -900,21 +1514,22 @@ def choose_options(
 ) -> Options:
     settings = config.portfolio
     rates = _Rates(prices or {})
-    costs = _costs(candidate, config)
     days = _open_days(candidate, select_mask)
     best: tuple[float, Options, _Table] | None = None
-    for entry in _ENTRIES:
-        for width in settings.take_profit_atr:
-            # 取引額の割合は決める前なので、1回の上限で比べる
-            trial = Options(entry, width, (), settings.trade_risk_share)
-            table = _trade_table(candidate, _plan(trial, config), series, select_mask, costs, cache)
-            result = _run_account(
-                [(candidate, trial, table)], rates, config, _account(config, False), days
-            )
-            mean = result.daily["mean"]
-            score = -math.inf if mean is None else mean
-            if best is None or score > best[0]:
-                best = (score, trial, table)
+    for trial in _variants(candidate, config):
+        table = _table_for(candidate, trial, series, select_mask, config, cache)
+        result = _run_account(
+            [(candidate, trial, table)],
+            rates,
+            config,
+            _account(config, False),
+            days,
+            interval=False,
+        )
+        mean = result.daily["mean"]
+        score = -math.inf if mean is None else mean
+        if best is None or score > best[0]:
+            best = (score, trial, table)
     _, trial, table = best
     filled = table.filled
     rate = table.pnl_unit[filled] / table.entry_price[filled]
@@ -1046,14 +1661,13 @@ def _assess(
         min(split_ms, candidate.holdout_ms),
     )
     mask = _window(candidate, start_ms, split_ms)
-    costs = _costs(candidate, config)
     days = _open_days(candidate, mask)
-    table = _trade_table(candidate, _plan(fixed, config), series, mask, costs, cache)
+    table = _table_for(candidate, fixed, series, mask, config, cache)
     base = _run_account([(candidate, fixed, table)], rates, config, judge, days)
     tried = 1
     # 多数決も、同じ価格、費用、取引額の割合で、選ぶ期間の合図だけを模擬する
     voter = _voter(candidate)
-    table = _trade_table(voter, _plan(fixed, config), series, mask, costs, cache)
+    table = _table_for(voter, fixed, series, mask, config, cache)
     vote = _run_account([(voter, fixed, table)], rates, config, judge, days)
     pnl = [trade.pnl_rate for trade in base.trades]
     total = float(sum(pnl))
@@ -1063,6 +1677,7 @@ def _assess(
         "status": "ok",
         "select_trades": len(pnl),
         "mean_trade_yen": float(np.mean(pnl)) if pnl else None,
+        "std_trade_yen": float(np.std(pnl, ddof=1)) if len(pnl) > 1 else None,
         "daily_mean": mean,
         "positive": mean is not None and mean > 0,
         "total_yen": total,
@@ -1075,14 +1690,46 @@ def _assess(
     if not (row["positive"] and row["beats_baseline"]):
         return row, None, tried
     chosen = choose_options(candidate, series, mask, config, prices=cut_prices, cache=cache)
-    tried += len(_ENTRIES) * len(settings.take_profit_atr)
+    tried += len(_variants(candidate, config))
     row |= {"risk_share": chosen.risk_share, "r_count": chosen.r_count}
     row |= {"r_mean": chosen.r_mean, "r_var": chosen.r_var}
     if not chosen.risk_share > 0:
         return row, None, tried
     row["eligible"] = True
-    kept = _trade_table(candidate, _plan(chosen, config), series, mask, costs, cache)
+    kept = _table_for(candidate, chosen, series, mask, config, cache)
     return row, (candidate, chosen, kept, days, row), tried
+
+
+# {
+#   "責務": {"_drop_version_memos": "使い回しの表から、版ごとの結果を捨てる"},
+#   "処理": ["キーの最後に版の名前がある(予想し直して決済する)結果を消す"],
+#   "引数": {"cache": "取引の結果の使い回しの表"},
+#   "戻り値": [],
+#   "副作用": {"cache": "版ごとの結果を消す"},
+#   "補足": ["他の版は使えない結果なので、版の数だけメモリが増えないようにします"]
+# }
+def _drop_version_memos(cache: dict) -> None:
+    for scope in [key for key in cache if key[-1] is not None]:
+        del cache[scope]
+
+
+# {
+#   "責務": {"_chosen_memos": "使い回しの表から、決めた条件の取引の結果だけを取り出す"},
+#   "処理": [
+#     "条件の模擬の方式と、予想し直して決済する場合の版の名前を集める",
+#     "キーの模擬の方式と版の名前が合う結果を残す"
+#   ],
+#   "引数": {"cache": "取引の結果の使い回しの表", "chosen": "版と条件", "config": "設定"},
+#   "戻り値": {"kept": "残した結果の使い回しの表。中の表は元と同じもの"},
+#   "補足": ["試しただけの条件の結果を持ち続けず、メモリを抑えます"]
+# }
+def _chosen_memos(cache: Mapping, chosen: Sequence[Chosen], config: PredictConfig) -> dict:
+    wanted = set()
+    for item in chosen:
+        plan = _plan(item.options, config)
+        wanted.add((plan, item.candidate.version if plan.repredict else None))
+    # キーの6番目は模擬の方式、最後は予想し直して決済する版の名前
+    return {scope: memo for scope, memo in cache.items() if (scope[5], scope[-1]) in wanted}
 
 
 # {
@@ -1090,10 +1737,12 @@ def _assess(
 #   "処理": [
 #     "全候補の検証の期間の和を、選ぶ期間と確かめる期間に分ける",
 #     "版ごとに価格を境目で切り、版の向きと多数決の向きを模擬して、候補の条件を調べる",
-#     "条件を満たす版の、約定、利益確定、時間帯、取引額を決める。取引額が0の版は除く",
+#     "条件を満たす版の、約定、決済、時間帯、取引額を決める。取引額が0の版は除く",
 #     "版の判定で失敗した版は、理由を残して外す",
+#     "版ごとにしか使えない使い回しの結果は、版の判定の後に捨てる",
 #     "候補が上限より多ければ、選ぶ期間の1日の平均損益の大きい順に、上限の数にする",
-#     "候補から、目的が最も良くなる版を1つずつ足し、良くならないか上限の数になれば止める"
+#     "候補から、目的が最も良くなる版を1つずつ足し、良くならないか上限の数になれば止める",
+#     "組み合わせの模擬は、設定の建玉の数え方にする"
 #   ],
 #   "引数": {
 #     "found": "候補", "prices": "価格の対応表", "config": "設定",
@@ -1139,6 +1788,8 @@ def select(
             reason = {"status": "rejected", "reason": _reason(error)}
             rows.append(_venue_row(candidate) | reason)
             continue
+        finally:
+            _drop_version_memos(cache)
         tried += count
         rows.append(row)
         if item is not None:
@@ -1151,14 +1802,16 @@ def select(
     for item in ranked[settings.max_candidates :]:
         item[4]["reason"] = OVER_MAX_CANDIDATES
     current: list[tuple[Candidate, Options, _Table]] = []
-    result = _run_account(current, rates, config, judge, open_days)
+    mode = settings.position_mode
+    result = _run_account(current, rates, config, judge, open_days, position_mode=mode)
     best_key = objective(result.daily, config)
     remaining = [item[:3] for item in eligible if "reason" not in item[4]]
     while remaining and len(current) < settings.max_selected:
         report(f"組み合わせの追加: {len(current) + 1}版目を候補{len(remaining)}版から選択")
         trial_best = None
         for number, item in enumerate(remaining):
-            trial = _run_account([*current, item], rates, config, judge, open_days)
+            items = [*current, item]
+            trial = _run_account(items, rates, config, judge, open_days, position_mode=mode)
             tried += 1
             key = objective(trial.daily, config)
             if trial_best is None or key > trial_best[0]:
@@ -1321,9 +1974,11 @@ def _split_spread(
 #   "責務": {"load_prices": "候補の入力の取得元と銘柄の1分足と、円に直す値の足を読み込む"},
 #   "処理": [
 #     "入力の取得元と銘柄ごとに、合図の最初から、その銘柄を使う版の最終確認の境目の最大まで読む",
-#     "円以外の通貨の価格の銘柄は、gmo_fxの対円の足を読む",
+#     "入力の足の読み始めは、指定の日数だけ最初の合図より前へずらす。円に直す値の足は変えない",
+#     "円以外の通貨の価格の銘柄は、対円の足を読む(FXはgmo_fx、暗号資産は同じ取引先)",
 #     "版の入力にも使う対円の足は、両方の期間を合わせて1回だけ読む",
 #     "買値と売値の足を優先し、約定の足だけの取得元は境目より前の気配の表で気配を作る",
+#     "足の種類の選び方は、前へ延ばした期間を除く、合図の期間の足の有無で決める",
 #     "読み込みに失敗した銘柄は、理由を残して続ける"
 #   ],
 #   "引数": {
@@ -1331,7 +1986,8 @@ def _split_spread(
 #     "split_ms": "選ぶ期間の終わり。Noneは候補から求める",
 #     "failures": "キーと失敗の理由を足す対応。Noneは例外をそのまま起こす",
 #     "fallbacks": "仮定のスプレッドに版の表を使ったキーを足す集合",
-#     "progress": "進み具合の文を受け取る関数。Noneは知らせない"
+#     "progress": "進み具合の文を受け取る関数。Noneは知らせない",
+#     "history_days": "最初の合図より前に読み込む入力の足の日数。0は合図の足から"
 #   },
 #   "戻り値": {"prices": "price_keyと1分足の対応"},
 #   "副作用": {"failures": "失敗を書き足す", "fallbacks": "版の表を使ったキーを書き足す"},
@@ -1347,6 +2003,7 @@ def load_prices(
     failures: dict[str, str] | None = None,
     fallbacks: set[str] | None = None,
     progress: Callable[[str], None] | None = None,
+    history_days: int = 0,
 ) -> dict[str, Series]:
     used = [item for item in found if len(item.signals["ts_ms"])]
     if not used:
@@ -1356,22 +2013,28 @@ def load_prices(
     # キーごとの(取得元, 銘柄)と、読む期間
     names: dict[str, tuple[str, str]] = {}
     spans: dict[str, tuple[int, int]] = {}
+    # 中値の作り方を選ぶ期間の開始。前へ延ばした分は含めない
+    chosen: dict[str, int] = {}
     tables: dict[str, Mapping] = {}
     assumed: set[str] = set()
     for item in used:
         key = price_key(item.venue, item.venue_symbol)
         first = int(item.signals["ts_ms"].min())
-        wanted = [(key, (item.venue, item.venue_symbol), first - _LEAD_MS)]
+        # 指標と場面の計算は、最初の合図より前の足も使う
+        earliest = first - _LEAD_MS - history_days * _DAY_MS
+        wanted = [(key, (item.venue, item.venue_symbol), earliest, first - _LEAD_MS)]
         assumed.add(key)
         if item.spread_table:
             tables.setdefault(key, item.spread_table)
         currency = _quote_currency(item.venue_symbol)
         if currency != _HOME:
-            symbol = f"{currency}_{_HOME}"
-            rate = (price_key(_RATE_SOURCE, symbol), (_RATE_SOURCE, symbol))
-            wanted.append((*rate, first - _LEAD_MS - _RATE_LEAD_MS))
-        for name, pair, start in wanted:
+            pair = _rate_pair(item.venue, currency)
+            rate = (price_key(*pair), pair)
+            start = first - _LEAD_MS - _RATE_LEAD_MS
+            wanted.append((*rate, start, start))
+        for name, pair, start, signal_start in wanted:
             names[name] = pair
+            chosen[name] = min(chosen.get(name, signal_start), signal_start)
             low, high = spans.get(name, (start, item.holdout_ms))
             spans[name] = (min(low, start), max(high, item.holdout_ms))
     prices = {}
@@ -1383,7 +2046,15 @@ def load_prices(
         else:
             spread = _no_spread
         try:
-            prices[key] = load_series(store, venue, symbol, *spans[key], spread, prefer_quotes=True)
+            prices[key] = load_series(
+                store,
+                venue,
+                symbol,
+                *spans[key],
+                spread,
+                prefer_quotes=True,
+                choose_from_ms=chosen[key],
+            )
         except Exception as error:
             if failures is None:
                 raise
@@ -1404,7 +2075,7 @@ def _price_problem(
     if key in failures:
         return f"価格を読めません: {key}: {failures[key]}"
     currency = _quote_currency(candidate.venue_symbol)
-    rate = price_key(_RATE_SOURCE, f"{currency}_{_HOME}")
+    rate = price_key(*_rate_pair(candidate.venue, currency))
     if currency != _HOME and rate in failures:
         return f"円に直す値の価格を読めません: {rate}: {failures[rate]}"
     return None if key in prices else "入力の価格がありません"
@@ -1440,9 +2111,11 @@ def _missing_price_signals(
 #   "責務": {"run_portfolio": "組み合わせを選び、確かめる期間で判定して試行を1件記録する"},
 #   "処理": [
 #     "取得元の版の候補を集め、手数料の設定がない取引先の版を除く",
+#     "品質の設定があれば、入力の銘柄の品質を調べ、通らない銘柄の版を理由を残して除く",
 #     "価格を読み、読めない版を除く。除いて境目が変われば読み直す",
 #     "選ぶ期間で組み合わせを選び、版ごとの価格がない合図の数を記録する",
 #     "選んだ結果を記録に入れてから、確かめる期間を1回模擬し、全体の基準を判定する",
+#     "1日後の版を選んだ場合は、持ち越しの費用の確認の印を記録する",
 #     "確かめる期間で取引を作れない版があれば、選び直さず、版と理由を残して失敗にする",
 #     "確かめる期間の市場が開いた日が下限より少なければ、不採用にして理由と日数を残す",
 #     "同じ組み合わせとrisk_shareで、研究の口座を両方の期間で模擬する(判定には使わない)",
@@ -1451,7 +2124,8 @@ def _missing_price_signals(
 #   "引数": {
 #     "store": "価格と試行の保存先", "root": "模型の保存先", "config": "設定",
 #     "source": "取得元。カンマ区切りの文字か一覧", "now_ms": "現在のUTCミリ秒",
-#     "progress": "進み具合の文を受け取る関数。Noneはすぐに表示する"
+#     "progress": "進み具合の文を受け取る関数。Noneはすぐに表示する",
+#     "data_config": "品質の基準を持つ設定。Noneは品質を調べず、記録に残す"
 #   },
 #   "戻り値": {"record": "記録した試行"},
 #   "副作用": {"データベース": "kind=portfolioの試行を1件保存する"}
@@ -1464,6 +2138,7 @@ def run_portfolio(
     now_ms: int,
     *,
     progress: Callable[[str], None] | None = None,
+    data_config: Config | None = None,
 ) -> dict[str, Any]:
     started = time.monotonic()
     show = progress or partial(print, flush=True)
@@ -1496,6 +2171,7 @@ def run_portfolio(
         "reason": None,
         "adopted": False,
         "sources": sources,
+        "quality_checked": data_config is not None,
         "now_ms": now_ms,
         "config": asdict(config.portfolio),
         "criteria_values": {
@@ -1512,6 +2188,12 @@ def run_portfolio(
                 reject(candidate, f"手数料の設定がありません: {candidate.venue}")
         if not found:
             raise ValueError("候補の版がありません")
+        if data_config is not None:
+            found, record["quality"] = _quality_filter(
+                store, found, data_config, now_ms, reject, report
+            )
+            if not found:
+                raise ValueError("品質の判定を通る候補の版がありません")
         loaded_split = None
         while True:
             split_ms = periods(found, config.portfolio.select_share)[1]
@@ -1558,6 +2240,8 @@ def run_portfolio(
             "select": result["select"],
             "tried_conditions": result["tried"],
         }
+        if any(is_day_horizon(item.candidate.horizon_min) for item in result["chosen"]):
+            record["carry_verified"] = config.portfolio.carry.verified
         report("確かめる期間の模擬")
         failed: list[tuple[Candidate, str]] = []
         confirm, days = _confirm(found, prices, config, result, failed)
@@ -1585,6 +2269,59 @@ def run_portfolio(
     record = evaluate._plain(record)
     store.save_trial(record)
     return record
+
+
+# {
+#   "責務": {"_quality_filter": "入力の銘柄の品質の判定を通る版だけを残す"},
+#   "処理": [
+#     "入力の取引先と銘柄ごとに1回、品質のレポートと同じ基準で判定する",
+#     "対象外の銘柄と、判定に失敗した銘柄の版は、理由を残して除く",
+#     "bitFlyerの参考の判定は除かない"
+#   ],
+#   "引数": {
+#     "store": "価格の保存先", "found": "候補", "data_config": "品質の基準を持つ設定",
+#     "now_ms": "現在のUTCミリ秒", "reject": "版と理由を受け取って除く関数",
+#     "report": "進み具合の文を受け取る関数"
+#   },
+#   "戻り値": ["残った候補", "銘柄ごとの品質の判定"],
+#   "副作用": {"reject": "除いた版を知らせる"}
+# }
+def _quality_filter(
+    store: Store,
+    found: Sequence[Candidate],
+    data_config: Config,
+    now_ms: int,
+    reject: Callable[[Candidate, str], None],
+    report: Callable[[str], None],
+) -> tuple[list[Candidate], list[dict[str, Any]]]:
+    # 銘柄ごとの除く理由。通る銘柄はNone
+    reasons: dict[tuple[str, str], str | None] = {}
+    judged: list[dict[str, Any]] = []
+    usable = []
+    for item in found:
+        key = (item.venue, item.venue_symbol)
+        if key not in reasons:
+            name = f"{item.venue} {item.venue_symbol}"
+            report(f"品質の判定: {name}")
+            try:
+                quality = symbol_quality(store, data_config, *key, now_ms)
+            except Exception as error:
+                reasons[key] = f"品質を判定できません: {name}: {_reason(error)}"
+            else:
+                judged.append(quality)
+                reasons[key] = None
+                if quality["verdict"] == "no":
+                    detail = " / ".join(
+                        f"{row['price_type']}: {text}"
+                        for row in quality["series"]
+                        for text in row["reasons"]
+                    )
+                    reasons[key] = f"品質の判定で対象外: {name}: {detail}"
+        if reasons[key] is None:
+            usable.append(item)
+        else:
+            reject(item, reasons[key])
+    return usable, judged
 
 
 # {
@@ -1617,7 +2354,14 @@ def _confirm(
         )
     )
     account = simulate_account(
-        result["chosen"], prices, split_ms, end_ms, config, open_days=days, failed=failed
+        result["chosen"],
+        prices,
+        split_ms,
+        end_ms,
+        config,
+        open_days=days,
+        failed=failed,
+        position_mode=config.portfolio.position_mode,
     )
     confirm = summary(account, config)
     confirm["criteria"] = confirm_criteria(account.daily, config)
@@ -1660,6 +2404,7 @@ def _research(
                 open_days=open_days,
                 research=True,
                 failed=failed,
+                position_mode=config.portfolio.position_mode,
             )
             # 版が欠けた模擬の成績は、組み合わせの成績ではないので残さない
             if failed:

@@ -1,4 +1,5 @@
 import re
+from dataclasses import replace
 
 import pytest
 from pipeline_data import END_MS, REAL_CONFIG
@@ -13,6 +14,7 @@ from test_portfolio import (
     store_quotes,
 )
 
+from fx_trader.config import load_config
 from fx_trader.predict.config import load_predict_config
 from fx_trader.predict.metrics import bootstrap_interval
 from fx_trader.predict.portfolio import run_portfolio
@@ -610,6 +612,7 @@ def candidate_row(version, **changes):
         "status": "ok",
         "select_trades": 40,
         "mean_trade_yen": 12.34,
+        "std_trade_yen": 56.78,
         "daily_mean": 100.0,
         "positive": True,
         "total_yen": 493.6,
@@ -988,7 +991,7 @@ def test_symbol_stage_table():
         ("USD_JPY", "60"): ("研究", "h1", "40", "+1.0円"),
         ("BROKEN", "15"): ("研究", "x", "-", "-"),
         ("LATER", "15"): ("研究", "-", "-", "-"),
-        ("NEW", "15"): ("研究", "-", "-", "-"),
+        ("NEW", "15"): ("記録", "-", "-", "-"),
     }
     reasons = {key: row["理由"] for key, row in table.items()}
     assert reasons[("MEAN", "15")] == "選ぶ期間の平均損益がプラスでない"
@@ -1258,11 +1261,12 @@ def test_shortfall_never_shows_zero_lacking_trades():
 
 
 def test_horizon_text():
-    assert [horizon_text(value) for value in (15, 60, 240, 1440)] == [
+    assert [horizon_text(value) for value in (15, 60, 240, 1440, 11440)] == [
         "15",
         "60",
         "240",
         "当日の終わり",
+        "1日後",
     ]
 
 
@@ -1282,3 +1286,318 @@ def test_report_shows_end_of_day_horizon():
         shown = {row["時間幅(分)"] for row in cells(html, title) if row["時間幅(分)"] != "-"}
         assert "当日の終わり" in shown, title
         assert shown <= {"当日の終わり", "240"}, title
+
+
+# {
+#   "責務": {"quality_entry": "1つの銘柄の品質の判定の記録を作る"},
+#   "処理": ["指定の判定と理由を持つ、1系列の記録にする"],
+#   "引数": {"source": "取得元", "symbol": "銘柄", "verdict": "判定", "reasons": "理由"},
+#   "戻り値": {"entry": "判定の記録"}
+# }
+def quality_entry(source, symbol, verdict="yes", reasons=()):
+    series = {
+        "price_type": "bid",
+        "days": 730,
+        "expected": 1000,
+        "present": 985,
+        "missing_ratio": 0.015,
+        "reasons": list(reasons),
+    }
+    return {"source": source, "symbol": symbol, "verdict": verdict, "series": [series]}
+
+
+# {
+#   "責務": {
+#     "test_stage_table_shows_quality_data_and_spread":
+#       "段階の表の品質、データの量、ぶれを確かめる"
+#   },
+#   "処理": ["試行の記録の判定、新しいレポートの判定、古い試行を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_stage_table_shows_quality_data_and_spread():
+    trained = ok_record(logged_at="x")
+    record = portfolio_record(
+        candidates=[candidate_row("v1")],
+        quality=[quality_entry("gmo_fx", "USD_JPY", "no", ["欠けが<多い>"])],
+    )
+    [row] = cells(render_report([trained, record]), STAGES)
+    # 学習の取得元がfxcmでも、予測の入力の取引先の判定を出す
+    assert row["品質"] == "対象外: bid: 欠けが&lt;多い&gt;"
+    assert row["データの量"] == "bid 985/1,000分(欠け1.50%、直近730日)"
+    assert row["1件の損益のぶれ(選ぶ期間)"] == "56.8円"
+    # 新しい品質のレポートがあれば、その値を出す
+    [row] = cells(
+        render_report([trained, record], quality=[quality_entry("gmo_fx", "USD_JPY")]), STAGES
+    )
+    assert row["品質"] == "合格"
+    # 記録がない古い試行
+    old = portfolio_record(candidates=[candidate_row("v1", std_trade_yen=None)])
+    [row] = cells(render_report([trained, old]), STAGES)
+    assert (row["品質"], row["データの量"], row["1件の損益のぶれ(選ぶ期間)"]) == (
+        "記録なし",
+        "-",
+        "-",
+    )
+
+
+# {
+#   "責務": {
+#     "test_stage_table_lists_recording_only_symbols":
+#       "学習した版がない銘柄を記録の段階にすることを確かめる"
+#   },
+#   "処理": ["品質の状況ごとの理由と行の順を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_stage_table_lists_recording_only_symbols():
+    symbols = [
+        ("gmo_fx", "USD_JPY"),
+        ("gmo_crypto", "XRP"),
+        ("gmo_crypto", "ADA"),
+        ("bitflyer", "ETH_BTC"),
+        ("gmo_crypto", "SOL"),
+    ]
+    quality = [
+        quality_entry("gmo_crypto", "XRP"),
+        quality_entry("gmo_crypto", "ADA", "no", ["期間が足りません(必要730日)"]),
+        quality_entry("bitflyer", "ETH_BTC", "reference"),
+    ]
+    html = render_report([ok_record(logged_at="x")], quality=quality, symbols=symbols)
+    rows = {(row["銘柄"], row["取得元"]): row for row in cells(html, STAGES)}
+    # 学習の入力に使う取引先の銘柄は、記録だけの行にしない
+    assert set(rows) == {
+        ("USD_JPY", "fxcm"),
+        ("XRP", "gmo_crypto"),
+        ("ADA", "gmo_crypto"),
+        ("ETH_BTC", "bitflyer"),
+        ("SOL", "gmo_crypto"),
+    }
+    assert rows[("USD_JPY", "fxcm")]["段階"] == "研究"
+    for key in (("XRP", "gmo_crypto"), ("ADA", "gmo_crypto"), ("SOL", "gmo_crypto")):
+        assert rows[key]["段階"] == "記録"
+        assert rows[key]["理由"].startswith("学習した版がありません")
+    assert "品質の判定は合格" in rows[("XRP", "gmo_crypto")]["理由"]
+    assert "品質の判定を通っていません" in rows[("ADA", "gmo_crypto")]["理由"]
+    assert "参考の判定" in rows[("ETH_BTC", "bitflyer")]["理由"]
+    assert "品質の判定の記録がありません" in rows[("SOL", "gmo_crypto")]["理由"]
+    assert rows[("ETH_BTC", "bitflyer")]["品質"] == "参考の判定"
+    assert rows[("XRP", "gmo_crypto")]["時間幅(分)"] == "-"
+    # 記録の段階の行は、後ろに並べる
+    assert [row["段階"] for row in cells(html, STAGES)][0] == "研究"
+
+
+# {
+#   "責務": {
+#     "test_written_report_reads_the_quality_report":
+#       "出力するレポートが品質のCSVと設定の銘柄を使うことを確かめる"
+#   },
+#   "処理": ["CSVを置いて出力し、段階の表を調べる"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_written_report_reads_the_quality_report(tmp_path):
+    config = replace(
+        load_config(REAL_CONFIG.parent / "default.toml"),
+        gmo_fx_symbols=("USD_JPY",),
+        gmo_crypto_symbols=("XRP",),
+        bitflyer_products=("ETH_BTC",),
+    )
+    directory = tmp_path / "reports"
+    directory.mkdir()
+    (directory / "quality-20261127.csv").write_text(
+        "source,symbol,price_type,days,expected,present,missing_ratio,symbol_eligible,reasons\n"
+        "gmo_crypto,XRP,trade,730,1000,999,0.0010,yes,\n",
+        encoding="utf-8-sig",
+    )
+    with Store(tmp_path / "db.sqlite3") as store:
+        path = write_report(store, directory, END_MS, config)
+    html = path.read_text(encoding="utf-8")
+    rows = {row["銘柄"]: row for row in cells(html, STAGES)}
+    assert set(rows) == {"USD_JPY", "XRP", "ETH_BTC"}
+    assert rows["XRP"]["品質"] == "合格"
+    assert rows["USD_JPY"]["品質"] == "記録なし"
+    assert "quality-20261127.csv" in html
+
+
+CARRY = "持ち越しの費用"
+UNVERIFIED = "持ち越しの費用は未確認"
+
+
+# 1日後の版の成績の横に、持ち越しの費用の状態を表示する。他の時間幅だけの表は変えない
+@pytest.mark.parametrize(
+    ("results", "text"),
+    [
+        ({"carry_verified": False}, UNVERIFIED),
+        ({"carry_verified": True}, "確認済み"),
+        ({"carry_verified": None}, "持ち越しの費用は引いていません"),
+        ({}, "持ち越しの費用は引いていません"),
+    ],
+)
+def test_report_marks_the_carry_cost(results, text):
+    day = daily_record(horizon_min=11440, logged_at="x")
+    day["results"] = day["results"] | results
+    checked = day | {"kind": "final_check"}
+    short = daily_record(logged_at="x", symbol="EUR_JPY", version="eur")
+    html = render_report([day, checked, short])
+    for caption in ("学習の検証の成績", "最終確認の結果"):
+        rows = cells(html, caption)
+        assert rows[0][CARRY] == text
+    assert cells(html, "学習の検証の成績")[1][CARRY] == "-"
+    combined = html.split(f"<h2>{PORTFOLIO}</h2>")[1].split("<h2>")[0]
+    assert (UNVERIFIED in combined) == (text != "確認済み")
+
+
+def test_report_without_day_versions_has_no_carry_column():
+    html = render_report([daily_record(logged_at="x")])
+    assert CARRY not in html
+
+
+def test_report_marks_the_carry_cost_of_a_comparison():
+    pair = {"symbol": "USD_JPY", "horizon_min": 11440, "carry_verified": False}
+    record = {"kind": "compare", "status": "ok", "pairs": [pair], "groups": []}
+    html = render_report([record])
+    assert cells(html, "前と後の比較の組")[0][CARRY] == UNVERIFIED
+    short = record | {"pairs": [{"symbol": "USD_JPY", "horizon_min": 240}]}
+    assert CARRY not in render_report([short])
+
+
+# {
+#   "責務": {
+#     "test_portfolio_contents_show_the_exit_method":
+#       "決済の方式を記録した組み合わせの中身と、持ち越しの費用の注意を確かめる"
+#   },
+#   "処理": ["追いかける決済の1日後の版を持つ試行のレポートを調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_portfolio_contents_show_the_exit_method():
+    record = portfolio_record()
+    chosen = record["chosen"][0] | {
+        "horizon_min": 11440,
+        "exit_rule": "trail",
+        "take_profit_atr": 0.0,
+        "trail_start_atr": 1.0,
+        "trail_gap_atr": 0.5,
+        "day_entry": "any",
+    }
+    html = render_report([record | {"chosen": [chosen], "carry_verified": False}])
+    [row] = cells(html, "組み合わせの中身")
+    assert row["決済の方式"] == "利益を追いかける"
+    assert (row["追いかけ始める利益"], row["追いかける幅"]) == ("ATRの1倍", "ATRの0.5倍")
+    assert row["1日後を建てる時刻"] == "予想する時刻の全部"
+    assert "1日後の版を含みます。持ち越しの費用は未確認です。" in html
+    assert "持ち越しの費用は未確認" not in render_report([portfolio_record()])
+
+
+# {
+#   "責務": {"orchestration_record": "確かめる期間の使用を持つ、合算の比較の試行を作る"},
+#   "処理": ["番号、状態、期間、使用の印を入れる"],
+#   "引数": {
+#     "number": "番号", "split": "確かめる期間の開始。Noneは期間なし",
+#     "started": "使用の印。Noneは項目なし", "status": "状態"
+#   },
+#   "戻り値": {"record": "試行の内容"}
+# }
+def orchestration_record(number, split=100, started=True, status="ok"):
+    record = {
+        "kind": "compare_orchestration",
+        "status": status,
+        "id": number,
+        "orchestration": {"pbo_max": 0.5},
+        "overfit": {
+            "probability": 0.75,
+            "determinable": True,
+            "all": {"probability": 0.125, "days": 70, "conditions": 22},
+            "selectable": {"probability": 0.75, "days": 70, "conditions": 12},
+        },
+    }
+    if split is not None:
+        record["periods"] = {"start_ms": 0, "split_ms": split, "end_ms": split + 100}
+    if started is not None:
+        record["confirm_started"] = started
+    return record
+
+
+# {
+#   "責務": {"test_report_shows_both_probabilities": "2つの偶然の確率の表示を確認する"},
+#   "処理": ["判定の表の欄を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_report_shows_both_probabilities():
+    html = render_report([orchestration_record(1)])
+    [row] = cells(html, "合算の比較の判定")
+    assert row["偶然の確率"] == "75.00%"
+    assert row["全部の条件の偶然の確率"] == "12.50%"
+    assert row["合算の条件だけの偶然の確率"] == "75.00%"
+    assert (row["確率を求めた日の数"], row["確率を求めた条件の数"]) == ("70", "22")
+
+
+# {
+#   "責務": {"test_report_shows_earlier_confirm_use": "前の確かめる期間の使用の表示を確認する"},
+#   "処理": [
+#     "使った試行、使う前に失敗した試行、使った後に失敗した試行、期間が重ならない試行、",
+#     "印のない古い試行、期間のない試行を並べて、行ごとの表示を調べる"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_report_shows_earlier_confirm_use():
+    column = "同じ確かめる期間を前に使った試行"
+    records = [
+        orchestration_record(1),
+        orchestration_record(2, started=False, status="failed"),
+        orchestration_record(3, split=150, status="failed"),
+        orchestration_record(4, split=150),
+        orchestration_record(5, split=1000),
+        orchestration_record(6, split=1050, started=None),
+        orchestration_record(7, split=None, status="failed"),
+        orchestration_record(8, split=5000),
+    ]
+    rows = cells(render_report(records), "合算の比較の判定")
+    shown = {row["番号"]: row[column] for row in rows}
+    assert shown == {"1": "なし", "4": "1、3", "5": "なし", "6": "5", "8": "7"}
+
+
+# {
+#   "責務": {
+#     "test_report_shows_expert_sets_and_extra_experts":
+#       "選んだ予想役の組と、組ごとの追加の予想役の表示を確認する"
+#   },
+#   "処理": [
+#     "追加を含む組の条件を選んだ試行と、組の追加の予想役の記録を作る",
+#     "判定の表、条件の言葉、追加の予想役の表を調べる"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_report_shows_expert_sets_and_extra_experts():
+    record = orchestration_record(1) | {
+        "selected": "performance_meta0.55_ext",
+        "selected_set": "ext",
+        "groups": [
+            {
+                "venue": "gmo_fx",
+                "venue_symbol": "USD_JPY",
+                "horizon_min": 60,
+                "extra": {
+                    "experts": ["rating"],
+                    "unavailable": {"cot": "建玉のファイルがありません: cot.csv"},
+                    "rows": {"rating": 1234},
+                    "value_share": {"rating": 0.5},
+                },
+            }
+        ],
+    }
+    html = render_report([record, orchestration_record(2)])
+    first, second = cells(html, "合算の比較の判定")
+    assert first["選んだ条件"] == "成績で重み付け、二段目0.55以上、追加の予想役あり"
+    assert first["選んだ予想役の組"] == "追加の予想役あり"
+    # 組の記録がない前の試行は、指標までの組
+    assert second["選んだ予想役の組"] == "指標まで"
+    used, missing = cells(html, "合算の比較の追加の予想役")
+    assert (used["予想役"], used["状態"], used["元の行の数"]) == ("rating", "使用", "1,234")
+    assert used["値がある行の割合"] == "50.00%" and used["銘柄"] == "USD_JPY"
+    assert (missing["予想役"], missing["状態"]) == ("cot", "値なし")
+    assert missing["理由"] == "建玉のファイルがありません: cot.csv"

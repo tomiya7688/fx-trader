@@ -21,7 +21,7 @@ import numpy as np
 
 from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS
-from fx_trader.predict.backtest import Costs, Trade, simulate
+from fx_trader.predict.backtest import Carry, Costs, InstrumentCarry, Trade, simulate
 from fx_trader.predict.config import PredictConfig
 from fx_trader.predict.decision import DECISIONS, decide, entry_cost, method_expected_value
 from fx_trader.predict.features import HISTORY_MS, Features, build_features, subset
@@ -55,11 +55,14 @@ from fx_trader.predict.models import (
 )
 from fx_trader.predict.registry import load_model, save_model, save_signals
 from fx_trader.predict.sequence import (
+    AUTO_DEVICE,
+    RETRIED_PRECISION,
     SequenceInput,
     build_bars,
     fit_sequence,
     inputs_for,
     require_torch,
+    resolve_device,
     training_device,
 )
 from fx_trader.predict.series import (
@@ -72,7 +75,15 @@ from fx_trader.predict.series import (
     training_spread_table,
     venue_spread_table,
 )
-from fx_trader.predict.sessions import prediction_window, stop_basis_min, trading_day
+from fx_trader.predict.sessions import (
+    hold_minutes,
+    is_day_horizon,
+    prediction_window,
+    stop_basis_min,
+    stop_scale,
+    trading_day,
+    venue_market,
+)
 from fx_trader.predict.splits import holdout_rows, walk_forward
 from fx_trader.predict.trials import holdout_start, use_holdout
 from fx_trader.reports import jst_text
@@ -162,7 +173,10 @@ class _Predicted:
 #     "valid": "正解がある行はTrue", "costs": "費用の条件", "horizon_min": "予想の時間幅(分)",
 #     "decision": "建てる判定の方式。DECISIONSのどれか",
 #     "win_day_ratio": "採用に必要な、市場が開いた日のうち勝ちの日の割合の下限",
-#     "step_min": "予測の間隔(分)"
+#     "step_min": "予測の間隔(分)",
+#     "market": "入力の取引先の市場の種類(fxかcrypto)。1日後の時刻の決まりに使う",
+#     "carry": "模擬の売買で引く、銘柄の持ち越しの費用の条件。1日後以外と引かない版はNone",
+#     "carry_verified": "引いた費用の値を確かめた印。引かない場合はNone"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -181,6 +195,9 @@ class _Evaluation:
     decision: str
     win_day_ratio: float
     step_min: int
+    market: str
+    carry: InstrumentCarry | None = None
+    carry_verified: bool | None = None
 
 
 # {
@@ -390,7 +407,7 @@ def final_check(
 #     "対象の足を読む。仮定のスプレッドの表は、なるべく境目より前の気配で作る",
 #     "境目より前の足だけを残し、他の銘柄の足と入力の条件を用意する",
 #     "取引先が違う場合は、境目より前の取引先のスプレッドの表を作る",
-#     "特徴を作り、時間幅の窓の中の予測の時刻の行だけにする",
+#     "設定の群の列を含む特徴を作り、時間幅の窓の中の予測の時刻の行だけにする",
 #     "正解を作る。tcnがあれば、足ごとの値の行列も1つ作る",
 #     "分割ごとに全部の手法を学習して検証の行を予測する",
 #     "どれかの手法が学習できない分割は、全部の手法で飛ばす",
@@ -400,7 +417,7 @@ def final_check(
 #     "模擬の売買の費用と合図の費用のスプレッドは、取引先の表の値以上にする",
 #     "境目より前の末尾の期間で最終の模型を学習して、組ごとに版を保存する。除いた手法は保存しない",
 #     "版の情報に検証の期間の最初と最後の時刻を書き、版のフォルダに検証の全部の行の合図を保存する",
-#     "tcnの組には、学習に使った装置を書く"
+#     "tcnの組には、最終の学習の装置と精度と、fp32でやり直した学習の数を書く"
 #   ],
 #   "引数": {
 #     "store": "保存先", "config": "予測の設定", "root": "模型の保存先",
@@ -410,7 +427,8 @@ def final_check(
 #     "dropped": "除いた手法と、失敗した段階と理由の対応を書き足す表"
 #   },
 #   "戻り値": {
-#     "outcomes": "手法と方式の順の組ごとのmethod、decision、results、adopted、version、tcnのdevice"
+#     "outcomes": "手法と方式の順の組ごとのmethod、decision、results、adopted、version",
+#     "outcomesのtcnの項目": "device、precision、fp32_retries"
 #   },
 #   "副作用": {
 #     "record": "内容を書き足す", "versions": "保存した版の名前を書き足す",
@@ -448,7 +466,8 @@ def _run_training(
         # 時間のかかる読み込みと学習の前に失敗する
         require_torch()
     step_min = config.step_minutes[horizon_min]
-    embargo_min = horizon_min + config.delay_min + 1
+    # 正解が次の区間に届かないように、建玉を持つ最長の分と約定の遅れの後まで空ける
+    embargo_min = hold_minutes(horizon_min) + config.delay_min + 1
     embargo_ms = embargo_min * MINUTE_MS
     # 終わった足だけを読む。足の終わりが現在以前になるのは、開始が1分前以前の足
     end_ms = now_ms - MINUTE_MS + 1
@@ -515,6 +534,10 @@ def _run_training(
     if venue not in config.fee_rates:
         raise ValueError(f"手数料の設定がありません: {venue}")
     costs = Costs(config.fee_rates[venue], config.slippage_spreads)
+    # 費用の行がない銘柄は、学習の前に失敗にする
+    carry = instrument_carry(
+        record["config"]["portfolio"]["carry"], horizon_min, venue, venue_symbol
+    )
     tables, record["input_missing_spread_hours"] = _input_tables(
         store, venue, (venue_symbol, *venue_others.values())
     )
@@ -533,18 +556,22 @@ def _run_training(
         record["venue_cost_missing_hours"] = [hour for hour in range(24) if hour not in venue_table]
 
     progress("特徴を作成")
-    features = build_features(series, step_min=step_min, others=others)
-    # 予想する時刻の行だけを、学習、検証、合図に使う
-    features = subset(features, prediction_window(features.ts_ms, horizon_min))
+    features = build_features(
+        series, step_min=step_min, others=others, groups=config.feature_groups
+    )
+    # 予想する時刻の行だけを、学習、検証、合図に使う。1日後の時刻の決まりは取引先で決める
+    market_name = venue_market(venue)
+    features = subset(features, prediction_window(features.ts_ms, horizon_min, market=market_name))
     # 足ごとの値は1つだけ作り、全部の分割で使う
     bars = build_bars(series, others) if SEQUENCE_METHOD in methods else None
     del others
     record["features"] = list(features.names)
+    record["feature_groups"] = list(config.feature_groups)
     if not len(features.ts_ms):
         raise ValueError("特徴を作れる予測の時刻がありません")
-    labels = make_labels(series, features.index, horizon_min)
+    labels = make_labels(series, features.index, horizon_min, market=market_name)
     record["excluded"] = _excluded(
-        series, features, labels, step_min, horizon_min, holdout_ms - embargo_ms
+        series, features, labels, step_min, horizon_min, holdout_ms - embargo_ms, market_name
     )
 
     valid = np.flatnonzero(labels.valid)
@@ -566,6 +593,8 @@ def _run_training(
     active = list(methods)
     # 他の手法がない場合は、除かずに学習の失敗にする
     droppable = len(methods) > 1
+    # fp16が発散して、fp32でやり直したtcnの学習の数
+    fp32_retries = 0
 
     # {
     #   "責務": {"drop": "失敗したtcnを、続けて学習する手法から除く"},
@@ -602,6 +631,7 @@ def _run_training(
                 bars,
                 partial(drop, stage) if droppable else None,
             )
+            fp32_retries += _retried_in_fp32(bundles)
             # 全部の手法の予測がそろってから加え、手法ごとに違う行を比べないようにする
             fold_parts = {}
             for method, bundle in bundles.items():
@@ -650,7 +680,8 @@ def _run_training(
     evaluation = _Evaluation(
         # 費用に使うスプレッドだけを置き換える。特徴、正解、損切りの幅は変えない
         segment=floor_spread(_slice(series, first, stop), venue_table),
-        stop=stop_widths(series, stop_basis_min(horizon_min), config.atr_multiple)[first:stop],
+        stop=stop_widths(series, stop_basis_min(horizon_min), config.atr_multiple)[first:stop]
+        * stop_scale(horizon_min),
         positions=features.index[rows] - first,
         ts_ms=test_ts,
         predicted=predictions[active[0]],
@@ -663,6 +694,9 @@ def _run_training(
         decision=DECISIONS[0],
         win_day_ratio=config.adopt_win_day_ratio,
         step_min=step_min,
+        market=market_name,
+        carry=carry,
+        carry_verified=None if carry is None else config.portfolio.carry.verified,
     )
     outcomes = []
     # 版と一緒に保存する合図。市場の値は全部の組で共有する。試行の記録には入れない
@@ -703,6 +737,7 @@ def _run_training(
         bars,
         partial(drop, "最終の学習") if droppable else None,
     )
+    fp32_retries += _retried_in_fp32(bundles)
     # 最終の学習で除いた手法は、検証の成績があっても版を保存しない
     outcomes = [outcome for outcome in outcomes if outcome["method"] in bundles]
     periods["train_start_ms"] = int(features.ts_ms[train_rows[0]])
@@ -721,6 +756,7 @@ def _run_training(
             "end_ms": periods["calibrate_end_ms"],
         },
         "features": record["features"],
+        "feature_groups": record["feature_groups"],
         "config": record["config"],
         "input": record["input"] | {"spread_tables": tables},
         "holdout_start": holdout_ms,
@@ -741,19 +777,40 @@ def _run_training(
         save_signals(root, version, signals[outcome["method"], outcome["decision"]])
         outcome["version"] = version
         if outcome["method"] == SEQUENCE_METHOD:
-            outcome["device"] = bundles[SEQUENCE_METHOD].direction.model.device
+            trained = bundles[SEQUENCE_METHOD].direction.model
+            outcome["device"] = trained.device
+            outcome["precision"] = trained.precision
+            outcome["fp32_retries"] = fp32_retries
         progress(f"保存: {version}")
     return outcomes
 
 
 # {
+#   "責務": {"instrument_carry": "版の模擬の売買に使う、持ち越しの費用の条件を返す"},
+#   "処理": ["1日後の版で設定がある場合だけ、取引先と銘柄の条件にする"],
+#   "引数": {
+#     "saved": "持ち越しの費用の設定の表。記録していない版はNone",
+#     "horizon_min": "予想の時間幅(分)", "venue": "取引先", "symbol": "取引先の銘柄"
+#   },
+#   "戻り値": {"carry": "銘柄の条件。引かない場合はNone"},
+#   "エラー": {"ValueError": "使う行がない"}
+# }
+def instrument_carry(
+    saved: Mapping[str, Any] | None, horizon_min: int, venue: str, symbol: str
+) -> InstrumentCarry | None:
+    if saved is None or not is_day_horizon(horizon_min):
+        return None
+    return Carry(**saved).instrument(venue, symbol)
+
+
+# {
 #   "責務": {"_prepare_check": "期間を使う前に、版と足を調べて予測と評価区間を用意する"},
 #   "処理": [
-#     "版を読み、版の入力の取得元の足を気配の足の優先で読んで特徴を作る",
+#     "版を読み、版の入力の取得元の足を気配の足の優先で読んで、版の群の列で特徴を作る",
 #     "時間幅の窓の中の行のうち、境目以後の行を選ぶ。件数と割合も窓の中の時刻で数える",
 #     "買値と売値の足がそろう割合と、データがある期間の長さを調べる",
 #     "市場が開いている分のうち、買値と売値の足がある分の割合を調べる",
-#     "版の模型で予測し、採点する行の期間と数を調べる。tcnはCPUで予測し、装置も書く",
+#     "版の模型で予測し、採点する行の期間と数を調べる。tcnはGPUが使えればGPUで予測し、装置を書く",
 #     "評価区間と損切りの幅を作る"
 #   ],
 #   "引数": {
@@ -794,8 +851,11 @@ def _prepare_check(
 
     series = load(symbol)
     others = {name: load(other) for name, other in inputs["others"].items()}
-    features = build_features(series, step_min=meta["step_min"], others=others)
-    features = subset(features, prediction_window(features.ts_ms, horizon_min))
+    features = build_features(
+        series, step_min=meta["step_min"], others=others, groups=meta["feature_groups"]
+    )
+    market = venue_market(source)
+    features = subset(features, prediction_window(features.ts_ms, horizon_min, market=market))
     sequential = bundle.direction.kind == SEQUENCE_METHOD
     bars = build_bars(series, others) if sequential else None
     # 足りない銘柄の説明に使うので、時刻だけを残す
@@ -848,8 +908,10 @@ def _prepare_check(
         )
 
     positions = features.index[rows]
-    labels = make_labels(series, positions, horizon_min)
-    predicted = _predict(bundle, features, rows, config["threshold"], bars)
+    labels = make_labels(series, positions, horizon_min, market=market)
+    # 予測の前に装置を決めて、予測と記録で同じ値を使う
+    device = resolve_device(AUTO_DEVICE) if sequential else "cpu"
+    predicted = _predict(bundle, features, rows, config["threshold"], bars, device)
     # 他の銘柄の欠けでも行は減るので、実際に採点する行を調べる
     scored = features.ts_ms[rows][labels.valid]
     if not len(scored) or int(scored[-1]) - holdout_ms < required_ms:
@@ -862,7 +924,7 @@ def _prepare_check(
     # 予測の時刻は、直前の分に市場が開いていれば数える
     expected = _open_times(source, holdout_ms, data_end_ms + 1, step_ms, MINUTE_MS, fx_holidays)
     # 予想しない時刻は、採点する行がなくて当然なので数えない
-    expected = expected[prediction_window(expected, horizon_min)]
+    expected = expected[prediction_window(expected, horizon_min, market=market)]
     scored_share = _share_found(expected, scored)
     if scored_share < _MIN_SCORED_SHARE:
         raise ValueError(
@@ -872,9 +934,13 @@ def _prepare_check(
         )
 
     first = int(positions[0])
+    # 版に保存した設定を使う。持ち越しの費用がない以前の版は引かない
+    saved_carry = config.get("portfolio", {}).get("carry")
+    carry = instrument_carry(saved_carry, horizon_min, source, symbol)
     evaluation = _Evaluation(
         segment=_slice(series, first, len(series.ts_ms)),
-        stop=stop_widths(series, stop_basis_min(horizon_min), config["atr_multiple"])[first:],
+        stop=stop_widths(series, stop_basis_min(horizon_min), config["atr_multiple"])[first:]
+        * stop_scale(horizon_min),
         positions=positions - first,
         ts_ms=features.ts_ms[rows],
         predicted=predicted,
@@ -887,11 +953,15 @@ def _prepare_check(
         decision=meta["decision"],
         win_day_ratio=config["adopt_win_day_ratio"],
         step_min=meta["step_min"],
+        market=market,
+        carry=carry,
+        carry_verified=None if carry is None else saved_carry["verified"],
     )
 
     ends = series.ts_ms + MINUTE_MS
     times = ends[(ends >= holdout_ms) & (ends % step_ms == 0)]
-    prediction_times = int(np.count_nonzero(prediction_window(times, horizon_min)))
+    window = prediction_window(times, horizon_min, market=market)
+    prediction_times = int(np.count_nonzero(window))
     invalid = len(rows) - int(labels.valid.sum())
     record = {
         "kind": "final_check",
@@ -907,6 +977,7 @@ def _prepare_check(
         "others": meta["others"],
         "config": config,
         "features": meta["features"],
+        "feature_groups": meta["feature_groups"],
         "periods": {
             "holdout_start_ms": holdout_ms,
             "start_ms": int(features.ts_ms[rows[0]]),
@@ -920,8 +991,7 @@ def _prepare_check(
         "excluded": _excluded_counts(prediction_times, len(rows), invalid),
     }
     if sequential:
-        # 学習の外の予測は、行の数に関係なくCPUで行う
-        record["device"] = "cpu"
+        record["device"] = device
     return record, evaluation
 
 
@@ -1167,7 +1237,8 @@ def _source_difference(
 #   "引数": {
 #     "series": "1分足", "features": "窓の中の行だけの特徴", "labels": "正解",
 #     "step_min": "予測の間隔(分)", "horizon_min": "予想の時間幅(分)",
-#     "limit_ms": "数える予測の時刻の終わり(含まない)"
+#     "limit_ms": "数える予測の時刻の終わり(含まない)",
+#     "market": "市場の種類(fxかcrypto)"
 #   },
 #   "戻り値": {"excluded": "件数と割合"}
 # }
@@ -1178,11 +1249,12 @@ def _excluded(
     step_min: int,
     horizon_min: int,
     limit_ms: int,
+    market: str,
 ) -> dict[str, Any]:
     ends = series.ts_ms + MINUTE_MS
     times = ends[(ends < limit_ms) & (ends % (step_min * MINUTE_MS) == 0)]
     # 窓の外の時刻は予想しないので、欠けに数えない
-    count = int(np.count_nonzero(prediction_window(times, horizon_min)))
+    count = int(np.count_nonzero(prediction_window(times, horizon_min, market=market)))
     rows = int(np.searchsorted(features.ts_ms, limit_ms))
     return _excluded_counts(count, rows, int(np.count_nonzero(~labels.valid[:rows])))
 
@@ -1311,6 +1383,17 @@ def _fit(
 
 
 # {
+#   "責務": {"_retried_in_fp32": "学習した模型の組で、tcnがfp32でやり直した数を返す"},
+#   "処理": ["tcnの模型があり、精度の記録がやり直しなら1にする"],
+#   "引数": {"bundles": "手法と模型の組の対応"},
+#   "戻り値": {"count": "0か1"}
+# }
+def _retried_in_fp32(bundles: dict[str, ModelBundle]) -> int:
+    bundle = bundles.get(SEQUENCE_METHOD)
+    return int(bundle is not None and bundle.direction.model.precision == RETRIED_PRECISION)
+
+
+# {
 #   "責務": {"_predict": "指定の行の予測を、配列にして返す。手法の予測の呼び分けの場所"},
 #   "処理": [
 #     "手法に合わせて、向きと大きさの模型の入力を作る。値幅は表の特徴で求める",
@@ -1420,6 +1503,7 @@ def _method_signals(data: _Evaluation) -> dict[str, np.ndarray]:
 #   "処理": [
 #     "行ごとに、合図の足の終値とスプレッドから費用を求める",
 #     "方式で決めた合図と、多数決の合図を、同じ条件で模擬の売買にする",
+#     "1日後は持ち越しの費用を引き、費用の確認の印を成績に加える",
 #     "市場が開いた日の全部で日ごとの成績を求め、採用の基準を調べる",
 #     "正解がある行で、的中率、Brier、自信の区分、値幅に入った割合を求める",
 #     "合図のうち実績が変化なしだった割合と、その合図の取引の損益を求める",
@@ -1445,6 +1529,8 @@ def _score(data: _Evaluation) -> dict[str, Any]:
             horizon_min=data.horizon_min,
             stop=data.stop,
             costs=data.costs,
+            market=data.market,
+            carry=data.carry,
         )
 
     price, cost, sides = _decisions(data)
@@ -1477,7 +1563,9 @@ def _score(data: _Evaluation) -> dict[str, Any]:
     unlabelled = signal & ~valid
     pnl, unlabelled_pnl = pnl_of(unchanged), pnl_of(unlabelled)
     signals, unchanged_count = int(labelled.sum()), int(unchanged.sum())
-    return {
+    # 他の時間幅は持ち越さないので、項目を足さない
+    held = {"carry_verified": data.carry_verified} if is_day_horizon(data.horizon_min) else {}
+    return held | {
         "rows": len(valid),
         "labelled_rows": int(valid.sum()),
         "direction_count": direction_count,
@@ -1510,7 +1598,7 @@ def _score(data: _Evaluation) -> dict[str, Any]:
 #   "責務": {"_daily_results": "市場が開いた日を決めて、日ごとの成績を求める"},
 #   "処理": [
 #     "評価の行を取引日ごとに数え、予測の時刻で必要な長さ以上ある日を開いた日にする",
-#     "開いた日と取引の決済日を合わせて、日ごとの成績を求める",
+#     "開いた日と取引の損益を入れる日を合わせて、日ごとの成績を求める",
 #     "どちらにも入らない、行がある取引日の数を加える"
 #   ],
 #   "引数": {
@@ -1521,9 +1609,9 @@ def _score(data: _Evaluation) -> dict[str, Any]:
 def _daily_results(trades: Sequence[Trade], ts_ms: np.ndarray, step_min: int) -> dict[str, Any]:
     rows = Counter(_trading_day(ts) for ts in ts_ms.tolist())
     open_days = {day for day, count in rows.items() if count * step_min >= _OPEN_DAY_MIN}
-    exit_days = {_trading_day(trade.exit_ms) for trade in trades}
     daily = daily_performance(trades, _trading_day, open_days)
-    return daily | {"thin_days": len(rows.keys() - open_days - exit_days)}
+    counted = {day for day, _ in daily["daily"]}
+    return daily | {"thin_days": len(rows.keys() - counted)}
 
 
 # {
