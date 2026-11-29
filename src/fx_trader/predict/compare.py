@@ -22,6 +22,13 @@ from fx_trader.predict.registry import load_meta, load_signals
 from fx_trader.predict.series import load_equity_series, load_series, spread_from_table
 from fx_trader.predict.sessions import rule_of
 from fx_trader.storage import Store
+from fx_trader.strategies.runs import (
+    DEFAULT_LEVEL,
+    RunSettings,
+    beats_random,
+    random_distribution,
+)
+from fx_trader.strategies.signals import StrategySettings
 
 # 組を決める項目。前と後で全部が同じでなければならない
 _KEYS = ("symbol", "horizon_min", "source", "method", "decision", "holdout_start")
@@ -38,10 +45,12 @@ _LEAD_MS = 60 * MINUTE_MS
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "config": "予測の設定",
-#     "before": "前の版の名前", "after": "後の版の名前"
+#     "before": "前の版の名前", "after": "後の版の名前",
+#     "random_runs": "同じ費用と損切りの乱数売買を行う回数。0なら行わない", "seed": "乱数の種"
 #   },
 #   "戻り値": {
-#     "result": "pairsに組ごとの項目、前と後の成績、重なりの期間、差を持つ表。countは組の数"
+#     "result": "pairsに組ごとの項目、前と後の成績、重なりの期間、差を持つ表。countは組の数。",
+#     "random": "random_runsが正なら、前と後の成績にrandom(上位5%の点、順位、超えたか)を持つ"
 #   },
 #   "エラー": {"ValueError": "組が合わない、重なりがない、合図か価格がない、手数料の設定がない"}
 # }
@@ -52,6 +61,8 @@ def compare_versions(
     before: Sequence[str],
     after: Sequence[str],
     exchanges: Mapping[str, Exchange] | None = None,
+    random_runs: int = 0,
+    seed: int = 0,
 ) -> dict[str, Any]:
     first, second = _index(root, before, "前"), _index(root, after, "後")
     if first.keys() != second.keys():
@@ -64,8 +75,12 @@ def compare_versions(
         end_ms = min(old["end_ms"], new["end_ms"])
         if start_ms > end_ms:
             raise ValueError(f"検証の期間の重なりがありません: {key}")
-        before_result = _perform(store, root, config, old, start_ms, end_ms, exchanges)
-        after_result = _perform(store, root, config, new, start_ms, end_ms, exchanges)
+        before_result = _perform(
+            store, root, config, old, start_ms, end_ms, exchanges, random_runs, seed
+        )
+        after_result = _perform(
+            store, root, config, new, start_ms, end_ms, exchanges, random_runs, seed
+        )
         names = dict(zip(_KEYS, key, strict=True))
         diff = _difference(before_result["mean"], after_result["mean"])
         pairs.append(
@@ -101,8 +116,10 @@ def run_compare(
     after: Sequence[str],
     now_ms: int,
     exchanges: Mapping[str, Exchange] | None = None,
+    random_runs: int = 0,
+    seed: int = 0,
 ) -> dict[str, Any]:
-    result = compare_versions(store, root, config, before, after, exchanges)
+    result = compare_versions(store, root, config, before, after, exchanges, random_runs, seed)
     record = {
         "kind": "compare",
         "status": "ok",
@@ -111,6 +128,7 @@ def run_compare(
         "before": list(before),
         "after": list(after),
         "pair_count": result["count"],
+        "random_runs": random_runs,
         "pairs": result["pairs"],
     }
     record["id"] = store.save_trial(record)
@@ -173,6 +191,8 @@ def _perform(
     start_ms: int,
     end_ms: int,
     exchanges: Mapping[str, Exchange] | None = None,
+    random_runs: int = 0,
+    seed: int = 0,
 ) -> dict[str, Any]:
     meta, version = item["meta"], item["version"]
     arrays = load_signals(root, version)
@@ -208,26 +228,51 @@ def _perform(
     chosen = usable & found
     stop[position[chosen]] = stop_width[chosen]
     directions = np.asarray(arrays["direction"])[chosen].tolist()
+    costs = Costs(
+        rate_of(config.fee_rates, config.fx_conversion_rates, cost_venue),
+        config.slippage_spreads,
+    )
     trades = simulate(
         series,
         zip(position[chosen].tolist(), directions, strict=True),
         horizon_min=int(meta["horizon_min"]),
         stop=stop,
-        costs=Costs(
-            rate_of(config.fee_rates, config.fx_conversion_rates, cost_venue),
-            config.slippage_spreads,
-        ),
+        costs=costs,
         rule=rule,
     )
     open_days = set(np.asarray(rule.trading_day(ts_ms[inside])).tolist())
     result = daily_performance(trades, lambda ms: int(rule.trading_day(ms)), open_days)
-    return {
+    performance = {
         "mean": result["mean"],
         "win_day_ratio": result["win_day_ratio"],
         "worst": result["worst"],
         "days": result["days"],
         "trades": len(trades),
     }
+    if random_runs > 0:
+        # 乱数売買は、同じ費用、損切りの倍率、時間幅、取引数、期間で行う
+        settings = RunSettings(
+            int(meta["horizon_min"]),
+            float(meta["config"]["atr_multiple"]),
+            costs,
+            StrategySettings(step_min=int(meta["step_min"])),
+        )
+        dist = random_distribution(
+            series,
+            settings,
+            rule,
+            runs=random_runs,
+            seed=seed,
+            trade_count=len(trades),
+            window=(start_ms, end_ms),
+        )
+        performance["random"] = {
+            "runs": random_runs,
+            "p95": dist.quantile(DEFAULT_LEVEL),
+            "rank": dist.rank(result["mean"]),
+            "beats": beats_random(result["mean"], dist),
+        }
+    return performance
 
 
 # {

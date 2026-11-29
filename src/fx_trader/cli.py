@@ -841,6 +841,7 @@ def _compare(context: Context, args: argparse.Namespace) -> int:
                 args.after,
                 context.now_ms(),
                 build_exchanges(context.config),
+                args.random_runs,
             )
         except (ValueError, FileNotFoundError) as error:
             print(f"比べられません: {error}", file=sys.stderr)
@@ -856,6 +857,11 @@ def _compare(context: Context, args: argparse.Namespace) -> int:
             f"{pair['symbol']} {pair['horizon_min']}分 {pair['method']} {pair['decision']}: "
             f"前 {show(before)} 後 {show(after)}"
         )
+        for label in ("before", "after"):
+            drawn = pair[label].get("random")
+            if drawn:
+                mark = "超えた" if drawn["beats"] else "超えない"
+                print(f"  {label}: 乱数の上位5%({drawn['runs']}回) {show(drawn['p95'])} {mark}")
     return 0
 
 
@@ -1046,6 +1052,7 @@ def _orchestrate(context: Context, args: argparse.Namespace) -> int:
             decision=args.decision,
             progress=print,
             exchanges=build_exchanges(context.config),
+            strategies=args.strategies,
         )
     if not records:
         print("合算できる版がありません。先に学習します", file=sys.stderr)
@@ -1064,6 +1071,46 @@ def _orchestrate(context: Context, args: argparse.Namespace) -> int:
             mark = {None: "基準", True: "採用", False: "採用しない"}[row["adopted"]]
             print(f"  {text}: 1日の平均 {mean_text}、取引 {row['summary']['trades']}件 ({mark})")
     return 0 if all(record["status"] == "ok" for record in records) else 1
+
+
+# {
+#   "責務": {"_strategies": "生成戦略と乱数売買を過去データで回し、基準と場面ごとの表を表示する"},
+#   "処理": [
+#     "最終確認の境目より前の足で、乱数売買の分布と各戦略の成績を求める",
+#     "--recordの時だけ、取引と試した数を保存する。実口座には流さない"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "取得元、銘柄、時間幅、日数、回数を含む引数"},
+#   "戻り値": {"code": "成功は0、回せなければ1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"}
+# }
+def _strategies(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.strategies.command import render, run_strategies
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        try:
+            result = run_strategies(
+                store,
+                config,
+                source=args.source,
+                symbol=args.symbol,
+                horizon_min=args.horizon,
+                days=args.days,
+                runs=args.runs,
+                names=args.names,
+                seed=args.seed,
+                trades_per_day=args.trades_per_day,
+                record=args.record,
+                now_ms=context.now_ms(),
+                exchanges=build_exchanges(context.config),
+                progress=print,
+            )
+        except ValueError as error:
+            print(f"回せません: {error}", file=sys.stderr)
+            return 1
+    print(render(result))
+    return 0
 
 
 # {
@@ -1267,7 +1314,25 @@ def build_parser() -> argparse.ArgumentParser:
     compare = commands.add_parser("compare", help="前と後の版を同じ検証の期間で比べる")
     compare.add_argument("--before", required=True, type=_names, help="前の版。カンマ区切り")
     compare.add_argument("--after", required=True, type=_names, help="後の版。カンマ区切り")
+    compare.add_argument(
+        "--random-runs", type=int, default=0, help="乱数売買の回数。0より大きいと上位5%%と比べる"
+    )
     compare.set_defaults(run=_compare)
+    strategies = commands.add_parser(
+        "strategies", help="生成戦略と乱数売買を過去データで回し、基準と表を出す"
+    )
+    strategies.add_argument("--source", required=True, help="取得元")
+    strategies.add_argument("--symbol", required=True, help="銘柄")
+    strategies.add_argument("--horizon", type=int, default=60, help="時間幅(分)")
+    strategies.add_argument("--days", type=int, default=730, help="評価の日数")
+    strategies.add_argument("--runs", type=int, default=1000, help="乱数売買の回数")
+    strategies.add_argument(
+        "--names", type=_names, default=(), help="戦略。カンマ区切り。省略は全部"
+    )
+    strategies.add_argument("--seed", type=int, default=0, help="乱数の種")
+    strategies.add_argument("--trades-per-day", type=float, default=1.0, help="乱数売買の1日の回数")
+    strategies.add_argument("--record", action="store_true", help="取引と試した数を保存する")
+    strategies.set_defaults(run=_strategies)
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)
     ledger = commands.add_parser(
@@ -1301,6 +1366,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="direction_size",
         choices=["direction_size", "change", "agree"],
         help="予想役にする版の、建てる判定の方式",
+    )
+    orchestrate.add_argument(
+        "--strategies",
+        type=_names,
+        default=(),
+        help="予想役に足す生成戦略。カンマ区切り(strategiesコマンドの一覧から)",
     )
     orchestrate.set_defaults(run=_orchestrate)
     status = commands.add_parser("status", help="状態の画面を開く。stopは緊急停止する")

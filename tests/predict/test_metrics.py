@@ -293,3 +293,15 @@ def test_four_winning_days_of_five_meet_the_ratio():
     trades = [trade(day * 1000, 1.0) for day in range(4)]
     performance = daily_performance(trades, day_of, range(5))
     assert meets_criteria(performance, 0.0, 0.8)["win_days"] is True
+
+
+def test_meets_criteria_random_p95_is_optional_and_gates_adoption():
+    performance = {"interval": (0.1, 0.2), "win_day_ratio": 0.9, "total": 2.0, "mean": 0.01}
+    plain = meets_criteria(performance, 1.0, 0.8)
+    assert "beats_random" not in plain and plain["adopted"] is True
+    above = meets_criteria(performance, 1.0, 0.8, random_p95=0.005)
+    assert above["beats_random"] is True and above["adopted"] is True
+    below = meets_criteria(performance, 1.0, 0.8, random_p95=0.01)
+    assert below["beats_random"] is False and below["adopted"] is False
+    missing = meets_criteria(performance | {"mean": None}, 1.0, 0.8, random_p95=0.0)
+    assert missing["beats_random"] is False

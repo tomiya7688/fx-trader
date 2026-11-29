@@ -17,8 +17,10 @@ from typing import Any
 
 import numpy as np
 
+from fx_trader.equities import trading_venue
 from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
+from fx_trader.predict.backtest import Costs
 from fx_trader.predict.blend import (
     METHODS,
     NEVER_KNOWN_MS,
@@ -29,7 +31,7 @@ from fx_trader.predict.blend import (
     scene_codes,
     trailing_mean,
 )
-from fx_trader.predict.config import PredictConfig
+from fx_trader.predict.config import PredictConfig, rate_of
 from fx_trader.predict.decision import DECISIONS, decide
 from fx_trader.predict.evaluate import (
     _assumed_price_type,
@@ -63,6 +65,9 @@ from fx_trader.predict.series import Series, load_series
 from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
 from fx_trader.predict.splits import walk_forward
 from fx_trader.storage import Store
+from fx_trader.strategies.experts import GENERATED_GROUP, generated_experts
+from fx_trader.strategies.runs import RunSettings
+from fx_trader.strategies.signals import StrategySettings
 
 _DAY_MS = 86_400_000
 # 模型の予想役の群の名前
@@ -206,7 +211,8 @@ def compare_blends(
 #     "source": "取得元。カンマ区切りの文字か一覧", "now_ms": "現在のUTCミリ秒",
 #     "decision": "予想役にする版の、建てる判定の方式", "settings": "合算の設定",
 #     "progress": "進み具合の文を受け取る関数。Noneは知らせない",
-#     "exchanges": "取引所の表。株式の版に必要"
+#     "exchanges": "取引所の表。株式の版に必要",
+#     "strategies": "予想役に足す生成戦略の名前。空なら足さない。試した数は試行のtriedに足す"
 #   },
 #   "戻り値": {"records": "記録した試行の一覧。版がなければ空"},
 #   "副作用": {"データベース": "kind=orchestrateの試行をまとまりごとに保存する"}
@@ -222,6 +228,7 @@ def run_orchestration(
     settings: BlendSettings | None = None,
     progress: Callable[[str], None] | None = None,
     exchanges: Mapping[str, Exchange] | None = None,
+    strategies: Sequence[str] = (),
 ) -> list[dict[str, Any]]:
     if decision not in DECISIONS:
         raise ValueError(f"知らない建てる判定の方式です: {decision!r}")
@@ -252,7 +259,15 @@ def run_orchestration(
             "holdout_used": False,
         }
         try:
-            record |= _run_group(store, root, config, sorted(items, key=_version), settings, report)
+            record |= _run_group(
+                store,
+                root,
+                config,
+                sorted(items, key=_version),
+                settings,
+                report,
+                tuple(strategies),
+            )
         except Exception as error:
             record |= {"status": "failed", "reason": _reason(error)}
         record["elapsed_seconds"] = time.monotonic() - started
@@ -304,6 +319,7 @@ def _run_group(
     items: list[Candidate],
     settings: BlendSettings,
     report: Callable[[str], None],
+    strategies: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     base = items[0]
     used = [item for item in items if (item.holdout_ms, item.step_min) == _shape(base)]
@@ -345,6 +361,9 @@ def _run_group(
         hour=signals["hour"][place],
         vote=signals["vote"][place],
     )
+    if strategies:
+        report("生成戦略の予想役")
+        data = _with_generated(store, config, meta, base, data, rows, strategies, split_ms)
     report("3方式の比較")
     result = compare_blends(base, data, prices, start_ms, split_ms, config, settings)
     return result | {
@@ -356,7 +375,73 @@ def _run_group(
         ],
         "periods": {"start_ms": start_ms, "split_ms": split_ms, "end_ms": end_ms},
         "rows": len(common),
+        "generated": list(strategies),
     }
+
+
+# {
+#   "責務": {"_with_generated": "生成戦略を、予想役として行に足す"},
+#   "処理": [
+#     "選ぶ期間の終わりで切った足から、戦略の模擬の取引と合図を作る",
+#     "確定済みの取引だけから、行ごとの予想を作り、予想役の列に足す"
+#   ],
+#   "引数": {
+#     "store": "価格の保存先", "config": "予測の設定", "meta": "版の情報", "base": "先頭の版",
+#     "data": "行ごとの値", "strategies": "生成戦略の名前", "split_ms": "選ぶ期間の終わり"
+#   },
+#   "戻り値": {"data": "予想役を足した行ごとの値"},
+#   "補足": [
+#     "最終確認の境目より前で、さらに選ぶ期間の終わりで切るので、確かめる期間の足は読みません"
+#   ]
+# }
+def _with_generated(
+    store: Store,
+    config: PredictConfig,
+    meta: dict,
+    base: Candidate,
+    data: BlendData,
+    rows: IndicatorRows,
+    strategies: tuple[str, ...],
+    split_ms: int,
+) -> BlendData:
+    source, symbol = meta["source"], meta["symbol"]
+    loaded = _load_before(
+        store,
+        source,
+        symbol,
+        int(meta["holdout_start"]),
+        meta["config"].get("assumed_spread_rates"),
+    )
+    series = _slice(loaded, 0, int(np.searchsorted(loaded.ts_ms, split_ms)))
+    venue = trading_venue(source, symbol)
+    if venue not in config.fee_rates:
+        raise ValueError(f"手数料の設定がありません: {venue}")
+    costs = Costs(
+        rate_of(config.fee_rates, config.fx_conversion_rates, venue), config.slippage_spreads
+    )
+    run = RunSettings(
+        int(meta["horizon_min"]),
+        float(meta["config"]["atr_multiple"]),
+        costs,
+        StrategySettings(step_min=int(meta["step_min"])),
+    )
+    names, forecasts, _ = generated_experts(
+        series,
+        strategies,
+        run,
+        base.rule,
+        symbol=symbol,
+        source=source,
+        ts_ms=data.ts_ms,
+        scene=data.scene,
+        stop_width=data.stop_width,
+    )
+    return replace(
+        data,
+        names=(*data.names, *names),
+        groups=(*data.groups, *(GENERATED_GROUP,) * len(names)),
+        forecasts=np.column_stack([data.forecasts, forecasts]),
+    )
 
 
 # {

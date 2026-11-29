@@ -259,15 +259,20 @@ def daily_performance(
 #   "引数": {
 #     "performance": "daily_performanceの結果。interval、win_day_ratio、totalを使う",
 #     "baseline_total": "同じ費用の条件の多数決の、損益の合計",
-#     "win_day_ratio": "必要な勝ちの日の割合の下限"
+#     "win_day_ratio": "必要な勝ちの日の割合の下限",
+#     "random_p95": "同じ費用と損切りの乱数売買の、1日の平均損益の上位5%の点。なければ判定しない"
 #   },
 #   "戻り値": {
-#     "criteria": "キーはinterval_low_positive、win_days、beats_baseline、adopted(いずれも真偽)"
+#     "criteria": "キーはinterval_low_positive、win_days、beats_baseline、adopted(いずれも真偽)。",
+#     "random_p95を渡した時は、beats_randomも持ち、adoptedの条件に加える"
 #   },
 #   "補足": ["値がNoneの条件は、満たさないとみなします"]
 # }
 def meets_criteria(
-    performance: Mapping[str, Any], baseline_total: float, win_day_ratio: float
+    performance: Mapping[str, Any],
+    baseline_total: float,
+    win_day_ratio: float,
+    random_p95: float | None = None,
 ) -> dict[str, bool]:
     interval, ratio = performance["interval"], performance["win_day_ratio"]
     criteria = {
@@ -275,6 +280,9 @@ def meets_criteria(
         "win_days": ratio is not None and bool(ratio >= win_day_ratio),
         "beats_baseline": bool(performance["total"] > baseline_total),
     }
+    if random_p95 is not None:
+        mean = performance["mean"]
+        criteria["beats_random"] = mean is not None and bool(mean > random_p95)
     return criteria | {"adopted": all(criteria.values())}
 
 

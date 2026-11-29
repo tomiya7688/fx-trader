@@ -193,3 +193,20 @@ def test_compare_section(setup):
     assert "USD_JPY" in html
     assert "試した組の数: 1" in html
     assert "前と後の比較の試行がありません" in render_report([])
+
+
+def test_compare_adds_random_baseline(setup):
+    store, root, arrays = setup
+    config = {"atr_multiple": 2.0}
+    save_version(root, "old", arrays, at(0, 0), at(3, 23), config=config)
+    save_version(root, "new", arrays, at(1, 0), at(3, 23), config=config)
+    plain = compare_versions(store, root, CONFIG, ["old"], ["new"])
+    assert "random" not in plain["pairs"][0]["before"]
+    result = compare_versions(store, root, CONFIG, ["old"], ["new"], random_runs=12, seed=1)
+    drawn = result["pairs"][0]["before"]["random"]
+    assert drawn["runs"] == 12
+    assert 0 <= drawn["rank"] <= 1
+    assert drawn["beats"] is (result["pairs"][0]["before"]["mean"] > drawn["p95"])
+    # 同じ種なら同じ結果
+    again = compare_versions(store, root, CONFIG, ["old"], ["new"], random_runs=12, seed=1)
+    assert again["pairs"][0]["before"]["random"] == drawn

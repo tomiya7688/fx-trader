@@ -303,3 +303,25 @@ def test_orchestrate_cli_without_versions_fails(tmp_path, capsys):
     )
     assert code == 1
     assert "版がありません" in capsys.readouterr().err
+
+
+def test_run_adds_generated_strategies_as_experts(trained):
+    with Store(trained.db) as store:
+        records = run_orchestration(
+            store,
+            trained.models,
+            small_config(),
+            "fxcm",
+            END_MS,
+            settings=SETTINGS,
+            strategies=("tokyo_open", "ma_cross"),
+        )
+    (record,) = records
+    assert record["status"] == "ok", record["reason"]
+    assert record["generated"] == ["tokyo_open", "ma_cross"]
+    listed = {item["name"]: item["group"] for item in record["experts_list"]}
+    assert listed["gen:tokyo_open"] == listed["gen:ma_cross"] == "generated"
+    plain = run_on(trained)[0]
+    # 試した数に、生成戦略の数が入る
+    assert record["tried"] == plain["tried"] + 2
+    assert record["confirm_used"] is False and record["holdout_used"] is False
