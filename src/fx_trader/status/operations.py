@@ -11,6 +11,7 @@ from dataclasses import dataclass
 
 from fx_trader.ledger.journal import LedgerWriteError, save
 from fx_trader.ledger.records import SCOPE_ALL, ModeChange
+from fx_trader.modes.state import make_reason
 from fx_trader.status.snapshot import StatusDataError
 from fx_trader.status.store import StatusStore
 from fx_trader.status.view import is_stale, latest_modes
@@ -167,7 +168,12 @@ def submit_operation(
     alive = trader_alive(status, now_ms)
     if kind == "emergency_stop":
         request_id = status.add_request(kind, {}, now_ms) if alive else None
-        recorded = _record_mode(ledger, now_ms, "emergency", "利用者の緊急停止の操作")
+        recorded = _record_mode(
+            ledger,
+            now_ms,
+            "emergency",
+            make_reason("emergency", ["user_stop"], "利用者の緊急停止の操作"),
+        )
         if alive:
             return OperationResult(
                 True, "accepted" if recorded else "accepted_not_recorded", request_id
@@ -180,7 +186,9 @@ def submit_operation(
         current = latest_modes(ledger).get(SCOPE_ALL)
         if current is None or current.mode != "emergency":
             return OperationResult(False, "not_emergency")
-        if not _record_mode(ledger, now_ms, "evaluation", "利用者が緊急停止を解除した"):
+        if not _record_mode(
+            ledger, now_ms, "evaluation", make_reason("release", [], "利用者が緊急停止を解除した")
+        ):
             return OperationResult(False, "ledger_failed")
     if kind == "approve":
         if not scope or not scope.strip():
