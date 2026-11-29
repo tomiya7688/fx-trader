@@ -4,12 +4,13 @@
 #     "guarded_submit: 建ての注文を出す前に、モードが許すかを確かめる。許さなければ業者を呼ばない",
 #     "close_real: 停止ルールで評価になった対象の、実の建玉を決済の手順で閉じる",
 #     "実際の業者への接続は、GuardedBrokerで包み、ModeManager.live_gate の門を渡します",
-#     "仮想口座の trader は、緊急停止でも建ててよいので guarded_submit の口座をvirtualにします"
+#     "仮想口座の trader は、緊急停止でも建ててよいので guarded_submit の口座をvirtualにします",
+#     "識別子がmain以外の口座は、実口座の注文に決して流れません。guarded_submit が拒否します"
 #   ]
 # }
 from collections.abc import Sequence
 
-from fx_trader.ledger.records import SCOPE_ALL, ModeChange
+from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange
 from fx_trader.modes.manager import ModeManager, closes_real
 from fx_trader.trading.records import OrderRequest
 from fx_trader.trading.trader import SubmitResult, Trader
@@ -21,14 +22,19 @@ STOP_RULE = "stop_rule"
 # {
 #   "責務": {"guarded_submit": "モードが許す時だけ、建ての注文を trader に渡す"},
 #   "処理": [
+#     "実口座の注文で、口座の識別子がmain以外なら、業者を呼ばずにaccountの理由で拒否する",
 #     "仮想口座は常に許す(評価は止めない)",
 #     "実口座は、全体と銘柄が実践の時だけ許す。許さなければ業者を呼ばずにmodeの理由を返す"
 #   ],
 #   "引数": {
 #     "manager": "モードの管理", "trader": "口座の trader", "request": "注文の依頼",
-#     "stop_price": "逆指値の価格", "account": "virtualかreal"
+#     "stop_price": "逆指値の価格", "account": "virtualかreal",
+#     "account_id": "口座の識別子。Noneはモードの管理の識別子"
 #   },
-#   "戻り値": {"result": "結果。モードが許さなければ order がNone、reason が mode"}
+#   "戻り値": {
+#     "result": "結果。識別子が不正なら order がNone、reason が account。",
+#     "result(続き)": "モードが許さなければ order がNone、reason が mode"
+#   }
 # }
 def guarded_submit(
     manager: ModeManager,
@@ -36,7 +42,11 @@ def guarded_submit(
     request: OrderRequest,
     stop_price: float,
     account: str,
+    account_id: str | None = None,
 ) -> SubmitResult:
+    owner = manager.account_id if account_id is None else account_id
+    if account == "real" and (owner != ACCOUNT_MAIN or manager.account_id != ACCOUNT_MAIN):
+        return SubmitResult(None, "account")
     if not manager.may_enter(account, request.symbol):
         return SubmitResult(None, "mode")
     return trader.submit_entry(request, stop_price)

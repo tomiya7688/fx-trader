@@ -4,6 +4,7 @@
 #     "件数を必ず併記し、件数が0の割合はNoneにします。表示側は件数0と示します",
 #     "取引日は日本時間7時から翌日7時です(運用モードの設計)",
 #     "仮想口座と実際の口座は、合算しません。取引の指標は1つの口座の取引だけを受け付けます",
+#     "口座の識別子で絞るには by_account を使い、絞った記録を各関数に渡します",
 #     "指標の式は predict.metrics を使い、予測の検証と同じ定義にそろえます"
 #   ]
 # }
@@ -14,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from fx_trader.ledger.records import Outcome, Prediction, Trade
+from fx_trader.ledger.records import ACCOUNT_MAIN, Outcome, Prediction, Trade
 from fx_trader.predict.metrics import (
     accuracy,
     bootstrap_interval,
@@ -43,6 +44,39 @@ _GROUPS = ("symbol", "day", "hour", "band")
 # }
 def trading_date(ts_ms: int) -> date:
     return _EPOCH + timedelta(days=int(trading_day(ts_ms)))
+
+
+# {
+#   "責務": {"by_account": "記録か(予測, 結果)の組を、口座の識別子で絞る"},
+#   "処理": ["識別子がNoneなら全部を返す", "組は、予測の識別子で絞る"],
+#   "引数": {"items": "記録か組の一覧", "account_id": "口座の識別子。Noneは絞らない"},
+#   "戻り値": {"items": "絞った一覧。順は変えない"}
+# }
+def by_account[T](items: Iterable[T], account_id: str | None) -> list[T]:
+    if account_id is None:
+        return list(items)
+    return [item for item in items if _account_of(item) == account_id]
+
+
+# {
+#   "責務": {"_account_of": "記録か(予測, 結果)の組の口座の識別子を返す"},
+#   "引数": {"item": "記録か組"},
+#   "戻り値": {"account_id": "識別子"}
+# }
+def _account_of(item: object) -> str:
+    made = item[0] if isinstance(item, tuple) else item
+    return made.account_id  # type: ignore[attr-defined,no-any-return]
+
+
+# {
+#   "責務": {"account_ids": "記録に現れる口座の識別子を、重複なく並べる"},
+#   "処理": ["識別子を集め、mainを先頭に、他は名前の順に並べる"],
+#   "引数": {"items": "記録か組の一覧"},
+#   "戻り値": {"ids": "識別子の一覧"}
+# }
+def account_ids(items: Iterable[object]) -> list[str]:
+    found = {_account_of(item) for item in items}
+    return sorted(found, key=lambda name: (name != ACCOUNT_MAIN, name))
 
 
 # {

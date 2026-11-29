@@ -5,7 +5,8 @@
 #     "状態は必ず文字で表します。色は補助です",
 #     "値はすべてHTMLとしてエスケープします。外部の部品は読み込みません",
 #     "APIキーと口座の番号は、表示する項目がありません",
-#     "更新で差し替えるのは、id=liveの部分だけです。操作の部品は差し替えず、フォーカスを保ちます"
+#     "更新で差し替えるのは、id=liveの部分だけです。操作の部品は差し替えず、フォーカスを保ちます",
+#     "仮想口座は「口座の一覧」の節に、識別子ごとのモード、損益、建玉を並べます"
 #   ]
 # }
 from html import escape
@@ -15,7 +16,7 @@ from fx_trader.status.fmt import age_text, clock, number, percent, signed_yen, y
 from fx_trader.status.operations import NOTICES, OPERATIONS, operation
 from fx_trader.status.snapshot import PositionView
 from fx_trader.status.store import Request
-from fx_trader.status.view import AccountStatus, StatusView, SymbolStatus
+from fx_trader.status.view import AccountPanel, AccountStatus, StatusView, SymbolStatus
 
 _MODES = {"evaluation": "評価", "practice": "実践", "emergency": "緊急停止"}
 _ACCOUNTS = {"virtual": "仮想口座", "real": "実口座"}
@@ -208,10 +209,10 @@ def _money(view: StatusView) -> str:
 # {
 #   "責務": {"_position_row": "建玉1件の表の行を作る"},
 #   "処理": ["売買は文字、損切りと決済の予定は、なければ「なし」にする"],
-#   "引数": {"position": "建玉"},
+#   "引数": {"position": "建玉", "prefix": "行の識別子の前に付ける文字"},
 #   "戻り値": {"row": "(行の識別子, セルのHTML)"}
 # }
-def _position_row(position: PositionView) -> tuple[str, list[str]]:
+def _position_row(position: PositionView, prefix: str = "position") -> tuple[str, list[str]]:
     stop = "なし" if position.stop_price is None else number(position.stop_price)
     planned = "なし" if position.planned_exit_ms is None else jst_text(position.planned_exit_ms)
     cells = [
@@ -222,7 +223,7 @@ def _position_row(position: PositionView) -> tuple[str, list[str]]:
         stop,
         planned,
     ]
-    return f"position-{position.position_id}", [_e(cell) for cell in cells]
+    return f"{prefix}-{position.position_id}", [_e(cell) for cell in cells]
 
 
 # {
@@ -245,6 +246,65 @@ def _positions(view: StatusView) -> str:
     ]
     body = "".join(tables) or "<p>建玉の情報がありません</p>"
     return _section("positions", "建玉", body)
+
+
+# {
+#   "責務": {"_accounts": "仮想口座の一覧の部分を作る"},
+#   "処理": [
+#     "口座ごとに、識別子、方針、モード、当日の損益、損益の合計、使える証拠金、建玉の件数を並べる",
+#     "口座ごとに、建玉の表を作る(建玉のある口座だけ)"
+#   ],
+#   "引数": {"view": "表示"},
+#   "戻り値": {"html": "部分のHTML"}
+# }
+def _accounts(view: StatusView) -> str:
+    rows = [(f"account-{panel.account_id}", _panel_cells(panel)) for panel in view.panels]
+    header = [
+        "口座", "方針", "モード", "当日の損益", "損益の合計", "使える証拠金", "建玉", "評価",
+    ]  # fmt: skip
+    tables = [_table("仮想口座の一覧", header, rows, "口座がありません")]
+    position_header = ["銘柄", "売買", "数量", "含み損益", "損切りの価格", "決済の予定"]
+    for panel in view.panels:
+        if panel.positions:
+            tables.append(
+                _table(
+                    f"{panel.account_id}の建玉",
+                    position_header,
+                    [
+                        _position_row(p, f"account-{panel.account_id}-position")
+                        for p in panel.positions
+                    ],
+                    "建玉はありません",
+                )
+            )
+    return _section("accounts", "口座の一覧", "".join(tables))
+
+
+# {
+#   "責務": {"_panel_cells": "仮想口座1つの一覧の行のセルを作る"},
+#   "処理": ["損益は確定と含みの内訳を添える。状態は文字で表す"],
+#   "引数": {"panel": "口座の表示"},
+#   "戻り値": {"cells": "セルのHTMLの一覧"}
+# }
+def _panel_cells(panel: AccountPanel) -> list[str]:
+    pnl = (
+        f"{signed_yen(panel.day_pnl)}(確定 {signed_yen(panel.realized)}、"
+        f"含み {signed_yen(panel.unrealized)})"
+    )
+    available = "不明" if panel.available is None else yen(panel.available)
+    evaluation = "動作中" if panel.evaluation_running else "停止中(設定)"
+    review = "、見直しが必要" if panel.needs_review else ""
+    cells = [
+        panel.account_id,
+        panel.policy,
+        _MODES.get(panel.mode, panel.mode),
+        pnl,
+        signed_yen(panel.total_pnl),
+        available,
+        f"{len(panel.positions)}件",
+        f"{evaluation}{review}",
+    ]
+    return [_e(cell) for cell in cells]
 
 
 # {
@@ -383,6 +443,7 @@ def render_fragment(view: StatusView) -> str:
         (
             banner,
             _overall(view),
+            _accounts(view),
             _money(view),
             _positions(view),
             _symbols(view),

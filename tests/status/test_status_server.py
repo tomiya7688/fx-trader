@@ -196,3 +196,16 @@ def test_stop_command_records_the_emergency_stop(tmp_path, capsys):
     assert "緊急停止" in out and "業者の画面" in out
     with Store(db) as ledger:
         assert latest_modes(ledger)["all"].mode == "emergency"
+
+
+def test_an_emergency_stop_can_name_one_account(tmp_path):
+    with running(tmp_path) as (call, _, ledger_path, status_path):
+        sent = form(token=TOKEN, op="emergency_stop", account_id="trend-01")
+        status, headers, _ = call("POST", "/do", sent)
+        assert status == 303 and headers["Location"] == "/?notice=accepted"
+        bad = form(token=TOKEN, op="emergency_stop", account_id="Bad Id")
+        assert call("POST", "/do", bad)[1]["Location"] == "/?notice=invalid_account"
+    with StatusStore(status_path) as store, Store(ledger_path) as ledger:
+        assert [r.params for r in store.requests()] == [{"account_id": "trend-01"}]
+        assert latest_modes(ledger, "trend-01")["all"].mode == "emergency"
+        assert latest_modes(ledger)["all"].mode == "evaluation"

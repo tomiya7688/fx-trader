@@ -47,7 +47,8 @@ def _decay(age_ms: int, config: AllocationConfig) -> float:
 # {
 #   "責務": {"score_symbols": "商品ごとに、見直しの時刻までの確定した記録から成績を求める"},
 #   "処理": [
-#     "取引は設定の口座のもので、決済の時刻が(時刻-窓)より後で、見直しの時刻以前のみ使う",
+#     "取引は設定の口座(と、指定があれば口座の識別子)のもので、",
+#     "決済の時刻が(時刻-窓)より後で、見直しの時刻以前のみ使う",
 #     "予測は、結果が確定した時刻が同じ範囲にあり、方向を出して値が動いたものだけ使う",
 #     "損益の成績 = 重み付きの損益の合計 ÷ (重み付きの損益の絶対値の合計 + 仮想の件数×基準額)",
 #     "正解率の成績 = 重み付きの(当たり-外れ) ÷ (重みの合計 + prior_count)",
@@ -76,6 +77,8 @@ def score_symbols(
     for item in trades:
         if item.symbol not in names or item.account != config.account:
             continue
+        if config.account_id is not None and item.account_id != config.account_id:
+            continue
         if not start < item.exit_ms <= as_of_ms:
             continue
         weight = _decay(as_of_ms - item.exit_ms, config)
@@ -87,6 +90,8 @@ def score_symbols(
     hit_weight = dict.fromkeys(names, 0.0)
     for made, result in pairs:
         if made.symbol not in names or made.direction == 0 or result.direction == 0:
+            continue
+        if config.account_id is not None and made.account_id != config.account_id:
             continue
         if not start < result.resolved_ms <= as_of_ms:
             continue

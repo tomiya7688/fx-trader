@@ -35,6 +35,7 @@ def test_defaults_are_valid_and_kind_lookup_uses_name_and_default():
         {"kind_caps": {"fx": 0.0}},
         {"kinds": {"fx": ("A",), "crypto": ("A",)}},
         {"account": "nowhere"},
+        {"account_id": "Bad Id"},
     ],
 )
 def test_out_of_range_values_are_rejected(changes):
@@ -58,3 +59,10 @@ def test_load_reads_tables_and_rejects_unknown_keys(tmp_path):
         load_allocation_config(path)
     with pytest.raises(ConfigError):
         load_allocation_config(tmp_path / "missing.toml")
+
+
+def test_account_id_is_read_from_the_file_and_defaults_to_no_filter(tmp_path):
+    path = tmp_path / "a.toml"
+    path.write_text("[allocation]\naccount_id = 'trend-01'\n", encoding="utf-8")
+    assert load_allocation_config(path).account_id == "trend-01"
+    assert AllocationConfig().account_id is None

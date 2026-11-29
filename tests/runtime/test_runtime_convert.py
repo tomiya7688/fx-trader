@@ -139,3 +139,25 @@ def test_journal_turns_an_unrecordable_order_into_a_journal_error(store):
     # 建玉がない逆指値は、向きと数量が0で、記録の型に入らない
     with pytest.raises(JournalError):
         journal.record(order(side=0, units=0.0))
+
+
+def test_conversions_carry_the_account_id_and_default_to_main():
+    fill = acc.Fill(
+        "gmo_fx-f1", "e1", SYMBOL, -1, 100.0, 150.1, 0.3, START, "gmo_fx-p1", "close", virtual=True
+    )
+    assert ledger_fill(fill).account_id == "main"
+    assert ledger_fill(fill, "trend-01").account_id == "trend-01"
+    assert ledger_order(order(), "fx", None).account_id == "main"
+    assert ledger_order(order(), "fx", None, "trend-01").account_id == "trend-01"
+    made = Prediction(START, 1, 0.7, 0.15, -0.075, 0.225, 0.6, entry=1)
+    plain = ledger_prediction(target(), made, 150.0, 0.003)
+    other = ledger_prediction(target(), made, 150.0, 0.003, "trend-01", "always-buy")
+    assert (plain.account_id, plain.version) == ("main", target().version)
+    assert (other.account_id, other.version) == ("trend-01", "always-buy")
+    assert other.key != plain.key
+
+
+def test_the_journal_stamps_the_account_id_on_every_order(store):
+    journal = LedgerOrderJournal(store, lambda symbol: "fx", lambda client_id: None, "trend-01")
+    journal.record(order())
+    assert [item.account_id for item in load(store, led.Order)] == ["trend-01"]

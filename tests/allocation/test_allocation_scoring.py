@@ -80,3 +80,19 @@ def test_accuracy_raises_trust_and_misses_lower_it():
 def test_other_symbols_and_accounts_are_ignored():
     items = trades("B", 100, 20, LAST) + [trade("A", LAST, 100, account="real")]
     assert score("A", items).count == 0
+
+
+def test_account_id_limits_the_records_used_for_the_trust():
+    mine = [trade("A", LAST - n, 100, seq=n, account_id="trend-01") for n in range(12)]
+    theirs = [trade("A", LAST - n, -100, seq=n + 50) for n in range(12)]
+    config = cfg(account_id="trend-01")
+    only_mine = score("A", mine, config=config)
+    assert only_mine.count == 12 and only_mine.trust > 0
+    # 他の口座の取引が混ざっても、値は変わらない
+    assert score("A", mine + theirs, config=config) == only_mine
+    # 識別子を指定しなければ、全部の仮想口座を使う
+    assert score("A", mine + theirs).count == 24
+    # 予測の結果も、識別子で絞る
+    ours = pair("A", LAST, True, account_id="trend-01")
+    other = pair("A", LAST, False, seq=1)
+    assert score("A", [], [ours, other], config=config) == score("A", [], [ours], config=config)

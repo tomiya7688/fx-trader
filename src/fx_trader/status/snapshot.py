@@ -69,6 +69,26 @@ class AccountSnapshot:
 
 
 # {
+#   "責務": {"AccountDetail": "仮想口座1つの、識別子、方針、モード、残高、建玉を保持する"},
+#   "フィールド": {
+#     "account_id": "口座の識別子", "policy": "売買の方針(modelかexternal)",
+#     "mode": "口座の全体のモード", "balance": "残高。取得できなければNone",
+#     "positions": "建玉の一覧", "evaluation_running": "この口座の評価を動かしているか",
+#     "needs_review": "この口座に見直しが必要か"
+#   }
+# }
+@dataclass(frozen=True)
+class AccountDetail:
+    account_id: str
+    policy: str
+    mode: str
+    balance: BalanceView | None
+    positions: tuple[PositionView, ...] = ()
+    evaluation_running: bool = True
+    needs_review: bool = False
+
+
+# {
 #   "責務": {"ResumeProgress": "再開の基準の達成状況を保持する"},
 #   "フィールド": {
 #     "days_done": "満たした取引日の数", "days_needed": "必要な取引日の数",
@@ -120,7 +140,9 @@ class AlertView:
 #     "virtual": "仮想口座", "real": "実口座。使っていなければNone",
 #     "symbols": "銘柄の一覧", "alerts": "異常の一覧",
 #     "last_quote_ms": "価格を受け取った最後の時刻。まだなければNone",
-#     "needs_review": "見直しが必要な状態か", "evaluation_running": "仮想口座の評価を動かしているか"
+#     "needs_review": "見直しが必要な状態か",
+#     "evaluation_running": "仮想口座の評価を動かしているか",
+#     "accounts": "仮想口座の一覧(識別子ごと)。古い保存内容は空。virtualは最初の口座(main)と同じ値"
 #   }
 # }
 @dataclass(frozen=True)
@@ -132,6 +154,7 @@ class Snapshot:
     last_quote_ms: int | None = None
     needs_review: bool = False
     evaluation_running: bool = True
+    accounts: tuple[AccountDetail, ...] = ()
 
 
 # {
@@ -164,6 +187,7 @@ def snapshot_from_dict(body: object) -> Snapshot:
             last_quote_ms=_opt(body.get("last_quote_ms"), int),
             needs_review=bool(body.get("needs_review", False)),
             evaluation_running=bool(body.get("evaluation_running", True)),
+            accounts=tuple(_detail(item) for item in body.get("accounts", ())),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as error:
         raise StatusDataError(f"状態を読めません: {error!r}") from error
@@ -260,6 +284,25 @@ def _account(body: Mapping[str, Any]) -> AccountSnapshot:
         if balance is None
         else BalanceView(*(_exact(balance[name], float) for name in _BALANCE_FIELDS)),
         positions=tuple(_position(item) for item in body.get("positions", ())),
+    )
+
+
+# {
+#   "責務": {"_detail": "辞書から仮想口座1つの値を作る"},
+#   "処理": ["識別子、方針、モード、残高と建玉を検査して作る"],
+#   "引数": {"body": "辞書"},
+#   "戻り値": {"detail": "口座の値"}
+# }
+def _detail(body: Mapping[str, Any]) -> AccountDetail:
+    shown = _account(body)
+    return AccountDetail(
+        account_id=_exact(body["account_id"], str),
+        policy=_exact(body["policy"], str),
+        mode=_exact(body["mode"], str),
+        balance=shown.balance,
+        positions=shown.positions,
+        evaluation_running=bool(body.get("evaluation_running", True)),
+        needs_review=bool(body.get("needs_review", False)),
     )
 
 

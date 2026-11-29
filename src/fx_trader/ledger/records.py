@@ -10,11 +10,16 @@
 #   ]
 # }
 import math
-from dataclasses import asdict, dataclass, fields
+import re
+from dataclasses import MISSING, asdict, dataclass, fields
 from typing import Any
 
 # 口座の種類。仮想と実際は、必ず区別する
 ACCOUNTS = ("virtual", "real")
+# 口座の識別子の既定。実口座へ注文してよいのは、この識別子の口座だけ
+ACCOUNT_MAIN = "main"
+# 口座の識別子の形。小文字の英数字で始まり、英数字、ハイフン、下線の32文字まで
+_ACCOUNT_ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 # 税の区分が異なる、銘柄の種類
 ASSETS = ("fx", "crypto")
 SIDES = ("buy", "sell")
@@ -41,6 +46,26 @@ def _check(ok: bool, message: str) -> None:
 
 
 # {
+#   "責務": {"valid_account_id": "口座の識別子の形を満たすかを返す"},
+#   "処理": ["小文字の英数字で始まり、英数字、ハイフン、下線だけの32文字までかを調べる"],
+#   "引数": {"value": "識別子"},
+#   "戻り値": {"ok": "満たせばTrue"}
+# }
+def valid_account_id(value: object) -> bool:
+    return isinstance(value, str) and _ACCOUNT_ID.fullmatch(value) is not None
+
+
+# {
+#   "責務": {"_check_account_id": "口座の識別子の形を検査する"},
+#   "引数": {"value": "識別子"},
+#   "戻り値": [],
+#   "エラー": {"ValueError": "形が不正"}
+# }
+def _check_account_id(value: object) -> None:
+    _check(valid_account_id(value), f"口座の識別子が不正です: {value!r}")
+
+
+# {
 #   "責務": {"_finite": "有限の数かを返す"},
 #   "処理": ["数で、nanと無限大でないかを調べる"],
 #   "引数": {"value": "調べる値"},
@@ -52,14 +77,21 @@ def _finite(value: Any) -> bool:
 
 # {
 #   "責務": {"prediction_key": "予測を表す鍵を作る"},
-#   "処理": ["時刻、銘柄、時間幅、モデルの版をつなげる"],
+#   "処理": [
+#     "時刻、銘柄、時間幅、モデルの版をつなげる",
+#     "main以外の口座は、識別子を後ろに付ける(口座ごとの予測が別の鍵になる)"
+#   ],
 #   "引数": {
-#     "ts_ms": "予測の時刻", "symbol": "銘柄", "horizon_min": "時間幅(分)", "version": "版"
+#     "ts_ms": "予測の時刻", "symbol": "銘柄", "horizon_min": "時間幅(分)", "version": "版",
+#     "account_id": "口座の識別子"
 #   },
 #   "戻り値": {"key": "鍵"}
 # }
-def prediction_key(ts_ms: int, symbol: str, horizon_min: int, version: str) -> str:
-    return f"{ts_ms}|{symbol}|{horizon_min}|{version}"
+def prediction_key(
+    ts_ms: int, symbol: str, horizon_min: int, version: str, account_id: str = ACCOUNT_MAIN
+) -> str:
+    base = f"{ts_ms}|{symbol}|{horizon_min}|{version}"
+    return base if account_id == ACCOUNT_MAIN else f"{base}|{account_id}"
 
 
 # {
@@ -71,7 +103,8 @@ def prediction_key(ts_ms: int, symbol: str, horizon_min: int, version: str) -> s
 #     "expected_change": "予想値幅(中央値、符号付き)",
 #     "range_low": "値幅の範囲の下側", "range_high": "値幅の範囲の上側",
 #     "size_confidence": "値幅の自信。なければNone",
-#     "mid": "予測の時点の中値", "spread": "予測の時点のスプレッド"
+#     "mid": "予測の時点の中値", "spread": "予測の時点のスプレッド",
+#     "account_id": "予測を記録した口座の識別子。既定はmain"
 #   }
 # }
 @dataclass(frozen=True)
@@ -88,10 +121,11 @@ class Prediction:
     size_confidence: float | None
     mid: float
     spread: float
+    account_id: str = ACCOUNT_MAIN
 
     # {
     #   "責務": {"__post_init__": "予測の値を検査する"},
-    #   "処理": ["銘柄と版、方向、確率、範囲、価格を調べる"],
+    #   "処理": ["銘柄と版、方向、確率、範囲、価格、口座の識別子を調べる"],
     #   "引数": {},
     #   "戻り値": [],
     #   "エラー": {"ValueError": "値が不正"}
@@ -115,23 +149,27 @@ class Prediction:
         )
         _check(_finite(self.mid) and self.mid > 0, "中値は正の値です")
         _check(_finite(self.spread) and self.spread >= 0, "スプレッドは0以上です")
+        _check_account_id(self.account_id)
 
     # {
     #   "責務": {"key": "予測を表す鍵を返す"},
-    #   "処理": ["時刻、銘柄、時間幅、版から鍵を作る"],
+    #   "処理": ["時刻、銘柄、時間幅、版、口座の識別子から鍵を作る"],
     #   "引数": {},
     #   "戻り値": {"key": "鍵"}
     # }
     @property
     def key(self) -> str:
-        return prediction_key(self.ts_ms, self.symbol, self.horizon_min, self.version)
+        return prediction_key(
+            self.ts_ms, self.symbol, self.horizon_min, self.version, self.account_id
+        )
 
 
 # {
 #   "責務": {"Decision": "予測に対する、取引するかの判定を表す"},
 #   "フィールド": {
 #     "prediction_key": "予測の鍵", "account": "判定した口座", "ts_ms": "判定の時刻",
-#     "entered": "取引を建てたか", "reason": "理由"
+#     "entered": "取引を建てたか", "reason": "理由",
+#     "account_id": "判定した口座の識別子。既定はmain"
 #   }
 # }
 @dataclass(frozen=True)
@@ -141,6 +179,7 @@ class Decision:
     ts_ms: int
     entered: bool
     reason: str
+    account_id: str = ACCOUNT_MAIN
 
     # {
     #   "責務": {"__post_init__": "判定の値を検査する"},
@@ -152,6 +191,7 @@ class Decision:
     def __post_init__(self) -> None:
         _check(bool(self.prediction_key) and bool(self.reason), "予測の鍵と理由が必要です")
         _check(self.account in ACCOUNTS, "口座は仮想か実際です")
+        _check_account_id(self.account_id)
 
 
 # {
@@ -204,7 +244,8 @@ def judge_outcome(made: Prediction, mid_end: float, resolved_ms: int) -> Outcome
 #     "order_id": "ソフト側の注文番号", "account": "口座", "symbol": "銘柄", "asset": "銘柄の種類",
 #     "side": "売買", "qty": "数量", "leverage": "レバレッジ", "kind": "目的", "state": "状態",
 #     "ts_ms": "状態になった時刻", "price": "指定した価格。成行ならNone",
-#     "prediction_key": "元の予測の鍵。なければNone"
+#     "prediction_key": "元の予測の鍵。なければNone",
+#     "account_id": "口座の識別子。既定はmain"
 #   }
 # }
 @dataclass(frozen=True)
@@ -221,6 +262,7 @@ class Order:
     ts_ms: int
     price: float | None
     prediction_key: str | None
+    account_id: str = ACCOUNT_MAIN
 
     # {
     #   "責務": {"__post_init__": "注文の値を検査する"},
@@ -239,6 +281,7 @@ class Order:
         _check(self.kind in ORDER_KINDS, "注文の目的が不正です")
         _check(self.state in ORDER_STATES, "注文の状態が不正です")
         _check(self.price is None or (_finite(self.price) and self.price > 0), "価格が不正です")
+        _check_account_id(self.account_id)
 
 
 # {
@@ -246,7 +289,8 @@ class Order:
 #   "フィールド": {
 #     "fill_id": "ソフト側の約定番号", "order_id": "注文番号", "account": "口座", "symbol": "銘柄",
 #     "side": "売買", "qty": "約定した数量", "price": "約定価格", "fee": "手数料(円)",
-#     "ts_ms": "約定の時刻", "broker_fill_id": "業者の約定番号。仮想口座はNone"
+#     "ts_ms": "約定の時刻", "broker_fill_id": "業者の約定番号。仮想口座はNone",
+#     "account_id": "口座の識別子。既定はmain"
 #   }
 # }
 @dataclass(frozen=True)
@@ -261,6 +305,7 @@ class Fill:
     fee: float
     ts_ms: int
     broker_fill_id: str | None
+    account_id: str = ACCOUNT_MAIN
 
     # {
     #   "責務": {"__post_init__": "約定の値を検査する"},
@@ -278,6 +323,7 @@ class Fill:
         _check(_finite(self.qty) and self.qty > 0, "数量は正の値です")
         _check(_finite(self.price) and self.price > 0, "価格は正の値です")
         _check(_finite(self.fee), "手数料が不正です")
+        _check_account_id(self.account_id)
 
 
 # {
@@ -289,7 +335,8 @@ class Fill:
 #     "cost": "費用の合計(円。手数料とスプレッドとすべり)",
 #     "pnl": "費用を引いた後の損益(円)", "exit_reason": "決済の理由",
 #     "prediction_key": "元の予測の鍵。なければNone",
-#     "expected_pnl": "建てた時に予想した利益(円)。なければNone"
+#     "expected_pnl": "建てた時に予想した利益(円)。なければNone",
+#     "account_id": "口座の識別子。既定はmain"
 #   }
 # }
 @dataclass(frozen=True)
@@ -310,6 +357,7 @@ class Trade:
     exit_reason: str
     prediction_key: str | None
     expected_pnl: float | None
+    account_id: str = ACCOUNT_MAIN
 
     # {
     #   "責務": {"__post_init__": "取引の値を検査する"},
@@ -333,13 +381,14 @@ class Trade:
         _check(_finite(self.cost) and _finite(self.pnl), "費用と損益が不正です")
         _check(bool(self.exit_reason), "決済の理由が必要です")
         _check(self.expected_pnl is None or _finite(self.expected_pnl), "予想の利益が不正です")
+        _check_account_id(self.account_id)
 
 
 # {
 #   "責務": {"ModeChange": "モードの変更を1件表す"},
 #   "フィールド": {
 #     "ts_ms": "変更の時刻", "scope": "対象。allは全体、他は銘柄", "mode": "変更後のモード",
-#     "reason": "理由"
+#     "reason": "理由", "account_id": "モードを持つ口座の識別子。既定はmain"
 #   }
 # }
 @dataclass(frozen=True)
@@ -348,6 +397,7 @@ class ModeChange:
     scope: str
     mode: str
     reason: str
+    account_id: str = ACCOUNT_MAIN
 
     # {
     #   "責務": {"__post_init__": "モード変更の値を検査する"},
@@ -360,6 +410,7 @@ class ModeChange:
         _check(bool(self.scope), "対象が必要です")
         _check(self.mode in MODES, "モードが不正です")
         _check(bool(self.reason), "理由が必要です")
+        _check_account_id(self.account_id)
 
 
 # 記録の種類の名前と型
@@ -389,9 +440,19 @@ def kind_of(record: object) -> str:
 
 
 # {
+#   "責務": {"_scoped": "main以外の口座の番号に、識別子を前に付ける"},
+#   "引数": {"account_id": "口座の識別子", "ident": "番号"},
+#   "戻り値": {"key": "鍵。mainは番号のまま"}
+# }
+def _scoped(account_id: str, ident: str) -> str:
+    return ident if account_id == ACCOUNT_MAIN else f"{account_id}:{ident}"
+
+
+# {
 #   "責務": {"key_of": "同じ記録を表す鍵を返す。同じ鍵の記録は、後の行が前の行を訂正する"},
 #   "処理": [
 #     "予測と判定、結果、約定、取引は、中身から鍵を作る",
+#     "約定と取引は、main以外の口座なら識別子を前に付ける(口座ごとの連番が重ならないように)",
 #     "注文の状態の履歴とモードの変更は、訂正を持たない。注文は番号、モードは空の鍵にする"
 #   ],
 #   "引数": {"record": "記録"},
@@ -408,9 +469,9 @@ def key_of(record: object) -> str:
         case Order():
             return record.order_id
         case Fill():
-            return record.fill_id
+            return _scoped(record.account_id, record.fill_id)
         case Trade():
-            return record.trade_id
+            return _scoped(record.account_id, record.trade_id)
         case ModeChange():
             return ""
     raise TypeError(f"記録の型ではありません: {type(record).__name__}")
@@ -428,10 +489,19 @@ def to_dict(record: object) -> dict[str, Any]:
 
 # {
 #   "責務": {"from_dict": "辞書から記録を作る"},
-#   "処理": ["型の項目だけを取り出して作る"],
+#   "処理": [
+#     "型の項目だけを取り出して作る",
+#     "既定値のある項目(口座の識別子)が辞書になければ、既定値にする。識別子のない古い行はmainになる"
+#   ],
 #   "引数": {"cls": "記録の型", "body": "辞書"},
 #   "戻り値": {"record": "記録"},
-#   "エラー": {"ValueError": "値が不正"}
+#   "エラー": {"ValueError": "値が不正", "KeyError": "既定値のない項目がない"}
 # }
 def from_dict[T](cls: type[T], body: dict[str, Any]) -> T:
-    return cls(**{field.name: body[field.name] for field in fields(cls)})  # type: ignore[arg-type]
+    values = {
+        field.name: body[field.name]
+        if field.default is MISSING
+        else body.get(field.name, field.default)
+        for field in fields(cls)  # type: ignore[arg-type]
+    }
+    return cls(**values)

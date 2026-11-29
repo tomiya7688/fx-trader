@@ -1,9 +1,18 @@
+from dataclasses import replace
+
 import pytest
 from status_data import DAY_MS, HOUR_MS, NOW, T0, open_stores, prediction, sample_snapshot, trade
 
 from fx_trader.ledger.journal import save
 from fx_trader.ledger.records import ModeChange
-from fx_trader.status.snapshot import StatusDataError
+from fx_trader.status.snapshot import (
+    AccountDetail,
+    BalanceView,
+    PositionView,
+    StatusDataError,
+    snapshot_from_dict,
+    snapshot_to_dict,
+)
 from fx_trader.status.store import StatusStore
 from fx_trader.status.view import build_view, judgement_lines, load_view
 from fx_trader.storage import Store
@@ -156,3 +165,63 @@ def test_latest_prediction_is_used(tmp_path):
     save(ledger, [prediction(ts_ms=T0 + DAY_MS, direction=-1, prob_up=0.125, horizon_min=60)])
     made = by_symbol(build_view(ledger, status, NOW))["USD_JPY"].prediction
     assert made.direction == -1 and made.confidence == 0.875 and made.horizon_min == 60
+
+
+def multi_stores(tmp_path):
+    base = sample_snapshot()
+    other_balance = BalanceView(50_000.0, 50_800.0, 10_000.0, 40_000.0)
+    other_position = PositionView("q1", "USD_JPY", -1, 300.0, 800.0, 151.0, None, 300.0)
+    main = AccountDetail(
+        "main", "model", "evaluation", base.virtual.balance, base.virtual.positions
+    )
+    other = AccountDetail(
+        "trend-01", "external", "emergency", other_balance, (other_position,), False
+    )
+    ledger, status = open_stores(tmp_path, replace(base, accounts=(main, other)))
+    save(
+        ledger,
+        [
+            trade(trade_id="x1", pnl=700.0, account_id="trend-01"),
+            trade(trade_id="x2", pnl=-200.0, account_id="trend-01", exit_ms=T0 - DAY_MS),
+            ModeChange(T0, "all", "emergency", "emergency:user_stop 停止", "trend-01"),
+        ],
+    )
+    return ledger, status
+
+
+def test_panels_show_pnl_positions_and_mode_per_account(tmp_path):
+    ledger, status = multi_stores(tmp_path)
+    view = build_view(ledger, status, NOW)
+    main, other = view.panels
+    assert (main.account_id, main.policy, main.mode) == ("main", "model", "evaluation")
+    assert (other.account_id, other.policy, other.mode) == ("trend-01", "external", "emergency")
+    # 口座ごとの損益。他の口座の取引と混ざらない
+    assert (main.realized, main.unrealized, main.day_pnl) == (1000.0, 2000.0, 3000.0)
+    assert (other.realized, other.unrealized, other.day_pnl) == (700.0, 800.0, 1500.0)
+    assert main.total_pnl == 1000.0 + 9999.0 and other.total_pnl == 500.0
+    assert (main.trade_count, other.trade_count) == (2, 1)
+    assert [p.position_id for p in main.positions] == ["p1", "p2"]
+    assert [p.position_id for p in other.positions] == ["q1"]
+    assert other.available == 40_000.0 and other.evaluation_running is False
+    # 全体のモードは main のもの。従来の仮想口座の表は main の値
+    assert view.overall_mode == "evaluation"
+    assert view.accounts[0].realized == 1000.0 and view.accounts[0].trade_count == 2
+
+
+def test_an_old_snapshot_without_accounts_shows_main_from_virtual(tmp_path):
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    view = build_view(ledger, status, NOW)
+    (only,) = view.panels
+    assert (only.account_id, only.policy, only.mode) == ("main", "model", "evaluation")
+    assert only.day_pnl == 3000.0 and len(only.positions) == 2
+    assert snapshot_from_dict(snapshot_to_dict(sample_snapshot())).accounts == ()
+
+
+def test_the_view_of_a_stopped_trader_still_lists_the_accounts_from_the_ledger(tmp_path):
+    ledger, status = open_stores(tmp_path, None)
+    save(ledger, [ModeChange(T0, "all", "emergency", "emergency:user_stop 停止", "random-01")])
+    view = build_view(ledger, status, NOW)
+    assert [(p.account_id, p.mode) for p in view.panels] == [
+        ("main", "evaluation"),
+        ("random-01", "emergency"),
+    ]

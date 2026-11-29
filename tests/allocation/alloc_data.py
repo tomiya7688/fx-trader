@@ -36,11 +36,11 @@ def cfg(**changes) -> AllocationConfig:
 #   "責務": {"trade": "取引を1件作る。決済は取引日dの、7時からhours時間後"},
 #   "引数": {
 #     "symbol": "銘柄", "day": "決済の取引日", "pnl": "損益(円)", "seq": "番号",
-#     "hours": "7時からの時間", "account": "口座"
+#     "hours": "7時からの時間", "account": "口座", "account_id": "口座の識別子"
 #   },
 #   "戻り値": {"trade": "取引"}
 # }
-def trade(symbol, day, pnl, seq=0, hours=3, account="virtual"):
+def trade(symbol, day, pnl, seq=0, hours=3, account="virtual", account_id="main"):
     exit_ms = at(day, hours)
     return Trade(
         f"t-{account}-{symbol}-{day}-{seq}-{hours}",
@@ -59,6 +59,7 @@ def trade(symbol, day, pnl, seq=0, hours=3, account="virtual"):
         "horizon",
         None,
         None,
+        account_id,
     )
 
 
@@ -80,10 +81,15 @@ def trades(symbol, pnl, count, last_day, spread_days=None):
 
 # {
 #   "責務": {"pair": "予測と結果の組を作る。結果が分かった時刻は予測の15分後"},
-#   "引数": {"symbol": "銘柄", "day": "予測の取引日", "hit": "当たりならTrue", "seq": "番号"},
+#   "引数": {
+#     "symbol": "銘柄", "day": "予測の取引日", "hit": "当たりならTrue", "seq": "番号",
+#     "account_id": "口座の識別子"
+#   },
 #   "戻り値": {"pair": "(予測, 結果)"}
 # }
-def pair(symbol, day, hit, seq=0):
+def pair(symbol, day, hit, seq=0, account_id="main"):
     ts = at(day, 2) + seq * 1000
-    made = Prediction(ts, symbol, 15, "v1", 1, 0.75, 0.25, -0.125, 0.5, 0.5, 150.0, 0.0625)
+    made = Prediction(
+        ts, symbol, 15, "v1", 1, 0.75, 0.25, -0.125, 0.5, 0.5, 150.0, 0.0625, account_id
+    )
     return made, judge_outcome(made, 151.0 if hit else 149.0, ts + 900_000)

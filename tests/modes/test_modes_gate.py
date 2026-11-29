@@ -1,3 +1,4 @@
+from dataclasses import replace
 from decimal import Decimal
 
 import pytest
@@ -177,3 +178,40 @@ def test_stop_rule_closing_waits_while_an_emergency_holds_the_trader(store):
     assert close_real(trader, [stop], T0 + 2 * MINUTE_MS) == []
     assert len(broker.list_positions()) == 1
     assert manager.mode() == "practice"
+
+
+def test_a_non_main_account_never_reaches_the_real_account(store):
+    # 全体と銘柄が実践でも、main以外の口座は実口座の注文を送れない
+    save(store, [replace(item, account_id="trend-01") for item in PRACTICE])
+    other = ModeManager.open(store, cfg(), [SYMBOL], "trend-01")
+    assert other.mode() == "practice" and other.can_trade_real(SYMBOL) is False
+    assert other.may_enter("real", SYMBOL) is False
+    broker, trader = make_trader()
+    result = guarded_submit(other, trader, request(), 99.0, "real")
+    assert (result.order, result.reason) == (None, "account")
+    assert broker.entries == 0
+    # 仮想の注文は通る
+    assert guarded_submit(other, trader, request(), 99.0, "virtual").reason == "ok"
+    assert broker.entries == 1
+
+
+def test_the_account_id_argument_rejects_a_real_order_even_for_the_main_manager(store):
+    manager = manager_with(store, *PRACTICE)
+    broker, trader = make_trader()
+    for account_id in ("random-01", "trend-01"):
+        result = guarded_submit(manager, trader, request(), 99.0, "real", account_id)
+        assert (result.order, result.reason) == (None, "account")
+    assert broker.entries == 0
+    # main の口座は、実践の銘柄なら今までどおり送れる
+    assert guarded_submit(manager, trader, request(), 99.0, "real", "main").reason == "ok"
+    assert broker.entries == 1
+
+
+def test_the_live_gate_approves_nothing_for_a_non_main_account(store):
+    save(store, [replace(item, account_id="trend-01") for item in PRACTICE])
+    other = ModeManager.open(store, cfg(), [SYMBOL], "trend-01")
+    gate = other.live_gate(LiveGate(enabled=True))
+    assert gate.approved_symbols == frozenset()
+    inner, _ = make_trader()
+    order = GuardedBroker(inner, gate).place_order(request())
+    assert order.state.value == "rejected" and inner.entries == 0

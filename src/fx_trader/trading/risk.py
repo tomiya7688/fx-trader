@@ -181,7 +181,8 @@ def risk_base(config: RiskConfig, total_balance: float | None) -> float:
 #     "spread_limit": "同じ時間帯の過去のスプレッドの上位10%の境目。分からなければNone",
 #     "open_symbols": "建玉か、結果が確定していない注文のある銘柄",
 #     "other_directions": "時間幅の違う予測の方向の一覧",
-#     "stopped": "運用モードの停止ルールに当てはまるか"
+#     "stopped": "運用モードの停止ルールに当てはまるか",
+#     "check_edge": "自信と期待値の検査をするか。外部の戦略の候補だけFalse(値幅の予想がないため)"
 #   }
 # }
 @dataclass(frozen=True)
@@ -199,6 +200,7 @@ class EntryInput:
     open_symbols: frozenset[str]
     other_directions: tuple[int, ...]
     stopped: bool
+    check_edge: bool = True
 
 
 # {
@@ -222,6 +224,7 @@ class EntryDecision:
 #   "処理": [
 #     "入力が有限か調べる",
 #     "方向と自信の基準、予想値幅の向き、費用を引いた期待値を調べる",
+#     "check_edgeがFalseなら、自信と期待値の検査は省く(外部の戦略の候補)",
 #     "スプレッド、建てない時間帯と定期メンテナンス、停止ルールを調べる",
 #     "同じ銘柄の建玉と、時間幅の違う予測の食い違いを調べる",
 #     "最初に当てはまらなかった条件を、理由にする"
@@ -239,14 +242,15 @@ def decide_entry(entry: EntryInput, config: RiskConfig) -> EntryDecision:
         return EntryDecision(False, "invalid")
     if entry.direction not in (1, -1):
         return EntryDecision(False, "direction")
-    if not entry.confidence >= config.min_confidence:
-        return EntryDecision(False, "confidence")
-    aligned = entry.direction * entry.expected_move
-    if not aligned > 0:
-        return EntryDecision(False, "ev_direction")
-    cost = float(entry_cost(entry.price, entry.spread, entry.costs))
-    if not aligned - cost > 0:
-        return EntryDecision(False, "ev_cost")
+    if entry.check_edge:
+        if not entry.confidence >= config.min_confidence:
+            return EntryDecision(False, "confidence")
+        aligned = entry.direction * entry.expected_move
+        if not aligned > 0:
+            return EntryDecision(False, "ev_direction")
+        cost = float(entry_cost(entry.price, entry.spread, entry.costs))
+        if not aligned - cost > 0:
+            return EntryDecision(False, "ev_cost")
     if entry.spread_limit is None or not math.isfinite(entry.spread_limit):
         return EntryDecision(False, "spread_unknown")
     if not entry.spread < entry.spread_limit:

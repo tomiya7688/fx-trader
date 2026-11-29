@@ -203,7 +203,12 @@ class StatusApp:
                 raise StatusDataError("記録のファイルがありません")
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
                 result = submit_operation(
-                    ledger, status, kind, self.now_ms(), scope=_first(form, "scope")
+                    ledger,
+                    status,
+                    kind,
+                    self.now_ms(),
+                    scope=_first(form, "scope"),
+                    account_id=_first(form, "account_id") or None,
                 )
             code = result.code
         except StatusDataError, sqlite3.Error, ValueError, TypeError, KeyError:

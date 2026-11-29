@@ -471,3 +471,16 @@ def test_from_predict_config_copies_shared_values():
     assert config.atr_multiple == 2.0
     assert config.group_share == 0.6
     assert config.min_confidence == 0.58
+
+
+def test_check_edge_false_skips_only_the_confidence_and_expected_value_checks():
+    weak = {"confidence": 0.5, "expected_move": 0.0}
+    assert decide_entry(entry(**weak), CONFIG).reason == "confidence"
+    assert decide_entry(entry(**weak, check_edge=False), CONFIG).allowed
+    # 他の条件(スプレッド、停止、重複)は省かない
+    assert decide_entry(entry(**weak, check_edge=False, stopped=True), CONFIG).reason == "stopped"
+    assert decide_entry(entry(**weak, check_edge=False, spread=0.6), CONFIG).reason == "spread"
+    held = frozenset({"USD_JPY"})
+    result = decide_entry(entry(**weak, check_edge=False, open_symbols=held), CONFIG)
+    assert result.reason == "open_position"
+    assert decide_entry(entry(**weak, check_edge=False, direction=0), CONFIG).reason == "direction"

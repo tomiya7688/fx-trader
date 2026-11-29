@@ -3,7 +3,8 @@
 #   "補足": [
 #     "口座の部品(trading)と記録(ledger)は互いに依存しないので、変換はここに置きます",
 #     "約定と取引の番号は、再起動で口座の連番が1に戻っても重ならないように、時刻を足します",
-#     "記録の型に入らない値は ValueError になります。保存先の失敗は LedgerWriteError です"
+#     "記録の型に入らない値は ValueError になります。保存先の失敗は LedgerWriteError です",
+#     "口座の識別子(account_id)は、変換の引数で渡します。省略はmainです"
 #   ]
 # }
 import math
@@ -75,12 +76,15 @@ def fill_id(fill: acc.Fill) -> str:
 #   "責務": {"ledger_order": "口座の注文を、記録の注文にする"},
 #   "処理": ["向き、状態、目的を記録の名前にする", "逆指値は価格、成行はNoneにする"],
 #   "引数": {
-#     "order": "口座の注文", "asset": "銘柄の種類", "prediction_key": "元の予測の鍵。なければNone"
+#     "order": "口座の注文", "asset": "銘柄の種類", "prediction_key": "元の予測の鍵。なければNone",
+#     "account_id": "口座の識別子"
 #   },
 #   "戻り値": {"order": "記録の注文"},
 #   "エラー": {"ValueError": "記録の型に入らない値(建玉がない逆指値の数量0など)"}
 # }
-def ledger_order(order: acc.Order, asset: str, prediction_key: str | None) -> led.Order:
+def ledger_order(
+    order: acc.Order, asset: str, prediction_key: str | None, account_id: str = led.ACCOUNT_MAIN
+) -> led.Order:
     return led.Order(
         order.client_id,
         _account(order.virtual),
@@ -94,16 +98,17 @@ def ledger_order(order: acc.Order, asset: str, prediction_key: str | None) -> le
         order.updated_ms,
         order.stop_price,
         prediction_key,
+        account_id,
     )
 
 
 # {
 #   "責務": {"ledger_fill": "口座の約定を、記録の約定にする"},
-#   "引数": {"fill": "口座の約定"},
+#   "引数": {"fill": "口座の約定", "account_id": "口座の識別子"},
 #   "戻り値": {"fill": "記録の約定。業者の約定の番号はNone"},
 #   "エラー": {"ValueError": "記録の型に入らない値"}
 # }
-def ledger_fill(fill: acc.Fill) -> led.Fill:
+def ledger_fill(fill: acc.Fill, account_id: str = led.ACCOUNT_MAIN) -> led.Fill:
     return led.Fill(
         fill_id(fill),
         fill.client_id,
@@ -115,6 +120,7 @@ def ledger_fill(fill: acc.Fill) -> led.Fill:
         fill.fee,
         fill.ts_ms,
         None,
+        account_id,
     )
 
 
@@ -124,13 +130,17 @@ def ledger_fill(fill: acc.Fill) -> led.Fill:
 #   "引数": {
 #     "trade": "決済した取引", "asset": "銘柄の種類",
 #     "prediction_key": "元の予測の鍵。なければNone",
-#     "expected_pnl": "建てた時に予想した利益(円)。なければNone"
+#     "expected_pnl": "建てた時に予想した利益(円)。なければNone", "account_id": "口座の識別子"
 #   },
 #   "戻り値": {"trade": "記録の取引"},
 #   "エラー": {"ValueError": "記録の型に入らない値"}
 # }
 def ledger_trade(
-    trade: acc.ClosedTrade, asset: str, prediction_key: str | None, expected_pnl: float | None
+    trade: acc.ClosedTrade,
+    asset: str,
+    prediction_key: str | None,
+    expected_pnl: float | None,
+    account_id: str = led.ACCOUNT_MAIN,
 ) -> led.Trade:
     return led.Trade(
         trade_id(trade),
@@ -149,6 +159,7 @@ def ledger_trade(
         trade.reason,
         prediction_key,
         expected_pnl,
+        account_id,
     )
 
 
@@ -160,14 +171,20 @@ def ledger_trade(
 #   ],
 #   "引数": {
 #     "target": "対象", "prediction": "予測", "mid": "予測を処理した時点の中値",
-#     "spread": "その時点のスプレッド"
+#     "spread": "その時点のスプレッド", "account_id": "口座の識別子",
+#     "version": "記録する版の名前。Noneは対象の版(外部の戦略の口座は戦略の名前)"
 #   },
 #   "戻り値": {"prediction": "記録の予測"},
 #   "エラー": {"ValueError": "記録の型に入らない値"},
 #   "補足": ["方向がどちらでもない予測は、上がる見込みが分からないので0.5にします"]
 # }
 def ledger_prediction(
-    target: Target, prediction: ModelPrediction, mid: float, spread: float
+    target: Target,
+    prediction: ModelPrediction,
+    mid: float,
+    spread: float,
+    account_id: str = led.ACCOUNT_MAIN,
+    version: str | None = None,
 ) -> led.Prediction:
     prob_up = {1: prediction.confidence, -1: 1.0 - prediction.confidence}.get(
         prediction.direction, 0.5
@@ -177,7 +194,7 @@ def ledger_prediction(
         prediction.ts_ms,
         target.symbol,
         target.horizon_min,
-        target.version,
+        target.version if version is None else version,
         prediction.direction,
         prob_up,
         prediction.expected,
@@ -186,6 +203,7 @@ def ledger_prediction(
         confidence if math.isfinite(confidence) else None,
         mid,
         spread,
+        account_id,
     )
 
 
@@ -200,7 +218,8 @@ class LedgerOrderJournal:
     #   "責務": {"__init__": "保存先と、銘柄と注文の番号から値を引く関数を持つ"},
     #   "引数": {
     #     "store": "記録の保存先", "asset_of": "銘柄から銘柄の種類を返す関数",
-    #     "key_of": "注文の番号から元の予測の鍵(なければNone)を返す関数"
+    #     "key_of": "注文の番号から元の予測の鍵(なければNone)を返す関数",
+    #     "account_id": "口座の識別子"
     #   },
     #   "戻り値": []
     # }
@@ -209,7 +228,9 @@ class LedgerOrderJournal:
         store: Store,
         asset_of: Callable[[str], str],
         key_of: Callable[[str], str | None],
+        account_id: str = led.ACCOUNT_MAIN,
     ) -> None:
+        self._account_id = account_id
         self._store = store
         self._asset_of = asset_of
         self._key_of = key_of
@@ -222,7 +243,9 @@ class LedgerOrderJournal:
     # }
     def record(self, order: acc.Order) -> None:
         try:
-            made = ledger_order(order, self._asset_of(order.symbol), self._key_of(order.client_id))
+            made = ledger_order(
+                order, self._asset_of(order.symbol), self._key_of(order.client_id), self._account_id
+            )
             save(self._store, [made])
         except (LedgerWriteError, ValueError, KeyError) as error:
             raise JournalError(f"注文を記録できません: {error}") from error

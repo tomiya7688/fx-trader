@@ -13,6 +13,7 @@
 #     "読めない記録と不正な並びがあれば、それまでの状態を捨てて、評価モードに戻します"
 #   ]
 # }
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 
 from fx_trader.ledger.records import SCOPE_ALL, ModeChange
@@ -302,6 +303,15 @@ class ModeState:
         else:
             self._need(scope.mode == "evaluation", "見直しは評価の間だけです")
             scope.blocks["review"] = item.ts_ms
+
+
+# {
+#   "責務": {"changes_for": "口座の識別子のモード変更だけを、記録の順に取り出す"},
+#   "引数": {"changes": "モード変更の一覧", "account_id": "口座の識別子"},
+#   "戻り値": {"changes": "その口座の変更"}
+# }
+def changes_for(changes: Iterable[ModeChange], account_id: str) -> list[ModeChange]:
+    return [item for item in changes if item.account_id == account_id]
 
 
 # {
