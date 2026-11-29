@@ -1,0 +1,107 @@
+import pytest
+from status_data import NOW, open_stores, sample_snapshot
+
+from fx_trader.ledger.journal import load, save
+from fx_trader.ledger.records import ModeChange
+from fx_trader.status.operations import (
+    OPERATIONS,
+    emergency_stop_from_command,
+    submit_operation,
+)
+from fx_trader.status.view import latest_modes
+
+
+def test_confirmation_table_matches_the_design():
+    needs = {kind: op.confirm for kind, op in OPERATIONS.items()}
+    assert needs == {
+        "emergency_stop": False,
+        "close_all": True,
+        "release_emergency": True,
+        "approve": True,
+        "export_review": False,
+        "evaluation_stop": True,
+        "evaluation_start": False,
+    }
+
+
+def test_emergency_stop_makes_a_request_and_records_the_mode(tmp_path):
+    ledger, status = open_stores(tmp_path, sample_snapshot(), updated_ms=NOW - 1000)
+    result = submit_operation(ledger, status, "emergency_stop", NOW)
+    assert result.accepted is True and result.code == "accepted"
+    request = status.requests()[0]
+    assert request.kind == "emergency_stop" and request.created_ms == NOW
+    change = load(ledger, ModeChange)[-1]
+    assert (change.scope, change.mode, change.ts_ms) == ("all", "emergency", NOW)
+    assert "利用者" in change.reason
+
+
+def test_emergency_stop_is_recorded_even_when_the_trader_is_down(tmp_path):
+    ledger, status = open_stores(tmp_path, None)
+    result = emergency_stop_from_command(ledger, status, NOW)
+    assert result.accepted is True and result.code == "recorded_only"
+    assert status.requests() == []
+    assert latest_modes(ledger)["all"].mode == "emergency"
+    assert "業者の画面" in result.message
+
+
+@pytest.mark.parametrize(
+    "kind", ["close_all", "release_emergency", "approve", "export_review", "evaluation_stop"]
+)
+def test_no_request_is_made_while_the_trader_is_down(tmp_path, kind):
+    ledger, status = open_stores(tmp_path, sample_snapshot(), updated_ms=NOW - 10_000)
+    save(ledger, [ModeChange(NOW - 5000, "all", "emergency", "テスト")])
+    before = len(load(ledger, ModeChange))
+    result = submit_operation(ledger, status, kind, NOW, scope="USD_JPY")
+    assert result.accepted is False and result.code == "trader_down"
+    assert "業者の画面" in result.message
+    assert status.requests() == []
+    assert len(load(ledger, ModeChange)) == before
+
+
+def test_trader_is_alive_just_before_ten_seconds(tmp_path):
+    ledger, status = open_stores(tmp_path, sample_snapshot(), updated_ms=NOW - 9_999)
+    assert submit_operation(ledger, status, "close_all", NOW).accepted is True
+
+
+def test_release_requires_emergency_and_records_evaluation(tmp_path):
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    refused = submit_operation(ledger, status, "release_emergency", NOW)
+    assert refused.accepted is False and refused.code == "not_emergency"
+    save(ledger, [ModeChange(NOW - 500, "all", "emergency", "テスト")])
+    result = submit_operation(ledger, status, "release_emergency", NOW)
+    assert result.accepted is True
+    change = latest_modes(ledger)["all"]
+    # 緊急停止から実践へは直接戻らない。解除は評価に戻す
+    assert change.mode == "evaluation" and change.ts_ms == NOW
+    assert [r.kind for r in status.requests()] == ["release_emergency"]
+
+
+def test_approve_needs_a_scope_and_keeps_it_in_the_request(tmp_path):
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    bad = submit_operation(ledger, status, "approve", NOW, scope="")
+    assert bad.accepted is False and bad.code == "invalid_scope"
+    ok = submit_operation(ledger, status, "approve", NOW, scope="BTC_JPY")
+    assert ok.accepted is True
+    assert status.requests()[0].params == {"scope": "BTC_JPY"}
+    # 承認の依頼だけでは、モードを変えない。変えるのは取引の処理側
+    assert "BTC_JPY" not in latest_modes(ledger)
+
+
+def test_other_operations_only_make_requests(tmp_path):
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    before = len(load(ledger, ModeChange))
+    for kind in ("close_all", "export_review", "evaluation_stop", "evaluation_start"):
+        assert submit_operation(ledger, status, kind, NOW).accepted is True
+    assert [r.kind for r in status.requests()] == [
+        "close_all",
+        "export_review",
+        "evaluation_stop",
+        "evaluation_start",
+    ]
+    assert len(load(ledger, ModeChange)) == before
+
+
+def test_unknown_operation_is_rejected(tmp_path):
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    with pytest.raises(ValueError):
+        submit_operation(ledger, status, "delete_everything", NOW)

@@ -1,0 +1,199 @@
+# {
+#   "責務": {"status.operations": "画面とコマンドの操作を、依頼の保存とモード変更の追記にする"},
+#   "補足": [
+#     "操作を実行するのは取引の処理です。ここは依頼を作るだけです",
+#     "ここが記録に追記するのは、緊急停止と、その解除のモード変更だけです",
+#     "取引の処理が止まっている場合は、依頼を作りません。緊急停止だけは、記録に追記します",
+#     "緊急停止は確認の画面を出さず、すぐに受け付けます。解除の判断は利用者だけが行います"
+#   ]
+# }
+from dataclasses import dataclass
+
+from fx_trader.ledger.journal import LedgerWriteError, save
+from fx_trader.ledger.records import SCOPE_ALL, ModeChange
+from fx_trader.status.snapshot import StatusDataError
+from fx_trader.status.store import StatusStore
+from fx_trader.status.view import is_stale, latest_modes
+from fx_trader.storage import Store
+
+# 結果の名前と、利用者に見せる文
+NOTICES = {
+    "accepted": "依頼を受け付けました。結果は「依頼の結果」に表示します。",
+    "accepted_not_recorded": "依頼を受け付けましたが、緊急停止を記録に書けませんでした。"
+    "停止は取引の処理が実行します。",
+    "recorded_only": "取引の処理が停止中のため、依頼は作りませんでした。緊急停止は記録しました。"
+    "業者の画面で建玉を確認してください。",
+    "trader_down": "取引の処理が停止中のため、依頼を作りませんでした。"
+    "業者の画面で建玉を確認してください。",
+    "not_emergency": "緊急停止中ではないため、解除の依頼を作りませんでした。",
+    "invalid_scope": "対象が正しくないため、依頼を作りませんでした。",
+    "ledger_failed": "記録に書けなかったため、依頼を作りませんでした。",
+    "unreadable": "データベースを読めないため、依頼を作りませんでした。"
+    "業者の画面で建玉を確認してください。",
+}
+
+
+# {
+#   "責務": {"Operation": "画面の操作1つの定義を保持する"},
+#   "フィールド": {
+#     "kind": "操作の名前", "label": "画面に出す名前", "confirm": "確認の画面を出すか",
+#     "description": "確認の画面に出す、実行すると起きること"
+#   }
+# }
+@dataclass(frozen=True)
+class Operation:
+    kind: str
+    label: str
+    confirm: bool
+    description: str
+
+
+# 設計書の「操作」の表。確認の画面の有無もここで決める
+OPERATIONS: dict[str, Operation] = {
+    op.kind: op
+    for op in (
+        Operation("emergency_stop", "緊急停止", False, "新規の注文を止めます。"),
+        Operation("close_all", "全建玉の決済", True, "全部の建玉を、決済の手順に従って閉じます。"),
+        Operation(
+            "release_emergency",
+            "緊急停止の解除",
+            True,
+            "緊急停止を解除して評価モードに戻します。実践には戻りません。",
+        ),
+        Operation(
+            "approve",
+            "銘柄と全体の承認",
+            True,
+            "下の判定の内容を確認して、実践への昇格を承認します。",
+        ),
+        Operation("export_review", "調査用の資料の出力", False, "調査用の資料を出力します。"),
+        Operation(
+            "evaluation_stop",
+            "評価の停止",
+            True,
+            "仮想口座の評価を止めます。昇格と再開の判定も止まります。",
+        ),
+        Operation("evaluation_start", "評価の再開", False, "仮想口座の評価を再開します。"),
+    )
+}
+
+
+# {
+#   "責務": {"OperationResult": "操作の結果を保持する"},
+#   "フィールド": {
+#     "accepted": "依頼を作ったか、緊急停止を記録したか", "code": "NOTICESの名前",
+#     "request_id": "作った依頼の番号。作らなければNone"
+#   }
+# }
+@dataclass(frozen=True)
+class OperationResult:
+    accepted: bool
+    code: str
+    request_id: int | None = None
+
+    # {
+    #   "責務": {"message": "利用者に見せる文を返す"},
+    #   "処理": ["結果の名前から文を引く"],
+    #   "引数": {},
+    #   "戻り値": {"text": "文"}
+    # }
+    @property
+    def message(self) -> str:
+        return NOTICES[self.code]
+
+
+# {
+#   "責務": {"operation": "操作の名前から定義を返す"},
+#   "処理": ["表から探す"],
+#   "引数": {"kind": "操作の名前"},
+#   "戻り値": {"operation": "定義"},
+#   "エラー": {"ValueError": "知らない操作"}
+# }
+def operation(kind: str) -> Operation:
+    if kind not in OPERATIONS:
+        raise ValueError(f"知らない操作です: {kind}")
+    return OPERATIONS[kind]
+
+
+# {
+#   "責務": {"trader_alive": "取引の処理が動いているかを返す"},
+#   "処理": ["スナップショットの公開が10秒以内かを調べる。読めない場合は停止中とする"],
+#   "引数": {"status": "状態の保存先", "now_ms": "現在の時刻"},
+#   "戻り値": {"alive": "動いていればTrue"}
+# }
+def trader_alive(status: StatusStore, now_ms: int) -> bool:
+    try:
+        found = status.snapshot()
+    except StatusDataError:
+        return False
+    return found is not None and not is_stale(found[0], now_ms)
+
+
+# {
+#   "責務": {"_record_mode": "モード変更を記録に追記する"},
+#   "処理": ["追記する。失敗したらFalseを返す"],
+#   "引数": {
+#     "ledger": "記録の保存先", "now_ms": "時刻", "mode": "変更後のモード", "reason": "理由"
+#   },
+#   "戻り値": {"ok": "書けたか"}
+# }
+def _record_mode(ledger: Store, now_ms: int, mode: str, reason: str) -> bool:
+    try:
+        save(ledger, [ModeChange(now_ms, SCOPE_ALL, mode, reason)])
+    except LedgerWriteError:
+        return False
+    return True
+
+
+# {
+#   "責務": {"submit_operation": "操作を、依頼とモード変更の追記にする"},
+#   "処理": [
+#     "緊急停止は、動いていれば依頼を作り、いつでもモード変更を追記する",
+#     "他は取引の処理が止まっていれば何も作らない",
+#     "解除は緊急停止中だけ受け付け、評価へのモード変更を追記してから依頼を作る",
+#     "承認は対象を検査して依頼を作る。モードは変えない"
+#   ],
+#   "引数": {
+#     "ledger": "記録の保存先", "status": "状態の保存先", "kind": "操作の名前",
+#     "now_ms": "現在の時刻", "scope": "承認の対象。allか銘柄"
+#   },
+#   "戻り値": {"result": "操作の結果"},
+#   "エラー": {"ValueError": "知らない操作"}
+# }
+def submit_operation(
+    ledger: Store, status: StatusStore, kind: str, now_ms: int, *, scope: str | None = None
+) -> OperationResult:
+    operation(kind)
+    alive = trader_alive(status, now_ms)
+    if kind == "emergency_stop":
+        request_id = status.add_request(kind, {}, now_ms) if alive else None
+        recorded = _record_mode(ledger, now_ms, "emergency", "利用者の緊急停止の操作")
+        if alive:
+            return OperationResult(
+                True, "accepted" if recorded else "accepted_not_recorded", request_id
+            )
+        return OperationResult(recorded, "recorded_only" if recorded else "trader_down")
+    if not alive:
+        return OperationResult(False, "trader_down")
+    params: dict[str, str] = {}
+    if kind == "release_emergency":
+        current = latest_modes(ledger).get(SCOPE_ALL)
+        if current is None or current.mode != "emergency":
+            return OperationResult(False, "not_emergency")
+        if not _record_mode(ledger, now_ms, "evaluation", "利用者が緊急停止を解除した"):
+            return OperationResult(False, "ledger_failed")
+    if kind == "approve":
+        if not scope or not scope.strip():
+            return OperationResult(False, "invalid_scope")
+        params["scope"] = scope
+    return OperationResult(True, "accepted", status.add_request(kind, params, now_ms))
+
+
+# {
+#   "責務": {"emergency_stop_from_command": "画面が使えない時のために、コマンドから緊急停止する"},
+#   "処理": ["画面の緊急停止と同じ仕組みで、依頼とモード変更を作る"],
+#   "引数": {"ledger": "記録の保存先", "status": "状態の保存先", "now_ms": "現在の時刻"},
+#   "戻り値": {"result": "操作の結果"}
+# }
+def emergency_stop_from_command(ledger: Store, status: StatusStore, now_ms: int) -> OperationResult:
+    return submit_operation(ledger, status, "emergency_stop", now_ms)
