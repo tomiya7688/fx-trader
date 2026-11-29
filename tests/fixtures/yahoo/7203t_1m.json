@@ -1,0 +1,63 @@
+{
+ "chart": {
+  "result": [
+   {
+    "meta": {
+     "currency": "JPY",
+     "symbol": "7203.T",
+     "exchangeName": "JPX",
+     "instrumentType": "EQUITY",
+     "regularMarketTime": 1795478580,
+     "gmtoffset": 32400,
+     "timezone": "JST",
+     "exchangeTimezoneName": "Asia/Tokyo",
+     "dataGranularity": "1m",
+     "range": "5d"
+    },
+    "timestamp": [
+     1795478400,
+     1795478460,
+     1795478520,
+     1795478580
+    ],
+    "indicators": {
+     "quote": [
+      {
+       "open": [
+        2800.0,
+        2801.0,
+        2800.5,
+        2802
+       ],
+       "high": [
+        2801.5,
+        2802,
+        2801,
+        2803
+       ],
+       "low": [
+        2799.5,
+        2800.5,
+        2800,
+        2801.5
+       ],
+       "close": [
+        2801,
+        2801.5,
+        2801,
+        2802.5
+       ],
+       "volume": [
+        5000,
+        3000,
+        0,
+        4000
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "error": null
+ }
+}

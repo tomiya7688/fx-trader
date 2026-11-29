@@ -129,3 +129,29 @@ def test_get_bytes_returns_the_body_and_reports_404():
     with pytest.raises(HttpStatusError) as caught:
         get_bytes("https://x.test/f.gz", limiter=limiter(), opener=opener_of(status(404)))
     assert caught.value.status == 404
+
+
+def test_user_agent_can_be_named():
+    seen = []
+    opener = opener_of(b'{"a": 1}', seen=seen)
+    get_json(
+        "https://x.test/p",
+        {},
+        limiter=limiter(),
+        opener=opener,
+        user_agent="fx-trader/0.1 (personal research)",
+    )
+    assert seen[0][1] == "fx-trader/0.1 (personal research)"
+    seen.clear()
+    get_json("https://x.test/p", {}, limiter=limiter(), opener=opener_of(b"{}", seen=seen))
+    assert seen[0][1] == "fx-trader"
+
+
+def test_persistent_429_is_distinguished():
+    from fx_trader.http import RateLimitedError
+
+    with pytest.raises(RateLimitedError):
+        get_bytes("https://x.test/p", limiter=limiter(), opener=opener_of(status(429)), retries=0)
+    with pytest.raises(FetchError) as caught:
+        get_bytes("https://x.test/p", limiter=limiter(), opener=opener_of(status(500)), retries=0)
+    assert not isinstance(caught.value, RateLimitedError)

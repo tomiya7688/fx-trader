@@ -17,7 +17,9 @@ from fx_trader.sources import (
     bitflyer,
     fxcm,
     gmo,
+    yahoo,
 )
+from fx_trader.sources.yahoo import Chart
 from fx_trader.storage import Store
 
 log = logging.getLogger("fx_trader.backfill")
@@ -522,3 +524,45 @@ def backfill_fxcm(
             if consecutive >= _MAX_CONSECUTIVE_ERRORS:
                 return result
     return result
+
+
+# {
+#   "責務": {"YahooBackfillResult": "Yahoo Financeの取り込みの結果をまとめる"},
+#   "フィールド": {"bars": "保存した足の件数", "skipped": "矛盾のため飛ばした足の件数"}
+# }
+@dataclass
+class YahooBackfillResult:
+    bars: int = 0
+    skipped: int = 0
+
+
+# {
+#   "責務": {"backfill_yahoo": "1銘柄の、取得できる範囲の足を保存する"},
+#   "処理": [
+#     "取得して、足の期間が終わった足だけを残す",
+#     "足の長さごとの取得元の名前で保存する。同じ足は1件だけ残る",
+#     "取り込みの履歴に残す"
+#   ],
+#   "引数": {
+#     "fetch": "銘柄と足の長さを受けて足を返す関数", "store": "保存先", "symbol": "銘柄",
+#     "now_ms": "現在の時刻", "interval": "足の長さ(1m、5m、1d)"
+#   },
+#   "戻り値": {"result": "保存した件数と飛ばした件数"},
+#   "エラー": {"SourceError": "取得か応答の失敗。何も保存しない"},
+#   "補足": ["取得できる範囲が短いため、止まっても同じコマンドを繰り返せば抜けは増えません"]
+# }
+def backfill_yahoo(
+    fetch: Callable[[str, str], Chart],
+    store: Store,
+    symbol: str,
+    now_ms: int,
+    *,
+    interval: str = "1m",
+) -> YahooBackfillResult:
+    source = yahoo.source_for(interval)
+    length = yahoo.INTERVAL_MS[interval]
+    chart = fetch(symbol, interval)
+    finished = [bar for bar in chart.bars if bar.start_ms + length <= now_ms]
+    saved = store.upsert_bars(finished)
+    store.log_import(source, symbol, interval, len(finished), "ok")
+    return YahooBackfillResult(saved, chart.skipped)

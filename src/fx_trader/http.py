@@ -44,6 +44,14 @@ class FetchError(Exception):
 
 
 # {
+#   "責務": {"RateLimitedError": "取得元が429(多すぎる)を返し続け、取得できないことを表す"},
+#   "フィールド": {}
+# }
+class RateLimitedError(FetchError):
+    pass
+
+
+# {
 #   "責務": {"RateLimiter": "呼び出しの間隔を最小値以上に保つ"},
 #   "フィールド": {
 #     "_min_interval_s": "最小の間隔(秒)", "_clock": "単調増加の時計",
@@ -91,11 +99,13 @@ class RateLimiter:
 #   ],
 #   "引数": {
 #     "url": "呼び出し先", "limiter": "呼び出し間隔", "opener": "urlopen互換の関数",
-#     "retries": "再試行の回数", "sleep": "待つ関数", "timeout_s": "時間切れの秒数"
+#     "retries": "再試行の回数", "sleep": "待つ関数", "timeout_s": "時間切れの秒数",
+#     "user_agent": "名乗る名前。既定は個人を識別しない汎用の名前"
 #   },
 #   "戻り値": {"body": "本文のバイト列"},
 #   "エラー": {
 #     "HttpStatusError": "429以外の400番台",
+#     "RateLimitedError": "最後の失敗が429だった。FetchErrorの一種",
 #     "FetchError": "再試行を使い切った"
 #   }
 # }
@@ -107,8 +117,9 @@ def get_bytes(
     retries: int = 3,
     sleep: Callable[[float], None] = time.sleep,
     timeout_s: int = _TIMEOUT_S,
+    user_agent: str = USER_AGENT,
 ) -> bytes:
-    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    request = urllib.request.Request(url, headers={"User-Agent": user_agent})
     failure: Exception | None = None
     for attempt in range(retries + 1):
         limiter.wait()
@@ -124,6 +135,8 @@ def get_bytes(
             failure = error
         if attempt < retries:
             sleep(2 ** (attempt + 1))
+    if isinstance(failure, HTTPError) and failure.code == 429:
+        raise RateLimitedError(f"取得できません(429): {url}") from failure
     raise FetchError(f"取得できません: {url}: {failure}") from failure
 
 

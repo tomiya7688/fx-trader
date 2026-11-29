@@ -1,0 +1,51 @@
+{
+ "chart": {
+  "result": [
+   {
+    "meta": {
+     "currency": "USD",
+     "symbol": "SPY",
+     "exchangeName": "PCX",
+     "instrumentType": "ETF",
+     "regularMarketTime": 1795554000,
+     "gmtoffset": -18000,
+     "timezone": "EST",
+     "exchangeTimezoneName": "America/New_York",
+     "dataGranularity": "1d",
+     "range": "5d"
+    },
+    "timestamp": [
+     1795444200,
+     1795530600
+    ],
+    "indicators": {
+     "quote": [
+      {
+       "open": [
+        680,
+        681
+       ],
+       "high": [
+        682,
+        683
+       ],
+       "low": [
+        679,
+        680
+       ],
+       "close": [
+        681,
+        682
+       ],
+       "volume": [
+        1,
+        2
+       ]
+      }
+     ]
+    }
+   }
+  ],
+  "error": null
+ }
+}

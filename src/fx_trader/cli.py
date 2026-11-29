@@ -23,6 +23,7 @@ from fx_trader.backfill import (
     backfill_executions,
     backfill_fxcm,
     backfill_klines,
+    backfill_yahoo,
     clamp_start,
     kline_jobs,
     rebuild_execution_bars,
@@ -31,6 +32,7 @@ from fx_trader.book import BookAggregator
 from fx_trader.book_recorder import flush_books, record_book_stream
 from fx_trader.book_storage import BookStore
 from fx_trader.config import Config, ConfigError, load_config
+from fx_trader.equities import all_symbols, build_exchanges, exchange_name
 from fx_trader.http import (
     FetchError,
     Getter,
@@ -46,11 +48,13 @@ from fx_trader.recorder import (
     QuoteSink,
     poll_products,
     poll_tickers,
+    poll_yahoo,
     record_stream,
     watch_stale,
 )
 from fx_trader.reports import write_quality, write_stats
-from fx_trader.sources import SourceError, bitflyer, book_feeds, fxcm, gmo, histdata
+from fx_trader.sources import SourceError, bitflyer, book_feeds, fxcm, gmo, histdata, yahoo
+from fx_trader.sources.yahoo import YahooThrottled
 from fx_trader.storage import Store
 
 # 呼び出し間隔(秒)
@@ -65,6 +69,8 @@ _BITFLYER_BOOK_SUBSCRIBE_S = 0.05
 # bitFlyerの板の全体は段が多いため、受信の上限を既定(1MiB)より大きくする
 _BITFLYER_BOOK_MAX_BYTES = 8 * 1024 * 1024
 _FXCM_INTERVAL_S = 1.0
+# Yahoo Financeの足の長さの選択肢
+_YAHOO_INTERVALS = tuple(yahoo.RANGES)
 # 銘柄の一覧で表示する種類の名前
 _KIND_NAMES = {"fx": "FX", "spot": "現物", "margin": "証拠金", "futures": "先物"}
 # ファイルの取得の時間切れ(秒)
@@ -113,6 +119,10 @@ class Context:
         self.gmo_get = get or limited_get(RateLimiter(_GMO_INTERVAL_S))
         self.history_get = get or limited_get(RateLimiter(_BITFLYER_HISTORY_INTERVAL_S))
         self.ticker_get = get or limited_get(RateLimiter(_BITFLYER_TICKER_INTERVAL_S))
+        # 429のあとの待ちは取得の側で決めるため、その場では再試行しない
+        self.yahoo_get = get or limited_get(
+            RateLimiter(config.yahoo_symbol_gap_s), user_agent=yahoo.USER_AGENT, retries=0
+        )
         self.download = download or partial(
             get_bytes, limiter=RateLimiter(_FXCM_INTERVAL_S), timeout_s=_DOWNLOAD_TIMEOUT_S
         )
@@ -379,8 +389,33 @@ async def _run_recorder(context: Context) -> None:
                     interval_s=config.gmo_crypto_poll_s,
                 )
             )
+            if all_symbols(config):
+                exchanges = build_exchanges(config)
+                group.create_task(
+                    poll_yahoo(
+                        all_symbols(config),
+                        partial(_fetch_yahoo, context, exchanges),
+                        store,
+                        stop,
+                        exchange_of=lambda symbol: exchanges[exchange_name(symbol)],
+                        now_ms=context.now_ms,
+                        interval_s=config.yahoo_poll_s,
+                    )
+                )
             group.create_task(watch_stale(sink, expected, stop))
             group.create_task(_daily_reconcile(context, stop))
+
+
+# {
+#   "責務": {"_fetch_yahoo": "株式かETFの1分足を1銘柄分取得する"},
+#   "処理": ["銘柄の取引所で時刻の基準を確かめながら取得する"],
+#   "引数": {"context": "実行の情報", "exchanges": "取引所の表", "symbol": "銘柄"},
+#   "戻り値": {"chart": "足と飛ばした件数"}
+# }
+def _fetch_yahoo(context: Context, exchanges: dict, symbol: str) -> yahoo.Chart:
+    return yahoo.fetch_chart(
+        symbol, "1m", get=context.yahoo_get, exchange=exchanges[exchange_name(symbol)]
+    )
 
 
 # {
@@ -503,6 +538,63 @@ def _backfill(context: Context, args: argparse.Namespace) -> int:
                 for error in result.errors:
                     print(error, file=sys.stderr, flush=True)
                     code = 1
+    return code
+
+
+# {
+#   "責務": {"_backfill_yahoo": "Yahoo Financeの株式とETFの足を取り込む"},
+#   "処理": [
+#     "排他ロックを取る", "1分足は足の保存先、補助の5分足と日足は別の保存先を開く",
+#     "銘柄ごとに取得して保存する。429は60、120、240秒待ち、続けば次の銘柄へ進まず止める",
+#     "他の失敗は、理由を表示して次の銘柄へ進む"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "足の長さと、銘柄の指定を含む引数"},
+#   "戻り値": {"code": "全部成功なら0、失敗か止めた場合は1"},
+#   "エラー": {"AlreadyRunning": "Yahoo Financeの取り込みが実行中"}
+# }
+def _backfill_yahoo(context: Context, args: argparse.Namespace) -> int:
+    config = context.config
+    symbols = args.symbol or all_symbols(config)
+    unknown = sorted(set(symbols) - set(all_symbols(config)))
+    if unknown:
+        print(f"設定にない銘柄です: {', '.join(unknown)}", file=sys.stderr)
+        return 1
+    exchanges = build_exchanges(config)
+    path = config.db_path if args.interval == "1m" else config.yahoo_aux_db_path
+    code = 0
+
+    # {
+    #   "責務": {"fetch": "429のあとは待って取り直して、1銘柄を取得する"},
+    #   "処理": ["取得を、待ちを挟んで繰り返す"],
+    #   "引数": {"symbol": "銘柄", "interval": "足の長さ"},
+    #   "戻り値": {"chart": "足と飛ばした件数"}
+    # }
+    def fetch(symbol: str, interval: str) -> yahoo.Chart:
+        exchange = exchanges[exchange_name(symbol)]
+        return yahoo.fetch_with_backoff(
+            lambda: yahoo.fetch_chart(symbol, interval, get=context.yahoo_get, exchange=exchange),
+            sleep=context.sleep,
+        )
+
+    with single_instance(context.data_dir / "yahoo.lock"):
+        with Store(path, busy_timeout_s=_IMPORT_BUSY_TIMEOUT_S) as store:
+            for symbol in symbols:
+                try:
+                    result = backfill_yahoo(
+                        fetch, store, symbol, context.now_ms(), interval=args.interval
+                    )
+                except YahooThrottled as error:
+                    print(f"429が続くため止めます: {error}", file=sys.stderr, flush=True)
+                    return 1
+                except (FetchError, SourceError) as error:
+                    print(f"yahoo {symbol}: {error}", file=sys.stderr, flush=True)
+                    code = 1
+                    continue
+                print(
+                    f"yahoo {symbol} {args.interval}: {result.bars}件、"
+                    f"飛ばした足{result.skipped}件",
+                    flush=True,
+                )
     return code
 
 
@@ -1128,6 +1220,10 @@ def build_parser() -> argparse.ArgumentParser:
     old = commands.add_parser("backfill-fxcm", help="FXCMの過去の1分足を取り込む")
     old.add_argument("--from-year", type=int, default=fxcm.FIRST_YEAR, help="開始の年")
     old.set_defaults(run=_backfill_fxcm)
+    stocks = commands.add_parser("backfill-yahoo", help="Yahoo Financeの株式とETFの足を取り込む")
+    stocks.add_argument("--interval", choices=_YAHOO_INTERVALS, default="1m", help="足の長さ")
+    stocks.add_argument("--symbol", action="append", help="銘柄(複数回指定できる。省略は全部)")
+    stocks.set_defaults(run=_backfill_yahoo)
     files = commands.add_parser("import-histdata", help="HistDataの1分足ファイルを取り込む")
     files.add_argument("path", type=Path)
     files.set_defaults(run=_import_histdata)

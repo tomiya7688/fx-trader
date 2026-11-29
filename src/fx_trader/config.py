@@ -9,6 +9,11 @@ from pathlib import Path
 
 # 公開APIの現在価格は、これより短い間隔で呼び出さない
 _MIN_POLL_S = 5.0
+# Yahoo Financeの取り直しと呼び出しの間隔の下限(秒)
+_MIN_YAHOO_POLL_S = 60.0
+_MIN_YAHOO_GAP_S = 2.0
+# 日本の銘柄の終わり
+JP_SUFFIX = ".T"
 
 
 # {
@@ -36,7 +41,15 @@ class ConfigError(Exception):
 #     "fx_holidays": "FXの休日(MM-DD)",
 #     "book_db_path": "板と約定の記録のSQLiteファイルの場所",
 #     "book_interval_s": "板と約定を1行にまとめる区切り(秒)",
-#     "book_stale_s": "区切りの終わりで、これ以上古い板は行にしない秒数"
+#     "book_stale_s": "区切りの終わりで、これ以上古い板は行にしない秒数",
+#     "yahoo_jp_symbols": "記録する日本の株式とETFの銘柄(.Tで終わる)",
+#     "yahoo_us_symbols": "記録する米国の株式とETFの銘柄(.Tで終わらない)",
+#     "yahoo_poll_s": "Yahoo Financeの足を取り直す間隔(秒)",
+#     "yahoo_symbol_gap_s": "Yahoo Financeの呼び出しの、銘柄ごとの間隔(秒)",
+#     "yahoo_aux_db_path": "補助の5分足と日足のSQLiteファイルの場所",
+#     "jp_holidays": "日本取引所の休場(YYYY-MM-DD)",
+#     "us_holidays": "米国の休場(YYYY-MM-DD)",
+#     "us_early_closes": "米国が13時に閉じる日(YYYY-MM-DD)"
 #   }
 # }
 @dataclass(frozen=True)
@@ -56,6 +69,14 @@ class Config:
     book_db_path: Path
     book_interval_s: int
     book_stale_s: int
+    yahoo_jp_symbols: tuple[str, ...]
+    yahoo_us_symbols: tuple[str, ...]
+    yahoo_poll_s: float
+    yahoo_symbol_gap_s: float
+    yahoo_aux_db_path: Path
+    jp_holidays: tuple[str, ...]
+    us_holidays: tuple[str, ...]
+    us_early_closes: tuple[str, ...]
 
 
 # {
@@ -75,17 +96,38 @@ def load_config(path: Path) -> Config:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
     # 銘柄と休日は、空でない文字列の一覧
-    for name in ("gmo_fx_symbols", "gmo_crypto_symbols", "bitflyer_products", "fx_holidays"):
+    optional = (
+        "fx_holidays",
+        "yahoo_jp_symbols",
+        "yahoo_us_symbols",
+        "jp_holidays",
+        "us_holidays",
+        "us_early_closes",
+    )
+    for name in (
+        "gmo_fx_symbols",
+        "gmo_crypto_symbols",
+        "bitflyer_products",
+        *optional,
+    ):
         value = raw[name]
         if not isinstance(value, list) or not all(isinstance(v, str) and v for v in value):
             raise ConfigError(f"{name} は文字列の一覧にします")
-        if not value and name != "fx_holidays":
+        if not value and name not in optional:
             raise ConfigError(f"{name} が空です")
         raw[name] = tuple(value)
     for text in raw["fx_holidays"]:
         _check_month_day(text)
 
-    for name in ("db_path", "book_db_path"):
+    for name in ("jp_holidays", "us_holidays", "us_early_closes"):
+        for text in raw[name]:
+            _check_date(name, text)
+    # 市場は銘柄の終わりで決める。取り違えると時間の判定が合わない
+    for name, expected in (("yahoo_jp_symbols", True), ("yahoo_us_symbols", False)):
+        for symbol in raw[name]:
+            if symbol.endswith(JP_SUFFIX) != expected:
+                raise ConfigError(f"{name} の銘柄が市場と合いません: {symbol}")
+    for name in ("db_path", "book_db_path", "yahoo_aux_db_path"):
         if not isinstance(raw[name], str) or not raw[name]:
             raise ConfigError(f"{name} は空でない文字列にします")
         raw[name] = Path(raw[name])
@@ -107,6 +149,13 @@ def load_config(path: Path) -> Config:
         raw[name] = _number(name, raw[name])
         if raw[name] < _MIN_POLL_S:
             raise ConfigError(f"{name} は{_MIN_POLL_S}秒以上にします")
+    for name, floor in (
+        ("yahoo_poll_s", _MIN_YAHOO_POLL_S),
+        ("yahoo_symbol_gap_s", _MIN_YAHOO_GAP_S),
+    ):
+        raw[name] = _number(name, raw[name])
+        if raw[name] < floor:
+            raise ConfigError(f"{name} は{floor}秒以上にします")
     for name in ("max_missing_ratio", "jump_ratio"):
         raw[name] = _number(name, raw[name])
         if not 0 < raw[name] < 1:
@@ -141,3 +190,19 @@ def _check_month_day(text: str) -> None:
         date(2000, int(text[:2]), int(text[3:]))
     except ValueError as error:
         raise ConfigError(f"fx_holidays の日付がありません: {text}") from error
+
+
+# {
+#   "責務": {"_check_date": "休場の指定がYYYY-MM-DDの実在する日付か調べる"},
+#   "処理": ["形式を調べる", "日付として読めるか確かめる"],
+#   "引数": {"name": "項目名", "text": "YYYY-MM-DDの文字列"},
+#   "戻り値": [],
+#   "エラー": {"ConfigError": "形式の違反か実在しない日付"}
+# }
+def _check_date(name: str, text: str) -> None:
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        raise ConfigError(f"{name} は YYYY-MM-DD にします: {text}")
+    try:
+        date.fromisoformat(text)
+    except ValueError as error:
+        raise ConfigError(f"{name} の日付がありません: {text}") from error

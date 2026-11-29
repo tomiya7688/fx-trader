@@ -5,7 +5,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 
-from fx_trader.market_hours import is_open
+from fx_trader.market_hours import Exchange, is_open, load_numpy
 from fx_trader.models import MINUTE_MS, Bar
 
 _DAY_MS = 86_400_000
@@ -99,7 +99,9 @@ class _Gaps:
 #   "引数": {
 #     "bars": "開始の昇順の足", "source": "取得元", "end_ms": "期間の終了",
 #     "required_days": "必要な日数", "max_missing_ratio": "許容する欠けの割合",
-#     "jump_ratio": "異常とみなす値動きの割合", "fx_holidays": "FXの休日"
+#     "jump_ratio": "異常とみなす値動きの割合", "fx_holidays": "FXの休日",
+#     "exchange": "株式の取得元(yahoo)の取引所。時間外と休場は欠けに数えない",
+#     "measure_from_first": "Trueなら、期間内の最初の足より前を欠けに数えない"
 #   },
 #   "戻り値": {"report": "判定結果"}
 # }
@@ -112,6 +114,8 @@ def assess(
     max_missing_ratio: float,
     jump_ratio: float,
     fx_holidays: Sequence[str],
+    exchange: Exchange | None = None,
+    measure_from_first: bool = False,
 ) -> QualityReport:
     end = end_ms - end_ms % MINUTE_MS
     window_start = end - required_days * _DAY_MS
@@ -121,6 +125,7 @@ def assess(
     first_ms: int | None = None
     previous: Decimal | None = None
     cursor = window_start
+    started = False
 
     # {
     #   "責務": {"skip_to": "指定の時刻の手前まで、開場中の分を欠けにする"},
@@ -129,6 +134,13 @@ def assess(
     #   "戻り値": []
     # }
     def skip_to(target: int, current: int) -> None:
+        if exchange is not None:
+            # 株式は、1分ずつ呼ばず、まとめて開いている分を調べる(numpyはここで初めて読む)
+            np = load_numpy()
+            minutes = np.arange(current, target, MINUTE_MS, dtype=np.int64)
+            for minute in minutes[exchange.is_open(minutes)].tolist():
+                tracker.missing(minute)
+            return
         for minute in range(current, target, MINUTE_MS):
             if is_open(source, minute, fx_holidays):
                 tracker.missing(minute)
@@ -140,8 +152,11 @@ def assess(
             first_ms = bar.start_ms
         if bar.start_ms < window_start:
             continue
+        if measure_from_first and not started:
+            cursor = bar.start_ms
+        started = True
         skip_to(bar.start_ms, cursor)
-        if is_open(source, bar.start_ms, fx_holidays):
+        if is_open(source, bar.start_ms, fx_holidays, exchange=exchange):
             tracker.found()
         if previous is not None and abs(bar.close - previous) > previous * limit:
             jumps.append(bar.start_ms)

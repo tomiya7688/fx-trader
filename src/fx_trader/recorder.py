@@ -12,9 +12,11 @@ from websockets.exceptions import WebSocketException
 
 from fx_trader.bars import MinuteBarBuilder
 from fx_trader.http import FetchError, HttpStatusError
-from fx_trader.models import Quote
+from fx_trader.market_hours import Exchange
+from fx_trader.models import MINUTE_MS, Quote
 from fx_trader.sources import SourceError
 from fx_trader.sources.gmo import parse_ws_ticker
+from fx_trader.sources.yahoo import THROTTLE_WAITS_S, Chart, YahooThrottled
 from fx_trader.storage import Store
 
 log = logging.getLogger("fx_trader.recorder")
@@ -389,3 +391,67 @@ async def poll_products(
                 group.create_task(poll(product))
     finally:
         executor.shutdown(wait=False, cancel_futures=True)
+
+
+# {
+#   "責務": {"poll_yahoo": "株式とETFの1分足を、立会の間は一定の間隔で取り直して保存し続ける"},
+#   "処理": [
+#     "銘柄ごとに、前の取得の後に立会があった場合だけ取得する(最初は必ず取得する)",
+#     "取得した足のうち、1分が終わった足を保存する",
+#     "429は60、120、240秒と待って取り直し、それでも続けば取得を止めて戻る",
+#     "他の失敗は、その銘柄だけを記録して続け、間隔を待つ"
+#   ],
+#   "引数": {
+#     "symbols": "銘柄", "fetch": "銘柄を受けて足を返す関数(呼び出し間隔を含む)",
+#     "store": "保存先", "stop": "停止の指示", "exchange_of": "銘柄の取引所を返す関数",
+#     "now_ms": "現在の時刻を返す関数", "interval_s": "取り直す間隔(秒)",
+#     "sleep": "待つ関数", "waits": "429の後に待つ秒数"
+#   },
+#   "戻り値": [],
+#   "エラー": {"sqlite3.Error": "保存の失敗はそのまま送出する"},
+#   "補足": [
+#     "429が続いても例外にしません。FXと暗号資産の記録を止めないためです",
+#     "取得は別のスレッドで行い、保存はイベントループの側で行います"
+#   ]
+# }
+async def poll_yahoo(
+    symbols: Sequence[str],
+    fetch: Callable[[str], Chart],
+    store: Store,
+    stop: asyncio.Event,
+    *,
+    exchange_of: Callable[[str], Exchange],
+    now_ms: Callable[[], int],
+    interval_s: float,
+    sleep: Callable = asyncio.sleep,
+    waits: Sequence[float] = THROTTLE_WAITS_S,
+) -> None:
+    last_ok: dict[str, int] = {}
+    while not stop.is_set():
+        for symbol in symbols:
+            now = now_ms()
+            since = last_ok.get(symbol)
+            exchange = exchange_of(symbol)
+            if since is not None and not exchange.opened_between(since - MINUTE_MS, now):
+                continue
+            chart = None
+            for wait in (*waits, None):
+                try:
+                    chart = await asyncio.to_thread(fetch, symbol)
+                    break
+                except YahooThrottled:
+                    if wait is None:
+                        log.error("Yahoo Financeが429を続けるため、取得を止めます: %s", symbol)
+                        return
+                    log.warning("Yahoo Financeが429です。%s秒待ちます: %s", wait, symbol)
+                    await pause(stop, wait, sleep)
+                    if stop.is_set():
+                        return
+                except _FETCH_ERRORS as error:
+                    log.warning("Yahoo Financeの%sを取得できません: %s", symbol, error)
+                    break
+            if chart is None:
+                continue
+            store.upsert_bars([bar for bar in chart.bars if bar.start_ms + MINUTE_MS <= now])
+            last_ok[symbol] = now
+        await pause(stop, interval_s, sleep)
