@@ -838,6 +838,51 @@ def _portfolio(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_orchestrate": "予想役を3方式で合算し、選ぶ期間で比べて試行を記録する"},
+#   "処理": [
+#     "銘柄と時間幅ごとに比べて、試行を1件ずつ記録する",
+#     "方式ごとの1日の平均、取引、採用の印を表示する",
+#     "版がない場合は理由を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "取得元と建てる判定の方式を含む引数"},
+#   "戻り値": {"code": "全部の試行がokなら0、版がないか失敗があれば1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"}
+# }
+def _orchestrate(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.predict.orchestrate import run_orchestration
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        records = run_orchestration(
+            store,
+            context.data_dir / "models",
+            config,
+            args.source,
+            context.now_ms(),
+            decision=args.decision,
+            progress=print,
+        )
+    if not records:
+        print("合算できる版がありません。先に学習します", file=sys.stderr)
+        return 1
+    names = {"equal": "均等", "performance": "成績で重み付け", "learned": "学習で重み付け"}
+    for record in records:
+        label = f"{record['symbol']} {record['horizon_min']}分"
+        if record["status"] != "ok":
+            print(f"{label}: 比べられません: {record['reason']}", file=sys.stderr)
+            continue
+        print(f"{label}: 選ぶ期間の行 {record['rows']}件、予想役 {len(record['experts_list'])}個")
+        for key, text in names.items():
+            row = record["methods"][key]
+            mean = row["summary"]["mean"]
+            mean_text = "なし" if mean is None else f"{mean:+,.0f}円"
+            mark = {None: "基準", True: "採用", False: "採用しない"}[row["adopted"]]
+            print(f"  {text}: 1日の平均 {mean_text}、取引 {row['summary']['trades']}件 ({mark})")
+    return 0 if all(record["status"] == "ok" for record in records) else 1
+
+
+# {
 #   "責務": {"_report": "予測の試行のレポートを出力する"},
 #   "処理": ["全部の試行をHTMLにして場所を表示する"],
 #   "引数": {"context": "実行の情報", "args": "引数"},
@@ -916,6 +961,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     portfolio.add_argument("--source", required=True, help="取得元。カンマ区切りで複数を指定できる")
     portfolio.set_defaults(run=_portfolio)
+    orchestrate = commands.add_parser("orchestrate", help="予想役を3方式で合算し、選ぶ期間で比べる")
+    orchestrate.add_argument(
+        "--source", required=True, help="取得元。カンマ区切りで複数を指定できる"
+    )
+    orchestrate.add_argument(
+        "--decision",
+        default="direction_size",
+        choices=["direction_size", "change", "agree"],
+        help="予想役にする版の、建てる判定の方式",
+    )
+    orchestrate.set_defaults(run=_orchestrate)
     predict = commands.add_parser("predict", help="版の最新の予測を表示する")
     predict.add_argument("--version", required=True, help="版の名前")
     predict.set_defaults(run=_predict)
