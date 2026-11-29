@@ -12,7 +12,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable, Coroutine
-from contextlib import suppress
+from contextlib import closing, suppress
 from dataclasses import asdict, replace
 from datetime import date, timedelta
 from functools import partial
@@ -43,6 +43,8 @@ from fx_trader.http import (
     get_bytes,
     limited_get,
 )
+from fx_trader.live_bars import LiveBarBuilder, LiveBarWriter
+from fx_trader.live_check import LIVE_CHECK_FILE, run_live_check
 from fx_trader.locks import AlreadyRunning, single_instance
 from fx_trader.probe import run_probe, sample_saver
 from fx_trader.reconcile import is_check_day, next_reconcile_ms, reconcile
@@ -451,6 +453,7 @@ async def _run_recorder(context: Context) -> None:
 #   "責務": {"_run_book_recorder": "GMOコインの暗号資産とbitFlyerの板と約定の記録を同時に動かす"},
 #   "処理": [
 #     "板の保存先を開き、2つの取得元で共有する集計を用意する",
+#     "記録中の約定の1分足の集計と、失敗しても例外を出さない書き込みを用意する",
 #     "取得元ごとの受信、区切りを閉じる処理、届かない銘柄の監視を起動する",
 #     "どれかが失敗したら全部止める"
 #   ],
@@ -464,7 +467,9 @@ async def _run_book_recorder(context: Context) -> None:
     expected = [(gmo.CRYPTO_SOURCE, s) for s in config.gmo_crypto_symbols] + [
         (bitflyer.SOURCE, s) for s in config.bitflyer_products
     ]
-    with BookStore(config.book_db_path) as store:
+    live = LiveBarBuilder()
+    writer = LiveBarWriter(config.live_bar_db_path)
+    with BookStore(config.book_db_path) as store, closing(writer):
         books = BookAggregator(config.book_interval_s, config.book_stale_s)
         logging.getLogger("fx_trader").info("板の記録を開始します: %d銘柄", len(expected))
         async with asyncio.TaskGroup() as group:
@@ -480,6 +485,8 @@ async def _run_book_recorder(context: Context) -> None:
                     store,
                     stop,
                     subscribe_interval_s=_GMO_BOOK_SUBSCRIBE_S,
+                    live=live,
+                    live_sink=writer.write,
                 )
             )
             group.create_task(
@@ -496,6 +503,8 @@ async def _run_book_recorder(context: Context) -> None:
                     store,
                     stop,
                     subscribe_interval_s=_BITFLYER_BOOK_SUBSCRIBE_S,
+                    live=live,
+                    live_sink=writer.write,
                 )
             )
             group.create_task(flush_books(books, stop))
@@ -843,7 +852,7 @@ def _exit_when_stdin_closes() -> None:
 #   "責務": {"_check_db": "保存先が壊れていないか確認して、結果を表示する"},
 #   "処理": [
 #     "指定があれば、標準入力が閉じた時に処理を終わるようにする",
-#     "価格、板と約定、仮想取引の記録の保存先を読み取り専用で調べる",
+#     "価格、板と約定、仮想取引の記録、記録中の約定の足の保存先を読み取り専用で調べる",
 #     "問題がない結果は標準出力、問題は標準エラーに表示する",
 #     "問題があれば、何も削除も修復もしていないことと、手順の場所を表示する"
 #   ],
@@ -865,6 +874,29 @@ def _check_db(context: Context, args: argparse.Namespace) -> int:
         file=sys.stderr,
     )
     return 1
+
+
+# {
+#   "責務": {"_check_live_bars": "記録中の約定の足を確かめ、銘柄ごとの合否を表示して書く"},
+#   "処理": [
+#     "価格の保存先を読み取り専用で開いて確かめる",
+#     "結果を価格の保存先と同じフォルダに書き、銘柄ごとに表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"},
+#   "補足": ["毎日の照合も同じ確認をします。合格した銘柄は、仮想取引の判定の口座が使えます"]
+# }
+def _check_live_bars(context: Context, args: argparse.Namespace) -> int:
+    with Store.read_only(context.config.db_path) as market:
+        checks = run_live_check(context.config, market, context.now_ms())
+    for check in checks:
+        verdict = "合格" if check.passed else "不合格"
+        print(
+            f"{check.source} {check.symbol}: {verdict} そろった分{check.covered_minutes}"
+            f" 足がある分{check.bar_minutes} 一致{check.matched} 割合{check.ratio:.4f}"
+        )
+    print(f"結果: {context.data_dir / LIVE_CHECK_FILE}")
+    return 0
 
 
 # {
@@ -1458,6 +1490,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="標準入力が閉じたら終わる。記録の処理が別プロセスで実行する時に使う",
     )
     database.set_defaults(run=_check_db)
+    live = commands.add_parser(
+        "check-live-bars", help="記録中の約定の足を照合で確定した足と比べ、合否を書く"
+    )
+    live.set_defaults(run=_check_live_bars)
     train = commands.add_parser("train", help="予測の版を学習して過去データで検証する")
     train.add_argument("--symbol", required=True, help="銘柄")
     train.add_argument("--horizon", type=int, required=True, help="予想の時間幅(分)")

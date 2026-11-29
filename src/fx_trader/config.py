@@ -48,7 +48,8 @@ class UnrecoverableError(ConfigError):
 #     "book_interval_s": "板と約定を1行にまとめる区切り(秒)",
 #     "book_stale_s": "区切りの終わりで、これ以上古い板は行にしない秒数",
 #     "paper_db_path": "仮想取引の記録のSQLiteファイルの場所",
-#     "paper_model_cache_mb": "仮想取引が模型を保持するメモリの目安(MB、100万バイト)"
+#     "paper_model_cache_mb": "仮想取引が模型を保持するメモリの目安(MB、100万バイト)",
+#     "live_bar_db_path": "記録中の約定の1分足のSQLiteファイルの場所"
 #   }
 # }
 @dataclass(frozen=True)
@@ -70,6 +71,7 @@ class Config:
     book_stale_s: int
     paper_db_path: Path
     paper_model_cache_mb: int
+    live_bar_db_path: Path
 
 
 # {
@@ -77,6 +79,7 @@ class Config:
 #   "処理": [
 #     "TOMLを読む", "仮想取引の記録の場所がなければ、価格の保存先と同じフォルダにする",
 #     "模型を保持するメモリの目安がなければ、2000MBにする",
+#     "記録中の約定の足の場所がなければ、価格の保存先と同じフォルダにする",
 #     "項目の過不足を調べる", "型と範囲を検査する", "Configを作る"
 #   ],
 #   "引数": {"path": "設定ファイルの場所"},
@@ -93,6 +96,8 @@ def load_config(path: Path) -> Config:
     if "paper_db_path" not in raw and isinstance(raw.get("db_path"), str) and raw["db_path"]:
         raw["paper_db_path"] = (Path(raw["db_path"]).parent / "paper.sqlite").as_posix()
     raw.setdefault("paper_model_cache_mb", _DEFAULT_MODEL_CACHE_MB)
+    if "live_bar_db_path" not in raw and isinstance(raw.get("db_path"), str) and raw["db_path"]:
+        raw["live_bar_db_path"] = (Path(raw["db_path"]).parent / "live_bars.sqlite3").as_posix()
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -107,7 +112,7 @@ def load_config(path: Path) -> Config:
     for text in raw["fx_holidays"]:
         _check_month_day(text)
 
-    for name in ("db_path", "book_db_path", "paper_db_path"):
+    for name in ("db_path", "book_db_path", "paper_db_path", "live_bar_db_path"):
         if not isinstance(raw[name], str) or not raw[name]:
             raise ConfigError(f"{name} は空でない文字列にします")
         raw[name] = Path(raw[name])

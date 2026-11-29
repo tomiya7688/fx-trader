@@ -33,7 +33,8 @@ from test_portfolio import (
 
 from fx_trader.cli import main
 from fx_trader.models import MINUTE_MS, Bar, Quote
-from fx_trader.predict import analog, compare, cot, registry
+from fx_trader.predict import analog, compare, cot, evaluate, registry
+from fx_trader.predict.backtest import Costs
 from fx_trader.predict.compare import (
     BASELINES,
     compare_exits,
@@ -44,10 +45,12 @@ from fx_trader.predict.compare import (
     run_compare_orchestration,
     run_compare_positions,
 )
+from fx_trader.predict.decision import DECISIONS, entry_cost
 from fx_trader.predict.features import FEATURE_GROUPS
 from fx_trader.predict.orchestrate import METHODS, combine
-from fx_trader.predict.portfolio import Options, _variants, trading_day
+from fx_trader.predict.portfolio import Candidate, Options, _variants, trading_day
 from fx_trader.predict.report import render_report
+from fx_trader.predict.series import Series, floor_spread, venue_spread_table
 from fx_trader.predict.sessions import forced_exit_ms, no_entry
 from fx_trader.storage import Store
 
@@ -2379,6 +2382,340 @@ def test_orchestration_drops_versions_trained_with_holdout_spreads(orch):
     assert alone["status"] == "failed" and alone["adopted"] is False
     assert [row["version"] for row in alone["dropped"]] == ["early"]
     assert "使える版がありません" in alone["reason"]
+
+
+# 費用の作り直しの確認に使う、選ぶ期間の暗号資産の気配の差
+SPLIT_QUOTE_SPREAD = 0.04
+
+
+# {
+#   "責務": {"crypto_quotes": "指定の時刻から1時間ごとの、同じ差の気配を保存する"},
+#   "処理": ["時刻を1時間ずつ進めて、気配を作って保存する"],
+#   "引数": {"store": "保存先", "from_ms": "最初の時刻", "hours": "時の数", "spread": "気配の差"},
+#   "戻り値": [],
+#   "副作用": {"データベース": "bitflyerのBTC_JPYの気配を足す"}
+# }
+def crypto_quotes(store, from_ms, hours, spread):
+    bid, ask = Decimal(150), Decimal(150) + Decimal(str(spread))
+    store.insert_quotes(
+        [
+            Quote("bitflyer", "BTC_JPY", from_ms + hour * 3_600_000, bid, ask)
+            for hour in range(hours)
+        ]
+    )
+
+
+# {
+#   "責務": {"crypto_version": "約定の足と最初の4日の気配を持つ、暗号資産の版を作る"},
+#   "処理": [
+#     "約定の足と、全部の時がそろう気配を保存する",
+#     "保存した費用0.01で向きを決めた合図の版を作る"
+#   ],
+#   "引数": {"case": "orch"},
+#   "戻り値": ["版の名前", "1分足", "保存した合図"],
+#   "副作用": {"データベース": "足と気配を足す", "ファイル": "版のフォルダを作る"}
+# }
+def crypto_version(case):
+    series = walk(40)
+    case.store.upsert_bars(
+        [
+            Bar("bitflyer", "BTC_JPY", ts, "trade", *[Decimal(f"{mid:.5f}")] * 4, "broker")
+            for ts, mid in zip(series.ts_ms.tolist(), series.close.tolist(), strict=True)
+        ]
+    )
+    crypto_quotes(case.store, T0, 96, SPLIT_QUOTE_SPREAD)
+    arrays = orchestration_signals(9)
+    # 費用が高い取引先でも、費用を超える行と超えない行の両方ができる大きさにする
+    ev = arrays["ev"] * 20
+    direction = np.where(np.abs(ev) > 0.01, np.sign(ev), 0).astype(np.int8)
+    arrays |= {"ev": ev, "direction": direction, "vote": direction.copy()}
+    name = orchestration_version(case.root, "btc", arrays, "BTC_JPY", "bitflyer")
+    return name, series, arrays
+
+
+# {
+#   "責務": {"crypto_costs": "合図の足の終値と選ぶ期間の気配の差から、期待する費用を求める"},
+#   "処理": ["予測の時刻の1分前に始まる足の終値を取り出して、費用の式に入れる"],
+#   "引数": {"series": "1分足", "ts_ms": "予測の時刻", "config": "予測の設定"},
+#   "戻り値": {"cost": "行ごとの往復の費用"}
+# }
+def crypto_costs(series, ts_ms, config):
+    close = series.close[(ts_ms - MINUTE_MS - T0) // MINUTE_MS]
+    costs = Costs(config.fee_rates["bitflyer"], config.slippage_spreads)
+    return entry_cost(close, np.full(len(ts_ms), SPLIT_QUOTE_SPREAD), costs)
+
+
+# {
+#   "責務": {"split_data": "時間の上限なしで、1つの版の合算の比較の版と価格を読む"},
+#   "処理": ["_orchestration_dataを、何もしない時間の確認で呼ぶ"],
+#   "引数": {"case": "orch", "config": "予測の設定", "name": "版の名前"},
+#   "戻り値": ["版", "(開始, 境目, 終了)の時刻", "価格の対応表"]
+# }
+def split_data(case, config, name):
+    return compare._orchestration_data(
+        case.store, case.root, config, [name], {}, check=lambda step: None
+    )
+
+
+# {
+#   "責務": {
+#     "test_split_cost_ignores_confirm_quotes": "確かめる期間の気配が費用に入らないことを確認する"
+#   },
+#   "処理": [
+#     "版と価格を読み、選ぶ期間の表の費用であることを調べる",
+#     "境目以後に差の大きい気配を足して読み直し、全部の行の費用と向きを比べる"
+#   ],
+#   "引数": {"orch": "テストの入力"},
+#   "戻り値": []
+# }
+def test_split_cost_ignores_confirm_quotes(orch):
+    name, series, arrays = crypto_version(orch)
+    config = orchestration_config()
+    (first,), (_, split, _), _ = split_data(orch, config, name)
+    expected = crypto_costs(series, arrays["ts_ms"], config)
+    np.testing.assert_allclose(first.signals["cost"], expected)
+    assert (first.signals["ts_ms"] >= split).any()
+    crypto_quotes(orch.store, split, (ORCH_HOLDOUT - split) // 3_600_000, 5.0)
+    # 足した気配は、境目より後まで読む表を変える大きさ
+    before = venue_spread_table(orch.store, "bitflyer", "BTC_JPY", split)
+    assert venue_spread_table(orch.store, "bitflyer", "BTC_JPY", ORCH_HOLDOUT) != before
+    (second,), periods, _ = split_data(orch, config, name)
+    assert periods[1] == split
+    for key in ("cost", "direction"):
+        np.testing.assert_array_equal(second.signals[key], first.signals[key])
+
+
+# {
+#   "責務": {
+#     "test_split_cost_applies_venue_floor_before_split":
+#       "買値と売値の足がある取引先で、選ぶ期間の足の下限が費用に効くことを確認する"
+#   },
+#   "処理": [
+#     "時の中で足の差が変わる足を保存し、合図の足の差が下限より小さい行と大きい行を作る",
+#     "版と価格を読み、下限の表を当てた費用と向きを調べる",
+#     "境目以後の合図の足でない足を差の大きい足にして読み直し、全部の行の費用と向きを比べる"
+#   ],
+#   "引数": {"orch": "テストの入力"},
+#   "戻り値": []
+# }
+def test_split_cost_applies_venue_floor_before_split(orch):
+    base = walk(31)
+    minute = base.ts_ms // MINUTE_MS % 60
+    # 毎時の最初の10分の差0.05が時の90%の値になる。44分の合図の足は下限より大きい
+    spread = np.where(minute < 10, 0.05, np.where(minute == 44, 0.08, 0.002))
+    store_quotes(orch.store, replace(base, spread=spread), "gmo_fx", "USD_JPY")
+    arrays = orchestration_signals(11)
+    arrays["ev"] = arrays["ev"] * 3
+    name = orchestration_version(orch.root, "floored", arrays)
+    config = orchestration_config()
+    (first,), (_, split, _), _ = split_data(orch, config, name)
+    table = venue_spread_table(orch.store, "gmo_fx", "USD_JPY", split)
+    assert table == pytest.approx(dict.fromkeys(range(24), 0.05))
+    bars = (arrays["ts_ms"] - MINUTE_MS - T0) // MINUTE_MS
+    used = np.where(minute[bars] == 44, 0.08, 0.05)
+    assert set(used.tolist()) == {0.05, 0.08}
+    costs = Costs(config.fee_rates["gmo_fx"], config.slippage_spreads)
+    expected = entry_cost(base.close[bars], used, costs)
+    # 保存する価格は小数5桁なので、丸めの分を許す
+    np.testing.assert_allclose(first.signals["cost"], expected, rtol=1e-3)
+    entered = first.signals["direction"] != 0
+    np.testing.assert_array_equal(entered, np.abs(arrays["ev"]) > first.signals["cost"])
+    assert entered.any() and not entered.all()
+    # 合図の足を変えるとその行の費用は正しく変わるので、他の足だけを変える
+    later = (base.ts_ms >= split) & (base.ts_ms // MINUTE_MS % 15 != 14)
+    wide = Series(*(getattr(base, column)[later] for column in Series.__dataclass_fields__))
+    wide = replace(wide, spread=np.full(len(wide.ts_ms), 5.0))
+    store_quotes(orch.store, wide, "gmo_fx", "USD_JPY")
+    # 足した足は、境目より後まで読む表を変える大きさ
+    assert venue_spread_table(orch.store, "gmo_fx", "USD_JPY", split) == table
+    assert venue_spread_table(orch.store, "gmo_fx", "USD_JPY", ORCH_HOLDOUT) != table
+    (second,), periods, _ = split_data(orch, config, name)
+    assert periods[1] == split
+    for key in ("cost", "direction"):
+        np.testing.assert_array_equal(second.signals[key], first.signals[key])
+
+
+# {
+#   "責務": {
+#     "test_orchestration_time_limit_covers_split_cost":
+#       "費用の作り直しの間に時間の上限を超えた試行が失敗することを確認する"
+#   },
+#   "処理": [
+#     "下限の表か最初の版の作り直しで時計を300分進めて、比較を実行する",
+#     "試行の失敗の理由と、その後の作り直しと模擬がないことを調べる"
+#   ],
+#   "引数": {"orch": "テストの入力", "monkeypatch": "テストの入力", "slow": "時間がかかる処理"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("slow", ["venue_spread_table", "with_split_cost"])
+def test_orchestration_time_limit_covers_split_cost(orch, monkeypatch, slow):
+    now = [0.0]
+    monkeypatch.setattr(compare, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    made = {"venue_spread_table": 0, "with_split_cost": 0}
+    for name in made:
+        original = getattr(compare, name)
+
+        # {
+        #   "責務": {"spy": "呼び出しを数え、指定の処理は上限より長くかかったことにする"},
+        #   "処理": ["数を足し、指定の処理なら時計を300分進めて、本物を呼ぶ"],
+        #   "引数": {"args": "元の引数", "name": "処理の名前", "original": "本物の処理"},
+        #   "戻り値": {"result": "元の結果"}
+        # }
+        def spy(*args, name=name, original=original):
+            made[name] += 1
+            if name == slow:
+                now[0] += 300 * 60
+            return original(*args)
+
+        monkeypatch.setattr(compare, name, spy)
+    calls = spy_accounts(monkeypatch)
+    record = orchestrate_run(orch, orch.both)
+    assert record["status"] == "failed" and "time_limit_minutes" in record["reason"]
+    assert "費用の作り直し" in record["reason"]
+    assert record["adopted"] is False and record["confirm_started"] is False
+    # 超えた後は、次の下限の表も版の作り直しも始めない
+    assert made == {"venue_spread_table": 1, "with_split_cost": int(slow == "with_split_cost")}
+    assert not calls
+
+
+# {
+#   "責務": {"plain_candidate": "指定の合図を持つ、USD_JPYの版の候補を作る"},
+#   "処理": ["取引先と学習の取得元をgmo_fxにする"],
+#   "引数": {"signals": "合図", "decision": "建てる判定の方式"},
+#   "戻り値": {"candidate": "候補"}
+# }
+def plain_candidate(signals, decision="change"):
+    return Candidate(
+        version="v",
+        trial_id=0,
+        source="gmo_fx",
+        symbol="USD_JPY",
+        horizon_min=60,
+        step_min=15,
+        method="logistic",
+        decision=decision,
+        venue="gmo_fx",
+        venue_symbol="USD_JPY",
+        signals=signals,
+        holdout_ms=ORCH_HOLDOUT,
+    )
+
+
+# {
+#   "責務": {
+#     "test_split_cost_matches_saved_when_tables_equal":
+#       "下限の表が学習と同じなら、保存した費用と向きと一致することを確認する"
+#   },
+#   "処理": [
+#     "学習の合図を作る関数で、一部の時に下限が効く表の費用と向きを作る",
+#     "同じ足と表で作り直して比べる"
+#   ],
+#   "引数": {"decision": "建てる判定の方式"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("decision", DECISIONS)
+def test_split_cost_matches_saved_when_tables_equal(decision):
+    config = orchestration_config()
+    series = walk(40)
+    # 偶数の時だけ下限が効き、他の時は足のスプレッドのまま
+    table = {hour: 0.03 for hour in range(0, 24, 2)}
+    ts_ms = np.arange(T0 + DAY_MS, T0 + 3 * DAY_MS, ORCH_STEP_MS).astype(np.int64)
+    count = len(ts_ms)
+    rng = np.random.default_rng(5)
+    predicted = SimpleNamespace(
+        prob_up=rng.uniform(0.0, 1.0, count),
+        size=rng.uniform(0.0, 0.3, count),
+        expected_change=rng.normal(0.0, 0.1, count),
+    )
+    data = SimpleNamespace(
+        segment=floor_spread(series, table),
+        positions=(ts_ms - MINUTE_MS - T0) // MINUTE_MS,
+        predicted=predicted,
+        costs=Costs(config.fee_rates["gmo_fx"], config.slippage_spreads),
+        decision=decision,
+        ts_ms=ts_ms,
+        stop=np.full(len(series.ts_ms), 0.5),
+        votes=np.zeros(count, dtype=np.int8),
+    )
+    saved = evaluate._market_signals(data, 2.0) | evaluate._method_signals(data)
+    rebuilt = compare.with_split_cost(plain_candidate(saved, decision), series, table, config)
+    assert set(np.unique(saved["direction"]).tolist()) == {-1, 0, 1}
+    assert rebuilt.signals.keys() == saved.keys()
+    for key in saved:
+        np.testing.assert_array_equal(rebuilt.signals[key], saved[key], err_msg=key)
+    assert rebuilt.signals["direction"].dtype == np.int8
+
+
+# {
+#   "責務": {"test_split_cost_missing_bar_no_entry": "合図の足がない行は建てないことを確認する"},
+#   "処理": [
+#     "1つの合図の足を抜いた足と、足の終わりより後の合図を使う",
+#     "足がない行の費用が値なしで向きが0になり、元の合図が変わらないことを調べる"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_split_cost_missing_bar_no_entry():
+    full = walk(40)
+    late = T0 + (ORCH_DAYS + 1) * DAY_MS
+    ts_ms = np.array([T0 + DAY_MS, T0 + DAY_MS + ORCH_STEP_MS, late], dtype=np.int64)
+    # 2行目の合図の足だけを抜く。前後の足は残る
+    keep = full.ts_ms != ts_ms[1] - MINUTE_MS
+    series = Series(*(getattr(full, name)[keep] for name in Series.__dataclass_fields__))
+    saved = {
+        "ts_ms": ts_ms,
+        "direction": np.ones(3, dtype=np.int8),
+        "ev": np.full(3, 10.0),
+        "cost": np.full(3, 0.01),
+    }
+    rebuilt = compare.with_split_cost(plain_candidate(saved), series, {}, orchestration_config())
+    assert np.isfinite(rebuilt.signals["cost"][0])
+    assert np.isnan(rebuilt.signals["cost"][1:]).all()
+    assert rebuilt.signals["direction"].tolist() == [1, 0, 0]
+    assert saved["direction"].tolist() == [1, 1, 1]
+    assert saved["cost"].tolist() == [0.01, 0.01, 0.01]
+
+
+# {
+#   "責務": {
+#     "test_orchestration_uses_split_cost":
+#       "約定の足だけの暗号資産の合算と版1つの口座が、作り直した費用を使うことを確認する"
+#   },
+#   "処理": [
+#     "口座の模擬に渡した版の費用と向きを調べる",
+#     "試行の費用の出所と向きが変わった行の数、レポートの表示を調べる"
+#   ],
+#   "引数": {"orch": "テストの入力", "monkeypatch": "テストの入力"},
+#   "戻り値": []
+# }
+def test_orchestration_uses_split_cost(orch, monkeypatch):
+    name, series, arrays = crypto_version(orch)
+    config = orchestration_config()
+    calls = spy_accounts(monkeypatch)
+    record = orchestrate_run(orch, [name], config)
+    assert record["status"] == "ok", record["reason"]
+    expected = crypto_costs(series, arrays["ts_ms"], config)
+    direction = np.where(np.abs(arrays["ev"]) > expected, np.sign(arrays["ev"]), 0)
+    changed = int(np.count_nonzero(direction != arrays["direction"]))
+    assert changed > 0 and np.count_nonzero(direction) > 0
+    seen = set()
+    for call in calls:
+        for item in call.chosen:
+            signals = item.candidate.signals
+            np.testing.assert_allclose(signals["cost"], expected, err_msg=call.name)
+            if call.name == "single_model":
+                np.testing.assert_array_equal(signals["direction"], direction)
+            if call.name in COMBINED_NAMES:
+                entered = signals["direction"] != 0
+                assert (np.abs(signals["ev"][entered]) > expected[entered]).all()
+            seen.add(call.name)
+    assert {"single_model", *COMBINED_NAMES} <= seen
+    assert record["cost_source"] == "split"
+    assert record["direction_changed_rows"] == changed
+    html = render_report([record])
+    section = html.split("<h2>合算の比較</h2>")[1].split("<h2>最終確認の結果</h2>")[0]
+    for text in ("合図の費用", "選ぶ期間の表で作り直し", "向きが変わった行の数", f"<td>{changed}"):
+        assert text in section, text
 
 
 # 追加の予想役を含む予想役の組の、合算の条件の名前

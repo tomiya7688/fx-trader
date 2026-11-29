@@ -9,6 +9,7 @@
 #     "最終確認の境目より前に始まる足と、境目より前の気配だけを読みます。期間は使いません",
 #     "仮定のスプレッドは、境目より前の気配がそろわなければ、版に保存した表を使います。",
 #     "合算の比較は版の表を使わず、その銘柄を理由を残して外します",
+#     "合算の比較は、保存した合図の費用と向きを、選ぶ期間の終わりより前の表で作り直します",
 #     "合算の比較は、方式、閾値、倍率、予想役の組を選ぶ期間だけで選び、確かめる期間は",
 #     "選んだ条件と基準を1回ずつ模擬します",
 #     "追加の予想役の長い価格は、銘柄ごとに境目より前だけを読み、使い終えたら捨てます"
@@ -31,6 +32,7 @@ from fx_trader.predict import meta
 from fx_trader.predict.backtest import Costs, InstrumentCarry, Trade, simulate
 from fx_trader.predict.config import ADOPT_UNITS, POSITION_MODES, PredictConfig
 from fx_trader.predict.cot import CotRow, load_cot
+from fx_trader.predict.decision import beyond_cost, entry_cost
 from fx_trader.predict.evaluate import (
     _OPEN_DAY_MIN,
     ResultNotSaved,
@@ -65,7 +67,9 @@ from fx_trader.predict.portfolio import (
     _candidate,
     _chosen_memos,
     _chosen_row,
+    _costs,
     _cut,
+    _find_bars,
     _open_days,
     _price_problem,
     _split_spread,
@@ -612,14 +616,15 @@ def _method_versions(
 #   "引数": {"store": "試行の保存先"},
 #   "戻り値": {"excluded": "版の名前と、外す理由の対応"},
 #   "補足": [
-#     "保存した合図の費用は学習の時の表で決まるので、後から表を直しても直りません",
+#     "合図の費用は合算の比較で作り直しますが、模型の特徴は学習の時の表を使うので、",
+#     "後から表を直しても期待値は直りません",
 #     "学習の試行がない版と、印がない版は対象にしません"
 #   ]
 # }
 def _holdout_spread_versions(store: Store) -> dict[str, str]:
     reason = (
         "学習の仮定のスプレッドの表が、最終確認の期間の気配を含み得ます"
-        "(spread_table_includes_holdout)。保存した合図の費用に使われています"
+        "(spread_table_includes_holdout)。模型の特徴に使われています"
     )
     excluded = {}
     for trial in store.trials():
@@ -638,6 +643,7 @@ def _holdout_spread_versions(store: Store) -> dict[str, str]:
 #     "不足があれば全部を挙げて失敗にする。allow_missing_extrasなら値なしにして続ける",
 #     "版を読み、学習の表が最終確認の期間の気配を含み得る版、組の中で予測の間隔が違う版、",
 #     "価格がそろわない版を理由を残して外す",
+#     "残した版の費用と向きを、選ぶ期間の終わりより前の表で作り直す",
 #     "追加の予想役があれば、建玉のファイルを1回読む",
 #     "組(取引先、銘柄、時間幅)を1つずつ処理する。追加の予想役があれば、長い価格を",
 #     "銘柄ごとに境目より前だけ読む(同じ銘柄が続く間は使い回し、変われば捨てる)。",
@@ -664,6 +670,8 @@ def _holdout_spread_versions(store: Store) -> dict[str, str]:
 #       "periods": "開始、境目、終了の時刻", "dropped": "外した版と理由",
 #       "spread_fallbacks": "境目より前の気配が足りず、版の表を使う必要があった価格",
 #       "spread_table_includes_confirm": "価格の読み込みに版の表は使わないので常にFalse",
+#       "cost_source": "合図の費用の出所。選ぶ期間の表で作り直したsplit",
+#       "direction_changed_rows": "作り直しで向きが変わった、残した版の合図の行の数",
 #       "groups": "組と、版を1つだけ使う場合の版", "version_trials": "版ごとの試し",
 #       "conditions": "条件ごとの選ぶ期間と確かめる期間の成績", "selected": "選んだ条件",
 #       "chosen": "選んだ条件の版と条件", "tiers": "版ごとの段階の表",
@@ -686,7 +694,8 @@ def _holdout_spread_versions(store: Store) -> dict[str, str]:
 #   },
 #   "補足": [
 #     "最終確認の期間は読まず、使ったとも記録しません。設定ファイルは書き換えません",
-#     "版の学習の仮定のスプレッドの表は、確かめる期間の気配を含み得ます",
+#     "版の学習の仮定のスプレッドの表は、確かめる期間の気配を含み得ます。合図の費用と",
+#     "向きは作り直しますが、模型の特徴、期待値、損切りの幅、ATRは学習の時のままです",
 #     "時間の上限は区切りの間で調べるので、1つの処理の途中では止まりません"
 #   ]
 # }
@@ -728,7 +737,7 @@ def compare_orchestration(
         result["tried_conditions"] += count
 
     found, (start_ms, split_ms, end_ms), prices = _orchestration_data(
-        store, root, config, versions, result
+        store, root, config, versions, result, check=check
     )
     result["periods"] = {"start_ms": start_ms, "split_ms": split_ms, "end_ms": end_ms}
     result |= _carry_mark(found, config)
@@ -1087,17 +1096,27 @@ def _one_step_per_group(
 #     "最終確認の期間の気配を含み得る版と、組の中で間隔が違う版を外す",
 #     "版の仮定のスプレッドの表は渡さず、境目より前の気配の表だけで価格を読む。",
 #     "指標と場面に使う、前の日数の足も読む",
-#     "価格がそろわない版を理由を残して外し、境目が変われば読み直す"
+#     "価格がそろわない版を理由を残して外し、境目が変われば読み直す",
+#     "境目が決まったら、取引先と銘柄ごとに境目より前の下限の表を1回作り、",
+#     "残した版の全部の費用と向きを作り直して、向きが変わった行を数える。",
+#     "下限の表と版の作り直しの前に、時間の上限を調べる"
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "config": "予測の設定",
-#     "versions": "版の名前の並び", "result": "外した版と理由を書き足す結果の表"
+#     "versions": "版の名前の並び", "result": "外した版と理由を書き足す結果の表",
+#     "check": "時間の上限を調べる関数"
 #   },
-#   "戻り値": ["版", "(開始, 境目, 終了)の時刻", "価格の対応表"],
-#   "副作用": {"result": "dropped、spread_fallbacks、spread_table_includes_confirmを足す"},
+#   "戻り値": ["費用と向きを作り直した版", "(開始, 境目, 終了)の時刻", "価格の対応表"],
+#   "副作用": {
+#     "result": [
+#       "dropped、spread_fallbacks、spread_table_includes_confirmを足す",
+#       "版と価格がそろえば、cost_sourceとdirection_changed_rowsを足す"
+#     ]
+#   },
 #   "エラー": {
 #     "ValueError": "版の指定の不備か、使える版か価格がそろう版がない",
-#     "FileNotFoundError": "版か合図がない"
+#     "FileNotFoundError": "版か合図がない",
+#     "TimeoutError": "時間の上限を超えた"
 #   },
 #   "補足": [
 #     "版の表は確かめる期間の気配を含み得るので、使いません",
@@ -1110,6 +1129,8 @@ def _orchestration_data(
     config: PredictConfig,
     versions: Sequence[str],
     result: dict[str, Any],
+    *,
+    check: Callable[[str], None],
 ) -> tuple[list[Candidate], tuple[int, int, int], dict[str, Series]]:
     dropped: list[dict[str, Any]] = []
     result |= {
@@ -1129,7 +1150,7 @@ def _orchestration_data(
         split = periods(found, config.portfolio.select_share)
         # 仮定のスプレッドの表は境目で決まるので、境目が変われば読み直す
         if split[1] == loaded_split:
-            return found, split, prices
+            break
         prices = {}
         failures: dict[str, str] = {}
         fallbacks: set[str] = set()
@@ -1162,6 +1183,60 @@ def _orchestration_data(
         found = usable
         if not found:
             raise ValueError("価格がそろう版がありません")
+    # 下限の表は取引先と銘柄ごとに同じなので、版をまたいで1回だけ作る
+    floors: dict[str, dict[int, float]] = {}
+    rebuilt = []
+    changed = 0
+    for item in found:
+        key = price_key(item.venue, item.venue_symbol)
+        if key not in floors:
+            check(f"下限の表 {key}")
+            floors[key] = venue_spread_table(store, item.venue, item.venue_symbol, split[1])
+        # 表の読み込みと版の作り直しは数が多いので、始める前に毎回調べる
+        check(f"費用の作り直し {item.version}")
+        candidate = with_split_cost(item, prices[key], floors[key], config)
+        changed += int(
+            np.count_nonzero(candidate.signals["direction"] != item.signals["direction"])
+        )
+        rebuilt.append(candidate)
+    result |= {"cost_source": "split", "direction_changed_rows": changed}
+    return rebuilt, split, prices
+
+
+# {
+#   "責務": {"with_split_cost": "版の合図の費用と向きを、指定の足と下限の表で作り直す"},
+#   "処理": [
+#     "行ごとに、予測の時刻の1分前に始まる足を探す",
+#     "その足のスプレッドを下限の表の値以上にして、終値と今の設定の手数料とすべりから",
+#     "往復の費用を求める",
+#     "期待値の大きさが費用を超える行を、期待値の符号の向きにする",
+#     "足がない行は、費用を値なし、向きを0にする"
+#   ],
+#   "引数": {
+#     "candidate": "版", "series": "版の入力の取引先と銘柄の1分足",
+#     "floor": "日本時間の時とスプレッドの下限の対応。ない時は足の値のまま",
+#     "config": "予測の設定"
+#   },
+#   "戻り値": {"candidate": "費用と向きを置き換えた版。他の項目と元の版は変えない"},
+#   "エラー": {"ValueError": "取引先の手数料の設定がない"},
+#   "補足": [
+#     "費用の式と向きの決め方は、学習の時の合図(evaluate)と同じです",
+#     "学習の取得元と取引先が違う版は、終値とスプレッドが取引先の足の値になります"
+#   ]
+# }
+def with_split_cost(
+    candidate: Candidate, series: Series, floor: Mapping[int, float], config: PredictConfig
+) -> Candidate:
+    ts_ms = np.asarray(candidate.signals["ts_ms"], dtype=np.int64)
+    position, inside = _find_bars(series, ts_ms - MINUTE_MS)
+    rows = position[inside]
+    # 長い足の全部ではなく、合図の足だけに下限を当てる
+    bars = Series(*(getattr(series, name)[rows] for name in Series.__dataclass_fields__))
+    bars = floor_spread(bars, floor)
+    cost = np.full(len(ts_ms), np.nan)
+    cost[inside] = entry_cost(bars.close, bars.spread, _costs(candidate, config))
+    direction = beyond_cost(candidate.signals["ev"], cost)
+    return replace(candidate, signals=candidate.signals | {"cost": cost, "direction": direction})
 
 
 # {

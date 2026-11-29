@@ -121,6 +121,10 @@ def bf_message(channel, message):
     )
 
 
+# bitFlyerの約定の見本の時刻(7桁の小数秒はミリ秒に切り捨てる)
+BF_MS = to_ms(datetime(2026, 11, 28, 2, 20, 8, 86207, tzinfo=UTC))
+
+
 # {
 #   "責務": {"execution": "bitFlyerの約定の要素を作る"},
 #   "処理": ["bitFlyerの約定の要素を作る"],
@@ -180,7 +184,10 @@ def test_parse_gmo_board_and_trade():
     assert parse_gmo_book(gmo_book_message()) == [
         BoardUpdate(GMO, "BTC", ((9616160.0, 0.01),), ((9618306.0, 0.00104),), True)
     ]
-    assert parse_gmo_book(gmo_trade_message()) == [Trade(GMO, "BTC", "BUY", 9613881.0, 0.01)]
+    # 約定の時刻は取引先の値。GMOコインの約定には番号がない
+    gmo_ms = to_ms(datetime(2026, 11, 28, 2, 19, 30, 679000, tzinfo=UTC))
+    expected = Trade(GMO, "BTC", "BUY", 9613881.0, 0.01, gmo_ms, "")
+    assert parse_gmo_book(gmo_trade_message()) == [expected]
 
 
 # {
@@ -226,8 +233,8 @@ def test_parse_bitflyer_skips_market_order_levels():
 def test_parse_bitflyer_executions():
     content = [execution(), execution(side="", price=100.0, size=2.0), execution(size=0)]
     assert parse_bitflyer_book(bf_message("lightning_executions_BTC_JPY", content)) == [
-        Trade(BF, "BTC_JPY", "BUY", 9609646.0, 0.00127637),
-        Trade(BF, "BTC_JPY", "", 100.0, 2.0),
+        Trade(BF, "BTC_JPY", "BUY", 9609646.0, 0.00127637, BF_MS, "2657621001"),
+        Trade(BF, "BTC_JPY", "", 100.0, 2.0, BF_MS, "2657621001"),
     ]
 
 

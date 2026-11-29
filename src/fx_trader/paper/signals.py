@@ -7,14 +7,16 @@
 #     "予測の計算はregistryのpredict_from_seriesです",
 #     "価格の履歴は、USBのドライブを毎分読まないようにメモリに保持し、照合の後に作り直します",
 #     "約定の足がある取得元は、学習と同じく約定の足に版の仮定のスプレッドを付けて使います",
-#     "約定の足がまだない分は気配の中値で埋め、入力に混じったかをInputBarsで返します",
+#     "約定の足がまだない分は、板の記録の処理がそろえた記録中の約定の足を使います",
+#     "そろわない分は気配の中値で埋めます",
+#     "学習と同じと確かめていない入力(欠けか照合の未合格)をInputBarsのquote_tailで返します",
 #     "模型は、模型のファイルの大きさで見積もったメモリの上限まで保持します"
 #   ]
 # }
 import logging
 import sqlite3
 from collections import OrderedDict
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, fields
 from datetime import datetime
@@ -22,6 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
+from fx_trader.live_bars import LiveBarStore
 from fx_trader.models import MINUTE_MS
 from fx_trader.paper.account import JUDGE, RESEARCH, symbol_account
 from fx_trader.predict.config import POSITION_MODES, PredictConfig
@@ -59,6 +62,8 @@ _DAY_MS = 86_400_000
 _KEEP_MS = HISTORY_MS + _DAY_MS
 # 足がまだない銘柄を読み直す時に、前の読み取りの終わりからさかのぼる幅
 _LATE_MS = 60 * MINUTE_MS
+# 記録中の約定の足で、毎回読み直す直近の長さ。分の確定の後に変わる分と、後からそろう分を読むため
+LIVE_REREAD_MS = 300_000
 _logger = logging.getLogger("fx_trader.paper")
 # 組み合わせの試行の版の行で、読める項目。他の項目がある条件は、対応していないとする
 _ROW_KEYS = frozenset(
@@ -83,8 +88,13 @@ _OLD_POSITION_MODE = "symbol"
 #   "フィールド": {
 #     "trade_source": "約定の足がある取得元ならTrue",
 #     "trade_ms": "入力の最後の約定の足の開始。入力に約定の足がなければNone",
-#     "quote_tail": "約定の足がある取得元の入力に、気配の中値の足が混じればTrue"
-#   }
+#     "quote_tail": "約定の足がある取得元の入力が、学習と同じと確かめていなければTrue"
+#   },
+#   "補足": [
+#     "記録中の約定の足を読まない場合は、気配の中値の足が混じればTrueです",
+#     "読む場合は、最後の確定した足より後にそろっていない分(気配の足がない分も)があるか、",
+#     "記録中の足を使い、その銘柄が照合で合格していなければTrueです"
+#   ]
 # }
 @dataclass(frozen=True)
 class InputBars:
@@ -116,7 +126,9 @@ def combined_input(inputs: Sequence[InputBars]) -> InputBars:
 #   "責務": {"_Held": "1つの銘柄の保持している足を表す"},
 #   "フィールド": {
 #     "series": "足", "loaded": "読み終えた終わり",
-#     "quoted": "足ごとの、気配の中値で埋めた印。約定の足がない取得元はNone"
+#     "quoted": "足ごとの、気配の中値で埋めた印。約定の足がない取得元はNone",
+#     "live": "足ごとの、記録中の約定の足の印。記録中の足を読まない場合はNone",
+#     "gaps": "記録中の足を読む場合の、そろっていない分の開始(昇順)。読まない場合はNone"
 #   }
 # }
 @dataclass(frozen=True)
@@ -124,16 +136,19 @@ class _Held:
     series: Series
     loaded: int
     quoted: np.ndarray | None
+    live: np.ndarray | None = None
+    gaps: np.ndarray | None = None
 
     # {
     #   "責務": {"size": "配列の大きさを返す"},
-    #   "処理": ["足と印の大きさを足す"],
+    #   "処理": ["足と印と欠けの配列の大きさを足す"],
     #   "引数": {},
     #   "戻り値": {"size": "バイト数"}
     # }
     @property
     def size(self) -> int:
-        return _bytes(self.series) + (0 if self.quoted is None else self.quoted.nbytes)
+        marks = (self.quoted, self.live, self.gaps)
+        return _bytes(self.series) + sum(0 if item is None else item.nbytes for item in marks)
 
 
 # {
@@ -405,12 +420,16 @@ def _options(row: Mapping) -> Options:
 #   "責務": {"SeriesCache": "銘柄ごとの直近の1分足を、上限の大きさまで保持する"},
 #   "フィールド": {
 #     "_store": "価格の保存先", "_max_bytes": "配列の合計の上限",
+#     "_live": "記録中の約定の足の保存先。Noneは読まない",
+#     "_verified": "照合で合格した(取得元, 銘柄)を返す関数",
 #     "_entries": "キーごとの保持している足(_Held)。使った順",
 #     "_stale": "作り直す必要があるキー",
-#     "size_bytes": "保持している配列の合計", "_warned": "上限を超えた通知をしたか"
+#     "size_bytes": "保持している配列の合計", "_warned": "上限を超えた通知をしたか",
+#     "_live_failed": "記録中の足を読めない通知をしたか"
 #   },
 #   "処理": [
 #     "初回に期間の全部を読み、以後は新しい分だけを足す",
+#     "記録中の約定の足を読む場合は、直近5分も毎回読み直す",
 #     "作り直しを指示されたキーは、期間の全部を読み直す",
 #     "古い足と使っていない銘柄を捨てる"
 #   ]
@@ -419,12 +438,25 @@ class SeriesCache:
     # {
     #   "責務": {"__init__": "空の保持を作る"},
     #   "処理": ["保存先と上限を持つ"],
-    #   "引数": {"store": "価格の保存先", "max_bytes": "配列の合計の上限"},
+    #   "引数": {
+    #     "store": "価格の保存先", "max_bytes": "配列の合計の上限",
+    #     "live": "記録中の約定の足の保存先。Noneは今までどおり読まない",
+    #     "verified": "照合で合格した(取得元, 銘柄)を返す関数。既定は空"
+    #   },
     #   "戻り値": []
     # }
-    def __init__(self, store: Store, max_bytes: int) -> None:
+    def __init__(
+        self,
+        store: Store,
+        max_bytes: int,
+        live: LiveBarStore | None = None,
+        verified: Callable[[], frozenset] = frozenset,
+    ) -> None:
         self._store = store
         self._max_bytes = max_bytes
+        self._live = live
+        self._verified = verified
+        self._live_failed = False
         self._entries: OrderedDict[tuple[str, str], _Held] = OrderedDict()
         self._stale: set[tuple[str, str]] = set()
         self.size_bytes = 0
@@ -471,7 +503,8 @@ class SeriesCache:
     #   },
     #   "補足": [
     #     "気配の足だけの取得元は、買値と売値の足がそろう分を使い、記録した差をスプレッドにします",
-    #     "読み終えた分より前に後から足された足と直された足は、作り直しまで読み直しません"
+    #     "読み終えた分より前に後から足された足と直された足は、作り直しまで読み直しません",
+    #     "記録中の約定の足を読む場合、最後の約定の足は照合で確定した足です"
     #   ]
     # }
     def load(
@@ -489,9 +522,18 @@ class SeriesCache:
         if held.quoted is None:
             return series, InputBars(False, None, False)
         quoted = held.quoted[:stop]
-        traded = series.ts_ms[~quoted]
-        last = int(traded[-1]) if len(traded) else None
-        used = InputBars(True, last, bool(quoted.any()))
+        if held.live is None:
+            traded = series.ts_ms[~quoted]
+            last = int(traded[-1]) if len(traded) else None
+            used = InputBars(True, last, bool(quoted.any()))
+        else:
+            live = held.live[:stop]
+            confirmed = series.ts_ms[~(quoted | live)]
+            last = int(confirmed[-1]) if len(confirmed) else None
+            # 指定の時刻までに終わった分の欠けだけを数える
+            gaps = int(np.searchsorted(held.gaps, now_ms - MINUTE_MS + 1, side="left"))
+            unverified = bool(live.any()) and (source, symbol) not in self._verified()
+            used = InputBars(True, last, bool(quoted.any()) or gaps > 0 or unverified)
         return with_assumed_spread(series, table, f"{source} {symbol}"), used
 
     # {
@@ -524,6 +566,7 @@ class SeriesCache:
     #   "責務": {"_refresh": "指定の時刻までに終わった足まで、保持を進める"},
     #   "処理": [
     #     "初回と作り直しは、保持する期間の全部を読み、約定の足がある取得元かを調べる",
+    #     "約定の足がある取得元で記録中の約定の足を読む場合は、_refresh_liveで進める",
     #     "2回目からは、最後の足の次から読んで足す。足がなければ前の終わりの少し前から読む",
     #     "保持する期間より古い足を捨てる。気配で埋めた印も同じ足にそろえる"
     #   ],
@@ -544,7 +587,13 @@ class SeriesCache:
             # 学習と同じく、約定の足が1本でもある取得元は、約定の足で読む
             trade = self._has_trade(key, 0, end_ms)
         else:
-            series, loaded, trade = entry.series, entry.loaded, entry.quoted is not None
+            trade = entry.quoted is not None
+        if trade and self._live is not None:
+            held = self._refresh_live(key, entry, start_ms, end_ms)
+            self._put(key, held)
+            return held
+        if entry is not None:
+            series, loaded = entry.series, entry.loaded
             if len(series.ts_ms):
                 from_ms = max(start_ms, int(series.ts_ms[-1]) + MINUTE_MS)
             else:
@@ -567,6 +616,115 @@ class SeriesCache:
             held = _Held(entry.series, max(end_ms, loaded), entry.quoted)
         self._put(key, held)
         return held
+
+    # {
+    #   "責務": {"_refresh_live": "記録中の約定の足を読む取得元の保持を進める"},
+    #   "処理": [
+    #     "保持がなければ、保持する期間の全部を読む",
+    #     "指定の終わりが読み終えた終わり以前なら、保持を変えない",
+    #     "他は、直近5分と最後の確定した足の後のうち、遅い方から読み直す。前の足と欠けは残す"
+    #   ],
+    #   "引数": {
+    #     "key": "取得元と銘柄", "entry": "保持している足かNone",
+    #     "start_ms": "保持する期間の開始", "end_ms": "読む終わり(含まない)"
+    #   },
+    #   "戻り値": {"held": "保持する足"},
+    #   "エラー": {"sqlite3.OperationalError": "価格を読めない。保持している足は変えない"}
+    # }
+    def _refresh_live(
+        self, key: tuple[str, str], entry: _Held | None, start_ms: int, end_ms: int
+    ) -> _Held:
+        if entry is not None and entry.live is not None:
+            if end_ms <= entry.loaded:
+                return entry
+            series, quoted, live = entry.series, entry.quoted, entry.live
+            confirmed = series.ts_ms[~(quoted | live)]
+            from_ms = max(start_ms, entry.loaded - LIVE_REREAD_MS)
+            if len(confirmed):
+                from_ms = max(from_ms, int(confirmed[-1]) + MINUTE_MS)
+            from_ms = _ceil_minute(from_ms)
+            first = int(np.searchsorted(series.ts_ms, start_ms))
+            cut = int(np.searchsorted(series.ts_ms, from_ms))
+            kept = _sliced(series, slice(first, cut))
+            gaps = entry.gaps[(entry.gaps >= start_ms) & (entry.gaps < from_ms)]
+            old = (kept, quoted[first:cut], live[first:cut], gaps)
+        else:
+            from_ms = _ceil_minute(start_ms)
+            empty = np.zeros(0, dtype=bool)
+            old = (_joined([]), empty, empty, np.zeros(0, dtype=np.int64))
+        new = self._read_live(key, from_ms, end_ms)
+        series = _joined([old[0], new[0]])
+        quoted, live, gaps = (np.concatenate(pair) for pair in zip(old[1:], new[1:], strict=True))
+        return _Held(series, end_ms, quoted, live, gaps)
+
+    # {
+    #   "責務": {"_read_live": "期間の足を、確定した足、そろった記録中の足、気配の中値の順に読む"},
+    #   "処理": [
+    #     "照合で確定した約定の足を、学習の読み方で読む",
+    #     "最後の確定した足より後の分ごとに、そろった記録中の分を探す",
+    #     "約定のあるそろった分は記録中の足にし、約定0件のそろった分は足を作らない",
+    #     "そろっていない分は欠けにして、気配の中値の足があれば埋める"
+    #   ],
+    #   "引数": {
+    #     "key": "取得元と銘柄", "start_ms": "開始(分の境目、含む)", "end_ms": "終了(含まない)"
+    #   },
+    #   "戻り値": ["足", "気配の中値の印", "記録中の足の印", "欠けの分の開始"],
+    #   "エラー": {"sqlite3.OperationalError": "価格を読めない"},
+    #   "補足": ["記録中の足の保存先が読めなければ、全部の分をそろっていない分にします"]
+    # }
+    def _read_live(
+        self, key: tuple[str, str], start_ms: int, end_ms: int
+    ) -> tuple[Series, np.ndarray, np.ndarray, np.ndarray]:
+        confirmed = _joined([])
+        if start_ms < end_ms and self._has_trade(key, start_ms, end_ms):
+            confirmed = load_series(self._store, *key, start_ms, end_ms, _no_spread)
+            start_ms = int(confirmed.ts_ms[-1]) + MINUTE_MS
+        end_ms = max(start_ms, end_ms)
+        minutes = np.arange(start_ms, end_ms, MINUTE_MS, dtype=np.int64)
+        rows = self._complete_minutes(key, start_ms, end_ms)
+        gaps = minutes[~np.isin(minutes, np.array(list(rows), dtype=np.int64))]
+        traded = sorted((row for row in rows.values() if row.trades > 0), key=lambda r: r.start_ms)
+        live = Series(
+            np.array([row.start_ms for row in traded], dtype=np.int64),
+            *(
+                np.array([getattr(row, name) for row in traded], dtype=np.float64)
+                for name in ("open", "high", "low", "close")
+            ),
+            np.zeros(len(traded)),
+        )
+        quotes = load_series(self._store, *key, start_ms, end_ms, quotes_only=True)
+        quotes = _sliced(quotes, np.isin(quotes.ts_ms, gaps))
+        # 記録中の足と気配の足は分が重ならないため、時刻の順に並べ直す
+        tail = _joined([live, quotes])
+        order = np.argsort(tail.ts_ms, kind="stable")
+        is_quote = np.arange(len(tail.ts_ms))[order] >= len(live.ts_ms)
+        none = np.zeros(len(confirmed.ts_ms), dtype=bool)
+        series = _joined([confirmed, _sliced(tail, order)])
+        quoted = np.concatenate([none, is_quote])
+        return series, quoted, np.concatenate([none, ~is_quote]), gaps
+
+    # {
+    #   "責務": {"_complete_minutes": "期間のそろった記録中の分を読む"},
+    #   "処理": ["そろった分だけを選ぶ", "読めなければ警告を1回残して空にする"],
+    #   "引数": {"key": "取得元と銘柄", "start_ms": "開始", "end_ms": "終了"},
+    #   "戻り値": {"rows": "分の開始からLiveMinuteへの辞書"}
+    # }
+    def _complete_minutes(self, key: tuple[str, str], start_ms: int, end_ms: int) -> dict:
+        if start_ms >= end_ms:
+            return {}
+        try:
+            rows = self._live.minutes(*key, start_ms, end_ms)
+        except sqlite3.Error as error:
+            if not self._live_failed:
+                self._live_failed = True
+                _logger.warning(
+                    "記録中の約定の足を読めないため、気配の中値で埋め、"
+                    "確かめていない入力にします: %s",
+                    error,
+                )
+            return {}
+        self._live_failed = False
+        return {row.start_ms: row for row in rows if row.complete}
 
     # {
     #   "責務": {"_read": "期間の足を、学習と同じ読み方で読む"},
@@ -673,12 +831,35 @@ def _since(series: Series, start_ms: int) -> Series:
 
 
 # {
+#   "責務": {"_sliced": "足の配列の一部を選ぶ"},
+#   "処理": ["項目ごとに同じ位置を選ぶ"],
+#   "引数": {"series": "足", "index": "位置の指定(範囲、真偽の配列、位置の配列)"},
+#   "戻り値": {"series": "選んだ足"}
+# }
+def _sliced(series: Series, index) -> Series:
+    return Series(*(getattr(series, name)[index] for name in Series.__dataclass_fields__))
+
+
+# {
+#   "責務": {"_ceil_minute": "時刻を、それ以後の最初の分の境目にする"},
+#   "処理": ["分の長さで切り上げる"],
+#   "引数": {"ts_ms": "時刻"},
+#   "戻り値": {"start_ms": "分の境目"}
+# }
+def _ceil_minute(ts_ms: int) -> int:
+    return -(-ts_ms // MINUTE_MS) * MINUTE_MS
+
+
+# {
 #   "責務": {"_joined": "時刻の順の足を、新しい配列につなぐ"},
 #   "処理": ["項目ごとに連結する"],
 #   "引数": {"parts": "足の一覧"},
 #   "戻り値": {"series": "つないだ足"}
 # }
 def _joined(parts: Sequence[Series]) -> Series:
+    if not parts:
+        # 空の足。時刻は整数、値は小数
+        return Series(np.zeros(0, dtype=np.int64), *(np.zeros(0) for _ in range(5)))
     return Series(
         *(
             np.concatenate([getattr(part, name) for part in parts])

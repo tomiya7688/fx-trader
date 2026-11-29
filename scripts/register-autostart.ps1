@@ -1,10 +1,11 @@
-# サインインした時に価格の記録と板の記録を始めるタスクを登録する。-Remove で両方の登録を解除する。
-# 管理者の権限とパスワードの保存は使わない。サインインする前は記録しない。
+﻿# サインインした時に価格の記録、板の記録、仮想取引を始めるタスクを登録する。-Remove で3つの登録を解除する。
+# 管理者の権限とパスワードの保存は使わない。サインインする前は動かない。
 param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
 $tasks = @(
     @{ Name = 'fx_trader-recorder'; Command = 'record'; Description = 'fx_trader の価格の記録' }
     @{ Name = 'fx_trader-book'; Command = 'record-book'; Description = 'fx_trader の板と約定の記録' }
+    @{ Name = 'fx_trader-paper'; Command = 'paper'; Description = 'fx_trader の仮想取引' }
 )
 if ($Remove) {
     foreach ($task in $tasks) {

@@ -30,6 +30,8 @@ import numpy as np
 from threadpoolctl import threadpool_limits
 
 from fx_trader.config import Config
+from fx_trader.live_bars import LiveBarStore
+from fx_trader.live_check import LIVE_CHECK_FILE, VerifiedSymbols
 from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS
 from fx_trader.paper.account import (
@@ -181,7 +183,9 @@ def configured_symbols(data: Config) -> tuple[tuple[str, str], ...]:
 #     "config": "予測の設定", "symbols": "対象の銘柄", "fx_holidays": "FXの休日",
 #     "root": "模型の保存先", "clock": "現在の時刻を返す関数",
 #     "series_bytes": "価格の保持の上限", "model_bytes": "模型の保持の上限",
-#     "reconcile_marker": "照合の印のファイル。Noneは模型の保存先と同じフォルダの印"
+#     "reconcile_marker": "照合の印のファイル。Noneは模型の保存先と同じフォルダの印",
+#     "live": "記録中の約定の足の保存先。Noneは読まない",
+#     "verified": "照合で合格した(取得元, 銘柄)を返す関数"
 #   },
 #   "戻り値": {"state": "常駐の状態"},
 #   "エラー": {
@@ -201,6 +205,8 @@ def recover(
     series_bytes: int = SERIES_CACHE_BYTES,
     model_bytes: int = MODEL_CACHE_BYTES,
     reconcile_marker: Path | None = None,
+    live: LiveBarStore | None = None,
+    verified: Callable[[], frozenset] = frozenset,
 ) -> RunnerState:
     marker = reconcile_marker or Path(root).parent / RECONCILE_MARKER
     last = paper.last_progress()
@@ -249,7 +255,7 @@ def recover(
         cursors={key: cursors[key] for key in needed},
         next_minute=minute,
         live_from_ms=now_ms // MINUTE_MS * MINUTE_MS,
-        series=SeriesCache(market, series_bytes),
+        series=SeriesCache(market, series_bytes, live, verified),
         models=ModelCache(Path(root), model_bytes),
         rates=LiveRates(market),
         marker=marker,
@@ -1266,6 +1272,7 @@ def _code_version() -> str:
 #   "責務": {"run_paper": "停止の指示があるまで、仮想取引を1分ずつ続ける"},
 #   "処理": [
 #     "価格を読み取り専用で、記録を別のファイルで開き、開始を記録する",
+#     "記録中の約定の足を読み取り専用で用意し、照合の合格の一覧を1分ごとに読み直す",
 #     "記録から状態を組み立て直し、作っていないレポートと写しがあれば作る",
 #     "分の終わりの10秒後まで待って、1分ずつ処理して書く。追い付きはまとめて書く",
 #     "待ちが20秒より長い時は、模型と、照合の後の価格を1つずつ先に読む",
@@ -1305,6 +1312,8 @@ async def run_paper(
         threadpool_limits(limits=1),
         open_market_readonly(data.db_path) as market,
         PaperStore(data.paper_db_path) as paper,
+        # 板の記録の処理が後から始まっても読めるように、最初の読み出しで開く
+        LiveBarStore.read_only(data.live_bar_db_path) as live,
     ):
         run_id = paper.start_run(clock(), _code_version(), settings)
         _logger.info("仮想取引を開始します: 実行%d、%d銘柄", run_id, len(symbols))
@@ -1319,6 +1328,8 @@ async def run_paper(
             clock=clock,
             model_bytes=data.paper_model_cache_mb * 1_000_000,
             reconcile_marker=data_dir / RECONCILE_MARKER,
+            live=live,
+            verified=VerifiedSymbols(data_dir / LIVE_CHECK_FILE, clock),
         )
         latest = paper.latest_daily_day()
         if latest is not None:

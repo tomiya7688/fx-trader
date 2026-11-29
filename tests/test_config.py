@@ -21,6 +21,7 @@ def test_loads_default():
     assert config.required_days == 730
     assert config.book_db_path == Path("data/book.sqlite3")
     assert (config.book_interval_s, config.book_stale_s) == (10, 30)
+    assert config.live_bar_db_path == Path("data/live_bars.sqlite3")
 
 
 # {

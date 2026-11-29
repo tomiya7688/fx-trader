@@ -1,3 +1,4 @@
+import sqlite3
 from dataclasses import asdict, astuple, replace
 from decimal import Decimal
 
@@ -15,6 +16,7 @@ from paper_models import (
     train_record,
 )
 
+from fx_trader.live_bars import LiveBarStore, LiveMinute
 from fx_trader.models import MINUTE_MS, Bar
 from fx_trader.paper import signals
 from fx_trader.paper.signals import (
@@ -798,3 +800,228 @@ def test_recorded_portfolio_rows_are_supported(trained, store, db, root):
     plan = plan_for(store, root)
     (item,) = plan.accounts["judge"]
     assert item.options == options
+
+
+# 記録中の約定の足
+
+OHLC = ("open", "high", "low", "close")
+
+
+# {
+#   "責務": {"live_rows": "中値の足の位置から、記録中の約定の分の行を作る"},
+#   "処理": ["約定があれば中値に差を足した四本値にし、なければ値のない行にする"],
+#   "引数": {
+#     "series": "中値の足", "positions": "足の位置", "shift": "足す差",
+#     "complete": "そろったか", "trades": "約定の件数"
+#   },
+#   "戻り値": {"rows": "行の一覧"}
+# }
+def live_rows(series, positions, shift=7.0, complete=True, trades=1):
+    rows = []
+    for position in positions:
+        ts_ms = int(series.ts_ms[position])
+        if trades == 0:
+            rows.append(LiveMinute(*BITFLYER, ts_ms, complete, 0, None, None, None, None, 0.0))
+            continue
+        prices = (float(getattr(series, name)[position]) + shift for name in OHLC)
+        rows.append(LiveMinute(*BITFLYER, ts_ms, complete, trades, *prices, 1.0))
+    return rows
+
+
+# {
+#   "責務": {"closes": "足の開始ごとの終値を返す"},
+#   "処理": ["開始と終値を組にする"],
+#   "引数": {"series": "足"},
+#   "戻り値": {"closes": "開始から終値への辞書"}
+# }
+def closes(series):
+    return dict(zip(series.ts_ms.tolist(), series.close.tolist(), strict=True))
+
+
+# {
+#   "責務": {"BrokenLive": "読み出しが常に失敗する、記録中の約定の足の保存先"},
+#   "フィールド": {}
+# }
+class BrokenLive:
+    # {
+    #   "責務": {"minutes": "読み出しに失敗する"},
+    #   "処理": ["失敗する"],
+    #   "引数": {"source": "取得元", "symbol": "銘柄", "start_ms": "開始", "end_ms": "終了"},
+    #   "戻り値": [],
+    #   "エラー": {"sqlite3.OperationalError": "常に"}
+    # }
+    def minutes(self, source, symbol, start_ms, end_ms):
+        raise sqlite3.OperationalError("database disk image is malformed")
+
+
+# {
+#   "責務": {
+#     "test_series_prefers_confirmed_then_live_then_quote":
+#       "確定した足、記録中の足、気配の中値の順に読み、遅れて確定した分に置き換えることを確認する"
+#   },
+#   "処理": [
+#     "確定した足、記録中の足(約定0件の分とそろっていない分を含む)、気配の足を保存する",
+#     "分ごとの出所を調べる",
+#     "直近5分に後からそろった分と、照合で確定した足に置き換わるか調べる"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_series_prefers_confirmed_then_live_then_quote(tmp_path):
+    series = walk_series(START, 100, seed=2, price=1000.0, step=1.0)
+    end = START + 100 * MINUTE_MS
+    times = series.ts_ms.tolist()
+    with (
+        Store(tmp_path / "trade.sqlite3") as store,
+        LiveBarStore(tmp_path / "live.sqlite3") as live,
+    ):
+        store.upsert_bars(quote_bars(*BITFLYER, series))
+        confirmed = trade_bars(BITFLYER, part(series, 60))
+        store.upsert_bars(confirmed)
+        # 確定した足と重なる記録中の足は使わない
+        live.upsert(live_rows(series, [p for p in range(55, 80) if p != 70]))
+        live.upsert(live_rows(series, [70], trades=0))
+        live.upsert(live_rows(series, [85], complete=False))
+        cache = SeriesCache(store, 10**9, live, lambda: frozenset({BITFLYER}))
+        found, used = cache.load(*BITFLYER, end, TABLE)
+        quotes = closes(load_series(store, *BITFLYER, START, end, quotes_only=True))
+        # 約定0件のそろった分は、学習と同じく足を作らない
+        assert found.ts_ms.tolist() == [ts for p, ts in enumerate(times) if p != 70]
+        expected = {bar.start_ms: float(bar.close) for bar in confirmed}
+        expected |= {row.start_ms: row.close for row in live_rows(series, range(60, 80))}
+        expected |= {ts: quotes[ts] for ts in times[80:]}
+        del expected[times[70]]
+        assert closes(found) == expected
+        assert used == InputBars(True, times[59], True)
+        spread_at = spread_from_table(TABLE, "bitflyer BTC_JPY")
+        assert found.spread.tolist() == [spread_at(ts) for ts in found.ts_ms.tolist()]
+        # 直近5分は読み直し、後からそろった分を使う
+        live.upsert(live_rows(series, range(96, 100)))
+        later = closes(cache.update(*BITFLYER, end + MINUTE_MS, TABLE))
+        assert [later[ts] for ts in times[95:]] == [quotes[times[95]]] + [
+            row.close for row in live_rows(series, range(96, 100))
+        ]
+        # 照合で確定した足は、作り直しで記録中の足と気配の足に置き換わる
+        store.upsert_bars(trade_bars(BITFLYER, series))
+        cache.invalidate()
+        found, used = cache.load(*BITFLYER, end, TABLE)
+        traded = trade_bars(BITFLYER, series)
+        assert closes(found) == {bar.start_ms: float(bar.close) for bar in traded}
+        assert used == InputBars(True, times[-1], False)
+
+
+# {
+#   "責務": {
+#     "test_quote_tail_on_gap_or_unverified":
+#       "欠けか照合の未合格でquote_tailが1、そろって合格なら0になることを確認する"
+#   },
+#   "処理": [
+#     "確定した足の後を、そろった記録中の足だけにして、合格の前後を調べる",
+#     "気配の足もない欠けの分と、その前の時刻を調べる",
+#     "記録中の足の保存先が読めない場合と、記録中の足を使わない時刻を調べる"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_quote_tail_on_gap_or_unverified(tmp_path):
+    series = walk_series(START, 102, seed=2, price=1000.0, step=1.0)
+    end = START + 100 * MINUTE_MS
+    times = series.ts_ms.tolist()
+    verified = set()
+    with (
+        Store(tmp_path / "trade.sqlite3") as store,
+        LiveBarStore(tmp_path / "live.sqlite3") as live,
+    ):
+        store.upsert_bars(quote_bars(*BITFLYER, part(series, 100)))
+        store.upsert_bars(trade_bars(BITFLYER, part(series, 60)))
+        live.upsert(live_rows(series, [p for p in range(60, 100) if p != 75]))
+        live.upsert(live_rows(series, [75], trades=0))
+        cache = SeriesCache(store, 10**9, live, lambda: frozenset(verified))
+        # 照合で合格していない銘柄の記録中の足は、確かめていない入力
+        assert cache.load(*BITFLYER, end, TABLE)[1] == InputBars(True, times[59], True)
+        # 記録中の足を使わない時刻は、合格の有無に関わらない
+        assert cache.load(*BITFLYER, times[60], TABLE)[1] == InputBars(True, times[59], False)
+        verified.add(BITFLYER)
+        # 約定0件のそろった分は欠けではない
+        assert cache.load(*BITFLYER, end, TABLE)[1] == InputBars(True, times[59], False)
+        # 100分は記録がなく気配の足もない。101分はそろった分
+        live.upsert(live_rows(series, [101]))
+        found, used = cache.load(*BITFLYER, end + 2 * MINUTE_MS, TABLE)
+        assert found.ts_ms.tolist()[-2:] == [times[99], times[101]]
+        assert used == InputBars(True, times[59], True)
+        # 欠けより前の時刻の入力は、欠けを含まない
+        assert cache.load(*BITFLYER, end, TABLE)[1] == InputBars(True, times[59], False)
+        # 保存先が読めなければ、全部をそろっていない分として気配で埋める
+        broken = SeriesCache(store, 10**9, BrokenLive(), lambda: frozenset({BITFLYER}))
+        found, used = broken.load(*BITFLYER, end, TABLE)
+        assert found.ts_ms.tolist() == times[:100]
+        assert used == InputBars(True, times[59], True)
+
+
+# {
+#   "責務": {
+#     "test_training_ignores_live_bars":
+#       "記録中の足があっても、学習の読み方の結果が同じことを確認する"
+#   },
+#   "処理": ["記録中の足を同じフォルダに保存する前と後で、load_seriesの結果を比べる"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_training_ignores_live_bars(tmp_path):
+    series = walk_series(START, 100, seed=2, price=1000.0, step=1.0)
+    end = START + 100 * MINUTE_MS
+    spread_at = spread_from_table(TABLE, "bitflyer BTC_JPY")
+    with Store(tmp_path / "fx_trader.sqlite3") as store:
+        store.upsert_bars(quote_bars(*BITFLYER, series))
+        store.upsert_bars(trade_bars(BITFLYER, part(series, 60)))
+
+        # {
+        #   "責務": {"read": "学習と同じ2つの読み方で読む"},
+        #   "処理": ["約定の足を優先する読み方と、気配を優先する読み方で読む"],
+        #   "引数": {},
+        #   "戻り値": {"found": "足の一覧"}
+        # }
+        def read():
+            return [
+                load_series(store, *BITFLYER, START, end, spread_at),
+                load_series(store, *BITFLYER, START, end, spread_at, prefer_quotes=True),
+            ]
+
+        before = read()
+        with LiveBarStore(tmp_path / "live_bars.sqlite3") as live:
+            live.upsert(live_rows(series, range(100), shift=50.0))
+        after = read()
+    assert all(same(first, second) for first, second in zip(before, after, strict=True))
+
+
+# {
+#   "責務": {
+#     "test_incomplete_live_row_marks_quote_tail":
+#       "そろっていない記録中の行がある時に、気配で埋めてquote_tailが1になることを確認する"
+#   },
+#   "処理": [
+#     "確定した足の後を記録中の行で埋め、1分だけそろっていない行にする",
+#     "その分が気配の中値になり、合格した銘柄でもquote_tailが1か調べる"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_incomplete_live_row_marks_quote_tail(tmp_path):
+    series = walk_series(START, 100, seed=2, price=1000.0, step=1.0)
+    end = START + 100 * MINUTE_MS
+    times = series.ts_ms.tolist()
+    with (
+        Store(tmp_path / "trade.sqlite3") as store,
+        LiveBarStore(tmp_path / "live.sqlite3") as live,
+    ):
+        store.upsert_bars(quote_bars(*BITFLYER, series))
+        store.upsert_bars(trade_bars(BITFLYER, part(series, 60)))
+        live.upsert(live_rows(series, [p for p in range(60, 100) if p != 90]))
+        live.upsert(live_rows(series, [90], complete=False))
+        cache = SeriesCache(store, 10**9, live, lambda: frozenset({BITFLYER}))
+        found, used = cache.load(*BITFLYER, end, TABLE)
+        quotes = closes(load_series(store, *BITFLYER, START, end, quotes_only=True))
+        assert closes(found)[times[90]] == quotes[times[90]]
+        assert used == InputBars(True, times[59], True)
+        # そろっていない分より前の時刻の入力は、確かめた入力
+        assert cache.load(*BITFLYER, times[90], TABLE)[1] == InputBars(True, times[59], False)

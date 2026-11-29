@@ -5,7 +5,7 @@
 ## 要約
 
 - 目的: 仮想取引を続けて動かし、実際の取引が正当と言えるかを判断する材料を作ります。
-- 状態: 未着手
+- 状態: 実施中（作業1から3は実装済み。実際の起動と登録、費用を直した実データの合算の比較は未確認）
 - 最終確認日: 2026-11-29
 - 設計: [仮想取引の常駐](../features/virtual-trading.md)、[記録と分析](../features/ledger-and-analytics.md)、[板と約定の記録](../features/market-microstructure.md)、[場面に応じた合算](../features/signal-orchestration.md)、[口座と注文](../features/accounts-and-execution.md)
 - 順序は価値の順です。作業1は止まった時間の記録を取り戻せないため先にします。作業4と5は同じ関数を使うので、この順にします。
@@ -47,9 +47,9 @@ register-autostart.ps1 [-Remove]  # タスク fx_trader-paper（Command = 'paper
 
 テストは次のとおりです。
 
-- [ ] `test_start_paper_script_runs_paper_hidden`: `paper` を画面なしで起動し、標準エラーの行き先がある。
-- [ ] `test_stop_paper_script_matches_only_paper`: `record`、`record-book`、`paper-report` の行に一致しない。
-- [ ] `test_autostart_registers_three_tasks`: 記録、板の記録、仮想取引の3つを登録し、`-Remove` が同じ一覧を使う。
+- [x] `test_start_paper_script_runs_paper_hidden`: `paper` を画面なしで起動し、標準エラーの行き先がある。
+- [x] `test_stop_paper_script_matches_only_paper`: `record`、`record-book`、`paper-report` の行に一致しない。
+- [x] `test_autostart_registers_three_tasks`: 記録、板の記録、仮想取引の3つを登録し、`-Remove` が同じ一覧を使う。
 
 ### 判断（作業1）
 
@@ -114,15 +114,15 @@ SeriesCache(store, max_bytes, live: LiveBarStore | None = None, verified: Callab
 
 テストは次のとおりです。
 
-- [ ] `test_live_minute_matches_execution_bars`: 同じ約定から、`executions_to_bars` と同じ四本値になる。
-- [ ] `test_live_minute_incomplete_before_first_trade`: 最初の約定の分と、その前の分はそろわない。
-- [ ] `test_live_minute_incomplete_after_reset`: 切断をまたぐ分はそろわない。
-- [ ] `test_late_trade_marks_incomplete`: 遅れた約定の分が、そろっていない分に変わり、戻らない。
-- [ ] `test_live_write_failure_keeps_book_recording`: 足の保存の失敗で、板の行が止まらない。
-- [ ] `test_series_prefers_confirmed_then_live_then_quote`: 3つの順で読み、遅れて確定した分に置き換わる。
-- [ ] `test_quote_tail_on_gap_or_unverified`: 欠けと未合格で1、そろって合格なら0になる。
-- [ ] `test_live_check_thresholds`: 件数と一致の割合の境目で、合否が決まる。
-- [ ] `test_training_ignores_live_bars`: 記録中の足があっても、`load_series` の結果が同じになる。
+- [x] `test_live_minute_matches_execution_bars`: 同じ約定から、`executions_to_bars` と同じ四本値になる。
+- [x] `test_live_minute_incomplete_before_first_trade`: 最初の約定の分と、その前の分はそろわない。
+- [x] `test_live_minute_incomplete_after_reset`: 切断をまたぐ分はそろわない。
+- [x] `test_late_trade_marks_incomplete`: 遅れた約定の分が、そろっていない分に変わり、戻らない。
+- [x] `test_live_write_failure_keeps_book_recording`: 足の保存の失敗で、板の行が止まらない。
+- [x] `test_series_prefers_confirmed_then_live_then_quote`: 3つの順で読み、遅れて確定した分に置き換わる。
+- [x] `test_quote_tail_on_gap_or_unverified`: 欠けと未合格で1、そろって合格なら0になる。
+- [x] `test_live_check_thresholds`: 件数と一致の割合の境目で、合否が決まる。
+- [x] `test_training_ignores_live_bars`: 記録中の足があっても、`load_series` の結果が同じになる。
 
 ### 判断（作業2）
 
@@ -130,6 +130,9 @@ SeriesCache(store, max_bytes, live: LiveBarStore | None = None, verified: Callab
 - 制限の解除は、銘柄ごとの照合の合格で自動にします。利用者の毎日の確認に頼らないためです。基準が緩い場合は、判定の口座が学習と少し違う入力で建てます。厳しい場合は、今と同じく建ちません。
 - 欠けが1分でもあれば、次の照合まで1にします。指標は長い期間を使うためです。外れた場合は、再接続の多い日に取引が減ります。
 - 取引の少ない銘柄は合格しません。約定のない分の予測は、学習と同じく `no_bar` です。
+- 実装での判断: 「接続の後の最初の約定」は銘柄ごとに数えます。購読の送信は銘柄ごとに遅れ（GMOコインは全銘柄で約73秒）、断られる銘柄もあるため、取得元の最初の約定で数えると、まだ購読していない銘柄の分を約定0件のそろった分にするためです。外れた場合は、取引の少ない銘柄で、そろった分の開始が遅くなるだけです（その銘柄は合格しにくくなります）。
+- 確認での追加の判断: 約定のない分が10分（`LIVE_QUIET_MINUTES`）を超えて続いた後の分は、そろっていない分にします。1銘柄の購読だけが黙って止まった時に、照合の確認まで最大48時間、約定0件のそろった分を使わないためです。外れた場合は、取引の少ない銘柄が合格しにくく、`quote_tail` が1の時間が増えます。最初の約定の分は、受信の時刻と約定の時刻の遅い方で決めます。
+- 実装での判断: `trade_ms` は、記録中の足を使う場合も、照合で確定した最後の約定の足の開始のままにします。照合の遅れを見る列の意味を変えないためです。外れた場合は、記録中の足の新しさを列から読めません。
 
 ## 作業3: 合算の比較の費用を、選ぶ期間の表で作り直す
 
@@ -150,15 +153,16 @@ def with_split_cost(candidate: Candidate, series: Series, floor: Mapping[int, fl
 
 テストは次のとおりです。
 
-- [ ] `test_split_cost_ignores_confirm_quotes`: 選ぶ期間の後の気配を変えても、全部の行の費用と向きが同じになる。
-- [ ] `test_split_cost_matches_saved_when_tables_equal`: 表が同じなら、保存した費用と向きと一致する。
-- [ ] `test_split_cost_missing_bar_no_entry`: 足がない行は建てない。
-- [ ] `test_orchestration_uses_split_cost`: 暗号資産（約定の足だけ）の合算と版1つの口座が、新しい費用を使う。
+- [x] `test_split_cost_ignores_confirm_quotes`: 選ぶ期間の後の気配を変えても、全部の行の費用と向きが同じになる。
+- [x] `test_split_cost_matches_saved_when_tables_equal`: 表が同じなら、保存した費用と向きと一致する。
+- [x] `test_split_cost_missing_bar_no_entry`: 足がない行は建てない。
+- [x] `test_orchestration_uses_split_cost`: 暗号資産（約定の足だけ）の合算と版1つの口座が、新しい費用を使う。
 
 ### 判断（作業3）
 
 - 引き継ぎの案は `build_panel` の中でした。版の読み込みの直後に直します。版1つの基準も保存した費用を使うためです。
 - FXにも適用します。下限の表が確かめる期間の気配を含むためです。外れた場合は、前の試行と費用が少し変わります。
+- 学習の取得元と取引先が同じ版にも、下限の表を当てます。学習の時は当てないので、下限の表が学習と同じでない版は、費用が保存した値より高くなることがあります。違いは[場面に応じた合算](../features/signal-orchestration.md#費用と向きの作り直し)です。
 
 ## 作業4: 仮想取引の分析と、判断の材料のレポート
 

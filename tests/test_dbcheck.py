@@ -18,6 +18,7 @@ from fx_trader.book_storage import BookStore
 from fx_trader.cli import main
 from fx_trader.config import load_config
 from fx_trader.dbcheck import check_database, check_databases
+from fx_trader.live_bars import LiveBarStore
 from fx_trader.models import to_ms
 from fx_trader.paper.store import PaperStore
 from fx_trader.reconcile import is_check_day
@@ -56,7 +57,7 @@ def damage(path):
 
 
 # {
-#   "責務": {"make_config": "3つの保存先を一時フォルダにした設定を作る"},
+#   "責務": {"make_config": "4つの保存先を一時フォルダにした設定を作る"},
 #   "処理": ["保存先の場所を置き換える"],
 #   "引数": {"folder": "一時フォルダ"},
 #   "戻り値": {"config": "設定"}
@@ -67,6 +68,7 @@ def make_config(folder):
         db_path=folder / "data" / "fx.sqlite3",
         book_db_path=folder / "data" / "book.sqlite3",
         paper_db_path=folder / "data" / "paper.sqlite",
+        live_bar_db_path=folder / "data" / "live_bars.sqlite3",
     )
 
 
@@ -160,20 +162,23 @@ def test_unreadable_database_is_reported(tmp_path):
 # }
 def test_check_databases_requires_only_the_price_database(tmp_path):
     config = make_config(tmp_path)
-    main_result, book, paper = check_databases(config)
+    main_result, book, paper, live = check_databases(config)
     # 価格の保存先がないことは失敗。板の記録と仮想取引をしていない場合は失敗にしない
     assert (main_result.name, main_result.ok) == ("価格の保存先", False)
     assert (book.name, book.ok) == ("板と約定の保存先", True)
     assert (paper.name, paper.ok, paper.path) == ("仮想取引の記録", True, config.paper_db_path)
-    assert "確認していません" in book.message and "確認していません" in paper.message
+    assert (live.name, live.ok, live.path) == ("記録中の約定の足", True, config.live_bar_db_path)
+    assert all("確認していません" in item.message for item in (book, paper, live))
     with Store(config.db_path), BookStore(config.book_db_path), PaperStore(config.paper_db_path):
         pass
-    assert [result.ok for result in check_databases(config)] == [True, True, True]
+    with LiveBarStore(config.live_bar_db_path):
+        pass
+    assert [result.ok for result in check_databases(config)] == [True, True, True, True]
 
 
 # {
 #   "責務": {"config_file": "保存先を一時フォルダにした設定ファイルを書く"},
-#   "処理": ["3つの保存先の場所を置き換えて保存する"],
+#   "処理": ["4つの保存先の場所を置き換えて保存する"],
 #   "引数": {"folder": "一時フォルダ"},
 #   "戻り値": {"path": "設定ファイル", "config": "読み込んだ設定"}
 # }
@@ -184,6 +189,7 @@ def config_file(folder):
         ("fx_trader.sqlite3", config.db_path),
         ("book.sqlite3", config.book_db_path),
         ("paper.sqlite", config.paper_db_path),
+        ("live_bars.sqlite3", config.live_bar_db_path),
     ):
         text = text.replace(f'"data/{name}"', json.dumps(db.as_posix()))
     path = folder / "config.toml"
@@ -201,10 +207,12 @@ def config_file(folder):
 #   },
 #   "戻り値": []
 # }
-@pytest.mark.parametrize("broken", [None, "db_path", "book_db_path", "paper_db_path"])
+@pytest.mark.parametrize(
+    "broken", [None, "db_path", "book_db_path", "paper_db_path", "live_bar_db_path"]
+)
 def test_check_db_command(tmp_path, capsys, broken):
     path, config = config_file(tmp_path)
-    for db in (config.db_path, config.book_db_path, config.paper_db_path):
+    for db in (config.db_path, config.book_db_path, config.paper_db_path, config.live_bar_db_path):
         make_database(db)
     if broken:
         damage(getattr(config, broken))
@@ -217,7 +225,7 @@ def test_check_db_command(tmp_path, capsys, broken):
         assert "壊れています" in output.err
         assert "削除も修復もしていません" in output.err
     else:
-        assert output.out.count("正常です") == 3
+        assert output.out.count("正常です") == 4
         assert output.err == ""
 
 

@@ -124,15 +124,15 @@ def decide(
     by_size, by_change = expected_values(prob_up, magnitude, change)
     cost = np.asarray(cost, dtype=np.float64)
     if decision == "direction_size":
-        return _beyond(by_size, cost)
+        return beyond_cost(by_size, cost)
     if decision == "change":
-        return _beyond(by_change, cost)
-    first, second = _beyond(by_size, cost), _beyond(by_change, cost)
+        return beyond_cost(by_change, cost)
+    first, second = beyond_cost(by_size, cost), beyond_cost(by_change, cost)
     return np.where(first == second, first, 0).astype(np.int8)
 
 
 # {
-#   "責務": {"_beyond": "期待値の大きさが費用を超える行の向きを返す"},
+#   "責務": {"beyond_cost": "期待値の大きさが費用を超える行の向きを返す"},
 #   "処理": [
 #     "期待値と費用が有限で、期待値の大きさが費用より大きい行を選ぶ",
 #     "選んだ行は期待値の符号、他の行は0にする"
@@ -140,7 +140,9 @@ def decide(
 #   "引数": {"expected": "期待値(価格差)", "cost": "往復の費用(価格差)"},
 #   "戻り値": {"signals": "行ごとの向き(int8の1、-1、0)"}
 # }
-def _beyond(expected: np.ndarray, cost: np.ndarray) -> np.ndarray:
+def beyond_cost(expected: ArrayLike, cost: ArrayLike) -> np.ndarray:
+    expected = np.asarray(expected, dtype=np.float64)
+    cost = np.asarray(cost, dtype=np.float64)
     # 費用が負の無限だと比較が成り立つので、有限かどうかを別に調べる
     enter = np.isfinite(expected) & np.isfinite(cost) & (np.abs(expected) > cost)
     return np.where(enter, np.sign(expected), 0).astype(np.int8)

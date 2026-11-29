@@ -1,4 +1,4 @@
-# 予測の学習を、銘柄ごとに共通キューへ順に登録する。銘柄の間に他の作業が入れる。
+﻿# 予測の学習を、銘柄ごとに共通キューへ順に登録する。銘柄の間に他の作業が入れる。
 # 例: pwsh -File scripts/train-queued.ps1 -Symbol USD_JPY,EUR_JPY -Horizon 15,60
 # 追加の特徴の群(-FeatureGroups)はカンマ区切りか none。指定がなければ予測の設定の群を使う。
 param(

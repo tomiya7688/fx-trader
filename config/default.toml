@@ -16,3 +16,4 @@ book_interval_s = 10  # 板の1行の区切り(秒)
 book_stale_s = 30  # 区切りの終わりで、これ以上古い板は行にしない(秒)。区切り以上
 paper_db_path = "data/paper.sqlite"  # 仮想取引の記録の保存先。足の保存先とは別のファイル
 paper_model_cache_mb = 2000  # 仮想取引が模型を保持するメモリの目安(MB)。模型のファイルの大きさで見積もる
+live_bar_db_path = "data/live_bars.sqlite3"  # 板の記録の処理が作る、記録中の約定の1分足の保存先。学習の入力とは別のファイル

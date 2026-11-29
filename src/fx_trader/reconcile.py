@@ -7,6 +7,7 @@ from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
 
+from fx_trader import live_check
 from fx_trader.backfill import (
     TimeBasisError,
     backfill_executions,
@@ -60,6 +61,8 @@ def is_check_day(ts_ms: int) -> bool:
 #     "直近の営業日の足を取り直す",
 #     "bitFlyerの約定を追加して足を作り直す",
 #     "取り込みが実行中の部分は飛ばして記録する",
+#     "記録中の約定の足を確定した足と比べて、銘柄ごとの合否を書く",
+#     "確認が失敗したら空の合格を書いて続ける",
 #     "足を直した印を書く",
 #     "品質と統計のレポートを書く"
 #   ],
@@ -68,10 +71,16 @@ def is_check_day(ts_ms: int) -> bool:
 #     "days": "取り直す営業日の数"
 #   },
 #   "戻り値": {"failures": "失敗の一覧"},
-#   "副作用": {"ファイル": "足を直した印を、保存先と同じフォルダに書く"}
+#   "副作用": {
+#     "ファイル": "記録中の約定の足の確認の結果と、足を直した印を、保存先と同じフォルダに書く"
+#   },
+#   "補足": [
+#     "確認は印の前に書きます。仮想取引は印を見て価格を作り直す時に、新しい合否を使うためです"
+#   ]
 # }
 def reconcile(config: Config, store: Store, get: Getter, now_ms: int, days: int = 3) -> list[str]:
     data_dir = config.db_path.parent
+    started = time.monotonic()
     failures: list[str] = []
     try:
         with single_instance(data_dir / "klines.lock"):
@@ -83,6 +92,19 @@ def reconcile(config: Config, store: Store, get: Getter, now_ms: int, days: int 
             failures += _executions(config, store, get, now_ms)
     except AlreadyRunning as error:
         log.warning("約定の照合を飛ばします: %s", error)
+    # 取り直した新しい足を比べる期間の終わりに使うため、経過した時間を足す
+    checked_ms = now_ms + int((time.monotonic() - started) * 1000)
+    try:
+        checks = live_check.run_live_check(config, store, checked_ms)
+        passed = sum(check.passed for check in checks)
+        log.info("記録中の約定の足を確かめました: 合格%d銘柄、全%d銘柄", passed, len(checks))
+    except Exception:
+        # 確認の失敗で照合を止めない。古い合格を残さず、空の合格で書き直す
+        log.exception("記録中の約定の足を確かめられません。合格の銘柄を空にします")
+        try:
+            live_check.write_live_check(data_dir / live_check.LIVE_CHECK_FILE, [], checked_ms)
+        except OSError as error:
+            log.error("記録中の約定の足の確認の結果を書けません: %s", error)
     _mark_reconciled(data_dir / RECONCILE_MARKER, now_ms)
     reports: Path = data_dir / "reports"
     write_quality(store, config, reports, now_ms)

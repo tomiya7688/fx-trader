@@ -1,4 +1,4 @@
-# 現在価格の記録を、画面を出さない別プロセスで開始する。-Foreground はこの画面で実行する。
+﻿# 現在価格の記録を、画面を出さない別プロセスで開始する。-Foreground はこの画面で実行する。
 # 二重に起動した場合、後から起動した方は終了コード2で終わる。
 param([switch]$Foreground)
 $ErrorActionPreference = 'Stop'
@@ -15,6 +15,8 @@ New-Item -ItemType Directory -Force -Path $logs | Out-Null
 $process = Start-Process -FilePath $python -ArgumentList '-m', 'fx_trader', 'record' `
     -WorkingDirectory $root -WindowStyle Hidden -PassThru `
     -RedirectStandardError "$logs/record.err.log"
+# PowerShell 5.1では、終わる前にHandleを参照しないと終了コードが空になる
+$null = $process.Handle
 if ($process.WaitForExit(5000)) {
     Write-Output "記録を開始できません。終了コード $($process.ExitCode) (2は実行中)"
     exit $process.ExitCode

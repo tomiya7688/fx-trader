@@ -54,6 +54,8 @@ _METHOD_LABELS = {
 _EXT_SUFFIX = "_ext"
 # 予想役の組の表示
 _SET_LABELS = {"base": "指標まで", "ext": "追加の予想役あり"}
+# 合算の比較の、合図の費用の出所の表示
+_COST_SOURCE_LABELS = {"split": "選ぶ期間の表で作り直し"}
 # 上限を記録していない合算の比較の、偶然の確率の上限
 _OLD_PBO_MAX = 0.5
 _STATUSES = {"ok": "成功", "failed": "失敗"}
@@ -718,6 +720,8 @@ def _orchestration_comparisons(records: Sequence[Mapping[str, Any]]) -> str:
                 "conditions": _get(overfit, "all", "conditions"),
                 "earlier_confirm": earlier,
                 "tried": record.get("tried_conditions"),
+                "cost_source": record.get("cost_source"),
+                "direction_changed_rows": record.get("direction_changed_rows"),
             }
         )
         for group in record.get("groups", ()):
@@ -766,8 +770,10 @@ def _orchestration_comparisons(records: Sequence[Mapping[str, Any]]) -> str:
             "試した条件が多いほど、偶然の結果が出やすくなります。"
             "8倍は、仮想の口座の確認がないので使いません。</p>",
             "<p>同じ確かめる期間を前の合算の比較でも使った場合は、その試行の番号を"
-            "表示します。使うほど、偶然に良い結果を選びやすくなります。版の学習に使った"
-            "仮定のスプレッドの表は、確かめる期間の気配を含み得ます。</p>",
+            "表示します。使うほど、偶然に良い結果を選びやすくなります。合図の費用と向きは、"
+            "選ぶ期間の終わりより前の表で作り直します。作り直しの印がない試行は、学習の時に"
+            "保存した費用です。模型の特徴に使った学習の仮定のスプレッドの表は、確かめる期間の"
+            "気配を含み得ます。</p>",
             "<p>追加の予想役(類似チャート、テクニカル総合、建玉の偏り)がある場合は、"
             "指標までの組と追加を含む組の両方を条件にし、偶然の確率と試した条件の数に"
             "含めます。値が作れない予想役は、理由を表示して使いません。</p>",
@@ -2333,6 +2339,8 @@ _ORCHESTRATION_JUDGE: tuple[_Column, ...] = (
     ("確率を求めた日の数", _value(_count, "days")),
     ("確率を求めた条件の数", _value(_count, "conditions")),
     ("試した条件の数", _value(_count, "tried")),
+    ("合図の費用", _value(lambda value: _COST_SOURCE_LABELS.get(value, value), "cost_source")),
+    ("向きが変わった行の数", _value(_count, "direction_changed_rows")),
     ("同じ確かめる期間を前に使った試行", _value(_earlier_text, "earlier_confirm")),
 )
 _ORCHESTRATION_COLUMNS: tuple[_Column, ...] = (

@@ -60,13 +60,13 @@ def check_database(path: Path) -> tuple[str, str]:
 
 
 # {
-#   "責務": {"check_databases": "価格、板と約定、仮想取引の記録の保存先を調べる"},
+#   "責務": {"check_databases": "価格、板と約定、仮想取引の記録、記録中の約定の足の保存先を調べる"},
 #   "処理": [
-#     "3つの保存先を順に調べる",
-#     "板と約定と仮想取引の保存先がない場合は、記録していないとみなして失敗にしない"
+#     "4つの保存先を順に調べる",
+#     "価格の保存先の他は、ない場合は記録していないとみなして失敗にしない"
 #   ],
 #   "引数": {"config": "設定"},
-#   "戻り値": {"results": "価格、板と約定、仮想取引の順の結果"}
+#   "戻り値": {"results": "価格、板と約定、仮想取引、記録中の約定の足の順の結果"}
 # }
 def check_databases(config: Config) -> list[DatabaseCheck]:
     results = []
@@ -74,6 +74,7 @@ def check_databases(config: Config) -> list[DatabaseCheck]:
         ("価格の保存先", config.db_path, True),
         ("板と約定の保存先", config.book_db_path, False),
         ("仮想取引の記録", config.paper_db_path, False),
+        ("記録中の約定の足", config.live_bar_db_path, False),
     ):
         status, message = check_database(path)
         if status == "missing" and not required:
