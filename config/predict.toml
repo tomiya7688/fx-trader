@@ -9,6 +9,8 @@ calibrate_days = 30
 test_days = 30
 holdout_days = 90  # 最終確認用に残す最後の期間
 adopt_win_day_ratio = 0.8  # 版の採用に必要な勝ちの日の割合の下限。市場が開いた日に対する割合
+# 特徴に足す群。空の一覧なら基本の列だけ。根拠は docs/features/signal-orchestration.md
+feature_groups = ["trend", "levels", "round", "session", "events"]
 # 特徴に一緒に使う銘柄の組。対象を含む組の残りを「他の銘柄」にする
 groups = [
     ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "EUR_USD"],

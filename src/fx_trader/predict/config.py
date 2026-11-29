@@ -8,6 +8,7 @@ from pathlib import Path
 from statistics import NormalDist
 
 from fx_trader.config import ConfigError
+from fx_trader.predict.features import FEATURE_GROUPS
 from fx_trader.predict.sessions import EOD_HORIZON
 
 # 分の数で指定する時間幅の上限
@@ -81,7 +82,8 @@ class PortfolioConfig:
 #     "holdout_days": "最終確認用に残す日数",
 #     "adopt_win_day_ratio": "版の採用に必要な、市場が開いた日のうち勝ちの日の割合の下限",
 #     "groups": "特徴に一緒に使う銘柄の組。1つの銘柄は1つの組だけに入る",
-#     "portfolio": "組み合わせの選択と口座の模擬の設定"
+#     "portfolio": "組み合わせの選択と口座の模擬の設定",
+#     "feature_groups": "特徴に足す群の名前。空なら基本の列だけ。省略すると空"
 #   }
 # }
 @dataclass(frozen=True)
@@ -100,6 +102,7 @@ class PredictConfig:
     adopt_win_day_ratio: float
     groups: tuple[tuple[str, ...], ...]
     portfolio: PortfolioConfig
+    feature_groups: tuple[str, ...] = ()
 
 
 # {
@@ -127,6 +130,8 @@ def load_predict_config(path: Path) -> PredictConfig:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"設定を読めません: {path}: {error}") from error
     names = {field.name for field in fields(PredictConfig)}
+    # 省略した場合は、群を足さない
+    raw.setdefault("feature_groups", [])
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -178,7 +183,26 @@ def load_predict_config(path: Path) -> PredictConfig:
         raise ConfigError("fee_rates は0以上1未満にします")
     raw["groups"] = _groups(raw["groups"])
     raw["portfolio"] = _portfolio(raw["portfolio"])
+    raw["feature_groups"] = _feature_groups(raw["feature_groups"])
     return PredictConfig(**raw)
+
+
+# {
+#   "責務": {"_feature_groups": "特徴の群の一覧を検査して、タプルにする"},
+#   "処理": ["文字列の一覧か調べる", "知らない名前と重複を断る"],
+#   "引数": {"value": "設定の値"},
+#   "戻り値": {"groups": "検査済みの群の名前。空も受け付ける"},
+#   "エラー": {"ConfigError": "一覧でない、知らない名前、重複"}
+# }
+def _feature_groups(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+        raise ConfigError("feature_groups は文字列の一覧にします")
+    unknown = sorted(set(value) - FEATURE_GROUPS.keys())
+    if unknown:
+        raise ConfigError(f"feature_groups に知らない群があります: {', '.join(unknown)}")
+    if len(set(value)) != len(value):
+        raise ConfigError("feature_groups に重複があります")
+    return tuple(value)
 
 
 # {

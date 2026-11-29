@@ -249,7 +249,8 @@ def stop_widths(series: Series, basis_min: int, multiple: float) -> np.ndarray:
 #     "store": "価格と試行の保存先", "config": "予測の設定", "root": "模型の保存先",
 #     "symbol": "対象の銘柄", "horizon_min": "予想の時間幅(分)", "source": "学習の取得元",
 #     "methods": "METHODSのうち学習する手法の並び", "now_ms": "現在のUTCエポックミリ秒",
-#     "progress": "進み具合の文を受け取る関数"
+#     "progress": "進み具合の文を受け取る関数",
+#     "feature_groups": "特徴に足す群。Noneなら設定の値"
 #   },
 #   "戻り値": {
 #     "records": "記録した試行の内容の一覧。成功は手法と方式の順、失敗は1件。除いた手法の失敗は末尾"
@@ -274,9 +275,13 @@ def train(
     methods: Sequence[str],
     now_ms: int,
     progress: Callable[[str], None] = print,
+    feature_groups: Sequence[str] | None = None,
 ) -> list[dict[str, Any]]:
     started = time.monotonic()
     methods = list(methods)
+    if feature_groups is not None:
+        # 引数で群を指定した場合は、設定の値より優先する。試行の設定にも指定の値を残す
+        config = replace(config, feature_groups=tuple(feature_groups))
     shared: dict[str, Any] = {
         "kind": "train",
         "status": "ok",
@@ -533,7 +538,9 @@ def _run_training(
         record["venue_cost_missing_hours"] = [hour for hour in range(24) if hour not in venue_table]
 
     progress("特徴を作成")
-    features = build_features(series, step_min=step_min, others=others)
+    features = build_features(
+        series, step_min=step_min, others=others, groups=config.feature_groups
+    )
     # 予想する時刻の行だけを、学習、検証、合図に使う
     features = subset(features, prediction_window(features.ts_ms, horizon_min))
     # 足ごとの値は1つだけ作り、全部の分割で使う
@@ -721,6 +728,7 @@ def _run_training(
             "end_ms": periods["calibrate_end_ms"],
         },
         "features": record["features"],
+        "feature_groups": list(config.feature_groups),
         "config": record["config"],
         "input": record["input"] | {"spread_tables": tables},
         "holdout_start": holdout_ms,
@@ -794,7 +802,9 @@ def _prepare_check(
 
     series = load(symbol)
     others = {name: load(other) for name, other in inputs["others"].items()}
-    features = build_features(series, step_min=meta["step_min"], others=others)
+    features = build_features(
+        series, step_min=meta["step_min"], others=others, groups=meta.get("feature_groups", [])
+    )
     features = subset(features, prediction_window(features.ts_ms, horizon_min))
     sequential = bundle.direction.kind == SEQUENCE_METHOD
     bars = build_bars(series, others) if sequential else None
@@ -907,6 +917,7 @@ def _prepare_check(
         "others": meta["others"],
         "config": config,
         "features": meta["features"],
+        "feature_groups": meta.get("feature_groups", []),
         "periods": {
             "holdout_start_ms": holdout_ms,
             "start_ms": int(features.ts_ms[rows[0]]),

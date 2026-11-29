@@ -360,7 +360,9 @@ def predict_latest(store: Store, root: Path, version: str, now_ms: int) -> Predi
     if now_ms - last_end_ms > _STALE_MS:
         return None
     others = {name: load(symbol) for name, symbol in inputs["others"].items()}
-    features = build_features(series, step_min=meta["step_min"], others=others)
+    features = build_features(
+        series, step_min=meta["step_min"], others=others, groups=_feature_groups(meta)
+    )
     # 学習と同じく、予想する時刻の行だけを使う
     features = subset(features, prediction_window(features.ts_ms, meta["horizon_min"]))
     # 行がない時刻を、古い時刻の行で代用しない
@@ -399,6 +401,16 @@ def predict_latest(store: Store, root: Path, version: str, now_ms: int) -> Predi
         cost=float(cost),
         entry=int(entry[0]),
     )
+
+
+# {
+#   "責務": {"_feature_groups": "版の情報から、特徴に足した群の名前を取り出す"},
+#   "処理": ["群の項目がない版は、群を足していない版として扱う"],
+#   "引数": {"meta": "読み込み済みの版の情報"},
+#   "戻り値": {"groups": "群の名前の一覧"}
+# }
+def _feature_groups(meta: dict) -> list[str]:
+    return meta.get("feature_groups", [])
 
 
 # {
@@ -476,7 +488,14 @@ def _check_compatible(meta: object, version: str) -> None:
     others = meta.get("others")
     if not isinstance(others, list) or not all(isinstance(name, str) for name in others):
         raise ModelMismatch(f"他の銘柄の一覧が不正です: {version}")
-    if meta.get("features") != list(feature_names(others)):
+    groups = meta.get("feature_groups", [])
+    if not isinstance(groups, list) or not all(isinstance(name, str) for name in groups):
+        raise ModelMismatch(f"特徴の群の一覧が不正です: {version}")
+    try:
+        names = list(feature_names(others, groups))
+    except ValueError as error:
+        raise ModelMismatch(f"特徴の群が不正です: {version}: {error}") from error
+    if meta.get("features") != names:
         raise ModelMismatch(f"特徴の一覧が違います: {version}")
     if meta.get("decision") not in DECISIONS:
         raise ModelMismatch(f"建てる判定の方式がないか不明です: {version}: {meta.get('decision')}")

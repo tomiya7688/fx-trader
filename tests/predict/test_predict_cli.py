@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 from pipeline_data import END_MS, REAL_CONFIG
 
-from fx_trader.cli import main
+from fx_trader.cli import build_parser, main
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import evaluate
 from fx_trader.predict.decision import DECISIONS
@@ -51,6 +51,11 @@ class Workspace:
             ("calibrate_days = 30", "calibrate_days = 1"),
             ("test_days = 30", "test_days = 1"),
             ("holdout_days = 90", "holdout_days = 2"),
+            # 合成の価格は短く、長い期間の特徴に足りない
+            (
+                'feature_groups = ["trend", "levels", "round", "session", "events"]',
+                "feature_groups = []",
+            ),
         ):
             assert old in text
             text = text.replace(old, new)
@@ -338,3 +343,39 @@ def test_train_command_shows_other_methods_when_tcn_fails(tmp_path, fx_db, capsy
     for record, line in zip(records[:3], lines, strict=True):
         assert record["version"] in line
         assert (workspace.db.parent / "models" / record["version"] / "meta.json").is_file()
+
+
+def test_train_feature_groups_option_overrides_config(tmp_path, fx_db):
+    workspace = Workspace(tmp_path)
+    shutil.copy(fx_db, workspace.db)
+    arguments = (*train_arguments(), "--feature-groups", "session,events")
+    assert workspace.run(*arguments) == 0
+    for record in workspace.trials():
+        assert record["config"]["feature_groups"] == ["session", "events"]
+        meta = json.loads(
+            (workspace.db.parent / "models" / record["version"] / "meta.json").read_text(
+                encoding="utf-8"
+            )
+        )
+        assert meta["feature_groups"] == ["session", "events"]
+        assert meta["features"][-7:] == [
+            "sess_tokyo",
+            "sess_europe",
+            "sess_us",
+            "to_fixing",
+            "gotobi",
+            "month_end",
+            "nfp_day",
+        ]
+
+
+@pytest.mark.parametrize("value", ["nope", "trend,trend", "trend,", ""])
+def test_train_rejects_bad_feature_groups(tmp_path, capsys, value):
+    with pytest.raises(SystemExit):
+        build_parser().parse_args([*train_arguments(), "--feature-groups", value])
+    assert "特徴の群" in capsys.readouterr().err
+
+
+def test_train_feature_groups_none_means_no_groups():
+    args = build_parser().parse_args([*train_arguments(), "--feature-groups", "none"])
+    assert args.feature_groups == []

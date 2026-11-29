@@ -12,7 +12,7 @@ import sklearn
 from fx_trader.models import MINUTE_MS, Bar, Quote, to_ms
 from fx_trader.predict.backtest import Costs
 from fx_trader.predict.decision import decide, entry_cost, expected_values
-from fx_trader.predict.features import FEATURE_VERSION, build_features
+from fx_trader.predict.features import FEATURE_VERSION, build_features, feature_names
 from fx_trader.predict.labels import make_labels
 from fx_trader.predict.models import (
     DirectionModel,
@@ -107,11 +107,14 @@ def crypto_bars(symbol, seed, minutes=range(COUNT)):
 # {
 #   "責務": {"train": "特徴と正解から、版にする模型と補正の値を作る"},
 #   "処理": ["正解がある行を前半と後半に分ける", "方向と値幅を学習する"],
-#   "引数": {"series": "1分足", "others": "他の銘柄の足", "move_kind": "大きさと変化の模型の種類"},
+#   "引数": {
+#     "series": "1分足", "others": "他の銘柄の足", "move_kind": "大きさと変化の模型の種類",
+#     "groups": "特徴に足す群"
+#   },
 #   "戻り値": ["模型の組", "学習に使った特徴"]
 # }
-def train(series, others, move_kind="logistic"):
-    features = build_features(series, step_min=5, others=others)
+def train(series, others, move_kind="logistic", groups=()):
+    features = build_features(series, step_min=5, others=others, groups=groups)
     labels = make_labels(series, features.index, HORIZON_MIN)
     rows = np.flatnonzero(labels.valid)
     first, second = np.split(rows, [len(rows) * 7 // 10])
@@ -227,7 +230,7 @@ def test_round_trip(trained, store, root):
     version = save_model(root, bundle, meta, now_ms=to_ms(datetime(2026, 11, 27, tzinfo=UTC)))
     assert version == "USD_JPY_15m_20261127T000000000Z"
     loaded, loaded_meta = load_model(root, version)
-    added = {"versions": VERSIONS, "feature_version": 2, "model_format": 2}
+    added = {"versions": VERSIONS, "feature_version": 3, "model_format": 2}
     assert loaded_meta == meta | added
     # 呼ぶ側の辞書は変えない
     assert not added.keys() & meta.keys()
@@ -238,6 +241,30 @@ def test_round_trip(trained, store, root):
     assert np.array_equal(loaded.change_calibrate, bundle.change_calibrate)
     assert np.array_equal(loaded.median_calibrate, bundle.median_calibrate)
     store.upsert_bars(fx_bars())
+    prediction = predict_latest(store, root, version, END_MS)
+    assert prediction.ts_ms == END_MS
+    assert basic(prediction) == basic(expected_at(bundle, features, END_MS))
+
+
+# {
+#   "責務": {"test_feature_groups_round_trip": "版の群で、予測の列が学習と同じ"},
+#   "処理": [
+#     "群を足した特徴で学習して保存する",
+#     "読み込んだ版の群と列の名前が学習と同じか調べる",
+#     "予測が、保存しない模型と特徴の予測と同じか調べる"
+#   ],
+#   "引数": {"store": "保存先", "root": "模型の保存先"},
+#   "戻り値": []
+# }
+def test_feature_groups_round_trip(store, root):
+    store.upsert_bars(fx_bars())
+    series = load_series(store, "gmo_fx", "USD_JPY", START_MS, END_MS)
+    groups = ["session", "round", "events"]
+    bundle, features = train(series, {}, groups=groups)
+    assert features.names == feature_names([], groups)
+    meta = make_meta(features, feature_groups=groups)
+    version = save_model(root, bundle, meta, now_ms=END_MS)
+    assert load_model(root, version)[1]["feature_groups"] == groups
     prediction = predict_latest(store, root, version, END_MS)
     assert prediction.ts_ms == END_MS
     assert basic(prediction) == basic(expected_at(bundle, features, END_MS))
@@ -422,11 +449,14 @@ def test_failed_write_leaves_nothing(trained, root):
         {"features": None},
         {"others": ["EUR_JPY"]},
         {"others": None},
+        {"feature_groups": ["trend"]},
+        {"feature_groups": ["nope"]},
+        {"feature_groups": "trend"},
         {"versions": VERSIONS | {"numpy": "0.0.0"}},
         {"versions": VERSIONS | {"scikit-learn": "0.0.0"}},
         {"versions": None},
         {"feature_version": 1},
-        {"feature_version": 3},
+        {"feature_version": 2},
         {"feature_version": "2"},
         {"feature_version": None},
         {"model_format": 1},
@@ -634,7 +664,7 @@ def test_spread_table_round_trip(store):
 def test_missing_feature_version(trained, root):
     bundle, features = trained
     version = save_model(root, bundle, make_meta(features, feature_version=1))
-    assert load_model(root, version)[1]["feature_version"] == FEATURE_VERSION == 2
+    assert load_model(root, version)[1]["feature_version"] == FEATURE_VERSION == 3
     path = root / version / "meta.json"
     meta = json.loads(path.read_text(encoding="utf-8"))
     del meta["feature_version"]

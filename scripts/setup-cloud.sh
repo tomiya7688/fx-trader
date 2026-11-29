@@ -10,8 +10,8 @@ python -m pip install --quiet uv
 python -m uv venv --quiet --python 3.14 .venv
 export VIRTUAL_ENV="$PWD/.venv"
 # GPUがないためCPU版のtorchを入れる。版はpyproject.tomlと同じ
-python -m uv pip install --quiet torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
-python -m uv pip install --quiet -e ".[dev]"
+python -m uv pip install --quiet --python .venv/bin/python torch==2.14.1 --index-url https://download.pytorch.org/whl/cpu
+python -m uv pip install --quiet --python .venv/bin/python -e ".[dev]"
 
 .venv/bin/python -m ruff format --check .
 .venv/bin/python -m ruff check .

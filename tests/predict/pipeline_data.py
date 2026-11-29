@@ -61,6 +61,8 @@ def small_config(**changes):
         "calibrate_days": 1,
         "test_days": 1,
         "holdout_days": HOLDOUT_DAYS,
+        # 合成の価格は6日分で、長い期間の特徴に足りない。群は個別のテストで指定する
+        "feature_groups": (),
     }
     return replace(load_predict_config(REAL_CONFIG), **(values | changes))
 

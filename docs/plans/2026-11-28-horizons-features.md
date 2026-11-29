@@ -174,6 +174,14 @@ def subset(features: Features, mask: np.ndarray) -> Features
 - [ ] `test_feature_groups_round_trip`: 版に保存した群で、予測の列と名前が学習と同じになる。
 - [ ] `test_v2_version_is_rejected`: 特徴の版2の版は、読み込みで `ModelMismatch` になる。
 
+### 実装の状況（作業2）
+
+- 2026-11-29に実装しました。特徴の版は3、読み込む期間は40日です。群は `features.py` の `FEATURE_GROUPS` です。
+- `train --feature-groups`、設定の `feature_groups`、版の情報の `feature_groups`、`train-all.ps1 -FeatureGroups` を足しました。
+- 設定の `feature_groups` を省くと、群なしと同じです。版の情報に群がなければ、群なしとして扱います。
+- 統合テストの合成の価格は6日分で、長い期間の特徴に足りません。`small_config` は群なしにしています。
+- 作業3の `compare` は未着手です。
+
 ### 判断（作業2）
 
 - 「直近1440分」と「28800本」は足の本数で数えます。週末と休日で行が消えないようにするためです。

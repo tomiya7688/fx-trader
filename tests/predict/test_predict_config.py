@@ -30,6 +30,7 @@ def test_default_values():
     assert config.test_days == 30
     assert config.holdout_days == 90
     assert config.adopt_win_day_ratio == 0.8
+    assert config.feature_groups == ("trend", "levels", "round", "session", "events")
     assert config.groups == (
         ("USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "EUR_USD"),
         ("BTC", "ETH"),
@@ -181,3 +182,23 @@ def test_config_rejects_long_horizon(tmp_path, horizon):
 def test_config_accepts_longest_horizons(tmp_path):
     path = write_horizons(tmp_path, [1, 1200, 1440], {1: 1, 1200: 30, 1440: 60})
     assert load_predict_config(path).horizons == (1, 1200, 1440)
+
+
+def test_feature_groups_may_be_empty_or_omitted(tmp_path):
+    text = REAL.read_text(encoding="utf-8")
+    old = 'feature_groups = ["trend", "levels", "round", "session", "events"]'
+    assert old in text
+    for replaced in ("feature_groups = []", ""):
+        path = tmp_path / "predict.toml"
+        path.write_text(text.replace(old, replaced), encoding="utf-8")
+        assert load_predict_config(path).feature_groups == ()
+
+
+@pytest.mark.parametrize("value", ['["nope"]', '["trend", "trend"]', '"trend"', "[1]"])
+def test_rejects_bad_feature_groups(tmp_path, value):
+    text = REAL.read_text(encoding="utf-8")
+    old = 'feature_groups = ["trend", "levels", "round", "session", "events"]'
+    path = tmp_path / "predict.toml"
+    path.write_text(text.replace(old, f"feature_groups = {value}"), encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_predict_config(path)

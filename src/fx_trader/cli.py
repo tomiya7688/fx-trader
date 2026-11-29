@@ -666,6 +666,7 @@ def _train(context: Context, args: argparse.Namespace) -> int:
                 methods=args.method,
                 now_ms=context.now_ms(),
                 progress=partial(print, flush=True),
+                feature_groups=args.feature_groups,
             )
         except ResultNotSaved as error:
             return _show_unsaved(error, error.records)
@@ -684,6 +685,30 @@ def _train(context: Context, args: argparse.Namespace) -> int:
         method = f"{record['method']}: " if "method" in record else ""
         print(f"学習に失敗しました: {method}{record['reason']}", file=sys.stderr)
     return 1 if failed else 0
+
+
+# {
+#   "責務": {"_feature_groups": "学習のコマンドの特徴の群の指定を、群の一覧にする"},
+#   "処理": ["noneは空の一覧にする", "それ以外はカンマで分けて、知らない名前と重複を断る"],
+#   "引数": {"text": "カンマ区切りの群の名前か、none"},
+#   "戻り値": {"groups": "指定の順の群の一覧。noneは空"},
+#   "エラー": {"ArgumentTypeError": "知らない名前、空の名前、重複"}
+# }
+def _feature_groups(text: str) -> list[str]:
+    from fx_trader.predict.features import FEATURE_GROUPS
+
+    if text.strip() == "none":
+        return []
+    names = [name.strip() for name in text.split(",")]
+    unknown = [name for name in names if name not in FEATURE_GROUPS]
+    if unknown:
+        raise argparse.ArgumentTypeError(
+            f"知らない特徴の群です: {', '.join(unknown) or '(空)'}。"
+            f"{', '.join(FEATURE_GROUPS)}かnoneを指定します"
+        )
+    if len(set(names)) != len(names):
+        raise argparse.ArgumentTypeError("特徴の群が重複しています")
+    return names
 
 
 # {
@@ -904,6 +929,12 @@ def build_parser() -> argparse.ArgumentParser:
         default="all",
         help="手法。カンマ区切りかall(省略時)。全部の建てる判定の方式で評価する。"
         "allに含むtcnはPyTorchが必要",
+    )
+    train.add_argument(
+        "--feature-groups",
+        type=_feature_groups,
+        default=None,
+        help="特徴に足す群。カンマ区切りかnone。省略時は設定の値",
     )
     train.set_defaults(run=_train)
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
