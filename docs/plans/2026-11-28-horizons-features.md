@@ -180,7 +180,7 @@ def subset(features: Features, mask: np.ndarray) -> Features
 - `train --feature-groups`、設定の `feature_groups`、版の情報の `feature_groups`、`train-all.ps1 -FeatureGroups` を足しました。
 - 設定の `feature_groups` を省くと、群なしと同じです。版の情報に群がなければ、群なしとして扱います。
 - 統合テストの合成の価格は6日分で、長い期間の特徴に足りません。`small_config` は群なしにしています。
-- 作業3の `compare` は未着手です。
+- 作業3の `compare` は、次の状況です。
 
 ### 判断（作業2）
 
@@ -234,6 +234,12 @@ def run_compare(store: Store, root: Path, config: PredictConfig,
   - 群を1つ外した版: 240分と1440で、5銘柄×5群を学習します。
 - [ ] `compare` を実行し、レポートで群ごとの結果を確かめます。所要時間と最大メモリも記録します。
 - [ ] 最終確認は実行しません。前の版2の版の合図も、参考として同じ期間で比べます。
+
+### 実装の状況（作業3）
+
+- 2026-11-29に、`predict/compare.py`、`compare --before --after`、レポートの「前と後の比較」の節、テストを実装しました。
+- 群の採用の自動判定（10組中6組以上）は未実装です。実データの学習の後に、試行の結果を見て作ります。
+- `train-all.ps1 -FeatureGroups` は実装済みです。実データでの学習と比較は未実施です。
 
 ### 判断（作業3）
 

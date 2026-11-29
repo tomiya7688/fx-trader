@@ -25,7 +25,12 @@ from fx_trader.storage import Store
 _NONE = "-"
 # 値が動いた行だけで計算する列の、見出しに付ける言葉
 _MOVED = "(値が動いた行のみ)"
-_KINDS = {"train": "学習", "final_check": "最終確認", "portfolio": "組み合わせ"}
+_KINDS = {
+    "train": "学習",
+    "final_check": "最終確認",
+    "portfolio": "組み合わせ",
+    "compare": "前と後の比較",
+}
 _STATUSES = {"ok": "成功", "failed": "失敗"}
 # 基準の値を記録していない古い組み合わせの試行の、勝ちの日の割合の下限
 _OLD_WIN_TARGET = 0.8
@@ -160,6 +165,8 @@ def render_report(records: Sequence[Mapping[str, Any]]) -> str:
         ),
         "<h2>採用した版を合わせた日ごとの成績</h2>",
         _portfolio(trained),
+        "<h2>前と後の比較</h2>",
+        _compare(records),
         "<h2>最終確認の結果</h2>",
         _table(
             "最終確認の結果",
@@ -204,6 +211,42 @@ def render_report(records: Sequence[Mapping[str, Any]]) -> str:
         + "\n".join(parts)
         + "\n</body>\n</html>\n"
     )
+
+
+# {
+#   "責務": {"_compare": "最新の前と後の比較を、組ごとの表にする"},
+#   "処理": ["最新の比較の試行を選ぶ", "組ごとに、前、後、差の1日の平均損益と取引の数を並べる"],
+#   "引数": {"records": "試行の一覧"},
+#   "戻り値": {"html": "説明と表。比較の試行がなければ、ないことの文"}
+# }
+def _compare(records: Sequence[Mapping[str, Any]]) -> str:
+    latest = next((r for r in reversed(records) if r.get("kind") == "compare"), None)
+    if latest is None:
+        return "<p>前と後の比較の試行がありません</p>"
+    rows = [
+        {
+            **pair,
+            "before_mean": pair["before"]["mean"],
+            "after_mean": pair["after"]["mean"],
+            "before_trades": pair["before"]["trades"],
+            "after_trades": pair["after"]["trades"],
+        }
+        for pair in latest.get("pairs", [])
+    ]
+    columns: tuple[_Column, ...] = (
+        ("銘柄", _field("symbol")),
+        _HORIZON_COLUMN,
+        ("手法", _field("method")),
+        ("方式", _field("decision")),
+        ("前の1日の平均", _value(_rate, "before_mean")),
+        ("後の1日の平均", _value(_rate, "after_mean")),
+        ("差", _value(_rate, "difference")),
+        ("前の取引", _field("before_trades")),
+        ("後の取引", _field("after_trades")),
+    )
+    count = latest.get("pair_count", len(rows))
+    note = f"<p>試した組の数: {count}。検証の期間の重なりだけで比べました</p>"
+    return note + "\n" + _table("前と後の比較", columns, rows)
 
 
 # {

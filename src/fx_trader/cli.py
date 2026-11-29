@@ -712,6 +712,60 @@ def _feature_groups(text: str) -> list[str]:
 
 
 # {
+#   "責務": {"_names": "カンマ区切りの名前を、空でない一覧にする"},
+#   "処理": ["カンマで分けて前後の空白を除く", "空の名前と重複を断る"],
+#   "引数": {"text": "カンマ区切りの名前"},
+#   "戻り値": {"names": "指定の順の名前"},
+#   "エラー": {"ArgumentTypeError": "空の名前、重複"}
+# }
+def _names(text: str) -> list[str]:
+    names = [name.strip() for name in text.split(",")]
+    if not all(names):
+        raise argparse.ArgumentTypeError(f"空の名前があります: {text!r}")
+    if len(set(names)) != len(names):
+        raise argparse.ArgumentTypeError(f"名前が重複しています: {text}")
+    return names
+
+
+# {
+#   "責務": {"_compare": "前と後の版を比べて、組ごとの結果を表示する"},
+#   "処理": ["設定を読む", "比べて試行を記録する", "組ごとに前と後の1日の平均損益を表示する"],
+#   "引数": {"context": "実行の情報", "args": "前と後の版の名前を含む引数"},
+#   "戻り値": {"code": "成功は0、比べられなければ1"}
+# }
+def _compare(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.compare import run_compare
+    from fx_trader.predict.config import load_predict_config
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        try:
+            record = run_compare(
+                store,
+                context.data_dir / "models",
+                config,
+                args.before,
+                args.after,
+                context.now_ms(),
+            )
+        except (ValueError, FileNotFoundError) as error:
+            print(f"比べられません: {error}", file=sys.stderr)
+            return 1
+    print(f"試した組: {record['pair_count']}")
+    for pair in record["pairs"]:
+        before, after = pair["before"]["mean"], pair["after"]["mean"]
+
+        def show(value: float | None) -> str:
+            return "なし" if value is None else f"{value:+.4%}"
+
+        print(
+            f"{pair['symbol']} {pair['horizon_min']}分 {pair['method']} {pair['decision']}: "
+            f"前 {show(before)} 後 {show(after)}"
+        )
+    return 0
+
+
+# {
 #   "責務": {"_methods": "学習のコマンドの手法の指定を、手法の一覧にする"},
 #   "処理": [
 #     "allは全部の手法にする",
@@ -937,6 +991,10 @@ def build_parser() -> argparse.ArgumentParser:
         help="特徴に足す群。カンマ区切りかnone。省略時は設定の値",
     )
     train.set_defaults(run=_train)
+    compare = commands.add_parser("compare", help="前と後の版を同じ検証の期間で比べる")
+    compare.add_argument("--before", required=True, type=_names, help="前の版。カンマ区切り")
+    compare.add_argument("--after", required=True, type=_names, help="後の版。カンマ区切り")
+    compare.set_defaults(run=_compare)
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)
     final = commands.add_parser("final-check", help="版を残した期間で1回だけ確認する")
