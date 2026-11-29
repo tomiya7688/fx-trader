@@ -41,6 +41,15 @@ CREATE TABLE IF NOT EXISTS holdout_uses (
     version TEXT PRIMARY KEY, symbol TEXT NOT NULL, horizon_min INTEGER NOT NULL,
     period_start_ms INTEGER NOT NULL, period_end_ms INTEGER NOT NULL, used_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS ledger (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, key TEXT NOT NULL,
+    logged_at TEXT NOT NULL, record TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ledger_kind_key ON ledger (kind, key);
+CREATE TRIGGER IF NOT EXISTS ledger_no_update BEFORE UPDATE ON ledger
+BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
+CREATE TRIGGER IF NOT EXISTS ledger_no_delete BEFORE DELETE ON ledger
+BEGIN SELECT RAISE(ABORT, 'ledger is append-only'); END;
 """
 
 _TIMEFRAME = "1m"
@@ -350,6 +359,37 @@ class Store:
                 "INSERT INTO trials (logged_at, record) VALUES (?, ?)", (now, text)
             )
         return cursor.lastrowid
+
+    # {
+    #   "責務": {"append_ledger": "記録の行を、1回のトランザクションで追記する"},
+    #   "処理": ["現在の日時を付けて、順に追加する。途中で失敗したら、全部を取り消す"],
+    #   "引数": {"rows": "(種類, 同じ記録を表す鍵, JSONにできる内容)の一覧"},
+    #   "戻り値": {"ids": "行の番号。追記の順に大きくなる"},
+    #   "エラー": {"TypeError": "JSONにできない値がある"}
+    # }
+    def append_ledger(self, rows: list[tuple[str, str, dict]]) -> list[int]:
+        now = datetime.now(UTC).isoformat(timespec="milliseconds")
+        ids = []
+        with self._db:
+            for kind, key, body in rows:
+                cursor = self._db.execute(
+                    "INSERT INTO ledger (kind, key, logged_at, record) VALUES (?, ?, ?, ?)",
+                    (kind, key, now, json.dumps(body)),
+                )
+                ids.append(cursor.lastrowid)
+        return ids
+
+    # {
+    #   "責務": {"ledger_rows": "記録の行を、追記した順に返す"},
+    #   "処理": ["種類を指定して、番号の順に読み出す"],
+    #   "引数": {"kind": "記録の種類"},
+    #   "戻り値": {"rows": "(行の番号, 鍵, 追記の日時, 内容)の一覧"}
+    # }
+    def ledger_rows(self, kind: str) -> list[tuple[int, str, str, dict]]:
+        cursor = self._db.execute(
+            "SELECT id, key, logged_at, record FROM ledger WHERE kind=? ORDER BY id", (kind,)
+        )
+        return [(row_id, key, at, json.loads(text)) for row_id, key, at, text in cursor]
 
     # {
     #   "責務": {"trials": "予測の試行を記録した順に返す"},

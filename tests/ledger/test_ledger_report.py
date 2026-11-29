@@ -1,0 +1,103 @@
+import csv
+import json
+from pathlib import Path
+
+from ledger_data import DAY_MS, T0, judged_set, prediction, trade, virtual_trades
+
+from fx_trader.cli import main
+from fx_trader.ledger.journal import save
+from fx_trader.ledger.records import Decision
+from fx_trader.ledger.report import render_ledger_report, write_ledger_report
+from fx_trader.storage import Store
+
+DEFAULT = Path(__file__).resolve().parents[2] / "config" / "default.toml"
+# 日本時間2026-12-03 8時
+NOW = T0 + 3 * DAY_MS - 2 * 3_600_000
+
+
+def filled_store(path):
+    store = Store(path)
+    pairs = judged_set()
+    records = [item for pair in pairs for item in pair]
+    records.append(Decision(pairs[0][0].key, "virtual", T0, True, "期待値が基準以上"))
+    records += virtual_trades()
+    records.append(
+        trade(trade_id="r1", account="real", asset="crypto", symbol="BTC_JPY", pnl=1000.0)
+    )
+    save(store, records)
+    return store
+
+
+def test_report_separates_accounts_and_shows_counts(tmp_path):
+    with filled_store(tmp_path / "fx.sqlite3") as store:
+        path = write_ledger_report(store, tmp_path / "reports", NOW)
+    assert path.name == "ledger-20261203.html"
+    text = path.read_text(encoding="utf-8")
+    assert "仮想口座の損益" in text and "実口座の損益" in text
+    # 手計算の値: 件数、方向の正解率2/3、勝率50%、利益合計÷損失合計1.25
+    assert "66.7%" in text and "1.25" in text and "50.0%" in text
+    assert "予測を判定した件数" in text
+    assert "国内の店頭FXには特定口座の源泉徴収がありません" in text
+    assert "照合用" in text
+
+
+def test_report_writes_csv_files(tmp_path):
+    with filled_store(tmp_path / "fx.sqlite3") as store:
+        write_ledger_report(store, tmp_path / "reports", NOW)
+    folder = tmp_path / "reports"
+    with (folder / "ledger-trades-20261203.csv").open(encoding="utf-8-sig", newline="") as file:
+        rows = list(csv.reader(file))
+    assert rows[0][:3] == ["口座", "銘柄", "取引番号"]
+    assert len(rows) == 1 + 5
+    accounts = {row[0] for row in rows[1:]}
+    assert accounts == {"仮想", "実際"}
+    with (folder / "ledger-accuracy-20261203.csv").open(encoding="utf-8-sig", newline="") as file:
+        accuracy = list(csv.reader(file))
+    assert accuracy[0][0] == "区分" and any(row[1] == "USD_JPY" for row in accuracy[1:])
+    with (folder / "ledger-pnl-20261203.csv").open(encoding="utf-8-sig", newline="") as file:
+        pnl = list(csv.reader(file))
+    assert pnl[0][:3] == ["口座", "区分", "期間"]
+    assert {row[1] for row in pnl[1:]} >= {"日", "月", "年"}
+
+
+def test_empty_ledger_says_no_records(tmp_path):
+    with Store(tmp_path / "fx.sqlite3") as store:
+        text = render_ledger_report(store, NOW)
+    assert "件数0" in text
+
+
+def test_zero_directional_rows_show_count_zero(tmp_path):
+    from fx_trader.ledger.records import judge_outcome
+
+    with Store(tmp_path / "fx.sqlite3") as store:
+        made = prediction()
+        save(store, [made, judge_outcome(made, 150.0, T0 + 1)])
+        text = render_ledger_report(store, NOW)
+    assert "件数0" in text
+
+
+def test_values_are_escaped(tmp_path):
+    with Store(tmp_path / "fx.sqlite3") as store:
+        made = prediction(symbol="<b>X</b>")
+        from fx_trader.ledger.records import judge_outcome
+
+        save(store, [made, judge_outcome(made, 150.5, T0 + 1)])
+        text = render_ledger_report(store, NOW)
+    assert "<b>X</b>" not in text and "&lt;b&gt;X&lt;/b&gt;" in text
+
+
+def test_command_writes_report_and_backup(tmp_path, capsys):
+    db = tmp_path / "data" / "fx.sqlite3"
+    db.parent.mkdir()
+    config = tmp_path / "config.toml"
+    text = DEFAULT.read_text(encoding="utf-8")
+    config.write_text(
+        text.replace('"data/fx_trader.sqlite3"', json.dumps(db.as_posix())), encoding="utf-8"
+    )
+    with filled_store(db):
+        pass
+    assert main(["--config", str(config), "ledger-report"], now_ms=NOW) == 0
+    out = capsys.readouterr().out
+    assert "ledger-20261203.html" in out
+    assert (tmp_path / "data" / "reports" / "ledger-20261203.html").exists()
+    assert (tmp_path / "data" / "backups" / "ledger-20261203.sqlite3").exists()
