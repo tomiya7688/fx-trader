@@ -130,7 +130,7 @@ runtime = Runtime(ledger, status, config, targets, providers, accounts=specs,
 ## 未実装と制約
 
 - `external` の戦略の実装は、別の作業（`src/fx_trader/strategies/`）です。ここは差し込み口の Protocol までを持ちます。
-- 設定ファイルから戦略の名前でオブジェクトを作る仕組みは未実装です。呼ぶ側が渡します。
+- 設定ファイルから戦略の名前でオブジェクトを作る仕組みは、[生成戦略の仮想口座への結線](2026-11-29-generated-accounts.md)で実装しました。
 - 配分の見直し（`allocation`）の保存は口座を分けません（判断18）。
 - 口座ごとの `evaluation_stop` は画面の依頼の引数で指定できますが、画面の操作の部品には口座の選択を足していません（口座を選ぶ画面は一覧の表示までです）。
 - 1回の起動は取得元1つ、実口座なし、は[常駐の運転](2026-11-29-runtime.md)のままです。

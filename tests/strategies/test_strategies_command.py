@@ -4,7 +4,10 @@ from pathlib import Path
 import pytest
 from strategies_data import DAY_MS, START_MS, walk
 
-from fx_trader.models import Bar
+from fx_trader.ledger import journal
+from fx_trader.ledger.records import Prediction as LedgerPrediction
+from fx_trader.ledger.records import Trade as LedgerTrade
+from fx_trader.models import MINUTE_MS, Bar
 from fx_trader.predict.config import load_predict_config
 from fx_trader.storage import Store
 from fx_trader.strategies.command import render, run_strategies
@@ -94,3 +97,63 @@ def test_earliest_saved_boundary_of_any_horizon_is_used(store):
     store.save_checkpoint("holdout_start:USD_JPY:240", {"start_ms": boundary})
     result = run(store)
     assert result["period"]["end_ms"] == boundary
+
+
+def put_ledger(store, account_id, version, pnls, symbol="USD_JPY", horizon=15, first_day=40):
+    # 運用した取引を、予測の間隔(15分)の時刻に記録する
+    predictions, trades = [], []
+    for number, pnl in enumerate(pnls):
+        ts_ms = START_MS + first_day * DAY_MS + number * 3 * 3_600_000
+        made = LedgerPrediction(
+            ts_ms, symbol, horizon, version, 1, 0.5, 0.0, 0.0, 0.0, None, 100.0, 0.01, account_id
+        )
+        predictions.append(made)
+        trades.append(
+            LedgerTrade(
+                f"t{symbol}{horizon}{first_day}-{number}", "virtual", "fx", symbol, "buy",
+                1000.0, 1.0, ts_ms + MINUTE_MS, ts_ms + 16 * MINUTE_MS, 100.0, 100.1, 0.0,
+                pnl, "horizon", made.key, None, account_id,
+            )
+        )  # fmt: skip
+    journal.save(store, predictions + trades)
+
+
+def test_from_ledger_adds_per_account_tables_next_to_the_backtest(store):
+    put_ledger(store, "random-01", "random", [5.0, -3.0, 4.0, -1.0, 2.0, 6.0])
+    put_ledger(store, "trend-01", "ma_cross", [-2.0, -4.0, 1.0], first_day=41)
+    # 別の銘柄と時間幅の取引は、表に入れない
+    put_ledger(store, "trend-01", "ma_cross", [9.0], symbol="EUR_JPY")
+    put_ledger(store, "trend-01", "ma_cross", [9.0], horizon=60, first_day=42)
+    result = run(store, from_ledger=True)
+    # 過去データの結果は、そのまま残る
+    assert set(result["strategies"]) == {"tokyo_open", "ma_cross"}
+    accounts = result["ledger"]["accounts"]
+    assert set(accounts) == {"random-01", "trend-01"}
+    random = accounts["random-01"]
+    assert random["trades"] == 6 and random["strategies"] == ["random"]
+    assert random["mean_pnl_rate"] == pytest.approx(13.0 / 6 / 100_000.0)
+    assert random["win_rate"] == pytest.approx(4 / 6)
+    assert accounts["trend-01"]["trades"] == 3
+    assert accounts["trend-01"]["strategies"] == ["ma_cross"]
+    # 場面ごとの表は、口座ごとに、過去データの表と同じ形
+    assert random["scenes"] and set(random["scenes"][0]) == {
+        "strategy", "scene", "count", "mean_pnl_rate", "win_rate", "score"
+    }  # fmt: skip
+    assert sum(row["count"] for row in random["scenes"]) <= 6
+    text = render(result)
+    assert "仮想運用の口座別の成績" in text and "random-01" in text and "trend-01" in text
+    # 読むだけで、保存先を変えない
+    assert load_trades(store) == [] and store.trials() == []
+
+
+def test_without_from_ledger_there_is_no_ledger_section(store):
+    put_ledger(store, "random-01", "random", [1.0])
+    result = run(store)
+    assert "ledger" not in result
+    assert "仮想運用" not in render(result)
+
+
+def test_from_ledger_with_no_virtual_trades_is_empty_and_renders(store):
+    result = run(store, from_ledger=True)
+    assert result["ledger"] == {"accounts": {}}
+    assert "記録した取引がありません" in render(result)

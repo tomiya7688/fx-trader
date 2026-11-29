@@ -8,7 +8,10 @@
 #     "randomだけ乱数が要ります。同じ乱数の状態なら同じ合図になります"
 #   ]
 # }
-from dataclasses import dataclass
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, fields
+from typing import Any
 
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
@@ -69,6 +72,36 @@ class StrategySettings:
     boll_n: int = 20
     boll_edge: float = 1.0
     donchian_n: int = 20
+
+
+# {
+#   "責務": {"strategy_settings_from": "名前と値の対応(設定ファイルの表)から、戦略の設定を作る"},
+#   "処理": [
+#     "知らない項目、型の違い(整数の項目に小数、真偽値)、範囲の外を拒否する",
+#     "指定のない項目は初期値"
+#   ],
+#   "引数": {"values": "StrategySettingsの項目名から値への対応"},
+#   "戻り値": {"settings": "戦略の設定"},
+#   "エラー": {"ValueError": "知らない項目、型が違う、範囲の外"}
+# }
+def strategy_settings_from(values: Mapping[str, Any]) -> StrategySettings:
+    defaults = StrategySettings()
+    known = {item.name for item in fields(StrategySettings)}
+    unknown = set(values) - known
+    if unknown:
+        raise ValueError(f"知らない戦略の設定です: {sorted(unknown)}")
+    for name, value in values.items():
+        integer = isinstance(getattr(defaults, name), int)
+        ok = isinstance(value, int) if integer else isinstance(value, int | float)
+        if isinstance(value, bool) or not ok or not math.isfinite(value):
+            raise ValueError(f"戦略の設定の型が違います: {name}={value!r}")
+        if name == "random_rate" and not 0 <= value <= 1:
+            raise ValueError("random_rate は0から1にします")
+        if name in ("rsi_low", "rsi_high") and not 0 <= value <= 100:
+            raise ValueError(f"{name} は0から100にします")
+        if name not in ("random_rate", "rsi_low", "rsi_high") and value <= 0:
+            raise ValueError(f"{name} は正の値にします")
+    return StrategySettings(**values)
 
 
 # {

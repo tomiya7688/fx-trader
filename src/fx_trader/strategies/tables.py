@@ -58,24 +58,27 @@ def scenes_of(
 #     "場面が分かる取引を、戦略と場面で分ける",
 #     "件数、損益の平均、勝率、損益の平均÷ばらつきを求める"
 #   ],
-#   "引数": {"trades": "生成戦略の取引"},
+#   "引数": {"trades": "生成戦略の取引", "by_account": "Trueなら口座の識別子でも分ける"},
 #   "戻り値": {
 #     "rows": "strategy、scene、count、mean_pnl_rate、win_rate、scoreを持つ表。戦略と場面の昇順",
+#     "rows(続き)": "by_accountなら account_id も持ち、口座、戦略、場面の昇順",
 #     "score": "件数が2未満かばらつきが0ならNone"
 #   }
 # }
-def scene_table(trades: Sequence[StrategyTrade]) -> list[dict[str, Any]]:
-    groups: dict[tuple[str, int], list[float]] = {}
+def scene_table(trades: Sequence[StrategyTrade], by_account: bool = False) -> list[dict[str, Any]]:
+    groups: dict[tuple[str, str, int], list[float]] = {}
     for item in trades:
         if item.scene >= 0:
-            groups.setdefault((item.strategy, item.scene), []).append(item.pnl_rate)
+            account = item.account_id if by_account else ""
+            groups.setdefault((account, item.strategy, item.scene), []).append(item.pnl_rate)
     rows = []
-    for (strategy, scene), values in sorted(groups.items()):
+    for (account, strategy, scene), values in sorted(groups.items()):
         pnl = np.array(values)
         std = float(pnl.std(ddof=1)) if len(pnl) > 1 else None
         score = float(pnl.mean()) / std if std is not None and std > _TINY else None
         rows.append(
-            {
+            ({"account_id": account} if by_account else {})
+            | {
                 "strategy": strategy,
                 "scene": scene,
                 "count": len(pnl),
@@ -91,9 +94,12 @@ def scene_table(trades: Sequence[StrategyTrade]) -> list[dict[str, Any]]:
 #   "責務": {"trailing_table": "結果が確定した取引だけで、場面ごとの成績の表を作る"},
 #   "処理": ["決済の時刻が指定の時刻以前の取引だけを選ぶ", "scene_tableにする"],
 #   "引数": {
-#     "trades": "生成戦略の取引", "asof_ms": "判断の時刻。この時刻に決済した取引は確定している"
+#     "trades": "生成戦略の取引", "asof_ms": "判断の時刻。この時刻に決済した取引は確定している",
+#     "by_account": "Trueなら口座の識別子でも分ける"
 #   },
 #   "戻り値": {"rows": "scene_tableと同じ形"}
 # }
-def trailing_table(trades: Sequence[StrategyTrade], asof_ms: int) -> list[dict[str, Any]]:
-    return scene_table([item for item in trades if item.exit_ms <= asof_ms])
+def trailing_table(
+    trades: Sequence[StrategyTrade], asof_ms: int, by_account: bool = False
+) -> list[dict[str, Any]]:
+    return scene_table([item for item in trades if item.exit_ms <= asof_ms], by_account)

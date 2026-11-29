@@ -1,0 +1,50 @@
+# 仮想口座の例。main(採用した版)と、生成戦略の3口座。使う時は、このファイルを
+# config/accounts.toml にコピーするか、run-virtual --accounts config/accounts.example.toml で渡す。
+#
+# 生成戦略の口座は、仮想だけで動く(実口座の注文には流れない)。口座ごとに運用モードを持つので、
+# main のモードの判定、昇格には影響しない。記録(予測、判定、注文、約定、取引)は口座の識別子で分かれる。
+#
+# policy = "external" と strategy = "<名前>" で、生成戦略を割り当てる。
+#   名前: random、ma_cross、momentum、rsi_reversal、bollinger_reversal、donchian_breakout、
+#         prev_day_breakout、tokyo_open、europe_open、us_open、pre_fixing、gotobi_open
+# seed             randomの乱数の種。口座ごとに固定し、同じ価格なら同じ向きになる(0以上の整数)
+# [account.strategy_settings]  戦略の設定の上書き(random_rate、ma_fast、ma_slow、momentum_min、
+#                  rsi_n、rsi_low、rsi_high、boll_n、boll_edge、donchian_n、step_min)。
+#                  step_min を書かなければ、対象の予測の間隔を使う
+# 戦略の口座は版を使わず、versions を書かなければ起動で渡した全部の対象を使う。
+
+[[account]]
+id = "main"
+policy = "model"
+initial_cash = 100000
+
+[[account]]
+id = "random-01"
+policy = "external"
+strategy = "random"
+seed = 1
+initial_cash = 50000
+
+[account.strategy_settings]
+random_rate = 0.1
+
+[[account]]
+id = "trend-01"
+policy = "external"
+strategy = "ma_cross"
+initial_cash = 50000
+
+[account.strategy_settings]
+ma_fast = 5
+ma_slow = 20
+
+[[account]]
+id = "reversal-01"
+policy = "external"
+strategy = "rsi_reversal"
+initial_cash = 50000
+
+[account.strategy_settings]
+rsi_n = 14
+rsi_low = 30.0
+rsi_high = 70.0

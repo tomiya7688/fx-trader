@@ -8,7 +8,9 @@
 #     "売買の方針は、modelが採用した版の予測で建てる今の動作、",
 #     "externalが戦略のオブジェクト(ExternalStrategy)の返す向きで建てる動作です",
 #     "戦略のオブジェクトは設定ファイルに書かず、Runtimeを作る側が渡します",
-#     "戦略の実装は src/fx_trader/strategies/ の担当で、ここは薄い差し込み口だけを持ちます"
+#     "戦略の実装は src/fx_trader/strategies/ の担当で、ここは薄い差し込み口だけを持ちます",
+#     "設定の strategy(戦略の名前)、seed、strategy_settings は、",
+#     "strategies.external.build_strategies が戦略のオブジェクトにします"
 #   ]
 # }
 import math
@@ -20,6 +22,7 @@ from typing import Any, Protocol
 
 from fx_trader.config import ConfigError
 from fx_trader.ledger.records import ACCOUNT_MAIN, valid_account_id
+from fx_trader.strategies.signals import STRATEGIES, strategy_settings_from
 from fx_trader.trading.risk import RiskConfig
 
 # 売買の方針。採用した版の予測で建てる、戦略のオブジェクトの向きで建てる
@@ -34,10 +37,14 @@ _RISK_FIELDS = tuple(item.name for item in fields(RiskConfig) if item.name != "b
 #     "account_id": "口座の識別子", "initial_cash": "初期の資金(円)。Noneはリスクの設定の基準予算",
 #     "policy": "売買の方針。modelかexternal",
 #     "versions": "使う版の名前。空なら起動で渡した全部の対象",
-#     "risk": "リスクの上限の上書き(trade_risk_shareなど。基準予算は除く)"
+#     "risk": "リスクの上限の上書き(trade_risk_shareなど。基準予算は除く)",
+#     "strategy": "生成戦略の名前。方針externalだけ。Noneは呼ぶ側が戦略を渡す",
+#     "seed": "戦略の乱数の種(0以上の整数)",
+#     "strategy_settings": "戦略の設定の上書き(StrategySettingsの項目)"
 #   },
 #   "エラー": {
-#     "ConfigError": "識別子の形が不正、資金が正でない、方針を知らない、上書きの名前を知らない"
+#     "ConfigError": "識別子の形が不正、資金が正でない、方針を知らない、上書きの名前を知らない、",
+#     "ConfigError(続き)": "戦略の名前、種、設定が不正、方針modelの口座に戦略がある"
 #   }
 # }
 @dataclass(frozen=True)
@@ -47,6 +54,9 @@ class AccountSpec:
     policy: str = "model"
     versions: tuple[str, ...] = ()
     risk: Mapping[str, float] = field(default_factory=dict)
+    strategy: str | None = None
+    seed: int = 0
+    strategy_settings: Mapping[str, float] = field(default_factory=dict)
 
     # {
     #   "責務": {"__post_init__": "設定の値を検査する"},
@@ -71,6 +81,32 @@ class AccountSpec:
             raise ConfigError(f"{self.account_id}: 知らないリスクの項目です: {sorted(unknown)}")
         # 上書きの値の範囲を、起動の前に確かめる
         self.risk_config(RiskConfig())
+        self._check_strategy()
+
+    # {
+    #   "責務": {"_check_strategy": "戦略の名前、種、設定を検査する"},
+    #   "処理": ["戦略は方針externalだけ。名前は生成戦略の一覧、種は0以上の整数、設定は項目と範囲"],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "エラー": {"ConfigError": "値が不正"}
+    # }
+    def _check_strategy(self) -> None:
+        name = self.account_id
+        seed = self.seed
+        if type(seed) is not int or seed < 0:
+            raise ConfigError(f"{name}: seed は0以上の整数にします: {seed!r}")
+        if self.strategy is None:
+            if self.strategy_settings:
+                raise ConfigError(f"{name}: strategy_settings は strategy と一緒に書きます")
+            return
+        if self.policy != "external":
+            raise ConfigError(f"{name}: strategy は policy = 'external' の口座だけに書けます")
+        if self.strategy not in STRATEGIES:
+            raise ConfigError(f"{name}: 知らない戦略です: {self.strategy!r}")
+        try:
+            strategy_settings_from(self.strategy_settings)
+        except ValueError as error:
+            raise ConfigError(f"{name}: {error}") from error
 
     # {
     #   "責務": {"risk_config": "口座のリスクの設定を作る"},
@@ -129,7 +165,16 @@ def _spec(table: Any) -> AccountSpec:
     if not isinstance(table, dict):
         raise ConfigError("口座の設定が表ではありません")
     body = dict(table)
-    unknown = set(body) - {"id", "initial_cash", "policy", "versions", "risk"}
+    unknown = set(body) - {
+        "id",
+        "initial_cash",
+        "policy",
+        "versions",
+        "risk",
+        "strategy",
+        "seed",
+        "strategy_settings",
+    }
     if unknown:
         raise ConfigError(f"知らない項目です: {sorted(unknown)}")
     if "id" not in body:
@@ -140,6 +185,9 @@ def _spec(table: Any) -> AccountSpec:
     risk = body.get("risk", {})
     if not isinstance(risk, dict):
         raise ConfigError(f"{body['id']}: risk は表にします")
+    settings = body.get("strategy_settings", {})
+    if not isinstance(settings, dict):
+        raise ConfigError(f"{body['id']}: strategy_settings は表にします")
     try:
         return AccountSpec(
             account_id=body["id"],
@@ -147,6 +195,9 @@ def _spec(table: Any) -> AccountSpec:
             policy=body.get("policy", "model"),
             versions=tuple(versions),
             risk=dict(risk),
+            strategy=body.get("strategy"),
+            seed=body.get("seed", 0),
+            strategy_settings=dict(settings),
         )
     except TypeError as error:
         raise ConfigError(f"設定の型が違います: {error}") from error
@@ -158,7 +209,8 @@ def _spec(table: Any) -> AccountSpec:
 #     "account_id": "口座の識別子", "symbol": "銘柄", "source": "取得元",
 #     "horizon_min": "予想の時間幅(分)", "ts_ms": "予測の時刻(予測の間隔に切り下げた時刻)",
 #     "bid": "買値", "ask": "売値",
-#     "position_side": "この口座の、この銘柄の建玉の向き。建玉がなければ0"
+#     "position_side": "この口座の、この銘柄の建玉の向き。建玉がなければ0",
+#     "step_min": "対象の予測の間隔(分)。戦略が足をまとめる分の初期値"
 #   }
 # }
 @dataclass(frozen=True)
@@ -171,6 +223,7 @@ class StrategyView:
     bid: float
     ask: float
     position_side: int = 0
+    step_min: int = 15
 
     # {
     #   "責務": {"mid": "中値を返す"},

@@ -12,6 +12,14 @@ def test_parser_has_strategies_command():
     )
     assert args.names == ["ma_cross", "momentum"]
     assert args.runs == 1000 and args.record is False and args.horizon == 60
+    assert args.from_ledger is False
+
+
+def test_parser_has_from_ledger_flag():
+    args = build_parser().parse_args(
+        ["strategies", "--source", "fxcm", "--symbol", "USD_JPY", "--from-ledger"]
+    )
+    assert args.from_ledger is True
 
 
 def test_cli_without_prices_fails_without_writing(tmp_path, capsys):

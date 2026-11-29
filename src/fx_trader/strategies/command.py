@@ -5,7 +5,10 @@
 #     "境目がなければ、現在から最終確認の日数を引いた時刻までです",
 #     "乱数売買の期待値は費用を引くとマイナスです。勝てる戦略の探索には使いません",
 #     "多数の戦略から良いものを選ぶと偶然の勝ちを拾います。表は傾向の把握に使い、選択に使いません",
-#     "record=Trueの時だけ、取引を ledger に、試した数を試行に書きます。実口座には流しません"
+#     "record=Trueの時だけ、取引を ledger に、試した数を試行に書きます。実口座には流しません",
+#     "from_ledger=Trueなら、仮想口座の取引(ledgerのtrade)の口座別の成績表を、結果に足します。",
+#     "同じ銘柄と時間幅の取引だけで、保存先は変えません。場面を付けるため、取引の予測の時刻までの",
+#     "価格を読みます(ラベル付けだけで、選択には使いません)"
 #   ]
 # }
 from collections.abc import Mapping, Sequence
@@ -16,6 +19,7 @@ import numpy as np
 
 from fx_trader.equities import YAHOO_SOURCE, trading_venue
 from fx_trader.market_hours import Exchange
+from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Costs
 from fx_trader.predict.config import PredictConfig, rate_of
 from fx_trader.predict.evaluate import _assumed_price_type, input_for, stop_widths
@@ -29,7 +33,12 @@ from fx_trader.predict.series import (
 from fx_trader.predict.sessions import rule_of
 from fx_trader.predict.trials import market_key
 from fx_trader.storage import Store
-from fx_trader.strategies.records import StrategyTrade, make_trades, save_trades
+from fx_trader.strategies.records import (
+    StrategyTrade,
+    make_trades,
+    save_trades,
+    trades_from_ledger,
+)
 from fx_trader.strategies.runs import (
     DEFAULT_LEVEL,
     RunSettings,
@@ -68,7 +77,8 @@ _MIN_SCENE_COUNT = 30
 #     "names": "戦略の名前(randomを除く)。空なら全部", "seed": "乱数の種",
 #     "trades_per_day": "乱数売買の1日あたりの建てる回数の目安", "record": "保存するか",
 #     "now_ms": "現在のUTCミリ秒", "exchanges": "取引所の表。株式に必要",
-#     "progress": "進み具合の文を受け取る関数"
+#     "progress": "進み具合の文を受け取る関数",
+#     "from_ledger": "Trueなら、仮想口座の取引の口座別の成績表を、結果の ledger に足す"
 #   },
 #   "戻り値": {"result": "期間、乱数の分布の要約、戦略ごとの成績、場面の表、格子の統計、試した数"},
 #   "エラー": {"ValueError": "知らない戦略、足がない、手数料の設定がない"}
@@ -89,6 +99,7 @@ def run_strategies(
     now_ms: int,
     exchanges: Mapping[str, Exchange] | None = None,
     progress=None,
+    from_ledger: bool = False,
 ) -> dict[str, Any]:
     say = progress or (lambda _: None)
     names = tuple(names) or tuple(name for name in STRATEGIES if name != "random")
@@ -183,6 +194,11 @@ def run_strategies(
         "confirm_used": False,
         "holdout_used": False,
     }
+    if from_ledger:
+        say("仮想運用の取引")
+        result["ledger"] = _ledger_section(
+            store, config, source, symbol, horizon_min, step_min, rule, end_ms
+        )
     if record:
         recorded = list(every)
         for run in range(min(runs, _RECORDED_RANDOM_RUNS)):
@@ -247,7 +263,95 @@ def render(result: dict[str, Any]) -> str:
             f"損切り {row['stop_share']:.1%} 保有の中央値 {row['median_hold_min']:.0f}分"
         )
     lines.append(f"試した戦略の数: {result['tried']}(乱数を含む)")
+    if "ledger" in result:
+        lines += _render_ledger(result["ledger"])
     return "\n".join(lines)
+
+
+# {
+#   "責務": {"_ledger_section": "仮想口座の取引を、口座別の成績と場面ごとの表にする"},
+#   "処理": [
+#     "同じ銘柄と時間幅の仮想口座の取引を読む(場面は付けずに)",
+#     "取引の範囲の価格から場面を求め、取引に付ける。価格がなければ場面は分からない",
+#     "口座ごとに、件数、損益の割合の平均、勝率、戦略名、場面ごとの表を求める"
+#   ],
+#   "引数": {
+#     "store": "保存先", "config": "設定", "source": "取得元", "symbol": "銘柄",
+#     "horizon_min": "時間幅", "step_min": "予測の間隔", "rule": "規則",
+#     "boundary_ms": "最終確認の境目(仮定のスプレッドの表を作る時の終わり)"
+#   },
+#   "戻り値": {"section": "accounts(口座の識別子から成績)を持つ辞書。取引がなければ空"}
+# }
+def _ledger_section(
+    store: Store,
+    config: PredictConfig,
+    source: str,
+    symbol: str,
+    horizon_min: int,
+    step_min: int,
+    rule: Any,
+    boundary_ms: int,
+) -> dict[str, Any]:
+    empty = (np.empty(0, dtype=np.int64), np.empty(0, dtype=np.int8))
+    first = [
+        item
+        for item in trades_from_ledger(
+            store, source=source, scene_ts=empty[0], scene_codes=empty[1], symbol=symbol
+        )
+        if item.horizon_min == horizon_min
+    ]
+    if not first:
+        return {"accounts": {}}
+    start_ms = min(item.entry_ms for item in first) - _LEAD_DAYS * _DAY_MS
+    end_ms = max(item.exit_ms for item in first) + MINUTE_MS
+    scene_ts, scene_codes = empty
+    try:
+        series = _load(store, source, symbol, start_ms, end_ms, boundary_ms, config)
+        if len(series.ts_ms):
+            scene_ts, scene_codes = scenes_of(series, step_min, rule)
+    except ValueError:
+        pass
+    trades = [
+        item
+        for item in trades_from_ledger(
+            store, source=source, scene_ts=scene_ts, scene_codes=scene_codes, symbol=symbol
+        )
+        if item.horizon_min == horizon_min
+    ]
+    accounts: dict[str, Any] = {}
+    for account_id in sorted({item.account_id for item in trades}):
+        mine = [item for item in trades if item.account_id == account_id]
+        pnl = np.array([item.pnl_rate for item in mine])
+        accounts[account_id] = {
+            "strategies": sorted({item.strategy for item in mine}),
+            "trades": len(mine),
+            "mean_pnl_rate": float(pnl.mean()),
+            "win_rate": float((pnl > 0).mean()),
+            "scenes": scene_table(mine),
+        }
+    return {"accounts": accounts}
+
+
+# {
+#   "責務": {"_render_ledger": "仮想運用の口座別の成績を、画面に出す文にする"},
+#   "引数": {"section": "_ledger_sectionの結果"},
+#   "戻り値": {"lines": "文の一覧"}
+# }
+def _render_ledger(section: dict[str, Any]) -> list[str]:
+    lines = ["仮想運用の口座別の成績(記録した取引。傾向の把握用):"]
+    if not section["accounts"]:
+        return lines + ["  記録した取引がありません"]
+    for account_id, row in section["accounts"].items():
+        lines.append(
+            f"  {account_id} ({', '.join(row['strategies'])}): 取引 {row['trades']}件 "
+            f"1取引の平均 {row['mean_pnl_rate']:+.5%} 勝率 {row['win_rate']:.1%}"
+        )
+        for scene in row["scenes"]:
+            lines.append(
+                f"    場面{scene['scene']}: {scene['count']}件 "
+                f"平均 {scene['mean_pnl_rate']:+.5%} 勝率 {scene['win_rate']:.1%}"
+            )
+    return lines
 
 
 # {

@@ -1107,6 +1107,7 @@ def _strategies(context: Context, args: argparse.Namespace) -> int:
                 now_ms=context.now_ms(),
                 exchanges=build_exchanges(context.config),
                 progress=print,
+                from_ledger=args.from_ledger,
             )
         except ValueError as error:
             print(f"回せません: {error}", file=sys.stderr)
@@ -1355,6 +1356,9 @@ def build_parser() -> argparse.ArgumentParser:
     strategies.add_argument("--seed", type=int, default=0, help="乱数の種")
     strategies.add_argument("--trades-per-day", type=float, default=1.0, help="乱数売買の1日の回数")
     strategies.add_argument("--record", action="store_true", help="取引と試した数を保存する")
+    strategies.add_argument(
+        "--from-ledger", action="store_true", help="仮想運用の口座別の成績表を並べて出す"
+    )
     strategies.set_defaults(run=_strategies)
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)

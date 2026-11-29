@@ -9,7 +9,15 @@
 #              group_share、daily_loss_share、min_confidence、atr_multiple、max_leverage、
 #              maintenance_buffer_min)。基準予算は initial_cash で決める
 #
+# strategy     生成戦略の名前(policy = "external" の口座だけ)。random、ma_cross、momentum、
+#              rsi_reversal、bollinger_reversal、donchian_breakout、prev_day_breakout、
+#              tokyo_open、europe_open、us_open、pre_fixing、gotobi_open。run-virtual が自動で作る
+# seed         randomの乱数の種(0以上の整数。口座ごとに固定して再現する)
+# [account.strategy_settings] 戦略の設定の上書き(random_rate、ma_fast、ma_slow、momentum_min、
+#              rsi_n、rsi_low、rsi_high、boll_n、boll_edge、donchian_n、step_min)
+#
 # 識別子が main 以外の口座は、実際の口座の注文に流れない。
+# main、random-01、trend-01、reversal-01 の4口座の例は config/accounts.example.toml にある。
 
 [[account]]
 id = "main"
@@ -18,6 +26,7 @@ id = "main"
 # [[account]]
 # id = "trend-01"
 # policy = "external"
+# strategy = "ma_cross"
 # initial_cash = 50000
 #
 # [account.risk]

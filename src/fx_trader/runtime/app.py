@@ -15,6 +15,7 @@ from pathlib import Path
 
 from fx_trader.modes.config import ModesConfig
 from fx_trader.predict.config import PredictConfig
+from fx_trader.predict.sessions import rule_of
 from fx_trader.runtime.accounts import AccountSpec, ExternalStrategy
 from fx_trader.runtime.runtime import Providers, Runtime, RuntimeConfig, run_loop
 from fx_trader.runtime.sources import (
@@ -26,6 +27,7 @@ from fx_trader.runtime.sources import (
 )
 from fx_trader.status.store import StatusStore
 from fx_trader.storage import Store
+from fx_trader.strategies.external import build_strategies, series_from_store
 from fx_trader.trading.risk import RiskConfig
 from fx_trader.trading.virtual import jpy_only
 
@@ -38,6 +40,7 @@ _BUSY_TIMEOUT_S = 30
 #   "責務": {"run_virtual": "採用した版で、仮想運用を停止の操作まで続ける"},
 #   "処理": [
 #     "版の情報から対象を作り、保存した気配と版を使う部品を用意する",
+#     "設定の戦略の名前から、保存した足を読む生成戦略を作って渡す(実口座には流さない)",
 #     "起動時の照合をして、結果をログに残す",
 #     "運転を続け、停止の操作で建玉を決済してから止まる"
 #   ],
@@ -47,7 +50,8 @@ _BUSY_TIMEOUT_S = 30
 #     "predict_config": "予測の設定", "modes_config": "運用モードの設定",
 #     "fx_holidays": "FXの休日(MM-DD)", "tick_s": "運転の間隔(秒)",
 #     "accounts": "仮想口座の設定の一覧。Noneは識別子mainの1口座",
-#     "strategies": "口座の識別子から外部の戦略への辞書。方針externalの口座に必要"
+#     "strategies": "口座の識別子から外部の戦略への辞書。方針externalの口座に必要。",
+#     "strategies(続き)": "設定に戦略の名前がある口座は、渡さなくても設定から作る。渡した戦略が優先"
 #   },
 #   "戻り値": {"code": "停止の操作で0"},
 #   "エラー": {
@@ -89,8 +93,19 @@ def run_virtual(
             predict_config,
             tuple(fx_holidays),
         )
+        generated = build_strategies(
+            accounts or (),
+            series_from_store(ledger),
+            rule_of(targets[0].source, targets[0].symbol, None, predict_config.sessions),
+        )
         runtime = Runtime(
-            ledger, status, config, targets, providers, accounts=accounts, strategies=strategies
+            ledger,
+            status,
+            config,
+            targets,
+            providers,
+            accounts=accounts,
+            strategies={**generated, **(strategies or {})},
         )
         problems = runtime.start(clock())
         for problem in problems:

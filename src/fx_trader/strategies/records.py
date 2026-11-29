@@ -3,7 +3,10 @@
 #   "補足": [
 #     "種類は strategy_trade です。通常の運用の trade とは別の種類なので、混ざりません",
 #     "実口座には流しません。口座の型 ACCOUNTS には入れません",
-#     "account_id は、将来、仮想口座を複数持つ時の口座の識別子です。今は戦略名と同じです",
+#     "account_id は口座の識別子の形(ledger.records.valid_account_id)です。",
+#     "過去データの模擬では戦略名と同じ(例: random)、",
+#     "仮想運用の取引では口座の識別子(例: random-01)です",
+#     "account_id のない古い行は、戦略名を口座の識別子として読みます",
 #     "同じ鍵の記録は、後の行が前の行を訂正します"
 #   ]
 # }
@@ -14,7 +17,11 @@ from dataclasses import asdict, dataclass, fields
 
 import numpy as np
 
+from fx_trader.ledger import journal
 from fx_trader.ledger.journal import LedgerWriteError
+from fx_trader.ledger.records import Prediction as LedgerPrediction
+from fx_trader.ledger.records import Trade as LedgerTrade
+from fx_trader.ledger.records import valid_account_id
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Trade
 from fx_trader.predict.series import Series
@@ -65,8 +72,10 @@ class StrategyTrade:
     #   "エラー": {"ValueError": "値が不正"}
     # }
     def __post_init__(self) -> None:
-        if not (self.strategy and self.account_id and self.symbol and self.reason):
-            raise ValueError("戦略、口座、銘柄、理由が必要です")
+        if not (self.strategy and self.symbol and self.reason):
+            raise ValueError("戦略、銘柄、理由が必要です")
+        if not valid_account_id(self.account_id):
+            raise ValueError(f"口座の識別子が不正です: {self.account_id!r}")
         if self.direction not in (1, -1):
             raise ValueError("向きは1か-1です")
         if not -1 <= self.scene <= _MAX_SCENE:
@@ -167,21 +176,94 @@ def save_trades(store: Store, records: Sequence[StrategyTrade]) -> int:
 
 # {
 #   "責務": {"load_trades": "保存した生成戦略の取引を、追記した順に読む"},
-#   "処理": ["同じ鍵は後の行だけにする", "戦略を指定すれば、その戦略だけ返す"],
-#   "引数": {"store": "保存先", "strategy": "戦略の名前かNone"},
+#   "処理": [
+#     "同じ鍵は後の行だけにする",
+#     "account_id がない、または識別子の形でない古い行は、戦略名を口座の識別子にする",
+#     "戦略か口座を指定すれば、その戦略か口座だけ返す"
+#   ],
+#   "引数": {"store": "保存先", "strategy": "戦略の名前かNone", "account_id": "口座の識別子かNone"},
 #   "戻り値": {"records": "取引の一覧。読めない行は飛ばす"}
 # }
-def load_trades(store: Store, strategy: str | None = None) -> list[StrategyTrade]:
+def load_trades(
+    store: Store, strategy: str | None = None, account_id: str | None = None
+) -> list[StrategyTrade]:
     latest: dict[str, tuple[int, dict]] = {}
     for row_id, key, _, body in store.ledger_rows(KIND):
         latest[key] = (row_id, body)
     names = [field.name for field in fields(StrategyTrade)]
     records = []
     for _, body in sorted(latest.values(), key=lambda item: item[0]):
+        values = {name: body.get(name) for name in names}
+        if not valid_account_id(values["account_id"]):
+            values["account_id"] = values["strategy"]
         try:
-            record = StrategyTrade(**{name: body[name] for name in names})
-        except KeyError, TypeError, ValueError:
+            record = StrategyTrade(**values)
+        except TypeError, ValueError:
             continue
-        if strategy is None or record.strategy == strategy:
+        if (strategy is None or record.strategy == strategy) and (
+            account_id is None or record.account_id == account_id
+        ):
             records.append(record)
+    return records
+
+
+# {
+#   "責務": {"trades_from_ledger": "仮想口座の取引の記録を、場面を付けた StrategyTrade にする"},
+#   "処理": [
+#     "仮想口座の取引だけを読む(実口座は読まない)",
+#     "取引の予測の鍵で予測を探し、版を戦略名、予測の時刻の場面を場面にする",
+#     "損益の割合は 損益 ÷ (建値 × 数量)。値動きの欄は損切りの幅が分からないので0",
+#     "予測が見つからない取引と、変換できない取引は飛ばす。保存先は変えない"
+#   ],
+#   "引数": {
+#     "store": "記録の保存先", "source": "取得元(記録の取引は取得元を持たない)",
+#     "scene_ts": "場面の表の予測の時刻(昇順)", "scene_codes": "場面の番号",
+#     "account_ids": "対象の口座の識別子。Noneは全部", "symbol": "銘柄。Noneは全部"
+#   },
+#   "戻り値": {"records": "取引の一覧。記録した順"}
+# }
+def trades_from_ledger(
+    store: Store,
+    *,
+    source: str,
+    scene_ts: np.ndarray,
+    scene_codes: np.ndarray,
+    account_ids: Sequence[str] | None = None,
+    symbol: str | None = None,
+) -> list[StrategyTrade]:
+    predictions = {item.key: item for item in journal.load(store, LedgerPrediction)}
+    records = []
+    for trade in journal.load(store, LedgerTrade):
+        made = predictions.get(trade.prediction_key or "")
+        if (
+            made is None
+            or trade.account != "virtual"
+            or (account_ids is not None and trade.account_id not in account_ids)
+            or (symbol is not None and trade.symbol != symbol)
+        ):
+            continue
+        at = int(np.searchsorted(scene_ts, made.ts_ms))
+        found = at < len(scene_ts) and int(scene_ts[at]) == made.ts_ms
+        try:
+            records.append(
+                StrategyTrade(
+                    made.version,
+                    0,
+                    trade.account_id,
+                    trade.symbol,
+                    source,
+                    made.horizon_min,
+                    int(scene_codes[at]) if found else -1,
+                    trade.entry_ms,
+                    trade.exit_ms,
+                    1 if trade.side == "buy" else -1,
+                    trade.entry_price,
+                    trade.exit_price,
+                    trade.pnl / (trade.entry_price * trade.qty),
+                    0.0,
+                    trade.exit_reason,
+                )
+            )
+        except ValueError:
+            continue
     return records

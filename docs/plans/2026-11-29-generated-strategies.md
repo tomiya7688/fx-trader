@@ -32,7 +32,7 @@
 
 ## 残した範囲
 
-- `run-virtual` への結線。口座の複数化(`account_id`、方針 `external`)が入ってから、`direction_now` を結びます。
+- (済) `run-virtual` への結線。[生成戦略の仮想口座への結線](2026-11-29-generated-accounts.md)で実装しました。
 - `train` と `final-check` の採用判定への `beats_random` の組み込み。`compare` と `meets_criteria` の引数までです。
 - 夏時間を考えた欧州と米国の開始。日本時間の固定時刻の近似です。
 

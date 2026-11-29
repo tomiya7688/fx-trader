@@ -887,6 +887,7 @@ class Runtime:
             float(quote.bid),
             float(quote.ask),
             held[0] if held else 0,
+            target.step_min,
         )
         try:
             direction = slot.strategy.entry_direction(view)  # type: ignore[union-attr]

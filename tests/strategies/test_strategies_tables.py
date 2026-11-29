@@ -55,6 +55,27 @@ def test_scene_table_groups_by_strategy_and_scene():
     assert all(r["scene"] >= 0 for r in rows)
 
 
+def test_scene_table_can_also_split_by_account():
+    from dataclasses import replace
+
+    trades = [
+        replace(trade("a", 0, pnl=0.002), account_id="random-01"),
+        replace(trade("a", 0, pnl=-0.004), account_id="trend-01"),
+        replace(trade("a", 0, pnl=0.006), account_id="random-01"),
+    ]
+    # 既定は、戦略と場面だけ。口座は分けない
+    assert [r["count"] for r in scene_table(trades)] == [3]
+    assert "account_id" not in scene_table(trades)[0]
+    rows = scene_table(trades, by_account=True)
+    assert [(r["account_id"], r["strategy"], r["count"]) for r in rows] == [
+        ("random-01", "a", 2),
+        ("trend-01", "a", 1),
+    ]
+    assert rows[0]["mean_pnl_rate"] == pytest.approx(0.004)
+    # 確定済みだけの表も、口座で分けられる
+    assert len(trailing_table(trades, START_MS + 2 * HOUR, by_account=True)) == 2
+
+
 def test_trailing_table_ignores_unresolved_trades():
     trades = [trade(exit_hours=1, pnl=0.001), trade(exit_hours=5, pnl=-0.5, entry_hours=2)]
     # 3時間後の時点で、結果が確定しているのは1件目だけ
