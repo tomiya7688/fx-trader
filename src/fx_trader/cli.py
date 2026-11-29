@@ -1029,6 +1029,42 @@ def _modes(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_allocation": "今の商品の順位と割合を表示する。--reviewで時期なら見直して保存する"},
+#   "処理": [
+#     "保存した見直しを復元する",
+#     "--review なら、取引と予測の結果を読み、見直しの時期なら順位と割合を決めて保存する",
+#     "今の順位と割合を、1行ずつ表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"}
+# }
+def _allocation(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.allocation.config import load_allocation_config
+    from fx_trader.allocation.state import (
+        known_symbols,
+        restore,
+        restore_reviews,
+        review_if_due,
+    )
+    from fx_trader.allocation.status import describe
+    from fx_trader.ledger.analytics import join_outcomes
+    from fx_trader.ledger.journal import load
+    from fx_trader.ledger.records import Outcome, Prediction, Trade
+
+    config = load_allocation_config(args.allocation_config)
+    with Store(context.config.db_path) as store:
+        state = restore(*restore_reviews(store))
+        if args.review:
+            trades = load(store, Trade)
+            pairs = join_outcomes(load(store, Prediction), load(store, Outcome))
+            review_if_due(
+                store, state, context.now_ms(), known_symbols(config, trades), trades, pairs, config
+            )
+    print("\n".join(describe(state, config)))
+    return 0
+
+
+# {
 #   "責務": {"build_parser": "コマンドと引数の定義を作る"},
 #   "処理": ["共通の引数とコマンドを追加する"],
 #   "引数": {},
@@ -1100,6 +1136,14 @@ def build_parser() -> argparse.ArgumentParser:
     ledger.set_defaults(run=_ledger_report)
     modes = commands.add_parser("modes", help="保存した運用モードの状態を表示する")
     modes.set_defaults(run=_modes)
+    allocation = commands.add_parser("allocation", help="商品の順位と割合を表示する")
+    allocation.add_argument(
+        "--allocation-config", type=Path, default=Path("config/allocation.toml"), help="設定"
+    )
+    allocation.add_argument(
+        "--review", action="store_true", help="見直しの時期なら、見直して保存する"
+    )
+    allocation.set_defaults(run=_allocation)
     final = commands.add_parser("final-check", help="版を残した期間で1回だけ確認する")
     final.add_argument("--version", required=True, help="版の名前")
     final.set_defaults(run=_final_check)

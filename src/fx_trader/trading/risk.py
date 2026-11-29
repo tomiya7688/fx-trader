@@ -322,12 +322,14 @@ class Allocation:
 #     "信頼度がnanの候補を除き、信頼度の高い順(同じなら銘柄の名前の順)に並べる",
 #     "順位の重みを、候補の数から順に1つずつ減らした値にして、使える証拠金を重みで分ける",
 #     "1銘柄は基準予算の40%、1グループは60%から、使っている分と割り当て済みの分を引いた残りまで",
-#     "上限で切った分は、他の銘柄へ回さず残す"
+#     "上限で切った分は、他の銘柄へ回さず残す",
+#     "shares を渡した時は、順位の重みの代わりに、使える証拠金×銘柄の割合を割り当てる"
 #   ],
 #   "引数": {
 #     "candidates": "候補", "config": "リスクの設定", "usable": "使える証拠金(usable_margin)",
 #     "used_by_symbol": "銘柄ごとの、使っている証拠金",
-#     "used_by_group": "グループごとの、使っている証拠金"
+#     "used_by_group": "グループごとの、使っている証拠金",
+#     "shares": "銘柄ごとの、使える証拠金に対する割合(allocation の見直し)。なければ順位の重み"
 #   },
 #   "戻り値": {"allocations": "順位の順の配分。合計は使える証拠金以下"},
 #   "補足": ["使わなかった予算は残します。無理に使い切りません"]
@@ -338,6 +340,7 @@ def allocate(
     usable: float,
     used_by_symbol: Mapping[str, float] | None = None,
     used_by_group: Mapping[str, float] | None = None,
+    shares: Mapping[str, float] | None = None,
 ) -> list[Allocation]:
     used_symbol = used_by_symbol or {}
     group_left = {}
@@ -356,8 +359,11 @@ def allocate(
         symbol_left = max(
             0.0, config.symbol_share * config.budget_yen - used_symbol.get(item.symbol, 0.0)
         )
-        weight = count - number
-        margin = min(usable * weight / total, symbol_left, group_left[item.group])
+        if shares is None:
+            wanted = usable * (count - number) / total
+        else:
+            wanted = usable * max(0.0, shares.get(item.symbol, 0.0))
+        margin = min(wanted, symbol_left, group_left[item.group])
         group_left[item.group] -= margin
         result.append(Allocation(item.symbol, item.group, number + 1, margin))
     return result

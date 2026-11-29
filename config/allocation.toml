@@ -1,0 +1,29 @@
+# 順位と割合の見直しの設定。初期値は docs/features/risk-and-allocation.md の「順位と割合の見直し」の表の値(提案)です。
+[allocation]
+review_days = 5             # 見直しの周期(取引日)。前回から経つまで割合を変えない
+lookback_days = 60          # 成績に使う窓(取引日)
+half_life_days = 20.0       # 古い記録の重みが半分になる日数
+prior_count = 10.0          # 件数で0に近づける、仮想の件数
+prior_pnl_yen = 2000.0      # 損益の成績で、仮想の1件あたりの損益の絶対値(円)。基準予算の2%
+pnl_weight = 0.7            # 信頼度に占める損益の成績の重み
+accuracy_weight = 0.3       # 信頼度に占める正解率の成績の重み
+min_count = 10              # 順位をつけるのに必要な、窓の中の取引の件数。未満は仮組み入れ
+smoothing = 0.5             # 見直しごとに、目標の割合へ近づける割合。1で平滑化なし
+initial_share = 0.02        # 新しい商品の最初の割合
+probation_share = 0.02      # 仮組み入れの1商品の割合
+probation_total = 0.10      # 仮組み入れの割合の合計の上限
+symbol_share = 0.4          # 1商品の割合の上限(使える証拠金に対して)
+default_kind_cap = 0.6      # 種類ごとの上限がない種類の、割合の上限
+exclude_below = 0.0         # この信頼度未満の商品は、割合を0にする(すぐ除く)
+default_kind = "other"      # kinds にない名前の種類
+account = "virtual"         # 成績に使う口座
+
+# 種類ごとの、割合の合計の上限。種類は名前の文字列で、kinds の表で決める
+[allocation.kind_caps]
+fx = 0.6
+crypto = 0.6
+
+# 種類ごとの商品の名前。株式やETFが入ったら、ここに stock = [...] を足す。ここにある名前は、取引がなくても見直しの対象
+[allocation.kinds]
+fx = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "EUR_USD"]
+crypto = ["BTC", "ETH", "BTC_JPY", "ETH_JPY"]
