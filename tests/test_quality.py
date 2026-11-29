@@ -126,6 +126,8 @@ def quality_run(tmp_path):
         gmo_fx_symbols=("USD_JPY", "EUR_JPY"),
         gmo_crypto_symbols=("BTC",),
         bitflyer_products=("BTC_JPY",),
+        yahoo_jp_symbols=(),
+        yahoo_us_symbols=(),
         required_days=1,
     )
     bids = [bar(START + i * 60_000, "110" if i == 300 else "100") for i in range(1440)]
@@ -255,3 +257,98 @@ def test_quality_failure_keeps_the_previous_files(quality_run, monkeypatch):
         run()
     # 途中の失敗で、書きかけのファイルを残さない
     assert {p.name: p.read_bytes() for p in directory.iterdir()} == before
+
+
+def stock_bar(start_ms, symbol="7203.T"):
+    value = D("100")
+    return Bar("yahoo", symbol, start_ms, "trade", value, value, value, value, "file")
+
+
+def stock_exchanges():
+    from fx_trader.equities import build_exchanges
+
+    return build_exchanges(load_config(Path(__file__).parent.parent / "config" / "default.toml"))
+
+
+def jp_day_minutes(day=24):
+    # 日本取引所の1日の立会の分(昼休みと引けの板寄せを除く)。日本時間9時から15時25分
+    for clock in range(9 * 60, 15 * 60 + 25):
+        if 11 * 60 + 30 <= clock < 12 * 60 + 30:
+            continue
+        yield jst(11, day, clock // 60, clock % 60)
+
+
+def assess_stock(bars, exchange, **options):
+    options = {
+        "source": "yahoo",
+        "end_ms": jst(11, 25, 15, 30),
+        "required_days": 1,
+        "max_missing_ratio": 0.01,
+        "jump_ratio": 0.05,
+        "fx_holidays": HOLIDAYS,
+        "exchange": exchange,
+    } | options
+    return assess(bars, **options)
+
+
+def test_stock_session_is_not_counted_as_missing():
+    jp = stock_exchanges()["jpx"]
+    bars = [stock_bar(start) for start in jp_day_minutes(25)]
+    report = assess_stock(bars, jp)
+    # 昼休み、時間外、前日の分は欠けにしない
+    assert (report.expected, report.present, report.gaps) == (325, 325, [])
+    assert report.eligible
+
+
+def test_stock_missing_inside_session_is_counted():
+    jp = stock_exchanges()["jpx"]
+    starts = list(jp_day_minutes(25))
+    bars = [stock_bar(start) for start in starts[:10] + starts[13:]]
+    report = assess_stock(bars, jp, max_missing_ratio=0.005)
+    assert report.expected - report.present == 3
+    assert report.gaps == [(starts[10], starts[10] + 3 * 60_000)]
+    assert not report.eligible
+
+
+def test_stock_holiday_is_not_missing():
+    jp = stock_exchanges()["jpx"]
+    # 11月23日は休場。丸1日の足がなくても欠けにしない
+    report = assess_stock([], jp, end_ms=jst(11, 23, 23, 59), required_days=1)
+    assert report.expected == 0
+
+
+def test_stock_bar_outside_session_is_ignored():
+    jp = stock_exchanges()["jpx"]
+    bars = [stock_bar(start) for start in jp_day_minutes(25)] + [stock_bar(jst(11, 25, 15, 30))]
+    report = assess_stock(bars, jp, end_ms=jst(11, 25, 16, 0))
+    assert (report.expected, report.present) == (325, 325)
+
+
+def test_stock_missing_is_measured_from_the_first_bar():
+    jp = stock_exchanges()["jpx"]
+    bars = [stock_bar(start) for start in jp_day_minutes(25)]
+    options = {"required_days": 3, "end_ms": jst(11, 25, 15, 30)}
+    whole = assess_stock(bars, jp, **options)
+    assert whole.missing_ratio > 0.4
+    since = assess_stock(bars, jp, measure_from_first=True, **options)
+    assert (since.expected, since.present) == (325, 325) and since.eligible
+
+
+def test_stock_quality_is_written_in_the_report(tmp_path):
+    config = load_config(Path(__file__).parent.parent / "config" / "default.toml")
+    config = replace(
+        config,
+        gmo_fx_symbols=("USD_JPY",),
+        gmo_crypto_symbols=("BTC",),
+        bitflyer_products=("BTC_JPY",),
+        yahoo_jp_symbols=("7203.T",),
+        yahoo_us_symbols=("SPY",),
+        required_days=1,
+    )
+    with Store(tmp_path / "t.sqlite3") as store:
+        store.upsert_bars([stock_bar(start) for start in jp_day_minutes(25)])
+        lines = reports.write_quality(store, config, tmp_path / "r", jst(11, 25, 15, 30))
+    text = "\n".join(lines)
+    assert "yahoo 7203.T: 対象=" in text and "yahoo SPY: 対象=" in text
+    rows = (tmp_path / "r" / "quality-20261125.csv").read_text(encoding="utf-8-sig")
+    assert "yahoo,7203.T,trade," in rows

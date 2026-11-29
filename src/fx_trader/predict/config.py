@@ -3,11 +3,12 @@
 # }
 import math
 import tomllib
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from pathlib import Path
 from statistics import NormalDist
 
 from fx_trader.config import ConfigError
+from fx_trader.equities import VENUE_EXCHANGE
 from fx_trader.predict.features import FEATURE_GROUPS
 from fx_trader.predict.sessions import EOD_HORIZON
 
@@ -15,6 +16,8 @@ from fx_trader.predict.sessions import EOD_HORIZON
 _MAX_FIXED_HORIZON_MIN = 1200
 # 研究の口座のレバレッジの区分
 RESEARCH_CLASSES = ("fx", "crypto_margin", "crypto_spot")
+# 株式の市場の取引日と全決済の設定の項目
+SESSION_KEYS = ("no_entry_open_min", "close_all_before_close_min", "eod_min_remaining_min")
 # 組み合わせの試行の候補の行で、版の数の上限を超えて外した版の理由
 OVER_MAX_CANDIDATES = "over_max_candidates"
 
@@ -83,7 +86,9 @@ class PortfolioConfig:
 #     "adopt_win_day_ratio": "版の採用に必要な、市場が開いた日のうち勝ちの日の割合の下限",
 #     "groups": "特徴に一緒に使う銘柄の組。1つの銘柄は1つの組だけに入る",
 #     "portfolio": "組み合わせの選択と口座の模擬の設定",
-#     "feature_groups": "特徴に足す群の名前。空なら基本の列だけ。省略すると空"
+#     "feature_groups": "特徴に足す群の名前。空なら基本の列だけ。省略すると空",
+#     "fx_conversion_rates": "取引先ごとの、片道の為替費用の割合。手数料に足す。省略すると空",
+#     "sessions": "株式の取引先ごとの、建てない時間帯と全決済の設定。省略すると空"
 #   }
 # }
 @dataclass(frozen=True)
@@ -103,6 +108,8 @@ class PredictConfig:
     groups: tuple[tuple[str, ...], ...]
     portfolio: PortfolioConfig
     feature_groups: tuple[str, ...] = ()
+    fx_conversion_rates: dict[str, float] = field(default_factory=dict)
+    sessions: dict[str, dict[str, int]] = field(default_factory=dict)
 
 
 # {
@@ -132,6 +139,8 @@ def load_predict_config(path: Path) -> PredictConfig:
     names = {field.name for field in fields(PredictConfig)}
     # 省略した場合は、群を足さない
     raw.setdefault("feature_groups", [])
+    raw.setdefault("fx_conversion_rates", {})
+    raw.setdefault("sessions", {})
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -181,10 +190,66 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw["fee_rates"] = {source: _finite("fee_rates", value) for source, value in rates.items()}
     if not all(0 <= value < 1 for value in raw["fee_rates"].values()):
         raise ConfigError("fee_rates は0以上1未満にします")
+    raw["fx_conversion_rates"] = _conversion_rates(raw["fx_conversion_rates"], raw["fee_rates"])
+    raw["sessions"] = _sessions(raw["sessions"])
     raw["groups"] = _groups(raw["groups"])
     raw["portfolio"] = _portfolio(raw["portfolio"])
     raw["feature_groups"] = _feature_groups(raw["feature_groups"])
     return PredictConfig(**raw)
+
+
+# {
+#   "責務": {"one_way_cost_rate": "取引先の片道の費用の割合(手数料と為替費用の和)を返す"},
+#   "処理": ["手数料に、為替費用(なければ0)を足す"],
+#   "引数": {"config": "設定", "venue": "取引先"},
+#   "戻り値": {"rate": "片道の費用の割合"},
+#   "エラー": {"KeyError": "取引先の手数料の設定がない"}
+# }
+def one_way_cost_rate(config: PredictConfig, venue: str) -> float:
+    return config.fee_rates[venue] + config.fx_conversion_rates.get(venue, 0.0)
+
+
+# {
+#   "責務": {"_conversion_rates": "為替費用の表を検査する"},
+#   "処理": ["取引先の手数料がある名前か調べる", "0以上1未満か調べる"],
+#   "引数": {"value": "設定の値", "fee_rates": "検査済みの手数料の表"},
+#   "戻り値": {"rates": "検査済みの表"},
+#   "エラー": {"ConfigError": "表でない、知らない取引先、範囲の違反"}
+# }
+def _conversion_rates(value: object, fee_rates: dict[str, float]) -> dict[str, float]:
+    if not isinstance(value, dict):
+        raise ConfigError("fx_conversion_rates は表にします")
+    rates = {venue: _finite("fx_conversion_rates", rate) for venue, rate in value.items()}
+    unknown = sorted(set(rates) - set(fee_rates))
+    if unknown:
+        raise ConfigError(f"fx_conversion_rates に手数料のない取引先があります: {unknown}")
+    if not all(0 <= rate < 1 for rate in rates.values()):
+        raise ConfigError("fx_conversion_rates は0以上1未満にします")
+    return rates
+
+
+# {
+#   "責務": {"_sessions": "株式の取引先ごとの取引日の設定を検査する"},
+#   "処理": ["取引先の名前が株式の市場か調べる", "項目の過不足と整数の範囲を調べる"],
+#   "引数": {"value": "設定の値"},
+#   "戻り値": {"sessions": "検査済みの表"},
+#   "エラー": {"ConfigError": "表でない、知らない取引先、項目の過不足、範囲の違反"}
+# }
+def _sessions(value: object) -> dict[str, dict[str, int]]:
+    if not isinstance(value, dict):
+        raise ConfigError("sessions は表にします")
+    result = {}
+    for venue, table in value.items():
+        if venue not in VENUE_EXCHANGE:
+            raise ConfigError(f"sessions の取引先を知りません: {venue}")
+        if not isinstance(table, dict) or set(table) != set(SESSION_KEYS):
+            raise ConfigError(f"sessions.{venue} は {', '.join(SESSION_KEYS)} の表にします")
+        for name, minutes in table.items():
+            floor = 0 if name == "no_entry_open_min" else 1
+            if type(minutes) is not int or minutes < floor:
+                raise ConfigError(f"sessions.{venue}.{name} は{floor}以上の整数にします")
+        result[venue] = dict(table)
+    return result
 
 
 # {

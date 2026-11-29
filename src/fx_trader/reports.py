@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any
 
 from fx_trader.config import Config
+from fx_trader.equities import all_symbols, build_exchanges, exchange_name
 from fx_trader.quality import QualityReport, assess
-from fx_trader.sources import bitflyer, gmo
+from fx_trader.sources import bitflyer, gmo, yahoo
 from fx_trader.stats import hourly_stats
 from fx_trader.storage import Store
 
@@ -76,7 +77,7 @@ def write_csv(path: Path, header: list[str], rows: list[list]) -> None:
 
 # {
 #   "責務": {"_series": "判定する系列を、取得元と銘柄ごとに返す"},
-#   "処理": ["FXは買値と売値、暗号資産は約定の足を対象にする"],
+#   "処理": ["FXは買値と売値、暗号資産と株式は約定の足を対象にする"],
 #   "引数": {"config": "設定"},
 #   "戻り値": {"series": "(取得元, 銘柄, 価格の種類の一覧, 必要な日数)"}
 # }
@@ -87,6 +88,8 @@ def _series(config: Config) -> Iterator[tuple[str, str, tuple[str, ...], int]]:
         yield gmo.CRYPTO_SOURCE, symbol, ("trade",), config.required_days
     for symbol in config.bitflyer_products:
         yield bitflyer.SOURCE, symbol, ("trade",), _REFERENCE_DAYS
+    for symbol in all_symbols(config):
+        yield yahoo.SOURCE, symbol, ("trade",), config.required_days
 
 
 # {
@@ -122,6 +125,7 @@ def _crossed(store: Store, source: str, symbol: str, start_ms: int) -> list[int]
 def write_quality(store: Store, config: Config, directory: Path, now_ms: int) -> list[str]:
     summary, results = [], []
     stamp = datetime.fromtimestamp(now_ms // 1000, JST).strftime("%Y%m%d")
+    exchanges = build_exchanges(config)
     gaps_csv = open_csv(
         directory / f"gaps-{stamp}.csv",
         ["source", "symbol", "price_type", "start_jst", "end_jst", "minutes"],
@@ -143,6 +147,9 @@ def write_quality(store: Store, config: Config, directory: Path, now_ms: int) ->
                     max_missing_ratio=config.max_missing_ratio,
                     jump_ratio=config.jump_ratio,
                     fx_holidays=config.fx_holidays,
+                    # 株式は、時間外と休場を欠けに数えず、記録を始めた足から数える
+                    exchange=exchanges[exchange_name(symbol)] if source == yahoo.SOURCE else None,
+                    measure_from_first=source == yahoo.SOURCE,
                 )
                 gaps.writerows(
                     [source, symbol, price_type, jst_text(a), jst_text(b), (b - a) // 60_000]

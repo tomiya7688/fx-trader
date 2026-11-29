@@ -32,6 +32,24 @@ fxcm = 0.00002
 histdata = 0.00002
 gmo_crypto = 0.0005
 bitflyer = 0.0015
+# 株式とETF。取得元はyahooで、費用は市場ごとの取引先名で持つ。未確認の仮置き(docs/features/equities.md)
+yahoo_jp = 0.0005
+yahoo_us = 0.00495  # 手数料の例。約定代金の0.495%
+
+# 片道の為替費用(円と米ドルの交換)の割合。手数料に足して使う。米国株だけ
+[fx_conversion_rates]
+yahoo_us = 0.0017
+
+# 株式の市場の取引日、全決済、建てない時間帯。FXと暗号資産は日本時間7時区切りと3時30分の全決済で、ここには置かない
+[sessions.yahoo_jp]
+no_entry_open_min = 5  # 場の始めの、新しく建てない分
+close_all_before_close_min = 10  # 引けの何分前に全決済するか
+eod_min_remaining_min = 60  # 当日の終わりまでの予想に必要な、全決済までの分
+
+[sessions.yahoo_us]
+no_entry_open_min = 5
+close_all_before_close_min = 10
+eod_min_remaining_min = 60
 
 # 組み合わせの選択と口座の模擬。根拠は docs/features/portfolio-selection.md と docs/features/risk-and-allocation.md
 [portfolio]
@@ -62,6 +80,8 @@ money_groups = [
 gmo_fx = { "*" = 100 }
 gmo_crypto = { BTC = 0.00001, ETH = 0.001, BTC_JPY = 0.001, ETH_JPY = 0.01 }
 bitflyer = { BTC_JPY = 0.001, ETH_JPY = 0.01, FX_BTC_JPY = 0.001 }
+yahoo_jp = { "*" = 100 }  # 日本株は100株単位
+yahoo_us = { "*" = 1 }  # 米国株は1株から
 
 # 研究の口座の区分ごとのレバレッジ。1銘柄とグループの上限に掛ける
 [portfolio.research_leverage]

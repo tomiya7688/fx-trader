@@ -24,6 +24,8 @@ def test_default_values():
         "histdata": 0.00002,
         "gmo_crypto": 0.0005,
         "bitflyer": 0.0015,
+        "yahoo_jp": 0.0005,
+        "yahoo_us": 0.00495,
     }
     assert config.train_days == 365
     assert config.calibrate_days == 30
@@ -200,5 +202,48 @@ def test_rejects_bad_feature_groups(tmp_path, value):
     old = 'feature_groups = ["trend", "levels", "round", "session", "events"]'
     path = tmp_path / "predict.toml"
     path.write_text(text.replace(old, f"feature_groups = {value}"), encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_predict_config(path)
+
+
+def test_equity_costs_lots_and_sessions():
+    from fx_trader.predict.config import one_way_cost_rate
+    from fx_trader.predict.portfolio import lot_for
+
+    config = load_predict_config(REAL)
+    assert config.fee_rates["yahoo_jp"] == 0.0005
+    assert config.fee_rates["yahoo_us"] == 0.00495
+    # 為替費用は米国株だけ。片道の費用は手数料に足す
+    assert config.fx_conversion_rates == {"yahoo_us": 0.0017}
+    assert one_way_cost_rate(config, "yahoo_jp") == 0.0005
+    assert one_way_cost_rate(config, "yahoo_us") == pytest.approx(0.00665)
+    assert one_way_cost_rate(config, "gmo_fx") == 0.00002
+    # 日本株は100株、米国株は1株
+    assert lot_for(config, "yahoo_jp", "7203.T") == 100
+    assert lot_for(config, "yahoo_us", "SPY") == 1
+    assert set(config.sessions) == {"yahoo_jp", "yahoo_us"}
+    assert config.sessions["yahoo_jp"] == {
+        "no_entry_open_min": 5,
+        "close_all_before_close_min": 10,
+        "eod_min_remaining_min": 60,
+    }
+
+
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("eod_min_remaining_min = 60  # 当日の終わりまでの予想に必要な、全決済までの分", ""),
+        ("[sessions.yahoo_jp]", "[sessions.gmo_fx]"),
+        ("close_all_before_close_min = 10", "close_all_before_close_min = 0"),
+        ("no_entry_open_min = 5", "no_entry_open_min = -1"),
+        ("yahoo_us = 0.0017", "yahoo_us = 1.5"),
+        ("yahoo_us = 0.0017", "gmo_x = 0.0017"),
+    ],
+)
+def test_rejects_bad_equity_values(tmp_path, old, new):
+    text = REAL.read_text(encoding="utf-8")
+    assert old in text
+    path = tmp_path / "predict.toml"
+    path.write_text(text.replace(old, new, 1), encoding="utf-8")
     with pytest.raises(ConfigError):
         load_predict_config(path)
