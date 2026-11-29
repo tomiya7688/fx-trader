@@ -1,0 +1,39 @@
+# 運用モードの設定。初期値は docs/features/modes.md の表の値です。
+# 実践中の変更は、翌取引日(日本時間7時)から有効にします(ModeManager.schedule_config)。
+[modes]
+budget_yen = 100000.0       # 基準予算。実運用では予算とリスクの設定と同じ値にする(ModesConfig.from_risk)
+g1_loss_yen = 100000.0      # G1 日の損失の上限
+g2_loss_share = 0.10        # G2 日の損失の、基準予算に対する割合(予算とリスクの daily_loss_share と同じ)
+g3_days = 3                 # G3 損失の日が連続する日数
+g4_days = 2                 # G4 大きな損失の日が続く日数
+g4_loss_yen = 30000.0       # G4 大きな損失の下限
+g5_loss_share = 0.05        # G5 大きな損失の、基準予算に対する割合
+g6_min_count = 10           # G6 判定に必要な件数
+g6_accuracy = 0.45          # G6 日の正解率の下限
+g7_profit_yen = 500000.0    # G7 日の利益の上限
+g8_profit_share = 0.30      # G8 日の利益の、基準予算に対する割合
+s1_window = 30              # S1 直近の件数
+s1_accuracy = 0.45          # S1 正解率の下限
+s2_window = 30              # S2 直近の取引の件数
+s2_profit_factor = 0.9      # S2 利益合計÷損失合計の下限
+s3_min_count = 10           # S3 判定に必要な件数
+s3_accuracy = 0.40          # S3 日の正解率の下限
+min_confidence = 0.58       # 予測の結果に数える、方向の自信の下限
+price_gap_s = 60            # 緊急停止にする、価格が届かない秒数
+order_failure_limit = 3     # 緊急停止にする、注文の失敗の連続の回数(設計に値がないため提案)
+promote_days = 20           # 昇格に必要な、市場が開いた取引日の数
+promote_trades = 200        # 昇格に必要な、仮想口座の取引の件数
+min_profit_factor = 1.2     # 昇格に必要な、利益合計÷損失合計
+max_drawdown_share = 0.20   # 昇格に許す、資産の最大の下落の、基準予算に対する割合
+order_confirmed = false     # 口座と注文の「注文機能の確認」が済んだら true にする。済むまで昇格の候補にならない
+review_stops = 2            # 見直しが必要になる、停止の回数
+review_window_days = 60     # その停止を数える取引日数
+review_stuck_days = 40      # 評価のまま基準を満たせない取引日数
+
+# 再開に必要な[取引日数, 仮想口座の取引の件数]。評価に入った理由の分類ごと
+[modes.resume]
+excess_profit = [3, 30]     # G7、G8
+accuracy = [10, 100]        # G6、S1、S3
+big_loss = [10, 100]        # G1、G2
+loss_streak = [20, 200]     # G3、G4、G5
+pnl = [20, 200]             # S2

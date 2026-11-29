@@ -995,6 +995,24 @@ def _ledger_report(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_modes": "保存したモード変更から、今の運用モードを表示する"},
+#   "処理": ["モード変更の記録を読み、状態を復元して、1行ずつ表示する"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"}
+# }
+def _modes(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.ledger.journal import load
+    from fx_trader.ledger.records import ModeChange
+    from fx_trader.modes.state import restore
+    from fx_trader.modes.status import describe
+
+    with Store(context.config.db_path) as store:
+        state = restore(load(store, ModeChange))
+    print("\n".join(describe(state)))
+    return 0
+
+
+# {
 #   "責務": {"build_parser": "コマンドと引数の定義を作る"},
 #   "処理": ["共通の引数とコマンドを追加する"],
 #   "引数": {},
@@ -1064,6 +1082,8 @@ def build_parser() -> argparse.ArgumentParser:
         "ledger-report", help="記録と成績のレポートを出し、バックアップする"
     )
     ledger.set_defaults(run=_ledger_report)
+    modes = commands.add_parser("modes", help="保存した運用モードの状態を表示する")
+    modes.set_defaults(run=_modes)
     final = commands.add_parser("final-check", help="版を残した期間で1回だけ確認する")
     final.add_argument("--version", required=True, help="版の名前")
     final.set_defaults(run=_final_check)

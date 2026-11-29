@@ -1,0 +1,326 @@
+# {
+#   "責務": {
+#     "modes.state": "モード変更の記録(ModeChange)の並びから、全体と銘柄のモードの状態を復元する"
+#   },
+#   "補足": [
+#     "状態は記録の並びだけで決まります。再起動すると、保存した記録を順に当てはめて復元します",
+#     "ModeChangeのreasonは「種類:番号 メモ」の形にします。種類は次の通りです",
+#     "stop: 停止ルールで評価にした。approve: 利用者の承認で実践にした。resume: 自動で実践に戻した",
+#     "emergency: 緊急停止にした。release: 利用者が緊急停止を解除した",
+#     "hit: 停止ルールに当てはまったが、評価のため記録だけ。model: モデルの版を固定した",
+#     "review: 見直しが必要な状態にした",
+#     "緊急停止から実践へは直接移れません。そのような記録は不正として、全体を評価に戻します",
+#     "読めない記録と不正な並びがあれば、それまでの状態を捨てて、評価モードに戻します"
+#   ]
+# }
+from dataclasses import dataclass, field
+
+from fx_trader.ledger.records import SCOPE_ALL, ModeChange
+
+# 番号を「+」でつなぐ種類。他の種類は、番号の部分を1つの値として扱う
+_MULTI = ("stop", "hit")
+EVENTS = ("stop", "approve", "resume", "emergency", "release", "hit", "model", "review")
+# 原因がデータの異常で、その間の仮想の成績を昇格と再開の判定に使わない緊急停止の理由
+DATA_EMERGENCY_CODES = ("price_gap",)
+_NEVER = -1
+
+
+# {
+#   "責務": {"ModeStateError": "モードの記録が読めない、または状態として不正なことを表す"}
+# }
+class ModeStateError(ValueError):
+    pass
+
+
+# {
+#   "責務": {"make_reason": "ModeChangeに書く理由の文を作る"},
+#   "処理": ["種類と番号をつなぎ、メモがあれば空白の後に足す"],
+#   "引数": {"event": "種類", "codes": "番号の一覧", "note": "メモ"},
+#   "戻り値": {"reason": "理由の文"},
+#   "エラー": {"ModeStateError": "知らない種類"}
+# }
+def make_reason(event: str, codes: list[str] | tuple[str, ...] = (), note: str = "") -> str:
+    if event not in EVENTS:
+        raise ModeStateError(f"知らない種類です: {event}")
+    joined = "+".join(codes) if event in _MULTI else "".join(codes)
+    return f"{event}:{joined}" + (f" {note}" if note else "")
+
+
+# {
+#   "責務": {"parse_reason": "理由の文を、種類、番号、メモに分ける"},
+#   "引数": {"reason": "理由の文"},
+#   "戻り値": {"parsed": "(種類, 番号の一覧, メモ)"},
+#   "エラー": {"ModeStateError": "形が違う、知らない種類"}
+# }
+def parse_reason(reason: str) -> tuple[str, list[str], str]:
+    head, _, note = reason.partition(" ")
+    event, colon, detail = head.partition(":")
+    if not colon or event not in EVENTS:
+        raise ModeStateError(f"理由を読めません: {reason!r}")
+    if event in _MULTI:
+        codes = [code for code in detail.split("+") if code]
+    else:
+        codes = [detail] if detail else []
+    return event, codes, note
+
+
+# {
+#   "責務": {"ScopeState": "全体か1つの銘柄の状態を保持する"},
+#   "フィールド": {
+#     "mode": "評価か実践(全体は緊急停止もある)", "approved": "一度でも利用者が承認したか",
+#     "since_ms": "実践でなくなった時刻。実践の間はNone",
+#     "approve_ms": "最後に実践にした時刻(承認か自動の再開)", "reasons": "評価に入った理由の番号",
+#     "stops_ms": "停止ルールで評価にした時刻の一覧", "blocks": "自動で戻さない理由と、その時刻",
+#     "model_ms": "モデルの版を固定した時刻", "model_version": "固定した版"
+#   }
+# }
+@dataclass
+class ScopeState:
+    mode: str = "evaluation"
+    approved: bool = False
+    since_ms: int | None = None
+    approve_ms: int | None = None
+    reasons: tuple[str, ...] = ()
+    stops_ms: tuple[int, ...] = ()
+    blocks: dict[str, int] = field(default_factory=dict)
+    model_ms: int | None = None
+    model_version: str | None = None
+
+
+# {
+#   "責務": {"Emergency": "緊急停止の1回の期間を表す"},
+#   "フィールド": {
+#     "start_ms": "始まった時刻", "end_ms": "解除した時刻。続いていればNone",
+#     "codes": "理由の一覧", "data_cause": "原因がデータの異常か"
+#   }
+# }
+@dataclass
+class Emergency:
+    start_ms: int
+    end_ms: int | None
+    codes: tuple[str, ...]
+    data_cause: bool
+
+
+# {
+#   "責務": {"ModeState": "全体と銘柄ごとのモードの状態。記録を当てはめて変える"},
+#   "フィールド": {
+#     "scopes": "対象ごとの状態。記録のない対象は評価",
+#     "hits": "対象ごとの、停止ルールの該当(時刻, 番号)",
+#     "emergencies": "緊急停止の期間の一覧", "resets": "読めない記録で状態を捨てた回数"
+#   }
+# }
+class ModeState:
+    # {
+    #   "責務": {"__init__": "すべて評価の状態を作る"},
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def __init__(self) -> None:
+        self.scopes: dict[str, ScopeState] = {}
+        self.hits: dict[str, list[tuple[int, str]]] = {}
+        self.emergencies: list[Emergency] = []
+        self.resets = 0
+
+    # {
+    #   "責務": {"global_hits": "全体の停止ルールの該当を返す"},
+    #   "戻り値": {"hits": "(時刻, 番号)の一覧。追記の順"}
+    # }
+    @property
+    def global_hits(self) -> list[tuple[int, str]]:
+        return self.hits.get(SCOPE_ALL, [])
+
+    # {
+    #   "責務": {"scope": "対象の状態を返す。なければ評価の状態を作る"},
+    #   "引数": {"name": "allか銘柄"},
+    #   "戻り値": {"state": "対象の状態"}
+    # }
+    def scope(self, name: str) -> ScopeState:
+        return self.scopes.setdefault(name, ScopeState())
+
+    # {
+    #   "責務": {"mode": "対象のモードを返す"},
+    #   "引数": {"name": "allか銘柄"},
+    #   "戻り値": {"mode": "evaluation、practice、emergency"}
+    # }
+    def mode(self, name: str) -> str:
+        return self.scope(name).mode
+
+    # {
+    #   "責務": {"can_trade_real": "実際のお金で取引できるかを返す"},
+    #   "処理": ["全体と銘柄の両方が実践の時だけ真にする"],
+    #   "引数": {"symbol": "銘柄"},
+    #   "戻り値": {"ok": "実際の新規注文を出してよいならTrue"}
+    # }
+    def can_trade_real(self, symbol: str) -> bool:
+        return self.mode(SCOPE_ALL) == "practice" and self.mode(symbol) == "practice"
+
+    # {
+    #   "責務": {"model_of": "対象の、固定したモデルの版を返す"},
+    #   "処理": ["全体の固定と銘柄の固定のうち、新しいほうにする"],
+    #   "引数": {"name": "allか銘柄"},
+    #   "戻り値": {"model": "(固定した時刻, 版)。固定していなければ(None, None)"}
+    # }
+    def model_of(self, name: str) -> tuple[int | None, str | None]:
+        found = [self.scope(SCOPE_ALL)] + ([self.scope(name)] if name != SCOPE_ALL else [])
+        fixed = [s for s in found if s.model_ms is not None]
+        if not fixed:
+            return None, None
+        newest = max(fixed, key=lambda s: s.model_ms)  # type: ignore[arg-type,return-value]
+        return newest.model_ms, newest.model_version
+
+    # {
+    #   "責務": {"blocked": "自動で実践に戻さない理由を返す"},
+    #   "処理": [
+    #     "最後に実践にした時刻より後の、緊急停止、見直し、手法を変えたモデルの固定を集める",
+    #     "銘柄は、全体の手法を変えたモデルの固定も数える"
+    #   ],
+    #   "引数": {"name": "allか銘柄"},
+    #   "戻り値": {"names": "理由の名前。emergency、review、modelの順"}
+    # }
+    def blocked(self, name: str) -> list[str]:
+        scope = self.scope(name)
+        since = scope.approve_ms if scope.approve_ms is not None else _NEVER
+        found = dict(scope.blocks)
+        if name != SCOPE_ALL:
+            fixed = self.scope(SCOPE_ALL).blocks.get("model")
+            if fixed is not None:
+                found["model"] = max(found.get("model", _NEVER), fixed)
+        return [key for key in ("emergency", "review", "model") if found.get(key, _NEVER) > since]
+
+    # {
+    #   "責務": {"in_review": "見直しが必要な状態かを返す"},
+    #   "引数": {"name": "allか銘柄"},
+    #   "戻り値": {"review": "見直しが必要ならTrue"}
+    # }
+    def in_review(self, name: str) -> bool:
+        return "review" in self.blocked(name)
+
+    # {
+    #   "責務": {"excluded": "データの異常による緊急停止の間の時刻かを返す"},
+    #   "引数": {"ts_ms": "時刻"},
+    #   "戻り値": {"excluded": "昇格と再開の判定に使わない時刻ならTrue"}
+    # }
+    def excluded(self, ts_ms: int) -> bool:
+        return any(
+            e.data_cause and e.start_ms <= ts_ms and (e.end_ms is None or ts_ms < e.end_ms)
+            for e in self.emergencies
+        )
+
+    # {
+    #   "責務": {"apply": "記録を1件当てはめて、状態を変える"},
+    #   "処理": ["理由を読み、種類ごとに、移れるモードか確かめて、状態を変える"],
+    #   "引数": {"item": "モード変更の記録"},
+    #   "戻り値": [],
+    #   "エラー": {"ModeStateError": "読めない、または今の状態から移れない。状態は変えない"}
+    # }
+    def apply(self, item: ModeChange) -> None:
+        event, codes, _ = parse_reason(item.reason)
+        scope = self.scope(item.scope)
+        ts = item.ts_ms
+        before = scope.mode
+        if event == "emergency":
+            self._need(
+                item.scope == SCOPE_ALL and item.mode == "emergency", "緊急停止は全体だけです"
+            )
+            self._emergency(scope, ts, codes)
+        elif event == "release":
+            self._need(
+                item.scope == SCOPE_ALL and before == "emergency" and item.mode == "evaluation",
+                "緊急停止の解除は、緊急停止から評価へだけです",
+            )
+            self.emergencies[-1].end_ms = ts
+            scope.mode = "evaluation"
+        elif event == "stop":
+            self._need(before == "practice" and item.mode == "evaluation", "実践からだけ停止します")
+            self._need(bool(codes), "停止の理由の番号がありません")
+            scope.mode = "evaluation"
+            scope.since_ms = ts
+            scope.reasons = tuple(codes)
+            scope.stops_ms = (*scope.stops_ms, ts)
+        elif event in ("approve", "resume"):
+            self._need(
+                before == "evaluation" and item.mode == "practice", "評価からだけ実践にします"
+            )
+            self._need(event == "approve" or scope.approved, "承認していない対象は戻せません")
+            scope.mode = "practice"
+            scope.approved = True
+            scope.approve_ms = ts
+            scope.since_ms = None
+            scope.reasons = ()
+        else:
+            self._note(event, codes, item, scope)
+
+    # {
+    #   "責務": {"_need": "条件を満たさない時にエラーにする"},
+    #   "引数": {"ok": "条件", "message": "エラーの文"},
+    #   "戻り値": [],
+    #   "エラー": {"ModeStateError": "条件を満たさない"}
+    # }
+    def _need(self, ok: bool, message: str) -> None:
+        if not ok:
+            raise ModeStateError(message)
+
+    # {
+    #   "責務": {"_emergency": "緊急停止にする。続いている緊急停止には理由を足す"},
+    #   "引数": {"scope": "全体の状態", "ts": "時刻", "codes": "理由"},
+    #   "戻り値": []
+    # }
+    def _emergency(self, scope: ScopeState, ts: int, codes: list[str]) -> None:
+        data = any(code in DATA_EMERGENCY_CODES for code in codes)
+        if scope.mode == "emergency":
+            last = self.emergencies[-1]
+            last.codes = (*last.codes, *codes)
+            last.data_cause = last.data_cause or data
+        else:
+            self.emergencies.append(Emergency(ts, None, tuple(codes), data))
+            scope.since_ms = ts if scope.mode == "practice" else scope.since_ms or ts
+            scope.mode = "emergency"
+        scope.blocks["emergency"] = ts
+
+    # {
+    #   "責務": {"_note": "モードを変えない記録(hit、model、review)を当てはめる"},
+    #   "引数": {"event": "種類", "codes": "番号", "item": "記録", "scope": "対象の状態"},
+    #   "戻り値": [],
+    #   "エラー": {"ModeStateError": "記録のモードが今のモードと違う、値が不正"}
+    # }
+    def _note(self, event: str, codes: list[str], item: ModeChange, scope: ScopeState) -> None:
+        self._need(item.mode == scope.mode, "記録のモードが今のモードと違います")
+        if event == "hit":
+            self._need(bool(codes), "該当の番号がありません")
+            if scope.mode != "practice":
+                scope.reasons = tuple(dict.fromkeys((*scope.reasons, *codes)))
+            self.hits.setdefault(item.scope, []).extend((item.ts_ms, code) for code in codes)
+        elif event == "model":
+            self._need(len(codes) == 1 and codes[0].count("|") == 1, "モードの版の記録が不正です")
+            version, kind = codes[0].split("|")
+            self._need(bool(version) and kind in ("same", "changed"), "モデルの版の記録が不正です")
+            scope.model_ms = item.ts_ms
+            scope.model_version = version
+            if kind == "changed":
+                scope.blocks["model"] = item.ts_ms
+        else:
+            self._need(scope.mode == "evaluation", "見直しは評価の間だけです")
+            scope.blocks["review"] = item.ts_ms
+
+
+# {
+#   "責務": {"restore": "保存した記録の並びから、状態を復元する"},
+#   "処理": [
+#     "記録を順に当てはめる",
+#     "読めない記録や、移れない記録があれば、それまでの状態を捨てて評価に戻し、続きを当てはめる"
+#   ],
+#   "引数": {"changes": "追記した順のモード変更の記録"},
+#   "戻り値": {"state": "状態。捨てた回数はresets"}
+# }
+def restore(changes: list[ModeChange]) -> ModeState:
+    state = ModeState()
+    resets = 0
+    for item in changes:
+        try:
+            state.apply(item)
+        except ModeStateError:
+            resets += 1
+            state = ModeState()
+    state.resets = resets
+    return state
