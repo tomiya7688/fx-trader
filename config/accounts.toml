@@ -1,0 +1,24 @@
+# 仮想口座の一覧。run-virtual --accounts で読む。
+# このファイルがない時、または口座が1つ(識別子 main、資金は基準予算)の時は、今と同じ動作になる。
+#
+# id           口座の識別子。小文字の英数字で始まり、英数字、-、_ の32文字まで。重複は不可
+# initial_cash 初期の資金(円)。省略は config/predict.toml の基準予算
+# policy       売買の方針。model(採用した版の予測で建てる。既定) か external(戦略のオブジェクトが向きを返す)
+# versions     使う版の名前の一覧。省略は run-virtual --version で渡した全部
+# [account.risk] 口座ごとのリスクの上限の上書き(trade_risk_share、open_risk_share、symbol_share、
+#              group_share、daily_loss_share、min_confidence、atr_multiple、max_leverage、
+#              maintenance_buffer_min)。基準予算は initial_cash で決める
+#
+# 識別子が main 以外の口座は、実際の口座の注文に流れない。
+
+[[account]]
+id = "main"
+
+# 例(戦略の口座を足す時は、先頭の # を外す)
+# [[account]]
+# id = "trend-01"
+# policy = "external"
+# initial_cash = 50000
+#
+# [account.risk]
+# trade_risk_share = 0.01

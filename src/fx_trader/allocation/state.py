@@ -218,5 +218,10 @@ def known_symbols(
     config: AllocationConfig, trades: Iterable[Trade], extra: Iterable[str] = ()
 ) -> list[str]:
     names = {name for listed in config.kinds.values() for name in listed}
-    names |= {item.symbol for item in trades if item.account == config.account}
+    names |= {
+        item.symbol
+        for item in trades
+        if item.account == config.account
+        and (config.account_id is None or item.account_id == config.account_id)
+    }
     return sorted(names | set(extra))

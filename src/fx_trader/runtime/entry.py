@@ -6,7 +6,9 @@
 #     "配分の順位は、銘柄の信頼度が未実装のため、予測の方向の自信で決めます(最小の解釈)",
 #     "レバレッジは1倍だけです。段階の決め方が未実装のためです",
 #     "価格の通貨を円に直せない銘柄と、現物の売りは建てません",
-#     "同じ銘柄の候補が同じ時刻に複数あれば、自信の高い1つだけ建てます"
+#     "同じ銘柄の候補が同じ時刻に複数あれば、自信の高い1つだけ建てます",
+#     "外部の戦略の候補は、自信と期待値の検査を省きます(他の条件は同じ)。",
+#     "口座ごとのリスクの設定は、呼ぶ側が config に入れて渡します"
 #   ]
 # }
 import logging
@@ -43,7 +45,8 @@ _LEVERAGE = 1.0
 #   "責務": {"Candidate": "建てるか判定する予測1件を保持する"},
 #   "フィールド": {
 #     "target": "対象", "prediction": "版が作った予測", "made": "記録した予測",
-#     "quote": "予測を処理した時の気配"
+#     "quote": "予測を処理した時の気配",
+#     "external": "外部の戦略の向きか。Trueなら自信と期待値の検査を省く"
 #   }
 # }
 @dataclass(frozen=True)
@@ -52,6 +55,7 @@ class Candidate:
     prediction: Prediction
     made: led.Prediction
     quote: Quote
+    external: bool = False
 
 
 # {
@@ -151,6 +155,7 @@ def _check(
             open_symbols=context.open_symbols,
             other_directions=context.others.get((target.symbol, target.horizon_min), ()),
             stopped=context.stopped,
+            check_edge=not item.external,
         ),
         config.risk,
     )

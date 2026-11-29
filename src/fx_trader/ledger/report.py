@@ -3,6 +3,7 @@
 #   "補足": [
 #     "表の値はすべてHTMLとしてエスケープします。外部の部品は読み込みません",
 #     "仮想口座と実口座は別の節に分け、合算しません",
+#     "口座の識別子を指定すると、その口座の予測と取引だけで作ります。指定しなければ全口座です",
 #     "年間の損益は、FXと暗号資産を分けます。税の区分が異なるためです",
 #     "割合は、件数が0なら表示せず、件数0と示します"
 #   ]
@@ -15,6 +16,8 @@ from typing import Any
 
 from fx_trader.ledger.analytics import (
     Pair,
+    account_ids,
+    by_account,
     direction_metrics,
     group_metrics,
     join_outcomes,
@@ -72,22 +75,31 @@ th, td { border: 1px solid #888; padding: 0.25rem 0.5rem; text-align: left; whit
 
 # {
 #   "責務": {"write_ledger_report": "記録のレポートを、日本時間の日付の名前でHTMLとCSVに出力する"},
-#   "処理": ["HTMLを作って書く", "取引、正解率、損益のCSVを書く"],
-#   "引数": {"store": "保存先", "directory": "出力先のフォルダ", "now_ms": "現在の時刻"},
+#   "処理": [
+#     "HTMLを作って書く", "取引、正解率、損益のCSVを書く",
+#     "口座の識別子を指定した時は、ファイル名に識別子を入れる(全口座のレポートと混ざらない)"
+#   ],
+#   "引数": {
+#     "store": "保存先", "directory": "出力先のフォルダ", "now_ms": "現在の時刻",
+#     "account_id": "口座の識別子。Noneは全口座"
+#   },
 #   "戻り値": {"path": "HTMLのファイル"},
 #   "副作用": {"ファイル": "同じ日のレポートは上書きする"}
 # }
-def write_ledger_report(store: Store, directory: Path, now_ms: int) -> Path:
+def write_ledger_report(
+    store: Store, directory: Path, now_ms: int, account_id: str | None = None
+) -> Path:
     stamp = datetime.fromtimestamp(now_ms // 1000, JST).strftime("%Y%m%d")
     folder = Path(directory)
     folder.mkdir(parents=True, exist_ok=True)
-    path = folder / f"ledger-{stamp}.html"
-    path.write_text(render_ledger_report(store, now_ms), encoding="utf-8")
-    pairs, _ = _pairs(store)
-    trades = load(store, Trade)
-    write_csv(folder / f"ledger-trades-{stamp}.csv", *_trade_csv(trades))
-    write_csv(folder / f"ledger-accuracy-{stamp}.csv", *_accuracy_csv(pairs))
-    write_csv(folder / f"ledger-pnl-{stamp}.csv", *_pnl_csv(trades))
+    tag = "" if account_id is None else f"{account_id}-"
+    path = folder / f"ledger-{tag}{stamp}.html"
+    path.write_text(render_ledger_report(store, now_ms, account_id), encoding="utf-8")
+    pairs, _ = _pairs(store, account_id)
+    trades = by_account(load(store, Trade), account_id)
+    write_csv(folder / f"ledger-trades-{tag}{stamp}.csv", *_trade_csv(trades))
+    write_csv(folder / f"ledger-accuracy-{tag}{stamp}.csv", *_accuracy_csv(pairs))
+    write_csv(folder / f"ledger-pnl-{tag}{stamp}.csv", *_pnl_csv(trades))
     return path
 
 
@@ -96,18 +108,23 @@ def write_ledger_report(store: Store, directory: Path, now_ms: int) -> Path:
 #   "処理": [
 #     "注意と、予測の判定の件数を作る",
 #     "予測の指標を、銘柄、日、時間帯、自信の帯ごとに作る",
-#     "口座ごとに、損益の指標と、銘柄と日、月、年の損益を作る"
+#     "口座ごとに、損益の指標と、銘柄と日、月、年の損益を作る",
+#     "全口座のレポートで識別子が複数あれば、識別子ごとの損益の表を足す"
 #   ],
-#   "引数": {"store": "保存先", "now_ms": "現在の時刻"},
+#   "引数": {"store": "保存先", "now_ms": "現在の時刻", "account_id": "口座の識別子。Noneは全口座"},
 #   "戻り値": {"html": "レポートの全体"}
 # }
-def render_ledger_report(store: Store, now_ms: int) -> str:
-    pairs, waiting = _pairs(store)
-    trades = load(store, Trade)
+def render_ledger_report(store: Store, now_ms: int, account_id: str | None = None) -> str:
+    pairs, waiting = _pairs(store, account_id)
+    trades = by_account(load(store, Trade), account_id)
     parts = [
         "<h1>記録と成績のレポート</h1>",
         f"<p>作成: {escape(jst_text(now_ms))}(日本時間)</p>",
         "<ul>" + "".join(f"<li>{escape(note)}</li>" for note in _NOTES) + "</ul>",
+    ]
+    if account_id is not None:
+        parts.append(f"<p>口座: {escape(account_id)}</p>")
+    parts += [
         "<h2>予測の成績</h2>",
         f"<p>結果が分かった予測: {len(pairs)}件、結果がまだない予測: {waiting}件</p>",
     ]
@@ -120,7 +137,10 @@ def render_ledger_report(store: Store, now_ms: int) -> str:
         parts.append(f"<p>予測の成績: {_ZERO}</p>")
     for account, name in (("virtual", "仮想口座の損益"), ("real", "実口座の損益")):
         parts.append(f"<h2>{name}</h2>")
-        parts.append(_account(name, [t for t in trades if t.account == account]))
+        shown = [t for t in trades if t.account == account]
+        parts.append(_account(name, shown))
+        if account_id is None and len(account_ids(shown)) > 1:
+            parts.append(_by_id(name, shown))
     body = "\n".join(parts)
     return (
         '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
@@ -130,13 +150,30 @@ def render_ledger_report(store: Store, now_ms: int) -> str:
 
 
 # {
+#   "責務": {"_by_id": "1つの口座の種類の取引を、口座の識別子ごとの損益の表にする"},
+#   "引数": {"name": "節の名前", "trades": "この種類の口座の取引"},
+#   "戻り値": {"html": "表"}
+# }
+def _by_id(name: str, trades: Sequence[Trade]) -> str:
+    header = [
+        "口座の識別子", "件数", "勝率", "利益合計÷損失合計", "1回あたりの平均損益",
+        "損益の正解率", "資産の最大の下落", "平均損益の90%の区間(取引日単位)", "損益の合計",
+    ]  # fmt: skip
+    rows = [
+        _trade_row(name_id, trade_metrics(by_account(trades, name_id)))
+        for name_id in account_ids(trades)
+    ]
+    return _table(f"{name}: 口座の識別子ごとの損益", header, rows)
+
+
+# {
 #   "責務": {"_pairs": "予測と結果を結び付け、結果がまだない予測の件数を数える"},
-#   "処理": ["予測と結果を読み、結果がある予測を組にする"],
-#   "引数": {"store": "保存先"},
+#   "処理": ["予測を口座の識別子で絞り、結果がある予測を組にする"],
+#   "引数": {"store": "保存先", "account_id": "口座の識別子。Noneは全口座"},
 #   "戻り値": {"pairs": "(予測, 結果)の一覧", "waiting": "結果がまだない予測の件数"}
 # }
-def _pairs(store: Store) -> tuple[list[Pair], int]:
-    predictions = load(store, Prediction)
+def _pairs(store: Store, account_id: str | None = None) -> tuple[list[Pair], int]:
+    predictions = by_account(load(store, Prediction), account_id)
     pairs = join_outcomes(predictions, load(store, Outcome))
     return pairs, len(predictions) - len(pairs)
 
@@ -326,6 +363,7 @@ def _trade_csv(trades: Sequence[Trade]) -> tuple[list[str], list[list]]:
     header = [
         "口座", "銘柄", "取引番号", "種類", "売買", "数量", "レバレッジ", "建てた時刻",
         "決済した時刻", "建値", "決済の価格", "費用", "損益", "決済の理由", "予測の鍵",
+        "口座の識別子",
     ]  # fmt: skip
     rows = [
         [
@@ -344,6 +382,7 @@ def _trade_csv(trades: Sequence[Trade]) -> tuple[list[str], list[list]]:
             t.pnl,
             t.exit_reason,
             _raw(t.prediction_key),
+            t.account_id,
         ]  # fmt: skip
         for t in trades
     ]

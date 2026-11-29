@@ -52,3 +52,63 @@ def test_run_virtual_passes_the_settings_to_the_runner(config_path, monkeypatch)
 def test_run_virtual_requires_a_version(config_path):
     with pytest.raises(SystemExit):
         main(["--config", str(config_path), "run-virtual"], now_ms=NOW)
+
+
+def test_run_virtual_reads_the_accounts_file_and_passes_the_specs(
+    config_path, monkeypatch, tmp_path
+):
+    seen = {}
+    monkeypatch.setattr(app, "run_virtual", lambda **kwargs: seen.update(kwargs) or 0)
+    accounts = tmp_path / "accounts.toml"
+    accounts.write_text(
+        "[[account]]\nid = 'main'\n[[account]]\nid = 'trend-01'\npolicy = 'external'\n"
+        "initial_cash = 50000\n",
+        encoding="utf-8",
+    )
+    code = main(
+        [
+            "--config",
+            str(config_path),
+            "run-virtual",
+            "--version",
+            "a",
+            "--accounts",
+            str(accounts),
+        ],
+        now_ms=NOW,
+        sleep=lambda seconds: None,
+    )
+    assert code == 0
+    assert [(item.account_id, item.policy) for item in seen["accounts"]] == [
+        ("main", "model"),
+        ("trend-01", "external"),
+    ]
+    assert not any("live" in name or "real" in name for name in seen)
+
+
+def test_run_virtual_without_the_flag_uses_the_default_file_only_if_it_exists(
+    config_path, monkeypatch, tmp_path
+):
+    seen = {}
+    monkeypatch.setattr(app, "run_virtual", lambda **kwargs: seen.update(kwargs) or 0)
+    predict = str(DEFAULT.parent / "predict.toml")
+    modes = str(DEFAULT.parent / "modes.toml")
+    argv = ["--config", str(config_path), "--predict-config", predict]
+    argv += ["run-virtual", "--version", "a", "--modes-config", modes]
+    # 既定のファイルがなければ、口座の指定なし(mainの1口座)
+    monkeypatch.chdir(tmp_path)
+    assert main(argv, now_ms=NOW, sleep=lambda seconds: None) == 0
+    assert seen["accounts"] is None
+    # 出荷した既定のファイルは、mainの1口座
+    monkeypatch.chdir(DEFAULT.parent.parent)
+    assert main(argv, now_ms=NOW, sleep=lambda seconds: None) == 0
+    assert [item.account_id for item in seen["accounts"]] == ["main"]
+
+
+def test_run_virtual_with_a_missing_or_broken_accounts_file_fails(config_path, tmp_path, capsys):
+    argv = ["--config", str(config_path), "run-virtual", "--version", "a", "--accounts"]
+    assert main([*argv, str(tmp_path / "missing.toml")], now_ms=NOW) == 1
+    broken = tmp_path / "broken.toml"
+    broken.write_text("[[account]]\nid = 'Bad Id'\n", encoding="utf-8")
+    assert main([*argv, str(broken)], now_ms=NOW) == 1
+    assert "識別子" in capsys.readouterr().err

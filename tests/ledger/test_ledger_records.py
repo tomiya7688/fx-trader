@@ -79,3 +79,49 @@ def test_records_cannot_be_changed_in_place():
     with pytest.raises(dataclasses.FrozenInstanceError):
         prediction().direction = -1  # type: ignore[misc]
     assert replace(trade(), pnl=1.0).pnl == 1.0
+
+
+def test_account_id_defaults_to_main_on_every_account_record():
+    for record in (prediction(), trade(), order(), fill(), mode_change()):
+        assert record.account_id == "main"
+    assert Decision(prediction().key, "virtual", T0, True, "ok").account_id == "main"
+
+
+@pytest.mark.parametrize("bad", ["", "Main", "a b", "-x", "x" * 33, "a/b", "日本"])
+def test_a_malformed_account_id_cannot_make_a_record(bad):
+    for make in (prediction, trade, order, fill, mode_change):
+        with pytest.raises(ValueError):
+            make(account_id=bad)
+    with pytest.raises(ValueError):
+        Decision(prediction().key, "virtual", T0, True, "ok", bad)
+
+
+def test_a_row_without_account_id_reads_as_main():
+    # 識別子を足す前に保存した行は、識別子の欄がない
+    for record in (prediction(), trade(), order(), fill(), mode_change()):
+        body = to_dict(record)
+        del body["account_id"]
+        assert from_dict(type(record), body) == record
+
+
+def test_account_id_round_trips_and_is_kept_in_the_body():
+    for record in (prediction(account_id="trend-01"), trade(account_id="random_01")):
+        body = to_dict(record)
+        assert body["account_id"] == record.account_id
+        assert from_dict(type(record), body) == record
+
+
+def test_keys_of_main_do_not_change_and_other_accounts_have_their_own_keys():
+    assert key_of(trade(account_id="trend-01")) == "trend-01:t1"
+    assert key_of(fill(account_id="trend-01")) == "trend-01:f1"
+    assert key_of(trade(account_id="trend-01")) != key_of(trade(account_id="random-01"))
+    other = prediction(account_id="trend-01")
+    assert other.key == prediction_key(T0, "USD_JPY", 15, "v1", "trend-01")
+    assert other.key != prediction().key
+    assert prediction_key(T0, "USD_JPY", 15, "v1") == prediction().key
+    first = Decision(prediction().key, "virtual", T0, True, "ok", "main")
+    second = Decision(other.key, "virtual", T0, True, "ok", "trend-01")
+    assert key_of(first) != key_of(second)
+    # 注文とモード変更は、訂正を持たない履歴のまま
+    assert key_of(order(account_id="trend-01")) == "o1"
+    assert key_of(mode_change(account_id="trend-01")) == ""

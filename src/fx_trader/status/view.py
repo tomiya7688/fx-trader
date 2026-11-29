@@ -4,18 +4,23 @@
 #     "読み取り専用です。記録を書き換えません",
 #     "モードは記録のModeChangeの最新の行から読みます。記録がなければ評価として扱います",
 #     "取引の処理の応答が10秒以上ない場合は、停止中として扱います",
-#     "仮想口座と実口座は別々に集計し、合算しません"
+#     "仮想口座と実口座は別々に集計し、合算しません",
+#     "仮想口座は口座の識別子ごとに panels で表します。損益、建玉、モードは口座ごとの値です",
+#     "従来の accounts の仮想の行は、識別子mainの口座(なければ最初の口座)の値です"
 #   ]
 # }
 import sqlite3
 from dataclasses import dataclass, replace
+from datetime import date
 from pathlib import Path
 
-from fx_trader.ledger.analytics import confidence_of, trade_metrics, trading_date
+from fx_trader.ledger.analytics import by_account, confidence_of, trade_metrics, trading_date
 from fx_trader.ledger.journal import load
-from fx_trader.ledger.records import SCOPE_ALL, ModeChange, Prediction, Trade
+from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, Prediction, Trade
+from fx_trader.modes.state import changes_for
 from fx_trader.status.fmt import percent, signed_yen
 from fx_trader.status.snapshot import (
+    AccountDetail,
     AccountSnapshot,
     AlertView,
     PositionView,
@@ -56,6 +61,34 @@ class AccountStatus:
     loss_unknown: bool
     positions: tuple[PositionView, ...]
     trade_count: int
+
+
+# {
+#   "責務": {"AccountPanel": "仮想口座1つの表示を保持する"},
+#   "フィールド": {
+#     "account_id": "口座の識別子", "policy": "売買の方針", "mode": "口座の全体のモード",
+#     "used": "取引の処理が口座の状態を公開しているか", "realized": "当日の確定損益(円)",
+#     "unrealized": "含み損益(円)", "day_pnl": "当日の損益(確定と含みの合計)",
+#     "total_pnl": "これまでの確定損益の合計(円)", "trade_count": "当日に決済した取引の件数",
+#     "available": "使える証拠金。不明ならNone", "positions": "建玉",
+#     "evaluation_running": "評価を動かしているか", "needs_review": "見直しが必要か"
+#   }
+# }
+@dataclass(frozen=True)
+class AccountPanel:
+    account_id: str
+    policy: str
+    mode: str
+    used: bool
+    realized: float
+    unrealized: float
+    day_pnl: float
+    total_pnl: float
+    trade_count: int
+    available: float | None
+    positions: tuple[PositionView, ...]
+    evaluation_running: bool
+    needs_review: bool
 
 
 # {
@@ -101,7 +134,8 @@ class SymbolStatus:
 #     "heartbeat_ms": "取引の処理の最後の応答の時刻。なければNone",
 #     "quote_ms": "価格を受け取った最後の時刻。なければNone", "quote_stale": "それが10秒以上古いか",
 #     "evaluation_running": "評価を動かしているか。不明ならNone",
-#     "accounts": "仮想と実", "symbols": "銘柄", "alerts": "異常", "requests": "直近の依頼"
+#     "accounts": "仮想と実", "symbols": "銘柄", "alerts": "異常", "requests": "直近の依頼",
+#     "panels": "仮想口座の一覧(口座の識別子ごと。mainが先頭)"
 #   }
 # }
 @dataclass(frozen=True)
@@ -120,16 +154,17 @@ class StatusView:
     symbols: tuple[SymbolStatus, ...]
     alerts: tuple[AlertView, ...]
     requests: tuple[Request, ...]
+    panels: tuple[AccountPanel, ...] = ()
 
 
 # {
-#   "責務": {"latest_modes": "対象ごとの、最新のモード変更を返す"},
-#   "処理": ["モード変更を追記の順に読み、同じ対象は後の行を使う"],
-#   "引数": {"ledger": "記録の保存先"},
+#   "責務": {"latest_modes": "口座の、対象ごとの最新のモード変更を返す"},
+#   "処理": ["その口座のモード変更を追記の順に読み、同じ対象は後の行を使う"],
+#   "引数": {"ledger": "記録の保存先", "account_id": "口座の識別子。既定はmain"},
 #   "戻り値": {"modes": "対象(allか銘柄)から最新のモード変更への辞書"}
 # }
-def latest_modes(ledger: Store) -> dict[str, ModeChange]:
-    return {change.scope: change for change in load(ledger, ModeChange)}
+def latest_modes(ledger: Store, account_id: str = ACCOUNT_MAIN) -> dict[str, ModeChange]:
+    return {change.scope: change for change in changes_for(load(ledger, ModeChange), account_id)}
 
 
 # {
@@ -159,6 +194,7 @@ def effective_request(request: Request, now_ms: int) -> Request:
 #   "処理": [
 #     "モードと停止の理由を、モード変更の最新の行から読む",
 #     "当日の確定損益と、スナップショットの含み損益から、口座ごとのお金を求める",
+#     "仮想口座は識別子ごとに、モード、損益、建玉の表示(panels)を作る",
 #     "銘柄ごとに、モード、価格、直近の予測、再開の基準を集める",
 #     "取引の処理の応答と価格の受信が10秒以上ないかを調べる"
 #   ],
@@ -167,11 +203,14 @@ def effective_request(request: Request, now_ms: int) -> Request:
 #   "エラー": {"StatusDataError": "スナップショットを読めない"}
 # }
 def build_view(ledger: Store, status: StatusStore, now_ms: int) -> StatusView:
-    modes = latest_modes(ledger)
-    overall = modes.get(SCOPE_ALL)
     found = status.snapshot()
     heartbeat, snapshot = (None, None) if found is None else found
     trades = load(ledger, Trade)
+    details = _details(snapshot)
+    ids = _account_ids(ledger, details, trades)
+    main_id = ACCOUNT_MAIN if ACCOUNT_MAIN in ids else ids[0]
+    modes = latest_modes(ledger, main_id)
+    overall = modes.get(SCOPE_ALL)
     today = trading_date(now_ms)
     accounts = tuple(
         _account(
@@ -179,7 +218,13 @@ def build_view(ledger: Store, status: StatusStore, now_ms: int) -> StatusView:
             None
             if snapshot is None
             else (snapshot.virtual if name == "virtual" else snapshot.real),
-            [t for t in trades if t.account == name and trading_date(t.exit_ms) == today],
+            [
+                t
+                for t in trades
+                if t.account == name
+                and trading_date(t.exit_ms) == today
+                and (name != "virtual" or t.account_id == main_id)
+            ],
         )
         for name in ("virtual", "real")
     )
@@ -199,7 +244,7 @@ def build_view(ledger: Store, status: StatusStore, now_ms: int) -> StatusView:
         ),
         evaluation_running=None if snapshot is None else snapshot.evaluation_running,
         accounts=accounts,
-        symbols=_symbols(ledger, snapshot, modes, now_ms),
+        symbols=_symbols(ledger, snapshot, modes, now_ms, main_id),
         alerts=()
         if snapshot is None
         else tuple(sorted(snapshot.alerts, key=lambda a: -a.ts_ms)[:_RECENT_ALERTS]),
@@ -207,6 +252,107 @@ def build_view(ledger: Store, status: StatusStore, now_ms: int) -> StatusView:
             effective_request(request, now_ms)
             for request in reversed(status.requests()[-_RECENT_REQUESTS:])
         ),
+        panels=tuple(
+            _panel(name, details.get(name), latest_modes(ledger, name), trades, today)
+            for name in ids
+        ),
+    )
+
+
+# {
+#   "責務": {"_details": "スナップショットの仮想口座を、識別子ごとの辞書にする"},
+#   "処理": [
+#     "口座の一覧があれば、それを公開した順に使う",
+#     "古い保存内容(一覧がない)は、仮想口座をmainの1口座として扱う"
+#   ],
+#   "引数": {"snapshot": "スナップショット。なければNone"},
+#   "戻り値": {"details": "識別子から口座の値への辞書"}
+# }
+def _details(snapshot: Snapshot | None) -> dict[str, AccountDetail]:
+    if snapshot is None:
+        return {}
+    if snapshot.accounts:
+        return {item.account_id: item for item in snapshot.accounts}
+    virtual = snapshot.virtual
+    return {
+        ACCOUNT_MAIN: AccountDetail(
+            ACCOUNT_MAIN,
+            "model",
+            _DEFAULT_MODE,
+            virtual.balance,
+            virtual.positions,
+            snapshot.evaluation_running,
+            snapshot.needs_review,
+        )
+    }
+
+
+# {
+#   "責務": {"_account_ids": "画面に出す仮想口座の識別子を、順に返す"},
+#   "処理": [
+#     "公開した口座を公開した順に並べ、記録に現れて公開にない口座を足す",
+#     "公開した口座がなければmainを足す。mainがあれば先頭にする"
+#   ],
+#   "引数": {"ledger": "記録", "details": "公開した口座", "trades": "取引"},
+#   "戻り値": {"ids": "識別子の一覧(1つ以上)"}
+# }
+def _account_ids(
+    ledger: Store, details: dict[str, AccountDetail], trades: list[Trade]
+) -> list[str]:
+    extra = {change.account_id for change in load(ledger, ModeChange)}
+    extra |= {t.account_id for t in trades if t.account == "virtual"}
+    ids = [*details, *sorted(extra - set(details))]
+    if not details and ACCOUNT_MAIN not in ids:
+        ids.append(ACCOUNT_MAIN)
+    if ACCOUNT_MAIN in ids:
+        ids.remove(ACCOUNT_MAIN)
+        ids.insert(0, ACCOUNT_MAIN)
+    return ids
+
+
+# {
+#   "責務": {"_panel": "仮想口座1つの表示を作る"},
+#   "処理": [
+#     "モードは口座の記録の最新の変更、なければ公開した値、なければ評価にする",
+#     "当日の確定損益と含み損益を足し、これまでの確定損益の合計を求める"
+#   ],
+#   "引数": {
+#     "account_id": "口座の識別子", "detail": "公開した口座の値。なければNone",
+#     "modes": "その口座の最新のモード", "trades": "全部の取引", "today": "当日の取引日"
+#   },
+#   "戻り値": {"panel": "口座の表示"}
+# }
+def _panel(
+    account_id: str,
+    detail: AccountDetail | None,
+    modes: dict[str, ModeChange],
+    trades: list[Trade],
+    today: date,
+) -> AccountPanel:
+    own = [t for t in by_account(trades, account_id) if t.account == "virtual"]
+    now = [t for t in own if trading_date(t.exit_ms) == today]
+    positions = () if detail is None else detail.positions
+    realized = sum(t.pnl for t in now)
+    unrealized = sum(p.unrealized_pnl for p in positions)
+    balance = None if detail is None else detail.balance
+    recorded = modes.get(SCOPE_ALL)
+    mode = (
+        recorded.mode if recorded is not None else _DEFAULT_MODE if detail is None else detail.mode
+    )
+    return AccountPanel(
+        account_id=account_id,
+        policy="model" if detail is None else detail.policy,
+        mode=mode,
+        used=detail is not None,
+        realized=realized,
+        unrealized=unrealized,
+        day_pnl=realized + unrealized,
+        total_pnl=sum(t.pnl for t in own),
+        trade_count=len(now),
+        available=None if balance is None else balance.available,
+        positions=positions,
+        evaluation_running=True if detail is None else detail.evaluation_running,
+        needs_review=False if detail is None else detail.needs_review,
     )
 
 
@@ -247,16 +393,20 @@ def _account(name: str, snapshot: AccountSnapshot | None, today: list[Trade]) ->
 #   ],
 #   "引数": {
 #     "ledger": "記録", "snapshot": "スナップショット。なければNone", "modes": "最新のモード",
-#     "now_ms": "現在の時刻"
+#     "now_ms": "現在の時刻", "account_id": "予測と取引を読む口座の識別子"
 #   },
 #   "戻り値": {"symbols": "銘柄の表示。銘柄の名前順"}
 # }
 def _symbols(
-    ledger: Store, snapshot: Snapshot | None, modes: dict[str, ModeChange], now_ms: int
+    ledger: Store,
+    snapshot: Snapshot | None,
+    modes: dict[str, ModeChange],
+    now_ms: int,
+    account_id: str = ACCOUNT_MAIN,
 ) -> tuple[SymbolStatus, ...]:
     known = {} if snapshot is None else {item.symbol: item for item in snapshot.symbols}
     latest: dict[str, Prediction] = {}
-    for made in load(ledger, Prediction):
+    for made in by_account(load(ledger, Prediction), account_id):
         if made.symbol not in latest or made.ts_ms >= latest[made.symbol].ts_ms:
             latest[made.symbol] = made
     names = set(known) | set(latest) | (set(modes) - {SCOPE_ALL})
@@ -286,14 +436,20 @@ def _symbols(
 # {
 #   "責務": {"judgement_lines": "承認の確認の画面に出す、判定の内容を作る"},
 #   "処理": ["対象の仮想口座の取引から、件数、勝率、損益の指標を求める"],
-#   "引数": {"ledger": "記録の保存先", "scope": "allか銘柄"},
+#   "引数": {
+#     "ledger": "記録の保存先", "scope": "allか銘柄", "account_id": "口座の識別子。既定はmain"
+#   },
 #   "戻り値": {"lines": "(項目, 値)の一覧。件数が0なら件数だけ"}
 # }
-def judgement_lines(ledger: Store, scope: str) -> list[tuple[str, str]]:
+def judgement_lines(
+    ledger: Store, scope: str, account_id: str = ACCOUNT_MAIN
+) -> list[tuple[str, str]]:
     trades = [
         trade
         for trade in load(ledger, Trade)
-        if trade.account == "virtual" and (scope == SCOPE_ALL or trade.symbol == scope)
+        if trade.account == "virtual"
+        and trade.account_id == account_id
+        and (scope == SCOPE_ALL or trade.symbol == scope)
     ]
     if not trades:
         return [("仮想口座の取引", "件数0")]

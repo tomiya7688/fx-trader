@@ -71,6 +71,8 @@ _BITFLYER_BOOK_MAX_BYTES = 8 * 1024 * 1024
 _FXCM_INTERVAL_S = 1.0
 # Yahoo Financeの足の長さの選択肢
 _YAHOO_INTERVALS = tuple(yahoo.RANGES)
+# 仮想口座の設定の既定の場所。ファイルがなければ識別子mainの1口座
+_DEFAULT_ACCOUNTS = Path("config/accounts.toml")
 # 銘柄の一覧で表示する種類の名前
 _KIND_NAMES = {"fx": "FX", "spot": "現物", "margin": "証拠金", "futures": "先物"}
 # ファイルの取得の時間切れ(秒)
@@ -1117,19 +1119,28 @@ def _status(context: Context, args: argparse.Namespace) -> int:
 
 # {
 #   "責務": {"_modes": "保存したモード変更から、今の運用モードを表示する"},
-#   "処理": ["モード変更の記録を読み、状態を復元して、1行ずつ表示する"],
+#   "処理": [
+#     "モード変更の記録を読み、口座の識別子ごとに状態を復元して、1行ずつ表示する",
+#     "口座が複数ある時は、識別子の見出しを付ける"
+#   ],
 #   "引数": {"context": "実行の情報", "args": "引数"},
 #   "戻り値": {"code": "0"}
 # }
 def _modes(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.ledger.analytics import account_ids
     from fx_trader.ledger.journal import load
-    from fx_trader.ledger.records import ModeChange
-    from fx_trader.modes.state import restore
+    from fx_trader.ledger.records import ACCOUNT_MAIN, ModeChange
+    from fx_trader.modes.state import changes_for, restore
     from fx_trader.modes.status import describe
 
     with Store(context.config.db_path) as store:
-        state = restore(load(store, ModeChange))
-    print("\n".join(describe(state)))
+        changes = load(store, ModeChange)
+    names = account_ids(changes) or [ACCOUNT_MAIN]
+    for name in names:
+        # 口座が複数ある時は、口座の識別子を見出しにして、口座ごとに表示する
+        if len(names) > 1:
+            print(f"[{name}]")
+        print("\n".join(describe(restore(changes_for(changes, name)))))
     return 0
 
 
@@ -1175,7 +1186,10 @@ def _allocation(context: Context, args: argparse.Namespace) -> int:
 #     "二重起動を防ぐロックを取り、ログと処理番号のファイルを用意する",
 #     "設定を読み、仮想運用の常駐を実行する"
 #   ],
-#   "引数": {"context": "実行の情報", "args": "版の名前(複数)と運用モードの設定ファイルを含む引数"},
+#   "引数": {
+#     "context": "実行の情報",
+#     "args": "版の名前(複数)と運用モードの設定ファイル、口座の設定ファイルを含む引数"
+#   },
 #   "戻り値": {"code": "停止の操作で0"},
 #   "エラー": {"AlreadyRunning": "仮想運用が実行中", "ConfigError": "設定が読めないか不正"}
 # }
@@ -1183,7 +1197,15 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.modes.config import load_modes_config
     from fx_trader.predict.config import load_predict_config
     from fx_trader.runtime import app
+    from fx_trader.runtime.accounts import load_accounts_config
 
+    # 口座の設定は、指定がなければ既定のファイルがある時だけ読む。なければmainの1口座
+    accounts_path = args.accounts or _DEFAULT_ACCOUNTS
+    accounts = (
+        load_accounts_config(accounts_path)
+        if args.accounts is not None or accounts_path.is_file()
+        else None
+    )
     with single_instance(context.data_dir / "runtime.lock"):
         _setup_log(context.data_dir / "logs" / "runtime.log")
         (context.data_dir / "runtime.pid").write_text(str(os.getpid()), encoding="ascii")
@@ -1197,6 +1219,7 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
             predict_config=load_predict_config(args.predict_config),
             modes_config=load_modes_config(args.modes_config),
             fx_holidays=context.config.fx_holidays,
+            accounts=accounts,
         )
 
 
@@ -1320,6 +1343,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=Path("config/modes.toml"),
         help="運用モードの設定ファイル",
+    )
+    virtual.add_argument(
+        "--accounts",
+        type=Path,
+        default=None,
+        help="仮想口座の一覧の設定ファイル(省略時は config/accounts.toml があれば読む)",
     )
     virtual.set_defaults(run=_run_virtual)
     predict = commands.add_parser("predict", help="版の最新の予測を表示する")

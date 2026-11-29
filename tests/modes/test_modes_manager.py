@@ -15,7 +15,7 @@ from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import SCOPE_ALL, ModeChange, Order
 from fx_trader.modes.manager import ModeError, ModeManager, NotEligible, closes_real
 from fx_trader.modes.promotion import ModeData
-from fx_trader.modes.state import make_reason, parse_reason
+from fx_trader.modes.state import changes_for, make_reason, parse_reason
 from fx_trader.storage import Store
 
 OTHER = "EUR_JPY"
@@ -593,3 +593,25 @@ def test_consecutive_rejected_real_orders_start_an_emergency(store):
     assert manager.check_orders(orders[:2], at(D0 + 1, 1)) == []
     changes = manager.check_orders(orders, at(D0 + 1, 1))
     assert kinds(changes) == [("all", "emergency", ("emergency", ["order_failures"]))]
+
+
+def test_each_account_restores_only_its_own_mode_changes(tmp_path):
+    with Store(tmp_path / "fx.sqlite3") as store:
+        first = ModeManager.open(store, cfg(), [SYMBOL], "trend-01")
+        second = ModeManager.open(store, cfg(), [SYMBOL], "random-01")
+        main = ModeManager.open(store, cfg(), [SYMBOL])
+        first.emergency("user_stop", "停止", at(D0, 2))
+        assert first.mode() == "emergency"
+        # 他の口座は、同じ保存先でも影響を受けない
+        assert second.mode() == "evaluation" and main.mode() == "evaluation"
+        rows = load(store, ModeChange)
+        assert [item.account_id for item in rows] == ["trend-01"]
+        assert changes_for(rows, "trend-01") == rows and changes_for(rows, "main") == []
+        # 再起動で、口座ごとに復元できる
+        assert ModeManager.open(store, cfg(), [SYMBOL], "trend-01").mode() == "emergency"
+        assert ModeManager.open(store, cfg(), [SYMBOL], "random-01").mode() == "evaluation"
+        assert ModeManager.open(store, cfg(), [SYMBOL]).mode() == "evaluation"
+        second.emergency("price_gap", "価格", at(D0, 3))
+        second.release_emergency(at(D0, 4))
+        assert ModeManager.open(store, cfg(), [SYMBOL], "random-01").mode() == "evaluation"
+        assert ModeManager.open(store, cfg(), [SYMBOL], "trend-01").mode() == "emergency"

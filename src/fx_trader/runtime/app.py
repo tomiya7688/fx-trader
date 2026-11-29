@@ -4,16 +4,18 @@
 #     "実際の業者へは注文を送りません。口座は仮想口座だけです",
 #     "二重起動の防止とログは、呼ぶ側(cli)が行います",
 #     "停止の操作(Ctrl+C)を受けたら、新規注文を止めて建玉を決済してから止まります",
+#     "仮想口座は設定で複数持てます(accounts)。指定がなければ識別子mainの1口座です",
 #     "もう一度停止の操作を受けると、決済を待たずに止まります。",
 #     "決済されなかった建玉は、次の起動の照合で緊急停止になります"
 #   ]
 # }
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from fx_trader.modes.config import ModesConfig
 from fx_trader.predict.config import PredictConfig
+from fx_trader.runtime.accounts import AccountSpec, ExternalStrategy
 from fx_trader.runtime.runtime import Providers, Runtime, RuntimeConfig, run_loop
 from fx_trader.runtime.sources import (
     atr_from_store,
@@ -43,7 +45,9 @@ _BUSY_TIMEOUT_S = 30
 #     "db_path": "価格と記録の保存先", "status_path": "状態の保存先", "models_root": "模型の保存先",
 #     "versions": "採用した版の名前の一覧", "clock": "現在の時刻を返す関数", "sleep": "待つ関数",
 #     "predict_config": "予測の設定", "modes_config": "運用モードの設定",
-#     "fx_holidays": "FXの休日(MM-DD)", "tick_s": "運転の間隔(秒)"
+#     "fx_holidays": "FXの休日(MM-DD)", "tick_s": "運転の間隔(秒)",
+#     "accounts": "仮想口座の設定の一覧。Noneは識別子mainの1口座",
+#     "strategies": "口座の識別子から外部の戦略への辞書。方針externalの口座に必要"
 #   },
 #   "戻り値": {"code": "停止の操作で0"},
 #   "エラー": {
@@ -63,6 +67,8 @@ def run_virtual(
     modes_config: ModesConfig,
     fx_holidays: Sequence[str],
     tick_s: float = 1.0,
+    accounts: Sequence[AccountSpec] | None = None,
+    strategies: Mapping[str, ExternalStrategy] | None = None,
 ) -> int:
     targets = targets_from_versions(models_root, versions)
     with (
@@ -83,11 +89,14 @@ def run_virtual(
             predict_config,
             tuple(fx_holidays),
         )
-        runtime = Runtime(ledger, status, config, targets, providers)
+        runtime = Runtime(
+            ledger, status, config, targets, providers, accounts=accounts, strategies=strategies
+        )
         problems = runtime.start(clock())
         for problem in problems:
             _logger.error("起動時の照合で不一致: %s", problem)
         _logger.info("仮想運用を開始します: %s", ", ".join(t.version for t in targets))
+        _logger.info("口座: %s", ", ".join(runtime.account_ids))
         try:
             run_loop(runtime, clock, sleep, tick_s=tick_s)
         except KeyboardInterrupt:

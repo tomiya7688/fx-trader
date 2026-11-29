@@ -13,15 +13,18 @@
 #     "実際の注文を出してよいかは may_enter と can_trade_real が返します",
 #     "この部品は注文を送りません",
 #     "実の建玉を決済する銘柄は closes_real が返します",
-#     "決済の手順は modes.gate が trader に渡します"
+#     "決済の手順は modes.gate が trader に渡します",
+#     "口座の識別子ごとに管理を作ります。状態の復元と保存は、その口座のモード変更だけです",
+#     "実際のお金で取引してよいのは、識別子がmainの口座だけです"
 #   ]
 # }
 import copy
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 
 from fx_trader.ledger.journal import load, save
-from fx_trader.ledger.records import SCOPE_ALL, ModeChange, Order
+from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, Order
 from fx_trader.modes.config import ModesConfig, resume_requirement
 from fx_trader.modes.emergency import order_failures_exceeded, price_gap
 from fx_trader.modes.promotion import Candidate, ModeData, evaluate_candidate
@@ -34,7 +37,14 @@ from fx_trader.modes.rules import (
     symbol_day_end,
     symbol_live,
 )
-from fx_trader.modes.state import ModeState, ModeStateError, make_reason, parse_reason, restore
+from fx_trader.modes.state import (
+    ModeState,
+    ModeStateError,
+    changes_for,
+    make_reason,
+    parse_reason,
+    restore,
+)
 from fx_trader.storage import Store
 from fx_trader.trading.broker import LiveGate
 
@@ -80,19 +90,28 @@ def closes_real(changes: Sequence[ModeChange]) -> list[str]:
 
 # {
 #   "責務": {"ModeManager": "運用モードの状態を持ち、変更を判定して保存する"},
-#   "フィールド": {"state": "今の状態", "symbols": "扱う銘柄", "config": "今の設定"}
+#   "フィールド": {
+#     "state": "今の状態", "symbols": "扱う銘柄", "config": "今の設定", "account_id": "口座の識別子"
+#   }
 # }
 class ModeManager:
     # {
     #   "責務": {"__init__": "保存先と状態を持つ。復元は open で行う"},
     #   "引数": {
-    #     "store": "保存先", "config": "設定", "symbols": "扱う銘柄", "state": "復元した状態"
+    #     "store": "保存先", "config": "設定", "symbols": "扱う銘柄", "state": "復元した状態",
+    #     "account_id": "口座の識別子"
     #   },
     #   "戻り値": []
     # }
     def __init__(
-        self, store: Store, config: ModesConfig, symbols: Sequence[str], state: ModeState
+        self,
+        store: Store,
+        config: ModesConfig,
+        symbols: Sequence[str],
+        state: ModeState,
+        account_id: str = ACCOUNT_MAIN,
     ) -> None:
+        self.account_id = account_id
         self._store = store
         self.config = config
         self._pending: tuple[int, ModesConfig] | None = None
@@ -105,17 +124,26 @@ class ModeManager:
     #     "保存した記録を読み、状態を復元する",
     #     "読めない場合は、状態を捨てて評価モードで起動する(resetsが1)"
     #   ],
-    #   "引数": {"store": "保存先", "config": "設定", "symbols": "扱う銘柄"},
+    #   "引数": {
+    #     "store": "保存先", "config": "設定", "symbols": "扱う銘柄",
+    #     "account_id": "口座の識別子。その口座のモード変更だけで復元する"
+    #   },
     #   "戻り値": {"manager": "管理"}
     # }
     @classmethod
-    def open(cls, store: Store, config: ModesConfig, symbols: Sequence[str]) -> ModeManager:
+    def open(
+        cls,
+        store: Store,
+        config: ModesConfig,
+        symbols: Sequence[str],
+        account_id: str = ACCOUNT_MAIN,
+    ) -> ModeManager:
         try:
-            state = restore(load(store, ModeChange))
+            state = restore(changes_for(load(store, ModeChange), account_id))
         except sqlite3.Error, KeyError, TypeError, ValueError:
             state = ModeState()
             state.resets = 1
-        return cls(store, config, symbols, state)
+        return cls(store, config, symbols, state, account_id)
 
     # {
     #   "責務": {"mode": "対象のモードを返す"},
@@ -128,16 +156,18 @@ class ModeManager:
     # {
     #   "責務": {"can_trade_real": "実際のお金で、この銘柄を取引してよいかを返す"},
     #   "引数": {"symbol": "銘柄"},
-    #   "戻り値": {"ok": "全体と銘柄の両方が実践ならTrue。一度も承認していない銘柄はFalse"}
+    #   "戻り値": {
+    #     "ok": "全体と銘柄の両方が実践ならTrue。一度も承認していない銘柄と、main以外の口座はFalse"
+    #   }
     # }
     def can_trade_real(self, symbol: str) -> bool:
-        return self.state.can_trade_real(symbol)
+        return self.account_id == ACCOUNT_MAIN and self.state.can_trade_real(symbol)
 
     # {
     #   "責務": {"may_enter": "新規の注文を建ててよいかを返す"},
     #   "処理": [
     #     "仮想口座は、緊急停止でも評価を続けるので常に真",
-    #     "実口座は、実際のお金で取引できる時だけ真"
+    #     "実口座は、実際のお金で取引できる時だけ真。main以外の口座は偽"
     #   ],
     #   "引数": {"account": "virtualかreal", "symbol": "銘柄"},
     #   "戻り値": {"ok": "建ててよいならTrue"}
@@ -193,6 +223,7 @@ class ModeManager:
     def _commit(self, changes: list[ModeChange]) -> list[ModeChange]:
         if not changes:
             return []
+        changes = [replace(item, account_id=self.account_id) for item in changes]
         trial = copy.deepcopy(self.state)
         try:
             for item in changes:
@@ -213,7 +244,9 @@ class ModeManager:
     def _note(
         self, ts_ms: int, scope: str, event: str, codes: Sequence[str], note: str = ""
     ) -> ModeChange:
-        return ModeChange(ts_ms, scope, self.mode(scope), make_reason(event, tuple(codes), note))
+        return ModeChange(
+            ts_ms, scope, self.mode(scope), make_reason(event, tuple(codes), note), self.account_id
+        )
 
     # {
     #   "責務": {"_hit": "停止ルールの該当を、評価のため記録だけする。同じ日の同じ番号は1回"},

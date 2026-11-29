@@ -101,3 +101,30 @@ def test_command_writes_report_and_backup(tmp_path, capsys):
     assert "ledger-20261203.html" in out
     assert (tmp_path / "data" / "reports" / "ledger-20261203.html").exists()
     assert (tmp_path / "data" / "backups" / "ledger-20261203.sqlite3").exists()
+
+
+def test_report_can_be_limited_to_one_account_id(tmp_path):
+    with filled_store(tmp_path / "fx.sqlite3") as store:
+        save(
+            store,
+            [
+                trade(trade_id="s1", account_id="trend-01", pnl=777.0, exit_ms=T0 + 9),
+                prediction(account_id="trend-01", ts_ms=T0 + 5),
+            ],
+        )
+        everyone = render_ledger_report(store, NOW)
+        only = render_ledger_report(store, NOW, account_id="trend-01")
+        main = render_ledger_report(store, NOW, account_id="main")
+        path = write_ledger_report(store, tmp_path / "reports", NOW, account_id="trend-01")
+    assert path.name == "ledger-trend-01-20261203.html"
+    # 全口座の報告は口座の識別子ごとの表を持つ
+    assert "口座の識別子ごとの損益" in everyone and "trend-01" in everyone
+    assert "777" in only and "口座: trend-01" in only
+    # 識別子で絞ると、他の口座の取引と予測は入らない
+    assert "300" not in only and "結果が分かった予測: 0件" in only
+    assert "777" not in main and "口座: main" in main
+    with (tmp_path / "reports" / "ledger-trades-trend-01-20261203.csv").open(
+        encoding="utf-8-sig", newline=""
+    ) as file:
+        rows = list(csv.reader(file))
+    assert rows[0][-1] == "口座の識別子" and [row[-1] for row in rows[1:]] == ["trend-01"]

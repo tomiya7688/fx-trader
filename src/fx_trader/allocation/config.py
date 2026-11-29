@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fx_trader.config import ConfigError
-from fx_trader.ledger.records import ACCOUNTS
+from fx_trader.ledger.records import ACCOUNTS, valid_account_id
 
 
 # {
@@ -33,7 +33,8 @@ from fx_trader.ledger.records import ACCOUNTS
 #     "default_kind_cap": "種類ごとの上限がない種類の、割合の上限",
 #     "kind_caps": "種類ごとの割合の上限", "exclude_below": "これ未満の信頼度の商品は割合を0にする",
 #     "kinds": "種類ごとの商品の名前の一覧", "default_kind": "kinds にない名前の種類",
-#     "account": "成績に使う口座。virtualかreal"
+#     "account": "成績に使う口座。virtualかreal",
+#     "account_id": "成績に使う口座の識別子。Noneは絞らない"
 #   },
 #   "エラー": {"ConfigError": "値が範囲の外(起動を中止する)"}
 # }
@@ -58,6 +59,7 @@ class AllocationConfig:
     kinds: Mapping[str, tuple[str, ...]] = field(default_factory=dict)
     default_kind: str = "other"
     account: str = "virtual"
+    account_id: str | None = None
 
     # {
     #   "責務": {"__post_init__": "値の範囲を確かめる"},
@@ -97,6 +99,8 @@ class AllocationConfig:
                 raise ConfigError(f"kind_caps.{name} は0より大きく1以下にします: {cap}")
         if self.account not in ACCOUNTS:
             raise ConfigError(f"account は{ACCOUNTS}のどれかにします: {self.account}")
+        if self.account_id is not None and not valid_account_id(self.account_id):
+            raise ConfigError(f"account_id の形が不正です: {self.account_id!r}")
         seen: dict[str, str] = {}
         for kind, names in self.kinds.items():
             for name in names:

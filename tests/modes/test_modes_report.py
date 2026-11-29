@@ -5,6 +5,7 @@ from modes_data import D0, SYMBOL, at, cfg, change, open_every_day, results, win
 
 from fx_trader.cli import main
 from fx_trader.ledger.journal import save
+from fx_trader.ledger.records import ModeChange
 from fx_trader.market_hours import is_open
 from fx_trader.modes.manager import ModeManager
 from fx_trader.modes.market_days import market_open_days
@@ -85,3 +86,21 @@ def test_modes_command_prints_the_saved_state(tmp_path, capsys):
     assert main(["--config", str(config), "modes"]) == 0
     out = capsys.readouterr().out
     assert "全体: 実践" in out and f"{SYMBOL}: 評価" in out
+
+
+def test_the_modes_command_shows_each_account_separately(tmp_path, capsys):
+    db = tmp_path / "fx.sqlite3"
+    config = tmp_path / "config.toml"
+    source = Path(__file__).parent.parent.parent / "config" / "default.toml"
+    text = source.read_text(encoding="utf-8").replace(
+        'db_path = "data/fx_trader.sqlite3"', f'db_path = "{db.as_posix()}"'
+    )
+    config.write_text(text, encoding="utf-8")
+    reason = make_reason("emergency", ["user_stop"], "停止")
+    with Store(db) as store:
+        save(store, [ModeChange(at(D0, 1), "all", "emergency", reason, "trend-01"), MODEL])
+    assert main(["--config", str(config), "modes"]) == 0
+    out = capsys.readouterr().out
+    assert "[main]" in out and "[trend-01]" in out
+    assert out.index("[main]") < out.index("[trend-01]")
+    assert "全体: 緊急停止" in out and "全体: 評価" in out

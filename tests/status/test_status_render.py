@@ -189,3 +189,50 @@ def test_confirm_page_shows_judgement_and_a_safe_default(tmp_path):
 def test_confirm_page_warns_when_the_trader_is_down(tmp_path):
     html = render_confirm("close_all", "", "T", [], trader_alive=False)
     assert "停止中" in text_of(html) and "依頼は作りません" in text_of(html)
+
+
+def test_the_account_list_shows_pnl_positions_and_mode_for_each_account(tmp_path):
+    from dataclasses import replace
+
+    from status_data import T0, trade
+
+    from fx_trader.status.snapshot import AccountDetail, BalanceView, PositionView
+
+    base = sample_snapshot()
+    other = AccountDetail(
+        "trend-01",
+        "external",
+        "emergency",
+        BalanceView(50_000.0, 50_800.0, 10_000.0, 40_000.0),
+        (PositionView("q1", "EUR_JPY", -1, 300.0, 800.0, 151.0, None, 300.0),),
+        False,
+    )
+    main = AccountDetail(
+        "main", "model", "evaluation", base.virtual.balance, base.virtual.positions
+    )
+    ledger, status = open_stores(tmp_path, replace(base, accounts=(main, other)))
+    save(
+        ledger,
+        [
+            trade(trade_id="x1", pnl=700.0, account_id="trend-01"),
+            ModeChange(T0, "all", "emergency", "emergency:user_stop 停止", "trend-01"),
+        ],
+    )
+    html = render_fragment(build_view(ledger, status, NOW))
+    text = text_of(html)
+    assert 'id="accounts"' in html and 'id="account-main"' in html
+    assert 'id="account-trend-01"' in html
+    row = text_of(html[html.index('id="account-trend-01"') :].split("</tr>")[0])
+    for expected in ("trend-01", "external", "緊急停止", "+1,500円", "+700円", "40,000円"):
+        assert expected in row
+    main_row = text_of(html[html.index('id="account-main"') :].split("</tr>")[0])
+    assert "model" in main_row and "評価" in main_row and "+3,000円" in main_row
+    # 口座ごとの建玉の表
+    assert 'id="account-trend-01-position-q1"' in html
+    assert "trend-01の建玉" in text
+
+
+def test_a_single_old_snapshot_still_lists_main(tmp_path):
+    view, _ = view_of(tmp_path)
+    html = render_fragment(view)
+    assert 'id="account-main"' in html and "model" in text_of(html)

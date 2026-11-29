@@ -4,13 +4,15 @@
 #     "操作を実行するのは取引の処理です。ここは依頼を作るだけです",
 #     "ここが記録に追記するのは、緊急停止と、その解除のモード変更だけです",
 #     "取引の処理が止まっている場合は、依頼を作りません。緊急停止だけは、記録に追記します",
-#     "緊急停止は確認の画面を出さず、すぐに受け付けます。解除の判断は利用者だけが行います"
+#     "緊急停止は確認の画面を出さず、すぐに受け付けます。解除の判断は利用者だけが行います",
+#     "口座の識別子(account_id)を指定すると、その口座だけが対象です。指定しなければ全口座です",
+#     "全口座の緊急停止は、記録に現れる口座(main、スナップショットと記録の口座)ごとに追記します"
 #   ]
 # }
 from dataclasses import dataclass
 
-from fx_trader.ledger.journal import LedgerWriteError, save
-from fx_trader.ledger.records import SCOPE_ALL, ModeChange
+from fx_trader.ledger.journal import LedgerWriteError, load, save
+from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, valid_account_id
 from fx_trader.modes.state import make_reason
 from fx_trader.status.snapshot import StatusDataError
 from fx_trader.status.store import StatusStore
@@ -28,6 +30,7 @@ NOTICES = {
     "業者の画面で建玉を確認してください。",
     "not_emergency": "緊急停止中ではないため、解除の依頼を作りませんでした。",
     "invalid_scope": "対象が正しくないため、依頼を作りませんでした。",
+    "invalid_account": "口座の識別子が正しくないため、依頼を作りませんでした。",
     "ledger_failed": "記録に書けなかったため、依頼を作りませんでした。",
     "unreadable": "データベースを読めないため、依頼を作りませんでした。"
     "業者の画面で建玉を確認してください。",
@@ -131,16 +134,36 @@ def trader_alive(status: StatusStore, now_ms: int) -> bool:
 
 
 # {
-#   "責務": {"_record_mode": "モード変更を記録に追記する"},
-#   "処理": ["追記する。失敗したらFalseを返す"],
+#   "責務": {"known_accounts": "記録とスナップショットに現れる口座の識別子を返す"},
+#   "処理": ["mainと、モード変更に現れる識別子と、公開した口座の識別子を集め、mainを先頭に並べる"],
+#   "引数": {"ledger": "記録の保存先", "status": "状態の保存先"},
+#   "戻り値": {"ids": "識別子の一覧"}
+# }
+def known_accounts(ledger: Store, status: StatusStore) -> list[str]:
+    found = {ACCOUNT_MAIN} | {change.account_id for change in load(ledger, ModeChange)}
+    try:
+        published = status.snapshot()
+    except StatusDataError:
+        published = None
+    if published is not None:
+        found |= {detail.account_id for detail in published[1].accounts}
+    return sorted(found, key=lambda name: (name != ACCOUNT_MAIN, name))
+
+
+# {
+#   "責務": {"_record_mode": "モード変更を、口座ごとに記録に追記する"},
+#   "処理": ["指定した口座の識別子ごとに1件を、1回の保存で追記する。失敗したらFalseを返す"],
 #   "引数": {
-#     "ledger": "記録の保存先", "now_ms": "時刻", "mode": "変更後のモード", "reason": "理由"
+#     "ledger": "記録の保存先", "now_ms": "時刻", "mode": "変更後のモード", "reason": "理由",
+#     "account_ids": "口座の識別子の一覧"
 #   },
 #   "戻り値": {"ok": "書けたか"}
 # }
-def _record_mode(ledger: Store, now_ms: int, mode: str, reason: str) -> bool:
+def _record_mode(
+    ledger: Store, now_ms: int, mode: str, reason: str, account_ids: list[str]
+) -> bool:
     try:
-        save(ledger, [ModeChange(now_ms, SCOPE_ALL, mode, reason)])
+        save(ledger, [ModeChange(now_ms, SCOPE_ALL, mode, reason, name) for name in account_ids])
     except LedgerWriteError:
         return False
     return True
@@ -149,30 +172,43 @@ def _record_mode(ledger: Store, now_ms: int, mode: str, reason: str) -> bool:
 # {
 #   "責務": {"submit_operation": "操作を、依頼とモード変更の追記にする"},
 #   "処理": [
-#     "緊急停止は、動いていれば依頼を作り、いつでもモード変更を追記する",
+#     "緊急停止は、動いていれば依頼を作り、いつでも対象の口座のモード変更を追記する",
 #     "他は取引の処理が止まっていれば何も作らない",
-#     "解除は緊急停止中だけ受け付け、評価へのモード変更を追記してから依頼を作る",
-#     "承認は対象を検査して依頼を作る。モードは変えない"
+#     "解除は緊急停止中の口座だけが対象で、その口座の評価へのモード変更を追記してから依頼を作る",
+#     "承認は対象を検査して依頼を作る。モードは変えない",
+#     "口座の識別子を指定した時は、依頼の引数に入れる。指定しなければ全口座が対象"
 #   ],
 #   "引数": {
 #     "ledger": "記録の保存先", "status": "状態の保存先", "kind": "操作の名前",
-#     "now_ms": "現在の時刻", "scope": "承認の対象。allか銘柄"
+#     "now_ms": "現在の時刻", "scope": "承認の対象。allか銘柄",
+#     "account_id": "口座の識別子。Noneは全口座"
 #   },
 #   "戻り値": {"result": "操作の結果"},
 #   "エラー": {"ValueError": "知らない操作"}
 # }
 def submit_operation(
-    ledger: Store, status: StatusStore, kind: str, now_ms: int, *, scope: str | None = None
+    ledger: Store,
+    status: StatusStore,
+    kind: str,
+    now_ms: int,
+    *,
+    scope: str | None = None,
+    account_id: str | None = None,
 ) -> OperationResult:
     operation(kind)
+    if account_id is not None and not valid_account_id(account_id):
+        return OperationResult(False, "invalid_account")
+    targets = [account_id] if account_id is not None else known_accounts(ledger, status)
     alive = trader_alive(status, now_ms)
+    params: dict[str, str] = {} if account_id is None else {"account_id": account_id}
     if kind == "emergency_stop":
-        request_id = status.add_request(kind, {}, now_ms) if alive else None
+        request_id = status.add_request(kind, params, now_ms) if alive else None
         recorded = _record_mode(
             ledger,
             now_ms,
             "emergency",
             make_reason("emergency", ["user_stop"], "利用者の緊急停止の操作"),
+            targets,
         )
         if alive:
             return OperationResult(
@@ -181,19 +217,27 @@ def submit_operation(
         return OperationResult(recorded, "recorded_only" if recorded else "trader_down")
     if not alive:
         return OperationResult(False, "trader_down")
-    params: dict[str, str] = {}
     if kind == "release_emergency":
-        current = latest_modes(ledger).get(SCOPE_ALL)
-        if current is None or current.mode != "emergency":
+        stopped = [
+            name
+            for name in targets
+            if (current := latest_modes(ledger, name).get(SCOPE_ALL)) is not None
+            and current.mode == "emergency"
+        ]
+        if not stopped:
             return OperationResult(False, "not_emergency")
         if not _record_mode(
-            ledger, now_ms, "evaluation", make_reason("release", [], "利用者が緊急停止を解除した")
+            ledger,
+            now_ms,
+            "evaluation",
+            make_reason("release", [], "利用者が緊急停止を解除した"),
+            stopped,
         ):
             return OperationResult(False, "ledger_failed")
     if kind == "approve":
         if not scope or not scope.strip():
             return OperationResult(False, "invalid_scope")
-        params["scope"] = scope
+        params = {"scope": scope, **params}
     return OperationResult(True, "accepted", status.add_request(kind, params, now_ms))
 
 

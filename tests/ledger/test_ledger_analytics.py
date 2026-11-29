@@ -4,6 +4,8 @@ import pytest
 from ledger_data import DAY_MS, T0, judged_set, prediction, trade, virtual_trades
 
 from fx_trader.ledger.analytics import (
+    account_ids,
+    by_account,
     direction_metrics,
     group_metrics,
     join_outcomes,
@@ -154,3 +156,33 @@ def test_periods_split_by_account_and_asset():
     assert years[("fx", "2027")] == (1, 5.0)
     with pytest.raises(ValueError):
         period_pnl(trades, "week")
+
+
+def test_by_account_filters_records_pairs_and_trades_by_the_account_id():
+    trades = [trade(trade_id="a"), trade(trade_id="b", account_id="trend-01", pnl=-50.0)]
+    assert [t.trade_id for t in by_account(trades, "main")] == ["a"]
+    assert [t.trade_id for t in by_account(trades, "trend-01")] == ["b"]
+    assert by_account(trades, "nobody") == []
+    assert by_account(trades, None) == trades
+    pairs = judged_set()
+    other = [(prediction(account_id="trend-01"), pairs[0][1])]
+    assert by_account([*pairs, *other], "trend-01") == other
+    assert len(by_account([*pairs, *other], "main")) == len(pairs)
+
+
+def test_account_ids_lists_the_ids_in_order_with_main_first_when_present():
+    trades = [trade(account_id="trend-01"), trade(), trade(account_id="random-01")]
+    assert account_ids(trades) == ["main", "random-01", "trend-01"]
+    assert account_ids([]) == []
+
+
+def test_metrics_of_one_account_exclude_the_other_accounts_trades():
+    trades = [
+        *virtual_trades(),
+        trade(trade_id="x", account_id="trend-01", pnl=1000.0, exit_ms=T0 + 5),
+    ]
+    assert trade_metrics(by_account(trades, "main"))["total"] == -100.0 + 300.0 + 200.0 - 300.0
+    assert trade_metrics(by_account(trades, "trend-01"))["total"] == 1000.0
+    rows = pnl_by_symbol_day(by_account(trades, "trend-01"))
+    assert sum(row["pnl"] for row in rows) == 1000.0
+    assert sum(row["pnl"] for row in period_pnl(by_account(trades, "trend-01"), "month")) == 1000.0

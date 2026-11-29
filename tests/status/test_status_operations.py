@@ -1,3 +1,5 @@
+from dataclasses import replace
+
 import pytest
 from status_data import NOW, open_stores, sample_snapshot
 
@@ -8,6 +10,7 @@ from fx_trader.status.operations import (
     emergency_stop_from_command,
     submit_operation,
 )
+from fx_trader.status.snapshot import AccountDetail
 from fx_trader.status.view import latest_modes
 
 
@@ -105,3 +108,74 @@ def test_unknown_operation_is_rejected(tmp_path):
     ledger, status = open_stores(tmp_path, sample_snapshot())
     with pytest.raises(ValueError):
         submit_operation(ledger, status, "delete_everything", NOW)
+
+
+def multi_snapshot():
+    base = sample_snapshot()
+    return replace(
+        base,
+        accounts=(
+            AccountDetail("main", "model", "evaluation", base.virtual.balance, ()),
+            AccountDetail("trend-01", "external", "evaluation", base.virtual.balance, ()),
+        ),
+    )
+
+
+def test_emergency_stop_for_one_account_records_only_that_account(tmp_path):
+    ledger, status = open_stores(tmp_path, multi_snapshot())
+    result = submit_operation(ledger, status, "emergency_stop", NOW, account_id="trend-01")
+    assert result.accepted is True and result.code == "accepted"
+    assert status.requests()[0].params == {"account_id": "trend-01"}
+    changes = load(ledger, ModeChange)
+    assert [(c.account_id, c.mode) for c in changes if c.ts_ms == NOW] == [
+        ("trend-01", "emergency")
+    ]
+    assert latest_modes(ledger, "trend-01")["all"].mode == "emergency"
+    assert latest_modes(ledger)["all"].mode == "evaluation"
+
+
+def test_emergency_stop_without_an_account_records_every_known_account(tmp_path):
+    ledger, status = open_stores(tmp_path, multi_snapshot())
+    submit_operation(ledger, status, "emergency_stop", NOW)
+    assert status.requests()[0].params == {}
+    stopped = {c.account_id for c in load(ledger, ModeChange) if c.ts_ms == NOW}
+    assert stopped == {"main", "trend-01"}
+    # 取引の処理が止まっていても、記録に現れる口座のぶんは記録する
+    (tmp_path / "again").mkdir()
+    ledger2, status2 = open_stores(tmp_path / "again", None)
+    save(ledger2, [ModeChange(NOW - 10, "all", "evaluation", "開始", "random-01")])
+    emergency_stop_from_command(ledger2, status2, NOW)
+    stopped = {c.account_id for c in load(ledger2, ModeChange) if c.ts_ms == NOW}
+    assert stopped == {"main", "random-01"}
+
+
+def test_release_applies_only_to_accounts_in_emergency(tmp_path):
+    ledger, status = open_stores(tmp_path, multi_snapshot())
+    reason = "emergency:user_stop 停止"
+    save(ledger, [ModeChange(NOW - 500, "all", "emergency", reason, "trend-01")])
+    refused = submit_operation(ledger, status, "release_emergency", NOW, account_id="main")
+    assert refused.accepted is False and refused.code == "not_emergency"
+    result = submit_operation(ledger, status, "release_emergency", NOW)
+    assert result.accepted is True
+    assert status.requests()[-1].params == {}
+    released = [c for c in load(ledger, ModeChange) if c.ts_ms == NOW]
+    assert [(c.account_id, c.mode) for c in released] == [("trend-01", "evaluation")]
+
+
+def test_other_operations_keep_the_account_id_in_the_request(tmp_path):
+    ledger, status = open_stores(tmp_path, multi_snapshot())
+    submit_operation(ledger, status, "evaluation_stop", NOW, account_id="trend-01")
+    submit_operation(ledger, status, "approve", NOW, scope="USD_JPY", account_id="main")
+    assert [r.params for r in status.requests()] == [
+        {"account_id": "trend-01"},
+        {"scope": "USD_JPY", "account_id": "main"},
+    ]
+
+
+@pytest.mark.parametrize("bad", ["", "Bad Id", "a b", "x" * 40])
+def test_an_invalid_account_id_makes_no_request(tmp_path, bad):
+    ledger, status = open_stores(tmp_path, multi_snapshot())
+    before = len(load(ledger, ModeChange))
+    result = submit_operation(ledger, status, "emergency_stop", NOW, account_id=bad)
+    assert result.accepted is False and result.code == "invalid_account"
+    assert status.requests() == [] and len(load(ledger, ModeChange)) == before

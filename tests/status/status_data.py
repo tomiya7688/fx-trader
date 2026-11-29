@@ -51,6 +51,7 @@ def trade(**changes):
         "exit_reason": "take_profit",
         "prediction_key": None,
         "expected_pnl": None,
+        "account_id": "main",
     }
     values.update(changes)
     if values["entry_ms"] is None:
