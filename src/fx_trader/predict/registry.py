@@ -8,10 +8,11 @@
 #   ]
 # }
 import json
+import math
 import pickle
 import re
 from collections.abc import Mapping
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from itertools import count
 from pathlib import Path
@@ -34,6 +35,7 @@ from fx_trader.predict.decision import (
     method_expected_value,
 )
 from fx_trader.predict.features import (
+    FEATURE_GROUPS,
     FEATURE_VERSION,
     HISTORY_MS,
     build_features,
@@ -48,9 +50,15 @@ from fx_trader.predict.models import (
     combine,
     range_confidence,
 )
-from fx_trader.predict.sequence import TorchMissing, build_bars, inputs_for, require_torch
+from fx_trader.predict.sequence import (
+    AUTO_DEVICE,
+    TorchMissing,
+    build_bars,
+    inputs_for,
+    require_torch,
+)
 from fx_trader.predict.series import Series, load_equity_series, load_series, spread_from_table
-from fx_trader.predict.sessions import rule_of
+from fx_trader.predict.sessions import rule_of, venue_market
 from fx_trader.storage import Store
 
 # 版の形式の番号。保存する模型の組の構成を変えた時に上げる
@@ -73,6 +81,7 @@ _META_KEYS = (
     "others",
     "train_period",
     "features",
+    "feature_groups",
     "config",
     "scores",
     "input",
@@ -92,6 +101,42 @@ _DEFAULT_THRESHOLD = 0.55
 # }
 class ModelMismatch(Exception):
     pass
+
+
+# {
+#   "責務": {"LiveSignal": "1つの版の、最新の予測の時刻の合図を保持する"},
+#   "フィールド": {
+#     "version": "版の名前", "source": "入力の取得元", "symbol": "入力の銘柄",
+#     "horizon_min": "予想の時間幅(分)", "pred_ms": "予測の時刻(使う最後の足が終わった時刻)",
+#     "direction": "建てる向き。買いが1、売りが-1、建てないが0",
+#     "ev": "版の方式の期待値(価格差)", "cost": "往復の費用(価格差)",
+#     "stop_width": "損切りの幅(価格差)。求められなければnan",
+#     "atr": "損切りの幅を倍率で割った値。求められなければnan", "prediction": "予測",
+#     "price": "予測で使う最後の足の終値", "spread": "その足のスプレッド",
+#     "base_symbol": "学習の銘柄",
+#     "trade_ms": "入力の最後の約定の足の開始。約定の足がない入力と気配だけの取得元はNone",
+#     "quote_tail": "約定の足がある取得元の入力に、気配の中値の足が混じればTrue"
+#   },
+#   "補足": ["trade_msとquote_tailは常駐の処理が設定します。predict_from_seriesは初期値のままです"]
+# }
+@dataclass(frozen=True)
+class LiveSignal:
+    version: str
+    source: str
+    symbol: str
+    horizon_min: int
+    pred_ms: int
+    direction: int
+    ev: float
+    cost: float
+    stop_width: float
+    atr: float
+    prediction: Prediction
+    price: float = math.nan
+    spread: float = math.nan
+    base_symbol: str = ""
+    trade_ms: int | None = None
+    quote_tail: bool = False
 
 
 # {
@@ -180,6 +225,18 @@ def load_model(root: Path, version: str) -> tuple[ModelBundle, dict]:
 
 
 # {
+#   "責務": {"model_file_bytes": "版の模型のファイルの大きさを返す。メモリの見積もりに使う"},
+#   "処理": ["版のフォルダを調べて、模型のファイルの大きさを読む"],
+#   "引数": {"root": "模型の保存先", "version": "版の名前"},
+#   "戻り値": {"size": "バイト数"},
+#   "エラー": {"ValueError": "版の名前が不正", "FileNotFoundError": "模型のファイルがない"}
+# }
+def model_file_bytes(root: Path, version: str) -> int:
+    _, directory = _version_directory(root, version)
+    return (directory / _MODELS_FILE).stat().st_size
+
+
+# {
 #   "責務": {"save_signals": "版のフォルダに、検証の期間の合図を保存する"},
 #   "処理": [
 #     "版の名前が保存先の直下を指すか調べる",
@@ -251,6 +308,29 @@ def load_signals(root: Path, version: str) -> dict[str, np.ndarray]:
     if "weight" not in arrays:
         arrays["weight"] = np.ones(len(arrays["ts_ms"]), dtype=np.float64)
     return arrays
+
+
+# {
+#   "責務": {"check_version": "模型を読まずに、版が今のコードで使えるか調べる"},
+#   "処理": [
+#     "情報を読み、版の形式、ライブラリの版、特徴が今と合うか調べる",
+#     "模型のファイルがあることを調べる"
+#   ],
+#   "引数": {"root": "模型の保存先", "version": "版の名前"},
+#   "戻り値": {"meta": "版の情報"},
+#   "エラー": {
+#     "ValueError": "版の名前が不正、保存先の外を指す、情報が不正",
+#     "FileNotFoundError": "版か模型のファイルがない", "ModelMismatch": "版が今のコードと合わない"
+#   },
+#   "補足": ["模型のファイルの中身は調べません。壊れた模型はload_modelで失敗します"]
+# }
+def check_version(root: Path, version: str) -> dict:
+    meta = load_meta(root, version)
+    _check_compatible(meta, version)
+    _, directory = _version_directory(root, version)
+    if not (directory / _MODELS_FILE).is_file():
+        raise FileNotFoundError(f"模型のファイルがありません: {version}")
+    return meta
 
 
 # {
@@ -335,13 +415,11 @@ def _check_signals(arrays: Mapping[str, np.ndarray]) -> None:
 #   "責務": {"predict_latest": "保存した版で、最新の予測の時刻の予測を作る"},
 #   "処理": [
 #     "版を読み込む",
-#     "版の入力の取得元と銘柄から、指定の時刻までに終わった足を気配の足の優先で読み込む",
+#     "版の入力の取得元と銘柄から、指定の時刻までに終わった足を気配の足の優先で読み込む。",
+#     "読み始めは、最新の予測の時刻からHISTORY_MSより前になるように、間隔と古さの分も足す",
 #     "最新の足が古ければ終わる",
 #     "群macroの版は、版に保存した系列の日足を読み、確定済みの日足だけで列を作る",
-#     "足の終わり以前の最新の予測の時刻の特徴を作る。時間幅の窓の外の時刻は除く",
-#     "模型の確率と値幅を、版の設定の下限で予測にまとめる。tcnは足の値の窓も入力にする",
-#     "予測で使う最後の足の終値とスプレッド、版の手数料とすべりから費用を求める",
-#     "2つの期待値と、版の方式で決めた建てる向きを加える"
+#     "他の銘柄を読み込み、predict_from_seriesで予測を作る"
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "version": "版の名前",
@@ -372,7 +450,7 @@ def predict_latest(
     models, meta = load_model(root, version)
     inputs = meta["input"]
     source = inputs["source"]
-    rule = rule_of(source, inputs["symbol"], exchanges, meta["config"].get("sessions"))
+    history_ms = _history_ms(meta)
     cost_venue = trading_venue(source, inputs["symbol"])
 
     # {
@@ -384,7 +462,7 @@ def predict_latest(
     def load(symbol: str) -> Series:
         # 足の終わりが現在以前になるのは、開始が1分前以前の足
         end_ms = now_ms - MINUTE_MS + 1
-        start_ms = now_ms - HISTORY_MS
+        start_ms = now_ms - history_ms
         if source == YAHOO_SOURCE:
             rate = meta["config"]["assumed_spread_rates"][cost_venue]
             return load_equity_series(store, source, symbol, start_ms, end_ms, rate)
@@ -403,9 +481,69 @@ def predict_latest(
     macro = version_macro(
         meta,
         macro_store if macro_store is not None else store,
-        now_ms - HISTORY_MS - LEAD_MS,
+        now_ms - history_ms - LEAD_MS,
         now_ms,
     )
+    signal = predict_from_series(
+        models,
+        meta | {"version": version},
+        series,
+        others,
+        now_ms,
+        exchanges=exchanges,
+        macro=macro,
+    )
+    return None if signal is None else signal.prediction
+
+
+# {
+#   "責務": {"predict_from_series": "読み込んだ模型と足から、最新の予測の時刻の合図を作る"},
+#   "処理": [
+#     "足を、指定の時刻までに終わり、HISTORY_MSに間隔と古さを足した期間に始まる足だけにする",
+#     "最新の足が古ければ終わる",
+#     "足の終わり以前の最新の予測の時刻の特徴を、版の群の列で作る。時間幅の窓の外の時刻は除く",
+#     "模型の確率と値幅を、版の設定の下限で予測にまとめる。tcnは足の値の窓も入力にする",
+#     "予測で使う最後の足の終値とスプレッド、版の手数料とすべりから費用を求める",
+#     "2つの期待値と、版の方式で決めた建てる向きを加える",
+#     "同じ足から、損切りの幅とATRを求める"
+#   ],
+#   "引数": {
+#     "models": "模型の組", "meta": "版の情報。versionがあれば合図の版の名前にする",
+#     "series": "入力の銘柄の1分足", "others": "他の銘柄の名前と1分足",
+#     "now_ms": "現在のUTCエポックミリ秒", "device": "tcnの予測に使う装置。cpu、cuda、auto",
+#     "exchanges": "取引所の表。株式の版に必要",
+#     "macro": "外部市場の日足。シンボルから系列への表。群macroの版に必要"
+#   },
+#   "戻り値": {
+#     "signal": "合図。足がないか古い、時刻の行がない、窓の外、履歴が足りない場合はNone"
+#   },
+#   "補足": [
+#     "指定の時刻より後に終わる足は、渡しても使いません",
+#     "版の設定にatr_multipleがなければ、損切りの幅とATRはnanです"
+#   ]
+# }
+def predict_from_series(
+    models: ModelBundle,
+    meta: dict,
+    series: Series,
+    others: Mapping[str, Series],
+    now_ms: int,
+    *,
+    device: str = AUTO_DEVICE,
+    exchanges: Mapping[str, Exchange] | None = None,
+    macro: Mapping[str, DailySeries] | None = None,
+) -> LiveSignal | None:
+    source = meta["input"]["source"]
+    rule = rule_of(source, meta["input"]["symbol"], exchanges, meta["config"].get("sessions"))
+    cost_venue = trading_venue(source, meta["input"]["symbol"])
+    start_ms = now_ms - _history_ms(meta)
+    series = _between(series, start_ms, now_ms)
+    if not len(series.ts_ms):
+        return None
+    last_end_ms = int(series.ts_ms[-1]) + MINUTE_MS
+    if now_ms - last_end_ms > _STALE_MS:
+        return None
+    others = {name: _between(other, start_ms, now_ms) for name, other in others.items()}
     features = build_features(
         series,
         step_min=meta["step_min"],
@@ -415,7 +553,9 @@ def predict_latest(
         macro=macro,
     )
     # 学習と同じく、予想する時刻の行だけを使う
-    features = subset(features, rule.prediction_window(features.ts_ms, meta["horizon_min"]))
+    market = venue_market(source) if rule.exchange is None else None
+    window = rule.prediction_window(features.ts_ms, meta["horizon_min"], market)
+    features = subset(features, window)
     # 行がない時刻を、古い時刻の行で代用しない
     step_ms = meta["step_min"] * MINUTE_MS
     row = np.flatnonzero(features.ts_ms == last_end_ms // step_ms * step_ms)
@@ -424,7 +564,7 @@ def predict_latest(
     x = features.matrix[row]
     kind = models.direction.kind
     bars = build_bars(series, others) if kind == SEQUENCE_METHOD else None
-    inputs_of_row = inputs_for(kind, x, features.index[row], bars)
+    inputs_of_row = inputs_for(kind, x, features.index[row], bars, device)
     prob_up = models.direction.probability_up(inputs_of_row)
     low, mid, high = models.range.predict(x)
     prediction = combine(
@@ -455,7 +595,7 @@ def predict_latest(
         cost * costs.edge_margin,
         costs.edge_weight,
     )
-    return replace(
+    prediction = replace(
         prediction,
         decision=meta["decision"],
         ev_direction_size=float(by_size[0]),
@@ -464,6 +604,57 @@ def predict_latest(
         entry=int(entry[0]),
         weight=float(weight[0]),
     )
+    # 学習の合図と同じ期待値、損切りの幅、ATRにする
+    expected = method_expected_value(meta["decision"], prob_up, size, change)
+    width = atr = math.nan
+    multiple = config.get("atr_multiple")
+    if multiple:
+        # evaluateはこの部品を読み込むので、ここで読み込む
+        from fx_trader.predict.evaluate import stop_widths
+
+        basis = rule.stop_basis_min(meta["horizon_min"])
+        width = float(stop_widths(series, basis, multiple)[last])
+        width *= rule.stop_scale(meta["horizon_min"])
+        atr = width / multiple
+    return LiveSignal(
+        version=str(meta.get("version", "")),
+        source=str(source),
+        symbol=str(meta["input"]["symbol"]),
+        horizon_min=int(meta["horizon_min"]),
+        pred_ms=prediction.ts_ms,
+        direction=prediction.entry,
+        ev=float(expected[0]),
+        cost=float(cost),
+        stop_width=width,
+        atr=atr,
+        prediction=prediction,
+        price=float(series.close[last]),
+        spread=float(series.spread[last]),
+        base_symbol=str(meta.get("symbol", "")),
+    )
+
+
+# {
+#   "責務": {"_history_ms": "予測のために、現在より前から使う期間を返す"},
+#   "処理": ["特徴の期間に、予測の間隔と古さの分を足す"],
+#   "引数": {"meta": "版の情報"},
+#   "戻り値": {"history_ms": "期間のミリ秒"}
+# }
+def _history_ms(meta: dict) -> int:
+    # 予測の時刻は現在より最大で間隔と古さの分だけ前なので、その分も前から使う
+    return HISTORY_MS + meta["step_min"] * MINUTE_MS + _STALE_MS
+
+
+# {
+#   "責務": {"_between": "指定の期間に始まり、指定の時刻までに終わる足だけにする"},
+#   "処理": ["開始の時刻で範囲を探して、配列の一部を返す"],
+#   "引数": {"series": "1分足", "start_ms": "開始(含む)", "now_ms": "足の終わりの上限"},
+#   "戻り値": {"series": "元の配列の一部"}
+# }
+def _between(series: Series, start_ms: int, now_ms: int) -> Series:
+    first = int(np.searchsorted(series.ts_ms, start_ms, side="left"))
+    stop = int(np.searchsorted(series.ts_ms, now_ms - MINUTE_MS, side="right"))
+    return Series(*(getattr(series, name)[first:stop] for name in Series.__dataclass_fields__))
 
 
 # {
@@ -514,7 +705,8 @@ def _feature_groups(meta: dict) -> list[str]:
 #   "処理": [
 #     "必要な項目があるか調べる",
 #     "名前に使う銘柄と時間幅、予測の間隔を調べる",
-#     "入力の項目と、他の銘柄の対応を調べる"
+#     "入力の項目と、他の銘柄の対応を調べる",
+#     "特徴の群が、今のコードが知る群の一覧か調べる"
 #   ],
 #   "引数": {"meta": "版の情報"},
 #   "戻り値": [],
@@ -531,6 +723,8 @@ def _check_meta(meta: dict) -> None:
             raise ValueError(f"{key} は正の整数にします: {meta[key]!r}")
     if not isinstance(meta["config"], dict):
         raise ValueError("config は表にします")
+    if not _is_groups(meta["feature_groups"]):
+        raise ValueError(f"feature_groups は特徴の群の一覧にします: {meta['feature_groups']!r}")
     inputs = meta["input"]
     if not isinstance(inputs, dict) or any(key not in inputs for key in _INPUT_KEYS):
         raise ValueError(f"input には次の項目が必要です: {', '.join(_INPUT_KEYS)}")
@@ -552,6 +746,8 @@ def _check_meta(meta: dict) -> None:
 #     "ライブラリの版が同じか調べる。tcnの版はPyTorchの版も調べる",
 #     "特徴の計算方法の版番号が同じか調べる",
 #     "今のコードが他の銘柄と外部市場の系列から作る特徴の名前と、一覧が同じか調べる",
+#     "特徴の群が、今のコードが知る群の一覧か調べる",
+#     "今のコードが他の銘柄と群から作る特徴の名前と、一覧が同じか調べる",
 #     "建てる判定の方式があり、今のコードが知る方式か調べる"
 #   ],
 #   "引数": {"meta": "読み込んだ情報", "version": "エラーに表示する版の名前"},
@@ -584,8 +780,8 @@ def _check_compatible(meta: object, version: str) -> None:
     others = meta.get("others")
     if not isinstance(others, list) or not all(isinstance(name, str) for name in others):
         raise ModelMismatch(f"他の銘柄の一覧が不正です: {version}")
-    groups = meta.get("feature_groups", [])
-    if not isinstance(groups, list) or not all(isinstance(name, str) for name in groups):
+    groups = meta.get("feature_groups")
+    if not _is_groups(groups):
         raise ModelMismatch(f"特徴の群の一覧が不正です: {version}")
     try:
         names = list(feature_names(others, groups, macro_specs(meta)))
@@ -609,6 +805,18 @@ def _library_versions(with_torch: bool = False) -> dict[str, str]:
     if with_torch:
         versions["torch"] = str(require_torch().__version__)
     return versions
+
+
+# {
+#   "責務": {"_is_groups": "値が、今のコードが知る特徴の群の一覧か調べる"},
+#   "処理": ["一覧で、全部が知っている群の名前か調べる"],
+#   "引数": {"value": "調べる値"},
+#   "戻り値": {"ok": "使える場合はTrue。空の一覧も使える"}
+# }
+def _is_groups(value: object) -> bool:
+    return isinstance(value, list | tuple) and all(
+        isinstance(name, str) and name in FEATURE_GROUPS for name in value
+    )
 
 
 # {

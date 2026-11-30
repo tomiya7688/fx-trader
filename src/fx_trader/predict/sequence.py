@@ -6,18 +6,23 @@
 #     "装置の指定がなければ、GPUが使えればGPU、使えなければCPUです",
 #     "CPUはGPUが使えない時の代わりとして残します",
 #     "fp16の混合精度は設定で選ぶ学習の任意機能で、既定はfp32です",
+#     "fp16の学習が発散した場合は、fp32で1回だけやり直し、模型と試行に残します",
 #     "学習した重みはnumpyの配列で持つので、版はGPUやPyTorchがなくても読み出せます"
 #   ]
 # }
+import gc
+import hashlib
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
 
 import numpy as np
 from sklearn.isotonic import IsotonicRegression
 
 from fx_trader.models import MINUTE_MS
+from fx_trader.predict import preempt
 from fx_trader.predict.models import SEQUENCE_METHOD, _clipped, _moved_rows
 from fx_trader.predict.series import Series
 
@@ -71,8 +76,17 @@ def require_torch() -> ModuleType:
 
 
 # GPU学習の設定。precisionはfp32(既定)かfp16、accumulation_stepsは1回の更新を分ける回数
-# 環境変数FX_TRADER_TCN_PRECISIONとFX_TRADER_TCN_ACCUMULATIONがあれば、そちらを優先する
-_GPU_SETTINGS = {"precision": "fp32", "accumulation_steps": 1, "checkpoint": False}
+# force_fp32は、fp16の発散の後のやり直しの間だけTrueにする
+# 精度は環境変数FX_TRADER_TCN_PRECISIONがあれば、そちらを優先する
+# 分割回数は環境変数FX_TRADER_TCN_ACCUMULATIONと設定の大きい方を使う
+_GPU_SETTINGS = {
+    "precision": "fp32",
+    "accumulation_steps": 1,
+    "checkpoint": False,
+    "force_fp32": False,
+}
+# fp16の学習が発散して、fp32でやり直した模型の精度の記録
+RETRIED_PRECISION = "fp32_retry"
 # メモリ不足の時に、更新の分割回数を増やす上限
 _MAX_ACCUMULATION = 8
 # 自動判定を表す装置名。学習と予測の時にcudaかcpuへ決める
@@ -107,8 +121,8 @@ def resolve_device(device: str) -> str:
 # {
 #   "責務": {"_gpu_options": "設定と環境変数から、学習の精度と更新の分割回数を決める"},
 #   "処理": [
-#     "精度は環境変数があれば設定より優先し、分割回数は大きい方を使う",
-#     "fp16はcudaの時だけ使い、CPUではfp32にする",
+#     "精度は環境変数があれば設定より優先し、分割回数は環境変数と設定の大きい方を使う",
+#     "fp16はcudaの時だけ使い、CPUとfp32のやり直しの間はfp32にする",
 #     "分割回数は1以上にする"
 #   ],
 #   "引数": {"device": "学習の装置"},
@@ -119,9 +133,13 @@ def _gpu_options(device: str) -> tuple[bool, int, bool]:
     precision = os.environ.get("FX_TRADER_TCN_PRECISION", _GPU_SETTINGS["precision"]).lower()
     if precision not in ("fp32", "fp16"):
         raise ValueError(f"精度はfp32かfp16にしてください: {precision}")
-    steps = int(os.environ.get("FX_TRADER_TCN_ACCUMULATION", _GPU_SETTINGS["accumulation_steps"]))
+    # メモリ不足の時に増やした設定が、環境変数に打ち消されないようにする
+    steps = max(
+        int(os.environ.get("FX_TRADER_TCN_ACCUMULATION", 1)),
+        int(_GPU_SETTINGS["accumulation_steps"]),
+    )
     return (
-        precision == "fp16" and device == "cuda",
+        precision == "fp16" and device == "cuda" and not _GPU_SETTINGS["force_fp32"],
         max(steps, 1),
         bool(_GPU_SETTINGS["checkpoint"]),
     )
@@ -252,7 +270,8 @@ def inputs_for(
 #     "bar_mean": "足の値の平均", "bar_std": "足の値の標準偏差",
 #     "table_mean": "表の特徴の平均", "table_std": "表の特徴の標準偏差",
 #     "target_mean": "大きさと変化の目標の平均", "target_std": "大きさと変化の目標の標準偏差",
-#     "device": "学習に使った装置"
+#     "device": "学習に使った装置",
+#     "precision": "学習の精度。fp32かfp16。fp16の発散の後にfp32でやり直した場合はfp32_retry"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -266,6 +285,7 @@ class SequenceModel:
     target_mean: np.ndarray
     target_std: np.ndarray
     device: str
+    precision: str = "fp32"
 
     # {
     #   "責務": {"outputs": "行ごとの補正前の上がる確率、変化の大きさ、変化を返す"},
@@ -383,7 +403,7 @@ class SequenceMove:
 #     "標準化した入力は上限で切る。標準化した目標は切らない",
 #     "学習の入力が指定する装置で、決まった周回と行の数でAdamWの学習をする",
 #     "損失は、変化がある行の交差エントロピーと、標準化した大きさと変化の二乗誤差の和",
-#     "重みをnumpyの配列で受け取り、模型とGPUのメモリを手放す",
+#     "重みをnumpyの配列と、実際の装置と精度で受け取り、模型とGPUのメモリを手放す",
 #     "補正の行の確率を補正の入力が指定する装置で求め、実績との単調回帰を作る"
 #   ],
 #   "引数": {
@@ -417,7 +437,7 @@ def fit_sequence(
     targets = np.column_stack([_clipped(np.abs(change)), _clipped(change)])
     target_mean, target_std = _scaling(targets)
     try:
-        weights, device = _train_resilient(
+        weights, device, precision = _train_resilient(
             torch,
             device,
             _model_input(bars, bar_mean, bar_std),
@@ -440,6 +460,7 @@ def fit_sequence(
         target_mean,
         target_std,
         device,
+        precision,
     )
     calibrator = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
     calibrator.fit(model.outputs(calibrate)[0][moved], up_calibrate)
@@ -497,8 +518,13 @@ def _train_network(
     scaler = torch.amp.GradScaler("cuda") if mixed else None
     deterministic = torch.backends.cudnn.deterministic
     torch.backends.cudnn.deterministic = True
+    # 共通キューのプリエンプト後の再実行なら、最後のチェックポイントの次の周回から続ける
+    checkpoint_path = _checkpoint_path(seed, bars, positions, table, targets)
+    first_epoch = 1
+    if preempt.is_resume():
+        first_epoch = _load_checkpoint(torch, checkpoint_path, network, optimizer, scaler, order)
     try:
-        for epoch in range(1, _SETTINGS["epochs"] + 1):
+        for epoch in range(first_epoch, _SETTINGS["epochs"] + 1):
             shuffled = torch.randperm(len(positions), generator=order).numpy()
             # 回ごとにGPUを待たないように、損失は装置の上で足して、周の終わりに1回だけ調べる
             total = torch.zeros((), device=device)
@@ -542,47 +568,154 @@ def _train_network(
                 raise TrainingDiverged(
                     f"{SEQUENCE_METHOD}の学習が発散しました: {epoch}周目の損失が有限ではありません"
                 )
+            # 周回の境界で、高優先の待機が来ていれば保存して終了コード75で終了する(協調のみ)
+            if epoch < _SETTINGS["epochs"] and preempt.should_preempt():
+                _save_checkpoint(torch, checkpoint_path, network, optimizer, scaler, order, epoch)
+                preempt.exit_preempted()
     finally:
         torch.backends.cudnn.deterministic = deterministic
     weights = {name: value.cpu().numpy().copy() for name, value in network.state_dict().items()}
     # 最後の更新で壊れた重みは、損失には現れない
     if not all(np.isfinite(value).all() for value in weights.values()):
         raise TrainingDiverged(f"{SEQUENCE_METHOD}の学習が発散しました: 重みが有限ではありません")
+    # 学習が最後まで終わったので、再開用のチェックポイントは不要になる
+    checkpoint_path.unlink(missing_ok=True)
     return weights
 
 
 # {
-#   "責務": {"_train_resilient": "GPUのメモリが足りない時に、段階を上げて学習をやり直す"},
+#   "責務": {"_checkpoint_path": "この学習に固有の再開用チェックポイントのパスを返す"},
+#   "処理": [
+#     "種、行数、列数、周回、幅、入力と目標の合計から指紋を作る",
+#     "FX_TRADER_CHECKPOINT_DIRか、既定のdata/checkpointsの下に指紋のファイル名を置く"
+#   ],
+#   "引数": {
+#     "seed": "乱数の種", "bars": "標準化した足の値", "positions": "行ごとの足の位置",
+#     "table": "標準化した表の特徴", "targets": "標準化した目標"
+#   },
+#   "戻り値": {"path": "チェックポイントのパス。まだ存在しなくてよい"},
+#   "補足": ["指紋が違う学習のチェックポイントは、同じ種でも読まない(別の学習の重みを混ぜない)"]
+# }
+def _checkpoint_path(seed, bars, positions, table, targets) -> Path:
+    settings = [_SETTINGS["epochs"], _SETTINGS["batch_rows"], _SETTINGS["width"]]
+    sums = [float(np.sum(bars, dtype=np.float64)), float(np.sum(table, dtype=np.float64))]
+    sums.append(float(np.sum(targets, dtype=np.float64)))
+    text = repr((seed, bars.shape, positions.shape, table.shape, settings, sums))
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+    folder = Path(os.environ.get("FX_TRADER_CHECKPOINT_DIR") or "data/checkpoints")
+    return folder / f"sequence_{digest}.pt"
+
+
+# {
+#   "責務": {"_save_checkpoint": "模型・最適化・GradScaler・周回・乱数状態を原子的に保存する"},
+#   "処理": [
+#     "終えた周回、並べ替えの乱数、torchの乱数(あればcudaも)、各状態をまとめる",
+#     "一時ファイルへ書いてから置き換え、途中で止まっても壊れたファイルを残さない"
+#   ],
+#   "引数": {
+#     "torch": "torchのモジュール", "path": "保存先", "network": "模型", "optimizer": "最適化",
+#     "scaler": "GradScalerかNone", "order": "並べ替えの乱数生成器", "epoch": "終えた周回"
+#   },
+#   "戻り値": [],
+#   "副作用": {"ファイル": "保存先の親フォルダを作り、チェックポイントを書く"}
+# }
+def _save_checkpoint(torch, path, network, optimizer, scaler, order, epoch) -> None:
+    state = {
+        "epoch": epoch,
+        "network": network.state_dict(),
+        "optimizer": optimizer.state_dict(),
+        "scaler": scaler.state_dict() if scaler is not None else None,
+        "order": order.get_state(),
+        "torch_rng": torch.get_rng_state(),
+        "cuda_rng": torch.cuda.get_rng_state_all() if torch.cuda.is_available() else None,
+    }
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    torch.save(state, temporary)
+    os.replace(temporary, path)
+
+
+# {
+#   "責務": {"_load_checkpoint": "チェックポイントがあれば状態を戻し、次に学習する周回を返す"},
+#   "処理": [
+#     "ファイルが無ければ最初から(1周目)",
+#     "模型・最適化・GradScaler・並べ替えの乱数・torchの乱数を戻す"
+#   ],
+#   "引数": {
+#     "torch": "torchのモジュール", "path": "読み込み元", "network": "模型", "optimizer": "最適化",
+#     "scaler": "GradScalerかNone", "order": "並べ替えの乱数生成器"
+#   },
+#   "戻り値": ["次に学習する周回(1始まり)。チェックポイントが無ければ1"],
+#   "副作用": {"引数の各オブジェクト": "保存した状態へ書き換える"}
+# }
+def _load_checkpoint(torch, path, network, optimizer, scaler, order) -> int:
+    if not path.exists():
+        return 1
+    state = torch.load(path, map_location="cpu", weights_only=False)
+    network.load_state_dict(state["network"])
+    optimizer.load_state_dict(state["optimizer"])
+    if scaler is not None and state["scaler"] is not None:
+        scaler.load_state_dict(state["scaler"])
+    order.set_state(state["order"])
+    torch.set_rng_state(state["torch_rng"])
+    if state["cuda_rng"] is not None and torch.cuda.is_available():
+        torch.cuda.set_rng_state_all(state["cuda_rng"])
+    return int(state["epoch"]) + 1
+
+
+# {
+#   "責務": {"_train_resilient": "GPUのメモリ不足とfp16の発散の時に、段階を変えて学習をやり直す"},
 #   "処理": [
 #     "まず設定のまま学習する",
-#     "cudaのメモリ不足なら、更新の分割回数を2倍にして上限まで繰り返す",
+#     "fp16の学習が発散したら、fp32で1回だけやり直す",
+#     "cudaのメモリ不足なら、実際の分割回数を2倍にして上限まで繰り返す",
 #     "それでも足りなければ勾配のチェックポイントを使う",
-#     "それでも足りなければCPUで学習する"
+#     "それでも足りなければCPUで学習する",
+#     "やり直しの前に、例外の処理を抜けて、失敗した学習の値とGPUの領域を手放す"
 #   ],
 #   "引数": {"torch": "torchのモジュール", "device": "装置", "args": "_train_networkの残りの引数"},
-#   "戻り値": ["層の名前と重みの配列", "実際に使った装置"],
+#   "戻り値": [
+#     "層の名前と重みの配列", "実際に使った装置",
+#     "実際の精度。fp32かfp16。fp32でやり直した場合はfp32_retry"
+#   ],
 #   "副作用": {"_GPU_SETTINGS": "やり直しの間だけ書き換え、終わったら元に戻す"},
-#   "エラー": {"TrainingDiverged": "学習の損失か重みが有限でない"}
+#   "エラー": {
+#     "TrainingDiverged": "fp32の学習か、fp32のやり直しで、損失か重みが有限でない",
+#     "OutOfMemoryError": "cuda以外の装置のメモリ不足"
+#   }
 # }
-def _train_resilient(torch: ModuleType, device: str, *args) -> tuple[dict[str, np.ndarray], str]:
+def _train_resilient(torch: ModuleType, device: str, *args) -> tuple[dict, str, str]:
     saved = dict(_GPU_SETTINGS)
     try:
         while True:
+            mixed = _gpu_options(device)[0]
+            out_of_memory = False
             try:
-                return _train_network(torch, device, *args), device
+                weights = _train_network(torch, device, *args)
+                if _GPU_SETTINGS["force_fp32"]:
+                    return weights, device, RETRIED_PRECISION
+                return weights, device, "fp16" if mixed else "fp32"
             except torch.cuda.OutOfMemoryError:
                 if device != "cuda":
                     raise
-                # 失敗した学習が持つ領域を返してから、次の段階へ進む
-                torch.cuda.empty_cache()
-                if _GPU_SETTINGS["accumulation_steps"] < _MAX_ACCUMULATION:
-                    _GPU_SETTINGS["accumulation_steps"] = (
-                        max(int(_GPU_SETTINGS["accumulation_steps"]), 1) * 2
-                    )
-                elif not _GPU_SETTINGS["checkpoint"]:
-                    _GPU_SETTINGS["checkpoint"] = True
-                else:
-                    device = "cpu"
+                out_of_memory = True
+            except TrainingDiverged:
+                # fp32でも発散する場合は、やり直さない
+                if not mixed:
+                    raise
+            # exceptの中は失敗した学習の値が参照されたままなので、抜けた後で手放す
+            gc.collect()
+            _release(torch, device)
+            if not out_of_memory:
+                _GPU_SETTINGS["force_fp32"] = True
+                continue
+            steps = _gpu_options(device)[1]
+            if steps < _MAX_ACCUMULATION:
+                _GPU_SETTINGS["accumulation_steps"] = min(steps * 2, _MAX_ACCUMULATION)
+            elif not _GPU_SETTINGS["checkpoint"]:
+                _GPU_SETTINGS["checkpoint"] = True
+            else:
+                device = "cpu"
     finally:
         _GPU_SETTINGS.update(saved)
 

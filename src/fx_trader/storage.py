@@ -4,6 +4,7 @@
 import json
 import sqlite3
 from collections.abc import Iterator
+from contextlib import closing
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -84,6 +85,28 @@ class Store:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute(f"PRAGMA busy_timeout={int(busy_timeout_s * 1000)}")
         self._db.executescript(_SCHEMA)
+
+    # {
+    #   "責務": {"read_only": "データベースを、読み取り専用で開く"},
+    #   "処理": [
+    #     "読み取り専用の指定で接続する。表の作成と設定の変更はしない",
+    #     "開けることを、表の一覧を読んで確かめる"
+    #   ],
+    #   "引数": {"path": "SQLiteファイルの場所", "busy_timeout_s": "他の書き込みを待つ最大の秒数"},
+    #   "戻り値": {"store": "書き込みができないStore"},
+    #   "エラー": {"sqlite3.OperationalError": "ファイルがないか開けない"}
+    # }
+    @classmethod
+    def read_only(cls, path: Path, busy_timeout_s: float = 5.0) -> Store:
+        store = cls.__new__(cls)
+        uri = f"{Path(path).resolve().as_uri()}?mode=ro"
+        store._db = sqlite3.connect(uri, uri=True, timeout=busy_timeout_s)
+        try:
+            store._db.execute("SELECT name FROM sqlite_master LIMIT 1").fetchall()
+        except sqlite3.Error:
+            store._db.close()
+            raise
+        return store
 
     # {
     #   "責務": {"__enter__": "with文で自身を使えるようにする"},
@@ -188,7 +211,10 @@ class Store:
 
     # {
     #   "責務": {"iter_bars": "期間内の足を古い順に1件ずつ返す"},
-    #   "処理": ["開始以上、終了未満を読み出す", "Barに変換して順に返す"],
+    #   "処理": [
+    #     "開始以上、終了未満を読み出す", "Barに変換して順に返す",
+    #     "最後まで読むか反復子を閉じた時に、読み出しを閉じる"
+    #   ],
     #   "引数": {
     #     "source": "取得元", "symbol": "銘柄", "price_type": "価格の種類",
     #     "start_ms": "開始", "end_ms": "終了"
@@ -204,19 +230,39 @@ class Store:
             " AND start_ms>=? AND start_ms<? ORDER BY start_ms",
             (source, symbol, _TIMEFRAME, price_type, start_ms, end_ms),
         )
-        for start, open_, high, low, close, origin, volume in cursor:
-            yield Bar(
-                source,
-                symbol,
-                start,
-                price_type,
-                Decimal(open_),
-                Decimal(high),
-                Decimal(low),
-                Decimal(close),
-                origin,
-                None if volume is None else Decimal(volume),
-            )
+        with closing(cursor):
+            for start, open_, high, low, close, origin, volume in cursor:
+                yield Bar(
+                    source,
+                    symbol,
+                    start,
+                    price_type,
+                    Decimal(open_),
+                    Decimal(high),
+                    Decimal(low),
+                    Decimal(close),
+                    origin,
+                    None if volume is None else Decimal(volume),
+                )
+
+    # {
+    #   "責務": {"latest_quote_close": "指定の時刻以前に始まる、最新の気配の足の中値の終値を返す"},
+    #   "処理": ["買値と売値の足がそろう最新の1分を、新しい順に1件だけ読む"],
+    #   "引数": {"source": "取得元", "symbol": "銘柄", "last_start_ms": "足の開始の上限(含む)"},
+    #   "戻り値": {"close": "中値の終値。そろう足がなければNone"}
+    # }
+    def latest_quote_close(self, source: str, symbol: str, last_start_ms: int) -> float | None:
+        rows = self._db.execute(
+            "SELECT b.close, a.close FROM bars AS b JOIN bars AS a ON a.source=b.source"
+            " AND a.symbol=b.symbol AND a.timeframe=b.timeframe AND a.price_type='ask'"
+            " AND a.start_ms=b.start_ms WHERE b.source=? AND b.symbol=? AND b.timeframe=?"
+            " AND b.price_type='bid' AND b.start_ms<=? ORDER BY b.start_ms DESC LIMIT 1",
+            (source, symbol, _TIMEFRAME, last_start_ms),
+        ).fetchall()
+        if not rows:
+            return None
+        bid, ask = rows[0]
+        return float(Decimal(bid) + Decimal(ask)) / 2
 
     # {
     #   "責務": {"bars": "期間内の足を一覧で返す"},

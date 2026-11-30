@@ -7,11 +7,14 @@ import json
 import logging
 import math
 import os
+import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Coroutine
-from dataclasses import asdict
-from datetime import timedelta
+from contextlib import closing, suppress
+from dataclasses import asdict, replace
+from datetime import date, timedelta
 from functools import partial
 from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
@@ -31,7 +34,8 @@ from fx_trader.backfill import (
 from fx_trader.book import BookAggregator
 from fx_trader.book_recorder import flush_books, record_book_stream
 from fx_trader.book_storage import BookStore
-from fx_trader.config import Config, ConfigError, load_config
+from fx_trader.config import Config, ConfigError, UnrecoverableError, load_config
+from fx_trader.dbcheck import check_databases
 from fx_trader.equities import all_symbols, build_exchanges, exchange_name
 from fx_trader.http import (
     FetchError,
@@ -41,10 +45,12 @@ from fx_trader.http import (
     get_bytes,
     limited_get,
 )
+from fx_trader.live_bars import LiveBarBuilder, LiveBarWriter
+from fx_trader.live_check import LIVE_CHECK_FILE, run_live_check
 from fx_trader.locks import AlreadyRunning, single_instance
 from fx_trader.macro import macro_store
 from fx_trader.probe import run_probe, sample_saver
-from fx_trader.reconcile import next_reconcile_ms, reconcile
+from fx_trader.reconcile import is_check_day, next_reconcile_ms, reconcile
 from fx_trader.recorder import (
     QuoteSink,
     poll_products,
@@ -74,6 +80,11 @@ _FXCM_INTERVAL_S = 1.0
 _YAHOO_INTERVALS = tuple(yahoo.RANGES)
 # 仮想口座の設定の既定の場所。ファイルがなければ識別子mainの1口座
 _DEFAULT_ACCOUNTS = Path("config/accounts.toml")
+# CFTCの公式APIの呼び出し間隔(秒)と時間切れ(秒)
+_CFTC_INTERVAL_S = 1.0
+_CFTC_TIMEOUT_S = 30
+# 建玉を取得する開始の報告日の既定値
+_COT_SINCE = date(2011, 1, 1)
 # 銘柄の一覧で表示する種類の名前
 _KIND_NAMES = {"fx": "FX", "spot": "現物", "margin": "証拠金", "futures": "先物"}
 # ファイルの取得の時間切れ(秒)
@@ -86,14 +97,19 @@ _MAINTENANCE_WAITS = 144
 # 取り込みは長く動くため、記録などの書き込みを長めに待つ。短いと途中で落ちる
 _IMPORT_BUSY_TIMEOUT_S = 60
 _STABLE_RUN_S = 600
+# 設定ファイルの既定の場所
+_DEFAULT_CONFIG = Path("config/default.toml")
+# 呼び出し元がなくなった保存先の確認の終了コード
+_ORPHANED_CODE = 3
 
 
 # {
 #   "責務": {"Context": "コマンドが使う設定、時刻、取得関数をまとめる"},
 #   "フィールド": {
-#     "config": "設定", "now_ms": "現在の時刻を返す関数", "gmo_get": "GMOコインの取得関数",
+#     "config": "設定", "config_path": "設定ファイルの場所。別プロセスに渡す",
+#     "now_ms": "現在の時刻を返す関数", "gmo_get": "GMOコインの取得関数",
 #     "history_get": "bitFlyerの履歴の取得関数", "ticker_get": "bitFlyerの現在価格の取得関数",
-#     "download": "FXCMのファイルの取得関数"
+#     "download": "FXCMのファイルの取得関数", "cot_download": "CFTCの建玉の取得関数"
 #   }
 # }
 class Context:
@@ -102,7 +118,8 @@ class Context:
     #   "処理": ["差し替えがなければ、間隔を守る取得関数を作る"],
     #   "引数": {
     #     "config": "設定", "get": "差し替える取得関数", "now_ms": "固定の現在時刻",
-    #     "download": "差し替えるファイル取得関数", "sleep": "差し替える待つ関数"
+    #     "download": "差し替えるファイル取得関数", "sleep": "差し替える待つ関数",
+    #     "config_path": "設定ファイルの場所"
     #   },
     #   "戻り値": []
     # }
@@ -113,8 +130,11 @@ class Context:
         now_ms: int | None,
         download: Callable[[str], bytes] | None = None,
         sleep: Callable[[float], None] | None = None,
+        *,
+        config_path: Path = _DEFAULT_CONFIG,
     ) -> None:
         self.config = config
+        self.config_path = config_path
         self.sleep = sleep or time.sleep
         self.now_ms: Callable[[], int] = (
             (lambda: time.time_ns() // 1_000_000) if now_ms is None else (lambda: now_ms)
@@ -128,6 +148,9 @@ class Context:
         )
         self.download = download or partial(
             get_bytes, limiter=RateLimiter(_FXCM_INTERVAL_S), timeout_s=_DOWNLOAD_TIMEOUT_S
+        )
+        self.cot_download = download or partial(
+            get_bytes, limiter=RateLimiter(_CFTC_INTERVAL_S), timeout_s=_CFTC_TIMEOUT_S
         )
 
     # {
@@ -279,6 +302,43 @@ def _record_book(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_paper": "仮想取引の常駐を、停止されるまで続ける。注文は送らない"},
+#   "処理": [
+#     "予測の設定を読む。読めなければ起動しない",
+#     "仮想取引のロック、ログ、処理番号のファイルで実行する。失敗したら再開する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "停止の操作で0"},
+#   "エラー": {"AlreadyRunning": "仮想取引が実行中", "ConfigError": "予測の設定が不正"},
+#   "補足": ["模型のライブラリは大きいので、使うコマンドの中だけで読み込みます"]
+# }
+def _paper(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.config import load_predict_config
+
+    config = load_predict_config(args.predict_config)
+    return _keep_recording(
+        context,
+        partial(_run_paper, config=config),
+        lock="paper.lock",
+        log="paper.log",
+        pid="paper.pid",
+    )
+
+
+# {
+#   "責務": {"_run_paper": "資源を抑えて、仮想取引を1回の実行分だけ動かす"},
+#   "処理": ["優先度を下げてGPUを隠す", "常駐の本体を実行する"],
+#   "引数": {"context": "実行の情報", "config": "予測の設定"},
+#   "戻り値": []
+# }
+async def _run_paper(context: Context, config) -> None:
+    from fx_trader.paper import runner
+
+    runner.limit_resources()
+    await runner.run_paper(context, config, asyncio.Event())
+
+
+# {
 #   "責務": {"_keep_recording": "同じ記録が1つだけ動くようにして、記録を続ける"},
 #   "処理": ["排他ロックを取る", "ログを用意する", "処理番号を書く", "記録を実行する"],
 #   "引数": {
@@ -303,10 +363,12 @@ def _keep_recording(
 #   "責務": {"_record_until_stopped": "記録が失敗しても、理由を残して再開し続ける"},
 #   "処理": [
 #     "記録を実行する", "停止の操作なら終わる",
-#     "失敗はログに残し、待ちを倍にしながら再開する。長く動いた後は待ちを戻す"
+#     "人が直すまで直らない失敗(記録の形が合わないなど)は、再開せずに理由を1回残して送出する",
+#     "他の失敗はログに残し、待ちを倍にしながら再開する。長く動いた後は待ちを戻す"
 #   ],
 #   "引数": {"context": "実行の情報", "run": "記録を実行する非同期の関数"},
-#   "戻り値": []
+#   "戻り値": [],
+#   "エラー": {"UnrecoverableError": "記録の形が合わないなど、人の対応が要る"}
 # }
 def _record_until_stopped(context: Context, run: Callable[[Context], Coroutine]) -> None:
     logger = logging.getLogger("fx_trader")
@@ -319,6 +381,10 @@ def _record_until_stopped(context: Context, run: Callable[[Context], Coroutine])
         except KeyboardInterrupt:
             logger.info("停止の操作を受けました")
             return
+        except UnrecoverableError as error:
+            # 直すまで同じ失敗になるので、再開を繰り返さない
+            logger.error("直すまで再開できないため、終了します: %s", error)
+            raise
         except Exception:
             # 現在の価格と板は後から取れないため、保存の失敗などでも止めたままにしない
             logger.exception("記録が失敗しました。再開します")
@@ -425,6 +491,7 @@ def _fetch_yahoo(context: Context, exchanges: dict, symbol: str) -> yahoo.Chart:
 #   "責務": {"_run_book_recorder": "GMOコインの暗号資産とbitFlyerの板と約定の記録を同時に動かす"},
 #   "処理": [
 #     "板の保存先を開き、2つの取得元で共有する集計を用意する",
+#     "記録中の約定の1分足の集計と、失敗しても例外を出さない書き込みを用意する",
 #     "取得元ごとの受信、区切りを閉じる処理、届かない銘柄の監視を起動する",
 #     "どれかが失敗したら全部止める"
 #   ],
@@ -438,7 +505,9 @@ async def _run_book_recorder(context: Context) -> None:
     expected = [(gmo.CRYPTO_SOURCE, s) for s in config.gmo_crypto_symbols] + [
         (bitflyer.SOURCE, s) for s in config.bitflyer_products
     ]
-    with BookStore(config.book_db_path) as store:
+    live = LiveBarBuilder()
+    writer = LiveBarWriter(config.live_bar_db_path)
+    with BookStore(config.book_db_path) as store, closing(writer):
         books = BookAggregator(config.book_interval_s, config.book_stale_s)
         logging.getLogger("fx_trader").info("板の記録を開始します: %d銘柄", len(expected))
         async with asyncio.TaskGroup() as group:
@@ -454,6 +523,8 @@ async def _run_book_recorder(context: Context) -> None:
                     store,
                     stop,
                     subscribe_interval_s=_GMO_BOOK_SUBSCRIBE_S,
+                    live=live,
+                    live_sink=writer.write,
                 )
             )
             group.create_task(
@@ -470,6 +541,8 @@ async def _run_book_recorder(context: Context) -> None:
                     store,
                     stop,
                     subscribe_interval_s=_BITFLYER_BOOK_SUBSCRIBE_S,
+                    live=live,
+                    live_sink=writer.write,
                 )
             )
             group.create_task(flush_books(books, stop))
@@ -646,6 +719,37 @@ def _backfill_fxcm(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_fetch_cot": "CFTCの通貨先物の建玉を取得して保存する"},
+#   "処理": [
+#     "予測の設定から保存先を読み、指定の日からの行を取得して保存する",
+#     "取得、検査、保存の失敗は、理由を表示して前のファイルを残す",
+#     "行がない通貨がある結果と、前のファイルより後から始まる結果は保存しない"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "開始の日を含む引数"},
+#   "戻り値": {"code": "保存したら0、失敗は1"},
+#   "副作用": {"ファイル": "成功した時だけ建玉のCSVを置き換える"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"},
+#   "補足": ["模型のライブラリは大きいので、使うコマンドの中だけで読み込みます"]
+# }
+def _fetch_cot(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.predict.cot import check_replacement, fetch_cot, save_cot
+
+    path = Path(load_predict_config(args.predict_config).orchestration.cot_path)
+    try:
+        rows = fetch_cot(context.cot_download, args.since)
+        # 欠けた結果や短い結果で前の内容を消さない
+        check_replacement(path, rows)
+        save_cot(path, rows, context.now_ms())
+    except (FetchError, HttpStatusError, ValueError, OSError) as error:
+        print(f"建玉を更新できません。前のファイルは変えていません: {error}", file=sys.stderr)
+        return 1
+    days = [row.report_date for row in rows]
+    print(f"建玉: {len(rows)}件、報告日 {min(days)} から {max(days)}: {path}")
+    return 0
+
+
+# {
 #   "責務": {"_import_histdata": "HistDataの1分足ファイルを取り込む"},
 #   "処理": ["ファイルを取り込み、件数を表示する"],
 #   "引数": {"context": "実行の情報", "args": "ファイルの場所を含む引数"},
@@ -717,14 +821,21 @@ def _reconcile(context: Context, args: argparse.Namespace) -> int:
 
 # {
 #   "責務": {"_daily_reconcile": "記録の実行中に、毎日7時10分に照合する"},
-#   "処理": ["次の時刻まで待つ", "別のスレッドで照合する", "失敗を記録して記録は続ける"],
+#   "処理": [
+#     "次の時刻まで待つ",
+#     "別のスレッドで照合する",
+#     "失敗を記録して記録は続ける",
+#     "土曜の照合の後は、照合が失敗しても保存先が壊れていないか別プロセスで確認する",
+#     "停止の指示の後は、確認を始めない"
+#   ],
 #   "引数": {"context": "実行の情報", "stop": "停止の指示"},
 #   "戻り値": []
 # }
 async def _daily_reconcile(context: Context, stop: asyncio.Event) -> None:
     logger = logging.getLogger("fx_trader.reconcile")
     while not stop.is_set():
-        wait_s = (next_reconcile_ms(context.now_ms()) - context.now_ms()) / 1000
+        scheduled_ms = next_reconcile_ms(context.now_ms())
+        wait_s = (scheduled_ms - context.now_ms()) / 1000
         try:
             await asyncio.wait_for(stop.wait(), wait_s)
             return
@@ -735,21 +846,176 @@ async def _daily_reconcile(context: Context, stop: asyncio.Event) -> None:
         except Exception:
             # 照合の失敗で価格の記録を止めない
             logger.exception("照合に失敗しました")
-            continue
-        logger.info("照合が終わりました。失敗%d件", len(failures))
-        for failure in failures:
-            logger.warning(failure)
+        else:
+            logger.info("照合が終わりました。失敗%d件", len(failures))
+            for failure in failures:
+                logger.warning(failure)
+        if is_check_day(scheduled_ms) and not stop.is_set():
+            await _weekly_check(context, logger, stop)
+
+
+# {
+#   "責務": {"_check_command": "保存先の確認を別プロセスで実行するコマンドを返す"},
+#   "処理": ["今のPythonで、同じ設定のcheck-dbを実行する引数にする"],
+#   "引数": {"context": "実行の情報"},
+#   "戻り値": {"command": "コマンド"}
+# }
+def _check_command(context: Context) -> list[str]:
+    command = [sys.executable, "-m", "fx_trader", "--config", str(context.config_path)]
+    return [*command, "check-db", "--exit-with-stdin"]
+
+
+# {
+#   "責務": {"_weekly_check": "保存先が壊れていないか、優先度を下げた別プロセスで確認する"},
+#   "処理": [
+#     "check-dbを、通常以下の優先度の別プロセスで始める",
+#     "終わりか停止の指示を待つ。停止の指示と取り消しでは、別プロセスを終わらせる",
+#     "掛かった時間と結果をログに残す。問題があるか失敗した場合はERRORにする"
+#   ],
+#   "引数": {"context": "実行の情報", "logger": "照合のログ", "stop": "停止の指示"},
+#   "戻り値": [],
+#   "副作用": {"process": "別プロセスを起動して、終わらせる"},
+#   "補足": [
+#     "確認は保存先の全部を読むので、記録の処理のイベントループでは実行しません",
+#     "確認の失敗で価格の記録を止めません",
+#     "標準入力は開いたままにします。記録の処理が強制終了されると閉じ、確認も終わります"
+#   ]
+# }
+async def _weekly_check(context: Context, logger: logging.Logger, stop: asyncio.Event) -> None:
+    if sys.platform == "win32":
+        priority = {"creationflags": subprocess.BELOW_NORMAL_PRIORITY_CLASS}
+    else:
+        priority = {"preexec_fn": partial(os.nice, 5)}
+    started = time.monotonic()
+    try:
+        process = await asyncio.create_subprocess_exec(
+            *_check_command(context),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            env=os.environ | {"PYTHONIOENCODING": "utf-8"},
+            **priority,
+        )
+    except OSError:
+        logger.exception("保存先の確認を始められません")
+        return
+    output = asyncio.create_task(process.stdout.read())
+    stopped = asyncio.create_task(stop.wait())
+    try:
+        await asyncio.wait((output, stopped), return_when=asyncio.FIRST_COMPLETED)
+        if output.done():
+            code = await process.wait()
+            logger.log(
+                logging.INFO if code == 0 else logging.ERROR,
+                "保存先の確認が終わりました: %.1f秒、終了コード%d\n%s",
+                time.monotonic() - started,
+                code,
+                output.result().decode("utf-8", errors="replace").strip(),
+            )
+    finally:
+        stopped.cancel()
+        if process.returncode is None:
+            logger.warning(
+                "停止するため、保存先の確認を中止します: %.1f秒", time.monotonic() - started
+            )
+            with suppress(ProcessLookupError):
+                process.kill()
+        process.stdin.close()
+        # 出力を最後まで読み、終わりを待って、接続を残さない
+        await output
+        await process.wait()
+
+
+# {
+#   "責務": {"_exit_when_stdin_closes": "呼び出し元がなくなったら、処理を終わるようにする"},
+#   "処理": ["別のスレッドで標準入力を読み、閉じられたら終了コード3で終わる"],
+#   "引数": {},
+#   "戻り値": [],
+#   "副作用": {"process": "標準入力が閉じると、処理を終わらせる"},
+#   "補足": [
+#     "強制終了された呼び出し元は別プロセスを止められないので、確認の側で終わります",
+#     "終了の時に止まらないように、Pythonの入力の入れ物を使わずに読みます"
+#   ]
+# }
+def _exit_when_stdin_closes() -> None:
+    # {
+    #   "責務": {"watch": "標準入力の終わりを待って、処理を終わらせる"},
+    #   "処理": ["終わりか読み込みの失敗まで読む", "処理を終わらせる"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def watch() -> None:
+        with suppress(OSError):
+            while os.read(0, 1024):
+                pass
+        os._exit(_ORPHANED_CODE)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
+# {
+#   "責務": {"_check_db": "保存先が壊れていないか確認して、結果を表示する"},
+#   "処理": [
+#     "指定があれば、標準入力が閉じた時に処理を終わるようにする",
+#     "価格、板と約定、仮想取引の記録、記録中の約定の足の保存先を読み取り専用で調べる",
+#     "問題がない結果は標準出力、問題は標準エラーに表示する",
+#     "問題があれば、何も削除も修復もしていないことと、手順の場所を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "問題がなければ0、壊れているか確認できなければ1"}
+# }
+def _check_db(context: Context, args: argparse.Namespace) -> int:
+    if args.exit_with_stdin:
+        _exit_when_stdin_closes()
+    results = check_databases(context.config)
+    for result in results:
+        stream = sys.stdout if result.ok else sys.stderr
+        print(f"{result.name} {result.path}: {result.message}", file=stream, flush=True)
+    if all(result.ok for result in results):
+        return 0
+    print(
+        "保存先の削除も修復もしていません。"
+        "手順は docs/features/data-collection.md の「保存先の確認」を見てください",
+        file=sys.stderr,
+    )
+    return 1
+
+
+# {
+#   "責務": {"_check_live_bars": "記録中の約定の足を確かめ、銘柄ごとの合否を表示して書く"},
+#   "処理": [
+#     "価格の保存先を読み取り専用で開いて確かめる",
+#     "結果を価格の保存先と同じフォルダに書き、銘柄ごとに表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"},
+#   "補足": ["毎日の照合も同じ確認をします。合格した銘柄は、仮想取引の判定の口座が使えます"]
+# }
+def _check_live_bars(context: Context, args: argparse.Namespace) -> int:
+    with Store.read_only(context.config.db_path) as market:
+        checks = run_live_check(context.config, market, context.now_ms())
+    for check in checks:
+        verdict = "合格" if check.passed else "不合格"
+        print(
+            f"{check.source} {check.symbol}: {verdict} そろった分{check.covered_minutes}"
+            f" 足がある分{check.bar_minutes} 一致{check.matched} 割合{check.ratio:.4f}"
+        )
+    print(f"結果: {context.data_dir / LIVE_CHECK_FILE}")
+    return 0
 
 
 # {
 #   "責務": {"_train": "指定の手法と全部の方式の版を学習して検証し、組ごとの要約を表示する"},
 #   "処理": [
-#     "予測の設定を読む",
+#     "予測の設定を読む。特徴の群の指定があれば、設定の群より優先する",
 #     "進み具合を表示しながら学習する",
 #     "成功した組ごとに1行の要約を表示し、その後で失敗した試行ごとに理由を表示する",
 #     "試行を保存できない場合は、理由と、保存できなかった内容を表示する"
 #   ],
-#   "引数": {"context": "実行の情報", "args": "銘柄、時間幅、取得元、手法の一覧を含む引数"},
+#   "引数": {
+#     "context": "実行の情報",
+#     "args": "銘柄、時間幅、取得元、手法の一覧、特徴の群(指定なしはNone)を含む引数"
+#   },
 #   "戻り値": {"code": "全部成功は0、1件でも失敗があるか保存の失敗は1"},
 #   "エラー": {"ConfigError": "予測の設定が読めないか不正"},
 #   "補足": ["模型のライブラリは大きいので、使うコマンドの中だけで読み込みます"]
@@ -759,6 +1025,8 @@ def _train(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.evaluate import ResultNotSaved, train
 
     config = load_predict_config(args.predict_config)
+    if args.feature_groups is not None:
+        config = replace(config, feature_groups=args.feature_groups)
     with (
         Store(context.config.db_path) as store,
         macro_store(context.config.yahoo_aux_db_path) as macro,
@@ -807,30 +1075,6 @@ def _train(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
-#   "責務": {"_feature_groups": "学習のコマンドの特徴の群の指定を、群の一覧にする"},
-#   "処理": ["noneは空の一覧にする", "それ以外はカンマで分けて、知らない名前と重複を断る"],
-#   "引数": {"text": "カンマ区切りの群の名前か、none"},
-#   "戻り値": {"groups": "指定の順の群の一覧。noneは空"},
-#   "エラー": {"ArgumentTypeError": "知らない名前、空の名前、重複"}
-# }
-def _feature_groups(text: str) -> list[str]:
-    from fx_trader.predict.features import FEATURE_GROUPS
-
-    if text.strip() == "none":
-        return []
-    names = [name.strip() for name in text.split(",")]
-    unknown = [name for name in names if name not in FEATURE_GROUPS]
-    if unknown:
-        raise argparse.ArgumentTypeError(
-            f"知らない特徴の群です: {', '.join(unknown) or '(空)'}。"
-            f"{', '.join(FEATURE_GROUPS)}かnoneを指定します"
-        )
-    if len(set(names)) != len(names):
-        raise argparse.ArgumentTypeError("特徴の群が重複しています")
-    return names
-
-
-# {
 #   "責務": {"_names": "カンマ区切りの名前を、空でない一覧にする"},
 #   "処理": ["カンマで分けて前後の空白を除く", "空の名前と重複を断る"],
 #   "引数": {"text": "カンマ区切りの名前"},
@@ -847,13 +1091,13 @@ def _names(text: str) -> list[str]:
 
 
 # {
-#   "責務": {"_compare": "前と後の版を比べて、組ごとの結果を表示する"},
+#   "責務": {"_compare_guard": "前と後の版を乱数基準と試行数の補正つきで比べ、結果を表示する"},
 #   "処理": ["設定を読む", "比べて試行を記録する", "組ごとに前と後の1日の平均損益を表示する"],
 #   "引数": {"context": "実行の情報", "args": "前と後の版の名前を含む引数"},
 #   "戻り値": {"code": "成功は0、比べられなければ1"}
 # }
-def _compare(context: Context, args: argparse.Namespace) -> int:
-    from fx_trader.predict.compare import run_compare
+def _compare_guard(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.compare_guard import run_compare
     from fx_trader.predict.config import load_predict_config
 
     config = load_predict_config(args.predict_config)
@@ -928,6 +1172,32 @@ def _methods(text: str) -> list[str]:
     if len(set(names)) != len(names):
         raise argparse.ArgumentTypeError(f"手法が重複しています: {text}")
     return names
+
+
+# {
+#   "責務": {"_feature_groups": "学習のコマンドの特徴の群の指定を、群の一覧にする"},
+#   "処理": [
+#     "noneは空の一覧にする",
+#     "それ以外はカンマで分けて前後の空白を除く",
+#     "重複と知らない名前を断り、列を作る順に並べる"
+#   ],
+#   "引数": {"text": "カンマ区切りの群の名前か、none"},
+#   "戻り値": {"groups": "群の名前の一覧"},
+#   "エラー": {"ArgumentTypeError": "知らない名前、空の名前、重複"},
+#   "補足": ["他のコマンドで計算のライブラリを読まないように、群の一覧はここで読み込みます"]
+# }
+def _feature_groups(text: str) -> tuple[str, ...]:
+    from fx_trader.predict.features import ordered_groups
+
+    if text.strip() == "none":
+        return ()
+    names = [name.strip() for name in text.split(",")]
+    if len(set(names)) != len(names):
+        raise argparse.ArgumentTypeError(f"特徴の群が重複しています: {text}")
+    try:
+        return ordered_groups(names)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError(str(error)) from error
 
 
 # {
@@ -1026,7 +1296,7 @@ def _predict(context: Context, args: argparse.Namespace) -> int:
 # {
 #   "責務": {"_portfolio": "版の組み合わせを選び、確かめる期間で判定して試行を記録する"},
 #   "処理": [
-#     "候補を集めて選び、試行を1件記録する",
+#     "候補を集め、品質の判定を通る銘柄の版から選び、試行を1件記録する",
 #     "選んだ版の数、選ぶ期間と確かめる期間の勝ちの日の割合と1日の平均、採用の可否を表示する",
 #     "失敗した場合は理由を表示する"
 #   ],
@@ -1047,6 +1317,7 @@ def _portfolio(context: Context, args: argparse.Namespace) -> int:
             args.source,
             context.now_ms(),
             exchanges=build_exchanges(context.config),
+            data_config=context.config,
         )
     if record["status"] != "ok":
         print(f"組み合わせを選べません: {record['reason']}", file=sys.stderr)
@@ -1084,7 +1355,7 @@ def _portfolio(context: Context, args: argparse.Namespace) -> int:
 # }
 def _orchestrate(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.config import load_predict_config
-    from fx_trader.predict.orchestrate import run_orchestration
+    from fx_trader.predict.orchestrate_blend import run_orchestration
 
     config = load_predict_config(args.predict_config)
     with (
@@ -1164,8 +1435,290 @@ def _strategies(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_compare": "前と後の版を同じ期間で比べ、組と群の結果を表示して試行を記録する"},
+#   "処理": [
+#     "予測の設定を読み、比べて試行を1件記録する",
+#     "失敗した場合は理由を表示する",
+#     "比べた組の数、組ごとの前と後の成績、群ごとの判定を表示する",
+#     "試行を保存できない場合は、理由と、保存できなかった内容を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "前と後の版の一覧を含む引数"},
+#   "戻り値": {"code": "記録の状態がokなら0、失敗と保存の失敗は1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"}
+# }
+def _compare(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.compare import run_compare
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.predict.evaluate import ResultNotSaved
+    from fx_trader.predict.report import adoption_text, horizon_text
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        try:
+            record = run_compare(
+                store,
+                context.data_dir / "models",
+                config,
+                args.before,
+                args.after,
+                context.now_ms(),
+            )
+        except ResultNotSaved as error:
+            return _show_unsaved(error, error.records)
+    if record["status"] != "ok":
+        print(f"比べられません: {record['reason']}", file=sys.stderr)
+        return 1
+
+    # {
+    #   "責務": {"change": "前の値と後の値を、1つの文にする"},
+    #   "処理": ["値がない場合は、なしにする"],
+    #   "引数": {"pair": "比較の行", "key": "成績の項目", "form": "値の表示の形式"},
+    #   "戻り値": {"text": "文"}
+    # }
+    def change(pair: dict, key: str, form: str) -> str:
+        values = (pair[side][key] for side in ("before", "after"))
+        return " → ".join("なし" if value is None else format(value, form) for value in values)
+
+    pairs = record["pairs"]
+    higher = sum((pair["difference"]["mean"] or 0) > 0 for pair in pairs)
+    print(f"比べた組: {len(pairs)}件(後の1日の平均損益が上の組: {higher}件)")
+    for pair in pairs:
+        print(
+            f"{pair['symbol']} {horizon_text(pair['horizon_min'])} {pair['source']} "
+            f"{pair['method']} {pair['decision']}: "
+            f"1日の平均 {change(pair, 'mean', '+.4%')}、"
+            f"勝ちの日 {change(pair, 'win_day_ratio', '.1%')}、"
+            f"取引 {change(pair, 'trades', 'd')}、"
+            f"最悪の日 {change(pair, 'worst', '+.4%')}、"
+            f"行の数 {change(pair, 'rows', 'd')}"
+        )
+    for group in record["groups"]:
+        print(
+            f"群 {group['group']}: 上回った組 {group['wins']}/{group['tested']}、"
+            f"採用 {adoption_text(group)}"
+        )
+    return 0
+
+
+# {
+#   "責務": {"_compare_exits": "版ごとの決済の方式を比べ、選んだ方式を表示して試行を記録する"},
+#   "処理": [
+#     "予測の設定を読み、比べて試行を1件記録する",
+#     "版ごとに、選んだ方式と、選ぶ期間と確かめる期間の成績を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "版の一覧を含む引数"},
+#   "戻り値": {"code": "記録の状態がokなら0、失敗と保存の失敗は1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"}
+# }
+def _compare_exits(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.compare import run_compare_exits
+    from fx_trader.predict.report import exit_text, horizon_text
+
+    record = _run_method_comparison(context, args, run_compare_exits)
+    if record is None:
+        return 1
+    print(f"試した条件: {record['tried_conditions']}件")
+    for row in record["compared"]:
+        chosen = row["chosen"]
+        widths = (chosen["take_profit_atr"], chosen["trail_start_atr"], chosen["trail_gap_atr"])
+        print(
+            f"{row['symbol']} {horizon_text(row['horizon_min'])} {row['version']}: "
+            f"選んだ方式 {exit_text(chosen['exit_rule'])}"
+            f"(利益確定、開始、幅のATRの倍率 {', '.join(f'{width:g}' for width in widths)})"
+        )
+        print(f"  選ぶ期間: {_account_text(chosen)}")
+        print(f"  確かめる期間: {_account_text(row['confirm'])}")
+    _print_carry_note(record)
+    return 0
+
+
+# {
+#   "責務": {"_compare_positions": "2つの建玉の数え方を比べ、結果を表示して試行を記録する"},
+#   "処理": [
+#     "予測の設定を読み、比べて試行を1件記録する",
+#     "数え方ごとの選ぶ期間の成績と、反対の向きの割合を表示する",
+#     "選んだ数え方の確かめる期間の成績と、設定に残すposition_modeを表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "版の一覧を含む引数"},
+#   "戻り値": {"code": "記録の状態がokなら0、失敗と保存の失敗は1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"},
+#   "補足": ["設定ファイルは書き換えません"]
+# }
+def _compare_positions(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.compare import run_compare_positions
+    from fx_trader.predict.report import mode_text
+
+    record = _run_method_comparison(context, args, run_compare_positions)
+    if record is None:
+        return 1
+    print(f"試した条件: {record['tried_conditions']}件")
+    for mode, row in record["modes"].items():
+        share = row["opposite_share"]
+        share_text = "なし" if share is None else f"{share:.1%}"
+        print(f"{mode_text(mode)}: {_account_text(row)}、反対の向きの割合 {share_text}")
+    chosen = record["chosen_mode"]
+    print(f"選んだ数え方: {mode_text(chosen)}")
+    print(f"確かめる期間: {_account_text(record['confirm'])}")
+    current = record["config"]["position_mode"]
+    advice = "今の値のままです" if chosen == current else f"{chosen} に変えます(今は {current})"
+    print(f"config/predict.toml の position_mode: {advice}")
+    _print_carry_note(record)
+    return 0
+
+
+# {
+#   "責務": {
+#     "_compare_orchestration": "予想の合算を比べ、選んだ条件と判定を表示して試行を記録する"
+#   },
+#   "処理": [
+#     "予測の設定を読み、比べて試行を1件記録する。--allow-missing-extrasを渡す",
+#     "試した条件の数、外した版、組ごとの追加の予想役、条件ごとの選ぶ期間の成績を表示する",
+#     "選んだ条件、偶然の確率(判定の値と2通りの値)、確かめる期間の成績、採用の印を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "版の一覧と、準備の不足を許す印を含む引数"},
+#   "戻り値": {"code": "記録の状態がokなら0、失敗と保存の失敗は1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"},
+#   "補足": [
+#     "設定ファイルは書き換えず、最終確認の期間は使いません",
+#     "追加の予想役の準備の不足は、許す印がなければ重い処理の前に失敗にします"
+#   ]
+# }
+def _compare_orchestration(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.compare import run_compare_orchestration
+    from fx_trader.predict.report import condition_text, overfit_text
+
+    run = partial(run_compare_orchestration, allow_missing_extras=args.allow_missing_extras)
+    record = _run_method_comparison(context, args, run)
+    if record is None:
+        return 1
+    print(f"試した条件: {record['tried_conditions']}件")
+    for row in record["dropped"]:
+        print(f"外した版: {row['version']}: {row['reason']}")
+    for group in record["groups"]:
+        _print_extra_experts(group)
+    for row in record["conditions"]:
+        print(f"{condition_text(row['name'])}(選ぶ期間): {_account_text(row['select'])}")
+    print(f"選んだ条件: {condition_text(record['selected'])}")
+    overfit = record["overfit"]
+    limit = record["orchestration"]["pbo_max"]
+    probability = overfit["probability"]
+    shown = "" if probability is None else f"{probability:.1%}、"
+    print(f"偶然の確率: {shown}{overfit_text(overfit, limit)}")
+    for key, label in (("all", "全部の条件"), ("selectable", "合算の条件だけ")):
+        part = overfit[key]["probability"]
+        text = "判定できません" if part is None else f"{part:.1%}"
+        print(f"  {label}: {text}")
+    for row in record["conditions"]:
+        if row["confirm"] is not None:
+            print(f"{condition_text(row['name'])}(確かめる期間): {_account_text(row['confirm'])}")
+    print(f"採用: {'する' if record['adopted'] else 'しない'}")
+    _print_carry_note(record)
+    return 0
+
+
+# {
+#   "責務": {"_print_extra_experts": "合算の比較の組の、追加の予想役の状態を表示する"},
+#   "処理": [
+#     "使った予想役と、表の行のうち値がある割合を1行にする",
+#     "値なしの予想役は、理由を1行ずつにする"
+#   ],
+#   "引数": {"group": "組の記録"},
+#   "戻り値": [],
+#   "補足": ["追加の予想役の記録がない組は、何も表示しません"]
+# }
+def _print_extra_experts(group: dict) -> None:
+    extra = group.get("extra")
+    if not extra:
+        return
+    used = "、".join(f"{name} {extra['value_share'][name]:.1%}" for name in extra["experts"])
+    head = f"追加の予想役: {group['venue_symbol']} {group['horizon_min']}分"
+    print(f"{head}: 使用 {used or 'なし'}")
+    for name, reason in extra["unavailable"].items():
+        print(f"{head}: 値なし {name}: {reason}")
+
+
+# {
+#   "責務": {"_run_method_comparison": "方式の比較を実行して、失敗の理由を表示する"},
+#   "処理": [
+#     "予測の設定を読み、指定の比較を実行する",
+#     "失敗と、試行を保存できない場合は、理由を表示する"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "版の一覧を含む引数", "run": "記録する比較の関数"},
+#   "戻り値": {"record": "成功した試行。失敗はNone"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"}
+# }
+def _run_method_comparison(
+    context: Context, args: argparse.Namespace, run: Callable[..., dict]
+) -> dict | None:
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.predict.evaluate import ResultNotSaved
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        try:
+            record = run(
+                store, context.data_dir / "models", config, args.versions, context.now_ms()
+            )
+        except ResultNotSaved as error:
+            _show_unsaved(error, error.records)
+            return None
+    if record["status"] != "ok":
+        print(f"比べられません: {record['reason']}", file=sys.stderr)
+        return None
+    return record
+
+
+# {
+#   "責務": {"_account_text": "口座の成績を1行の文にする"},
+#   "処理": ["日の平均、勝ちの日の割合、合計、最悪の日を、ない場合はなしにして並べる"],
+#   "引数": {"row": "成績(円)"},
+#   "戻り値": {"text": "文"}
+# }
+def _account_text(row: dict) -> str:
+    # {
+    #   "責務": {"shown": "値を指定の形式にする"},
+    #   "処理": ["値がなければなしにする"],
+    #   "引数": {"key": "成績の項目", "form": "表示の形式"},
+    #   "戻り値": {"text": "文字"}
+    # }
+    def shown(key: str, form: str) -> str:
+        return "なし" if row[key] is None else format(row[key], form)
+
+    return (
+        f"1日の平均 {shown('mean', '+,.0f')}円、勝ちの日 {shown('win_day_ratio', '.1%')}、"
+        f"損益の合計 {shown('total', '+,.0f')}円、最悪の日 {shown('worst', '+,.0f')}円、"
+        f"取引 {row['trades']}件"
+    )
+
+
+# {
+#   "責務": {"_print_carry_note": "持ち越しの費用を確かめていない比較に、注意を表示する"},
+#   "処理": ["確認の印がFalseの場合だけ表示する"],
+#   "引数": {"record": "比較の試行"},
+#   "戻り値": []
+# }
+def _print_carry_note(record: dict) -> None:
+    if record.get("carry_verified") is False:
+        print("1日後の版を含みます。持ち越しの費用は未確認です。")
+
+
+# {
+#   "責務": {"_versions": "比較のコマンドの版の指定を、版の一覧にする"},
+#   "処理": ["カンマで分けて前後の空白を除く", "空の名前と重複を断る"],
+#   "引数": {"text": "カンマ区切りの版の名前"},
+#   "戻り値": {"versions": "指定の順の版の名前"},
+#   "エラー": {"ArgumentTypeError": "空の名前か重複"}
+# }
+def _versions(text: str) -> list[str]:
+    names = [name.strip() for name in text.split(",")]
+    if not all(names) or len(set(names)) != len(names):
+        raise argparse.ArgumentTypeError(f"版の名前が空か重複しています: {text}")
+    return names
+
+
+# {
 #   "責務": {"_report": "予測の試行のレポートを出力する"},
-#   "処理": ["全部の試行をHTMLにして場所を表示する"],
+#   "処理": ["全部の試行と、設定の銘柄の段階をHTMLにして場所を表示する"],
 #   "引数": {"context": "実行の情報", "args": "引数"},
 #   "戻り値": {"code": "0"}
 # }
@@ -1173,7 +1726,8 @@ def _report(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.report import write_report
 
     with Store(context.config.db_path) as store:
-        path = write_report(store, context.data_dir / "reports", context.now_ms())
+        directory = context.data_dir / "reports"
+        path = write_report(store, directory, context.now_ms(), context.config)
     print(f"レポート: {path}")
     return 0
 
@@ -1327,7 +1881,7 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
 # }
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="python -m fx_trader")
-    parser.add_argument("--config", type=Path, default=Path("config/default.toml"))
+    parser.add_argument("--config", type=Path, default=_DEFAULT_CONFIG)
     parser.add_argument(
         "--predict-config",
         type=Path,
@@ -1345,6 +1899,8 @@ def build_parser() -> argparse.ArgumentParser:
     record.set_defaults(run=_record)
     book = commands.add_parser("record-book", help="板と約定を記録し続ける")
     book.set_defaults(run=_record_book)
+    paper = commands.add_parser("paper", help="記録中の価格で仮想取引を続ける(注文は送らない)")
+    paper.set_defaults(run=_paper)
     history = commands.add_parser("backfill-bitflyer", help="bitFlyerの約定履歴を取り込む")
     history.set_defaults(run=_backfill_bitflyer)
     klines = commands.add_parser("backfill", help="GMOコインの過去の足を取り込む")
@@ -1356,6 +1912,11 @@ def build_parser() -> argparse.ArgumentParser:
     stocks.add_argument("--interval", choices=_YAHOO_INTERVALS, default="1m", help="足の長さ")
     stocks.add_argument("--symbol", action="append", help="銘柄(複数回指定できる。省略は全部)")
     stocks.set_defaults(run=_backfill_yahoo)
+    positions = commands.add_parser("fetch-cot", help="CFTCの通貨先物の建玉を取得する")
+    positions.add_argument(
+        "--since", type=date.fromisoformat, default=_COT_SINCE, help="開始の報告日(YYYY-MM-DD)"
+    )
+    positions.set_defaults(run=_fetch_cot)
     files = commands.add_parser("import-histdata", help="HistDataの1分足ファイルを取り込む")
     files.add_argument("path", type=Path)
     files.set_defaults(run=_import_histdata)
@@ -1365,6 +1926,17 @@ def build_parser() -> argparse.ArgumentParser:
     stats.set_defaults(run=_stats)
     check = commands.add_parser("reconcile", help="直近の足と約定を取り直して照合する")
     check.set_defaults(run=_reconcile)
+    database = commands.add_parser("check-db", help="保存先が壊れていないか確認する(読み取り専用)")
+    database.add_argument(
+        "--exit-with-stdin",
+        action="store_true",
+        help="標準入力が閉じたら終わる。記録の処理が別プロセスで実行する時に使う",
+    )
+    database.set_defaults(run=_check_db)
+    live = commands.add_parser(
+        "check-live-bars", help="記録中の約定の足を照合で確定した足と比べ、合否を書く"
+    )
+    live.set_defaults(run=_check_live_bars)
     train = commands.add_parser("train", help="予測の版を学習して過去データで検証する")
     train.add_argument("--symbol", required=True, help="銘柄")
     train.add_argument("--horizon", type=int, required=True, help="予想の時間幅(分)")
@@ -1380,7 +1952,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--feature-groups",
         type=_feature_groups,
         default=None,
-        help="特徴に足す群。カンマ区切りかnone。省略時は設定の値",
+        help="追加の特徴の群。カンマ区切りかnone。指定すると設定のfeature_groupsより優先する。省略時は設定の値",
     )
     train.add_argument(
         "--shuffle-runs",
@@ -1389,18 +1961,20 @@ def build_parser() -> argparse.ArgumentParser:
         help="ラベルのシャッフル検定の回数。0で行わない。省略時は設定の値(既定は0)。重い",
     )
     train.set_defaults(run=_train)
-    compare = commands.add_parser("compare", help="前と後の版を同じ検証の期間で比べる")
-    compare.add_argument("--before", required=True, type=_names, help="前の版。カンマ区切り")
-    compare.add_argument("--after", required=True, type=_names, help="後の版。カンマ区切り")
-    compare.add_argument(
+    compare_guard = commands.add_parser(
+        "compare-guard", help="前と後の版を、乱数基準と試行数の補正つきで同じ検証の期間で比べる"
+    )
+    compare_guard.add_argument("--before", required=True, type=_names, help="前の版。カンマ区切り")
+    compare_guard.add_argument("--after", required=True, type=_names, help="後の版。カンマ区切り")
+    compare_guard.add_argument(
         "--random-runs", type=int, default=0, help="乱数売買の回数。0より大きいと上位5%%と比べる"
     )
-    compare.add_argument(
+    compare_guard.add_argument(
         "--ignore-weight",
         choices=("before", "after"),
         help="指定の側は合図の重みを使わず、重み1で建てる。同じ版を前と後に指定すると重み付けの有無を比べる",
     )
-    compare.set_defaults(run=_compare)
+    compare_guard.set_defaults(run=_compare_guard)
     strategies = commands.add_parser(
         "strategies", help="生成戦略と乱数売買を過去データで回し、基準と表を出す"
     )
@@ -1485,6 +2059,24 @@ def build_parser() -> argparse.ArgumentParser:
         help="仮想口座の一覧の設定ファイル(省略時は config/accounts.toml があれば読む)",
     )
     virtual.set_defaults(run=_run_virtual)
+    compare = commands.add_parser("compare", help="前と後の版を同じ期間で比べて記録する")
+    compare.add_argument("--before", type=_versions, required=True, help="前の版。カンマ区切り")
+    compare.add_argument("--after", type=_versions, required=True, help="後の版。カンマ区切り")
+    compare.set_defaults(run=_compare)
+    for name, run, text in (
+        ("compare-exits", _compare_exits, "版ごとの決済の方式を比べて記録する"),
+        ("compare-positions", _compare_positions, "建玉の数え方を比べて記録する"),
+        ("compare-orchestration", _compare_orchestration, "予想の合算と基準を比べて記録する"),
+    ):
+        method = commands.add_parser(name, help=text)
+        method.add_argument("--versions", type=_versions, required=True, help="版。カンマ区切り")
+        if name == "compare-orchestration":
+            method.add_argument(
+                "--allow-missing-extras",
+                action="store_true",
+                help="追加の予想役の準備の不足を、失敗にせず値なしにして続ける",
+            )
+        method.set_defaults(run=run)
     predict = commands.add_parser("predict", help="版の最新の予測を表示する")
     predict.add_argument("--version", required=True, help="版の名前")
     predict.set_defaults(run=_predict)
@@ -1511,7 +2103,8 @@ def main(
     args = build_parser().parse_args(argv)
     try:
         config = load_config(args.config)
-        return args.run(Context(config, get, now_ms, download, sleep), args)
+        context = Context(config, get, now_ms, download, sleep, config_path=args.config)
+        return args.run(context, args)
     except ConfigError as error:
         print(error, file=sys.stderr)
         return 1

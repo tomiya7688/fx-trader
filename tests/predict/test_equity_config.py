@@ -76,7 +76,8 @@ def test_periods_for_overrides_only_the_named_source():
         3,
         5,
     )
-    assert yahoo.step_minutes == {15: 5, 60: 5, 240: 5, 1440: 5}
+    # 取得元の表にない時間幅(1日後の11440)は、元の間隔のまま
+    assert yahoo.step_minutes == {15: 5, 60: 5, 240: 5, 1440: 5, 11440: 60}
     # 元の設定は変わらない
     assert config.step_minutes[60] == 15 and config.train_days == 365
 

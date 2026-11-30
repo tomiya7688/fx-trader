@@ -1,4 +1,4 @@
-# 仮想環境を作り、固定した版の依存を入れる。キャッシュと一時ファイルは作業フォルダの.cacheに置く。
+﻿# 仮想環境を作り、固定した版の依存を入れる。キャッシュと一時ファイルは作業フォルダの.cacheに置く。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $tmp = Join-Path $root '.cache'

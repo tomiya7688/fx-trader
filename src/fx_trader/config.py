@@ -16,6 +16,8 @@ _MIN_YAHOO_POLL_S = 60.0
 _MIN_YAHOO_GAP_S = 2.0
 # 日本の銘柄の終わり
 JP_SUFFIX = ".T"
+# 模型を保持するメモリの目安(MB)の初期値
+_DEFAULT_MODEL_CACHE_MB = 2000
 
 
 # {
@@ -23,6 +25,14 @@ JP_SUFFIX = ".T"
 #   "フィールド": {}
 # }
 class ConfigError(Exception):
+    pass
+
+
+# {
+#   "責務": {"UnrecoverableError": "人が直すまで同じ失敗になり、常駐を再開しない失敗を表す"},
+#   "フィールド": {}
+# }
+class UnrecoverableError(ConfigError):
     pass
 
 
@@ -52,7 +62,10 @@ class ConfigError(Exception):
 #     "jp_holidays": "日本取引所の休場(YYYY-MM-DD)",
 #     "us_holidays": "米国の休場(YYYY-MM-DD)",
 #     "us_early_closes": "米国が13時に閉じる日(YYYY-MM-DD)",
-#     "macro": "外部市場の日足の系列。シンボルごとの名前、時刻の規則、特徴。省略は空"
+#     "macro": "外部市場の日足の系列。シンボルごとの名前、時刻の規則、特徴。省略は空",
+#     "paper_db_path": "仮想取引の記録のSQLiteファイルの場所",
+#     "paper_model_cache_mb": "仮想取引が模型を保持するメモリの目安(MB、100万バイト)",
+#     "live_bar_db_path": "記録中の約定の1分足のSQLiteファイルの場所"
 #   }
 # }
 # {
@@ -90,13 +103,21 @@ class Config:
     jp_holidays: tuple[str, ...]
     us_holidays: tuple[str, ...]
     us_early_closes: tuple[str, ...]
+    paper_db_path: Path
+    paper_model_cache_mb: int
+    live_bar_db_path: Path
     quality: dict[str, QualityStandard] = field(default_factory=dict)
     macro: dict[str, MacroSpec] = field(default_factory=dict)
 
 
 # {
 #   "責務": {"load_config": "設定ファイルを読み込み、検査済みのConfigを返す"},
-#   "処理": ["TOMLを読む", "項目の過不足を調べる", "型と範囲を検査する", "Configを作る"],
+#   "処理": [
+#     "TOMLを読む", "仮想取引の記録の場所がなければ、価格の保存先と同じフォルダにする",
+#     "模型を保持するメモリの目安がなければ、2000MBにする",
+#     "記録中の約定の足の場所がなければ、価格の保存先と同じフォルダにする",
+#     "項目の過不足を調べる", "型と範囲を検査する", "Configを作る"
+#   ],
 #   "引数": {"path": "設定ファイルの場所"},
 #   "戻り値": {"config": "検査済みの設定"},
 #   "エラー": {"ConfigError": "読めない、項目の過不足、型や範囲の違反"}
@@ -107,6 +128,12 @@ def load_config(path: Path) -> Config:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"設定を読めません: {path}: {error}") from error
     names = {item.name for item in fields(Config)}
+    # 以前の設定ファイルをそのまま使えるように、仮想取引の項目は省ける
+    if "paper_db_path" not in raw and isinstance(raw.get("db_path"), str) and raw["db_path"]:
+        raw["paper_db_path"] = (Path(raw["db_path"]).parent / "paper.sqlite").as_posix()
+    raw.setdefault("paper_model_cache_mb", _DEFAULT_MODEL_CACHE_MB)
+    if "live_bar_db_path" not in raw and isinstance(raw.get("db_path"), str) and raw["db_path"]:
+        raw["live_bar_db_path"] = (Path(raw["db_path"]).parent / "live_bars.sqlite3").as_posix()
     raw.setdefault("quality", {})
     raw.setdefault("macro", {})
     if set(raw) != names:
@@ -144,7 +171,8 @@ def load_config(path: Path) -> Config:
         for symbol in raw[name]:
             if symbol.endswith(JP_SUFFIX) != expected:
                 raise ConfigError(f"{name} の銘柄が市場と合いません: {symbol}")
-    for name in ("db_path", "book_db_path", "yahoo_aux_db_path"):
+    paths = ("db_path", "book_db_path", "yahoo_aux_db_path", "paper_db_path", "live_bar_db_path")
+    for name in paths:
         if not isinstance(raw[name], str) or not raw[name]:
             raise ConfigError(f"{name} は空でない文字列にします")
         raw[name] = Path(raw[name])
@@ -155,6 +183,7 @@ def load_config(path: Path) -> Config:
         "required_days",
         "book_interval_s",
         "book_stale_s",
+        "paper_model_cache_mb",
     )
     for name in positive:
         if type(raw[name]) is not int or raw[name] <= 0:

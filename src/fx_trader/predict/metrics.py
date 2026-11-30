@@ -104,16 +104,25 @@ def coverage(low: ArrayLike, high: ArrayLike, change: ArrayLike) -> float | None
 
 
 # {
-#   "責務": {"daily_totals": "取引の損益の割合を、決済した日ごとに合計する"},
-#   "処理": ["決済の時刻の日ごとに足し合わせる", "日の順に並べる"],
+#   "責務": {"booked_days": "取引の損益を入れる日と、日ごとの値を返す"},
+#   "処理": ["日に分けた値があればその値、なければ決済した日に全部にする"],
+#   "引数": {"trade": "取引", "day_of": "UTCのエポックミリ秒から、順に並ぶ日を返す関数"},
+#   "戻り値": {"parts": "(日, 損益の割合)の一覧"},
+#   "補足": ["日に分けた値の日は取引日の番号なので、day_ofも取引日の番号を返す関数にします"]
+# }
+def booked_days(trade: Trade, day_of: Callable[[int], Any]) -> Sequence[tuple[Any, float]]:
+    return trade.day_parts or ((day_of(trade.exit_ms), trade.pnl_rate),)
+
+
+# {
+#   "責務": {"daily_totals": "取引の損益の割合を、日ごとに合計する"},
+#   "処理": ["日ごとの合計を求めて、日の順に並べる"],
 #   "引数": {"trades": "取引の一覧", "day_of": "UTCのエポックミリ秒から、順に並ぶ日を返す関数"},
-#   "戻り値": {"daily": "取引がある日の合計を、古い順に並べた一覧"}
+#   "戻り値": {"daily": "損益を入れた日の合計を、古い順に並べた一覧"},
+#   "補足": ["日をまたぐ取引は分けた日ごと、他の取引は決済した日に足します"]
 # }
 def daily_totals(trades: Sequence[Trade], day_of: Callable[[int], Any]) -> list[float]:
-    totals: dict[Any, float] = {}
-    for trade in trades:
-        day = day_of(trade.exit_ms)
-        totals[day] = totals.get(day, 0.0) + trade.pnl_rate
+    totals = _day_totals(trades, day_of)
     return [float(totals[day]) for day in sorted(totals)]
 
 
@@ -193,21 +202,23 @@ def bootstrap_interval(
 # {
 #   "責務": {"daily_performance": "市場が開いた日の全部で、日ごとの損益の成績をまとめる"},
 #   "処理": [
-#     "渡された開いた日と、取引の決済日を合わせて、市場が開いた日にする",
+#     "渡された開いた日と、取引の損益を入れる日を合わせて、市場が開いた日にする",
 #     "取引がない日の損益を0にして、日の順に並べる",
-#     "勝ちの日の割合、平均とその90%の区間、最悪の日、損失の連続、最大の下落を求める"
+#     "勝ちの日の割合、平均とその90%の区間、最悪の日、損失の連続、最大の下落を求める",
+#     "区間の指定がFalseなら、再抽出をせず、区間をNoneにする"
 #   ],
 #   "引数": {
 #     "trades": "取引の一覧",
 #     "day_of": "取引のexit_ms(UTCのエポックミリ秒)から、取引日の整数を返す関数",
-#     "open_days": "市場が開いた取引日の整数。順は自由で、重複してよい"
+#     "open_days": "市場が開いた取引日の整数。順は自由で、重複してよい",
+#     "interval": "Falseなら平均の区間を求めない。他の値は変わらない"
 #   },
 #   "戻り値": {
 #     "performance": {
 #       "days": "市場が開いた日の数",
 #       "win_day_ratio": "開いた日のうち、勝ちの日の割合",
 #       "mean": "日の平均損益",
-#       "interval": "日の平均損益の90%の区間(下側, 上側)",
+#       "interval": "日の平均損益の90%の区間(下側, 上側)。指定がFalseならNone",
 #       "worst": "1日の損益の最小",
 #       "longest_losing_streak": "損失の日の最長の連続",
 #       "max_drawdown": "日の損益の累計の、最大の下落",
@@ -222,11 +233,14 @@ def bootstrap_interval(
 #   ]
 # }
 def daily_performance(
-    trades: Sequence[Trade], day_of: Callable[[int], int], open_days: Iterable[int]
+    trades: Sequence[Trade],
+    day_of: Callable[[int], int],
+    open_days: Iterable[int],
+    *,
+    interval: bool = True,
 ) -> dict[str, Any]:
-    # daily_totalsは取引がある日の合計を日の順に返すので、同じ順の日と組にする
-    traded = sorted({int(day_of(trade.exit_ms)) for trade in trades})
-    totals = dict(zip(traded, daily_totals(trades, day_of), strict=True))
+    totals = {int(day): float(value) for day, value in _day_totals(trades, day_of).items()}
+    settled = {int(day_of(trade.exit_ms)) for trade in trades}
     days = sorted({int(day) for day in open_days} | totals.keys())
     pnl = [totals.get(day, 0.0) for day in days]
     values = np.array(pnl, dtype=np.float64)
@@ -238,11 +252,11 @@ def daily_performance(
         "days": len(days),
         "win_day_ratio": _mean(values > 0),
         "mean": _mean(values),
-        "interval": bootstrap_interval(pnl),
+        "interval": bootstrap_interval(pnl) if interval else None,
         "worst": min(pnl, default=None),
         "longest_losing_streak": longest,
         "max_drawdown": max_drawdown(pnl),
-        "traded_day_ratio": len(traded) / len(days) if days else None,
+        "traded_day_ratio": len(settled) / len(days) if days else None,
         "total": float(sum(trade.pnl_rate for trade in trades)),
         "daily": [[day, value] for day, value in zip(days, pnl, strict=True)],
     }
@@ -345,6 +359,20 @@ def vote_signals(features: Features) -> np.ndarray:
         total -= (column > _REVERSAL_LIMIT).astype(np.int8)
         total += (column < -_REVERSAL_LIMIT).astype(np.int8)
     return np.sign(total)
+
+
+# {
+#   "責務": {"_day_totals": "日ごとの損益の合計の表を作る"},
+#   "処理": ["取引の順に、損益を入れる日へ足し合わせる"],
+#   "引数": {"trades": "取引の一覧", "day_of": "UTCのエポックミリ秒から、順に並ぶ日を返す関数"},
+#   "戻り値": {"totals": "日と合計の表"}
+# }
+def _day_totals(trades: Sequence[Trade], day_of: Callable[[int], Any]) -> dict[Any, float]:
+    totals: dict[Any, float] = {}
+    for trade in trades:
+        for day, value in booked_days(trade, day_of):
+            totals[day] = totals.get(day, 0.0) + value
+    return totals
 
 
 # {

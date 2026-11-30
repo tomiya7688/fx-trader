@@ -4,8 +4,8 @@ import numpy as np
 import pytest
 from pipeline_data import REAL_CONFIG
 from test_backtest import COSTS, flat, run
-from test_compare import CONFIG as COMPARE_CONFIG
-from test_compare import DAYS, rising_prices, save_version, store_quotes
+from test_compare_guard import CONFIG as COMPARE_CONFIG
+from test_compare_guard import DAYS, rising_prices, save_version, store_quotes
 from test_portfolio import (
     at,
     make_candidate,
@@ -18,7 +18,7 @@ from test_portfolio import run as run_account
 
 from fx_trader.config import ConfigError
 from fx_trader.predict.backtest import Costs, EdgeWeight, simulate
-from fx_trader.predict.compare import compare_versions
+from fx_trader.predict.compare_guard import compare_versions
 from fx_trader.predict.config import load_predict_config
 from fx_trader.predict.decision import (
     DECISIONS,

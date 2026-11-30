@@ -20,7 +20,7 @@ from fx_trader.predict import registry
 from fx_trader.predict.blend import BlendSettings
 from fx_trader.predict.evaluate import final_check, train
 from fx_trader.predict.features import FEATURE_VERSION
-from fx_trader.predict.orchestrate import indicator_rows
+from fx_trader.predict.orchestrate_blend import indicator_rows
 from fx_trader.predict.registry import ModelMismatch, load_meta, load_model, predict_latest
 from fx_trader.runtime.sources import predict_from_registry
 from fx_trader.storage import Store
@@ -115,7 +115,7 @@ def test_train_saves_the_series_in_the_version(macro_trained):
     records, models = macro_trained
     record = first_ok(records)
     meta = load_meta(models, record["version"])
-    assert meta["feature_version"] == FEATURE_VERSION == 4
+    assert meta["feature_version"] == FEATURE_VERSION == 5
     assert meta["feature_groups"] == ["macro"]
     assert [item["symbol"] for item in meta["macro"]] == ["^GSPC", "^VIX"]
     assert [spec_from_dict(item) for item in meta["macro"]] == [SPECS["^GSPC"], SPECS["^VIX"]]
@@ -234,7 +234,7 @@ def test_old_feature_version_is_refused(macro_trained, fx_db):
     meta_path = models / version / "meta.json"
     assert meta_path.exists()
     text = meta_path.read_text(encoding="utf-8").replace(
-        '"feature_version": 4', '"feature_version": 3'
+        '"feature_version": 5', '"feature_version": 3'
     )
     meta_path.write_text(text, encoding="utf-8")
     with pytest.raises(ModelMismatch, match="版番号"):

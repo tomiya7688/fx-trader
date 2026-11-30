@@ -3,13 +3,13 @@
 #   "補足": [
 #     "価格の大きさに左右されないように、値はATRか価格で割った値か、割合にします",
 #     "指標は、予測の時刻の間隔にまとめた足のうち、全部の分がそろう足だけで計算します",
+#     "追加の列は群ごとに選びます。値が作れない列はnanにして、行ごと除きます",
+#     "時間帯、仲値、日付は、日本時間の固定の時刻と暦で決めます。日本の祝日は見ません",
 #     "特徴の作り方を変える場合は、FEATURE_VERSIONを大きくします"
 #   ]
 # }
-import calendar
-from collections.abc import Callable, Iterable, Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from datetime import date, timedelta
 
 import numpy as np
 
@@ -27,11 +27,14 @@ from fx_trader.predict.indicators import (
 )
 from fx_trader.predict.macro import DailySeries, macro_columns, macro_names
 from fx_trader.predict.series import Series, resample
-from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
+from fx_trader.predict.sessions import FX_CRYPTO_RULE, TRADING_DAY_SHIFT_MS, SessionRule
 
 # 特徴の計算方法の版。保存した模型の版と違えば読み込まない
-FEATURE_VERSION = 4
+# 版3と版4は統合前の2系統(main側とクラウド側)の版。5はmacroの群と取引日の規則を含む統合後の版
+FEATURE_VERSION = 5
 _DAY_MS = 86_400_000
+# 日付の足し算は、単位を指定する
+_ONE_DAY = np.timedelta64(1, "D")
 _JST_MS = 9 * 3_600_000
 # まとめた足が必要な本数。MACDの合図の線が有効になる本数(26+9-1)
 _INDICATOR_BARS = 34
@@ -46,26 +49,28 @@ _NEGLIGIBLE_ATR = 1e-9
 # 予測の時刻の特徴を学習の時と同じ値にするために、さかのぼって読み込む期間
 HISTORY_MS = 40 * _DAY_MS
 
-# 前の取引日を探す日数。読み込む期間(HISTORY_MS)に、前の取引日の全部と今の日の始めが入る
-_PREVIOUS_DAY_LIMIT = 39
-# 1分の変化の大きさを比べる、短い期間と長い期間の足の本数
-_VOL_SHORT_BARS = 60
-_VOL_LONG_BARS = 28_800
-# 「当日の高値までの距離」などを割るATRの足の分
-_LEVEL_ATR_MINUTES = 60
-_ATR_PERIOD = 14
-# 日本時間の分で表した、仲値の決まる9時55分
-_FIXING_MINUTE = 9 * 60 + 55
-_MINUTES_PER_DAY = 1440
-# 銘柄の群の名前から、足す列の名前。この順に列を作る。macroの列の名前は、外部市場の系列で決まる
+# 追加の特徴の群の名前と、列の名前。列はこの順に作る
 FEATURE_GROUPS: dict[str, tuple[str, ...]] = {
     "trend": ("ret_240", "ret_1440", "vol_ratio"),
     "levels": ("prev_high", "prev_low", "prev_close", "day_open", "day_high", "day_low"),
     "round": ("round_gap",),
     "session": ("sess_tokyo", "sess_europe", "sess_us", "to_fixing", "gotobi", "month_end"),
     "events": ("nfp_day",),
+    # 外部市場の日足から作る群。列の名前は、設定のmacroの系列で決まる
     "macro": (),
 }
+# 長い流れの変化率を見る足の本数。週末と休日で行が消えないように、本数で数える
+_TREND_BARS = (240, 1440)
+# 値動きの大きさを比べる、短い方と長い方(24時間の20日分)の足の本数
+_VOL_SHORT_BARS = 60
+_VOL_LONG_BARS = 20 * 1440
+# 節目の価格との差を割るATRの、足の分と本数。時間幅で値が変わらないようにする
+_LEVEL_BAR_MIN = 60
+_LEVEL_ATR_BARS = 14
+# 東京、欧州、米国の時間帯(日本時間の開始の時と終わりの時。終わりは含まない)
+_SESSION_HOURS = ((9, 15), (16, 1), (22, 6))
+# 仲値の時刻(日本時間の0時からの分)
+_FIXING_MIN = 9 * 60 + 55
 
 # 他の銘柄がない場合の特徴の名前。この順に列を作る
 _BASE_NAMES = (
@@ -103,13 +108,28 @@ class Features:
 
 
 # {
+#   "責務": {"ordered_groups": "指定の特徴の群を調べて、列を作る順にする"},
+#   "処理": ["知らない名前がないか調べる", "FEATURE_GROUPSの順に、指定の群を並べる"],
+#   "引数": {"groups": "群の名前の並び"},
+#   "戻り値": {"groups": "重複のない、列を作る順の群の名前"},
+#   "エラー": {"ValueError": "知らない群の名前"}
+# }
+def ordered_groups(groups: Iterable[str]) -> tuple[str, ...]:
+    chosen = list(groups)
+    unknown = [name for name in chosen if name not in tuple(FEATURE_GROUPS)]
+    if unknown:
+        raise ValueError(f"知らない特徴の群です: {unknown}。使える群: {', '.join(FEATURE_GROUPS)}")
+    return tuple(name for name in FEATURE_GROUPS if name in chosen)
+
+
+# {
 #   "責務": {"feature_names": "指定の他の銘柄と群を使う場合の、特徴の名前を列の順で返す"},
 #   "処理": [
 #     "基本の名前の後に、他の銘柄の変化率の名前を銘柄の名前の順で足す",
-#     "その後に、群の列の名前をFEATURE_GROUPSの順で足す。macroはシンボルの順に系列ごとの名前を足す"
+#     "その後に、指定の群の名前をFEATURE_GROUPSの順で足す。macroは系列の名前をシンボルの順に足す"
 #   ],
 #   "引数": {
-#     "others": "他の銘柄の名前", "groups": "足す群の名前。順序は問わない",
+#     "others": "他の銘柄の名前", "groups": "追加の特徴の群の名前。空なら追加しない",
 #     "macro": "外部市場の系列の設定。群にmacroがある場合に必要"
 #   },
 #   "戻り値": {"names": "build_featuresが作る列の順の名前"},
@@ -118,12 +138,12 @@ class Features:
 def feature_names(
     others: Iterable[str], groups: Iterable[str] = (), macro: Iterable[MacroSpec] = ()
 ) -> tuple[str, ...]:
-    chosen = _chosen_groups(groups)
+    chosen = ordered_groups(groups)
     specs = sorted(macro, key=lambda spec: spec.symbol)
     if "macro" in chosen and not specs:
         raise ValueError("特徴の群macroには、外部市場の系列が必要です")
     cross = (f"ret_{_CROSS_MINUTES}_{symbol}" for symbol in sorted(others))
-    extra = (
+    added = (
         name
         for group in chosen
         for name in (
@@ -132,7 +152,7 @@ def feature_names(
             else FEATURE_GROUPS[group]
         )
     )
-    return (*_BASE_NAMES, *cross, *extra)
+    return (*_BASE_NAMES, *cross, *added)
 
 
 # {
@@ -149,7 +169,7 @@ def feature_names(
 #   "引数": {
 #     "series": "予測する銘柄の1分足", "step_min": "予測の時刻の間隔(分)。UTCの境目にそろえる",
 #     "others": "同じ取得元の他の銘柄の名前と1分足。予測する銘柄は入れない",
-#     "groups": "足す群の名前。空なら版2と同じ列",
+#     "groups": "追加の特徴の群の名前。空なら版2と同じ列",
 #     "rule": "取引日の規則。取得元からrule_ofで決める。既定はFXと暗号資産",
 #     "macro": "外部市場の日足。シンボルから系列への表。群にmacroがある場合に必要"
 #   },
@@ -158,8 +178,12 @@ def feature_names(
 #     "必要な足は、予測の時刻で終わるまとまりの全部の分と、直近61分の全部の分です",
 #     "加えて、全部の分がそろうまとまりが、直前の51本分の時間に34本以上必要です",
 #     "平滑化する指標は区間より前の足の影響も受けるので、予測の時はHISTORY_MS分を読み込みます",
-#     "macroの列は、予測の時刻より後に確定する日足を使いません"
-#   ]
+#     "群の列も、各行で使う最後の足より後の足を使いません",
+#     "群の列に必要な足がない行は作りません。trendは直近28800本の変化が必要です",
+#     "群の列は、予測の時刻からHISTORY_MSより前に始まる足を使う行を作りません。",
+#     "予測の時に読み込む期間で、学習と同じ行を作るためです"
+#   ],
+#   "エラー": {"ValueError": "知らない群の名前"}
 # }
 def build_features(
     series: Series,
@@ -171,9 +195,9 @@ def build_features(
     macro: Mapping[str, DailySeries] | None = None,
 ) -> Features:
     symbols = sorted(others)
-    chosen = _chosen_groups(groups)
+    groups = ordered_groups(groups)
     daily = [macro[symbol] for symbol in sorted(macro or {})]
-    names = feature_names(symbols, chosen, (item.spec for item in daily))
+    names = feature_names(symbols, groups, (item.spec for item in daily))
     bars = resample(series, step_min)
     index = _rows(series, bars, step_min)
     matrix = np.empty((len(index), len(names)), dtype=np.float32)
@@ -195,13 +219,12 @@ def build_features(
             matrix[:, next(columns)] = values
         for symbol in symbols:
             matrix[:, next(columns)] = _change_until(others[symbol], ts_ms, _CROSS_MINUTES)
-        for group in chosen:
-            if group == "macro":
-                built = (column for item in daily for column in macro_columns(item, ts_ms))
-            else:
-                built = _GROUP_BUILDERS[group](series, index, ts_ms, rule)
-            for column in built:
-                matrix[:, next(columns)] = column
+        for values in _group_columns(series, index, ts_ms, groups, rule):
+            matrix[:, next(columns)] = values
+        if "macro" in groups:
+            for item in daily:
+                for values in macro_columns(item, ts_ms):
+                    matrix[:, next(columns)] = values
     # 他の銘柄の足がない行や、極端な値で有限にならない行は作らない
     complete = np.isfinite(matrix).all(axis=1)
     if not complete.all():
@@ -335,275 +358,286 @@ def _change_until(series: Series, ts_ms: np.ndarray, minutes: int) -> np.ndarray
 
 
 # {
-#   "責務": {"_chosen_groups": "群の名前を検査し、FEATURE_GROUPSの順に並べる"},
-#   "処理": ["知らない名前があれば失敗にする", "重複を除いて、定義の順にする"],
-#   "引数": {"groups": "群の名前"},
-#   "戻り値": {"chosen": "FEATURE_GROUPSの順の群の名前"},
-#   "エラー": {"ValueError": "知らない群の名前"}
-# }
-def _chosen_groups(groups: Iterable[str]) -> tuple[str, ...]:
-    wanted = set(groups)
-    unknown = sorted(wanted - FEATURE_GROUPS.keys())
-    if unknown:
-        raise ValueError(f"知らない特徴の群です: {', '.join(unknown)}")
-    return tuple(group for group in FEATURE_GROUPS if group in wanted)
-
-
-# {
-#   "責務": {"_atr_scale": "各時刻までに終わった60分の足のATRを、割る値にする"},
+#   "責務": {"_group_columns": "指定の群の特徴を、FEATURE_GROUPSの順に1列ずつ作る"},
 #   "処理": [
-#     "60分の足のATR(14本)を求める",
-#     "各時刻までに終わった最後の足の値を取る",
-#     "価格に対して無視できる大きさは0にする"
+#     "長い流れの列を作る",
+#     "節目の価格と区切りの価格との差を、60分の足のATRで割る",
+#     "時間帯と仲値までの分の列を作る",
+#     "時間帯か指標の群がある場合だけ、取引日の日付から日付の印の列を作る"
 #   ],
-#   "引数": {"series": "1分足", "ts_ms": "予測の時刻", "close": "各行の最後の終値"},
-#   "戻り値": {"scale": "ATR。足がなければnan、値動きがなければ0"}
+#   "引数": {
+#     "series": "1分足", "index": "行ごとの最後の足の位置(1件以上)",
+#     "ts_ms": "行ごとの予測の時刻", "groups": "ordered_groupsで並べた群の名前",
+#     "rule": "取引日の規則。macroは含まない(呼び出し側が足す)"
+#   },
+#   "戻り値": {"columns": "行ごとの値の列。作れない値はnan"},
+#   "補足": ["1分足の長さのfloat64の作業の配列は、同時に少ない本数だけ持ちます"]
 # }
-def _atr_scale(series: Series, ts_ms: np.ndarray, close: np.ndarray) -> np.ndarray:
-    bars = resample(series, _LEVEL_ATR_MINUTES)
-    scale = np.full(len(ts_ms), np.nan)
-    if not len(bars.ts_ms):
-        return scale
-    true_range = atr(bars.high, bars.low, bars.close, _ATR_PERIOD)
-    # 区間の終わりが予測の時刻以前の、最後の足
-    last = np.searchsorted(bars.ts_ms, ts_ms - _LEVEL_ATR_MINUTES * MINUTE_MS, side="right") - 1
-    found = last >= 0
-    values = true_range[last[found]]
-    large = values > _NEGLIGIBLE_ATR * close[found]
-    scale[found] = np.where(np.isnan(values), np.nan, np.where(large, values, 0.0))
-    return scale
+def _group_columns(
+    series: Series,
+    index: np.ndarray,
+    ts_ms: np.ndarray,
+    groups: tuple[str, ...],
+    rule: SessionRule = FX_CRYPTO_RULE,
+) -> Iterator[np.ndarray]:
+    if "trend" in groups:
+        yield from _trend_columns(series, index, ts_ms)
+    close = series.close[index]
+    if "levels" in groups or "round" in groups:
+        width = _level_atr(series, ts_ms)
+    if "levels" in groups:
+        for level in _level_prices(series, index, ts_ms, rule):
+            yield _over_atr(close - level, width, close)
+    if "round" in groups:
+        yield _over_atr(close - _round_price(close), width, close)
+    if "session" not in groups and "events" not in groups:
+        return
+    # 取引日は、使う最後の足の日。7時ちょうどの行は前の日になる
+    gotobi, month_end, first_friday = calendar_flags(rule.trading_day(series.ts_ms[index]))
+    if "session" in groups:
+        yield from _session_columns(ts_ms)
+        yield gotobi
+        yield month_end
+    if "events" in groups:
+        yield first_friday
 
 
 # {
-#   "責務": {"_per_scale": "価格の差をATRで割る。ATRか差が求められない行はnanにする"},
-#   "処理": ["ATRが正なら割る", "ATRが0の行は0にする", "ATRか差がnanの行はnanのままにする"],
-#   "引数": {"difference": "価格の差", "scale": "_atr_scaleの値"},
-#   "戻り値": {"ratio": "ATRを1とした差"}
-# }
-def _per_scale(difference: np.ndarray, scale: np.ndarray) -> np.ndarray:
-    ratio = np.where(np.isnan(scale), np.nan, 0.0)
-    np.divide(difference, scale, out=ratio, where=scale > 0)
-    ratio[np.isnan(difference)] = np.nan
-    return ratio
-
-
-# {
-#   "責務": {"_trend_columns": "長い期間の変化率と、値動きの大きさの比を作る"},
+#   "責務": {"_trend_columns": "長い流れの変化率と、値動きの大きさの比の列を作る"},
 #   "処理": [
-#     "240本と1440本前からの変化率を求める",
-#     "直近60本と28800本の1分の対数変化の二乗平均の平方根の比を求める"
+#     "指定の本数前の足からの終値の変化率を求める。足りない行はnan",
+#     "短い本数と長い本数の値動きの大きさの比を求める。長い本数の足が古すぎる行はnan"
 #   ],
-#   "引数": {"series": "1分足", "index": "各行の最後の足の位置", "ts_ms": "予測の時刻"},
+#   "引数": {
+#     "series": "1分足", "index": "行ごとの最後の足の位置", "ts_ms": "行ごとの予測の時刻"
+#   },
 #   "戻り値": {"columns": "ret_240、ret_1440、vol_ratioの順の列"},
 #   "補足": [
-#     "本数は足の位置の差で数えます。週末や休日で行が消えないようにするためです",
-#     "本数に足りない行はnan、長い期間の二乗平均が0なら比は0にします"
+#     "vol_ratioが最も古い足を使うので、その期間の制限でret_240とret_1440の行も除かれます"
 #   ]
 # }
-def _trend_columns(
-    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
-) -> Iterator[np.ndarray]:
+def _trend_columns(series: Series, index: np.ndarray, ts_ms: np.ndarray) -> Iterator[np.ndarray]:
     close = series.close
-    for bars in (240, 1440):
+    for bars in _TREND_BARS:
         change = np.full(len(index), np.nan)
-        ready = index >= bars
-        change[ready] = close[index[ready]] / close[index[ready] - bars] - 1
+        found = index >= bars
+        change[found] = close[index[found]] / close[index[found] - bars] - 1
         yield change
-    squares = np.zeros(len(close))
-    squares[1:] = np.log(close[1:] / close[:-1]) ** 2
-    total = np.cumsum(squares)
-    del squares
-    ratio = np.full(len(index), np.nan)
-    ready = index >= _VOL_LONG_BARS
-    last = index[ready]
-    short = (total[last] - total[last - _VOL_SHORT_BARS]) / _VOL_SHORT_BARS
-    long = (total[last] - total[last - _VOL_LONG_BARS]) / _VOL_LONG_BARS
-    ratio[ready] = np.where(long > 0, np.sqrt(short / np.where(long > 0, long, 1.0)), 0.0)
+    ratio = _volatility_ratio(close, index)
+    # 予測の時に読み込む期間より古い足が必要な行は、学習でも作らない
+    found = index >= _VOL_LONG_BARS
+    oldest = series.ts_ms[index[found] - _VOL_LONG_BARS]
+    ratio[np.flatnonzero(found)[oldest < ts_ms[found] - HISTORY_MS]] = np.nan
     yield ratio
 
 
 # {
-#   "責務": {"_levels_columns": "前の取引日と当日の高値、安値、始値、終値までの距離を作る"},
+#   "責務": {"_volatility_ratio": "直近60本と28800本の、1分の対数変化の大きさの比を返す"},
 #   "処理": [
-#     "取引日ごとの始値、高値、安値、最後の終値、足の本数を求める",
-#     "足が360本以上ある、直前の取引日を前の取引日にする",
-#     "前の取引日の値と、当日のiまでの値を、60分のATRで割った距離にする"
+#     "前の足からの対数変化の二乗を、先頭から足し上げる",
+#     "足し上げた値の差から、2つの期間の二乗平均の平方根を求めて割る",
+#     "長い方が0の行は0にする"
 #   ],
-#   "引数": {"series": "1分足", "index": "各行の最後の足の位置", "ts_ms": "予測の時刻"},
-#   "戻り値": {
-#     "columns": "prev_high、prev_low、prev_close、day_open、day_high、day_lowの順の列"
-#   },
+#   "引数": {"close": "1分足の終値", "index": "行ごとの最後の足の位置"},
+#   "戻り値": {"ratio": "比。28800本の変化がそろわない行はnan"},
 #   "補足": [
-#     "前の取引日は、今の取引日の開始より前に終わっているので、予測の時刻より後の足は入りません",
-#     "39日以内に前の取引日がなければnan。当日の高値と安値は、iまでの足だけの累積です"
+#     "欠けをまたぐ変化も、1本の変化として数えます",
+#     "作業の配列は1分足の長さの1本だけです"
 #   ]
 # }
-def _levels_columns(
-    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
+def _volatility_ratio(close: np.ndarray, index: np.ndarray) -> np.ndarray:
+    # 位置kの値は、位置kの足までの二乗の和。後の足は前の値に影響しない
+    total = np.zeros(len(close))
+    np.divide(close[1:], close[:-1], out=total[1:])
+    np.log(total[1:], out=total[1:])
+    np.square(total, out=total)
+    np.cumsum(total, out=total)
+    ratio = np.full(len(index), np.nan)
+    found = index >= _VOL_LONG_BARS
+    end = index[found]
+    short = np.sqrt((total[end] - total[end - _VOL_SHORT_BARS]) / _VOL_SHORT_BARS)
+    long = np.sqrt((total[end] - total[end - _VOL_LONG_BARS]) / _VOL_LONG_BARS)
+    ratio[found] = np.divide(short, long, out=np.zeros(len(end)), where=long > 0)
+    return ratio
+
+
+# {
+#   "責務": {"_level_atr": "各予測の時刻までに終わった、60分の足のATRを返す"},
+#   "処理": [
+#     "全部の分がそろう60分の足にまとめて、ATR(14本)を求める",
+#     "時刻までに終わった最後の足の値を選ぶ",
+#     "履歴の期間の中で始まる足が14本に満たない行は、値なしにする"
+#   ],
+#   "引数": {"series": "1分足", "ts_ms": "予測の時刻"},
+#   "戻り値": {"width": "行ごとのATR。足がないか本数が足りない行はnan"}
+# }
+def _level_atr(series: Series, ts_ms: np.ndarray) -> np.ndarray:
+    bars = resample(series, _LEVEL_BAR_MIN)
+    width = np.full(len(ts_ms), np.nan)
+    if len(bars.ts_ms):
+        values = atr(bars.high, bars.low, bars.close, _LEVEL_ATR_BARS)
+        ended = ts_ms - _LEVEL_BAR_MIN * MINUTE_MS
+        last = np.searchsorted(bars.ts_ms, ended, side="right") - 1
+        # 予測の時に読み込む期間だけで本数がそろわない行は、学習でも作らない
+        first = np.searchsorted(bars.ts_ms, ts_ms - HISTORY_MS)
+        found = last - first + 1 >= _LEVEL_ATR_BARS
+        width[found] = values[last[found]]
+    return width
+
+
+# {
+#   "責務": {"_over_atr": "価格の差を、節目の価格用のATRで割る"},
+#   "処理": [
+#     "無視できる大きさのATRの行は0にする",
+#     "差かATRが作れない行はnanにする"
+#   ],
+#   "引数": {"difference": "価格の差", "width": "行ごとのATR", "close": "行ごとの終値"},
+#   "戻り値": {"ratio": "ATRを1とした差"}
+# }
+def _over_atr(difference: np.ndarray, width: np.ndarray, close: np.ndarray) -> np.ndarray:
+    ratio = _per_atr(difference, np.where(width > _NEGLIGIBLE_ATR * close, width, 0.0))
+    # 値がない行を0で埋めない
+    ratio[~(np.isfinite(difference) & np.isfinite(width))] = np.nan
+    return ratio
+
+
+# {
+#   "責務": {"_level_prices": "前の取引日と当日の節目の価格を、1列ずつ作る"},
+#   "処理": [
+#     "1分足を取引日に分ける",
+#     "当日より前で、足が360本以上ある最後の取引日を、行ごとに選ぶ",
+#     "その日の開始が履歴の期間より前の行は、値なしにする",
+#     "その日の高値、安値、最後の終値を作る",
+#     "当日の最初の始値と、行の足までの高値と安値を作る"
+#   ],
+#   "引数": {
+#     "series": "1分足", "index": "行ごとの最後の足の位置", "ts_ms": "行ごとの予測の時刻",
+#     "rule": "取引日の規則。足が十分な日の本数と、取引日の区切りを決める"
+#   },
+#   "戻り値": {
+#     "prices": "prev_high、prev_low、prev_close、day_open、day_high、day_lowの順の価格"
+#   },
+#   "補足": [
+#     "前の取引日は当日の開始より前に終わっているので、予測の時刻より後の足は入りません",
+#     "予測の時に読み込む期間で同じ値になるように、前の日はHISTORY_MSの中だけで探します"
+#   ]
+# }
+def _level_prices(
+    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule = FX_CRYPTO_RULE
 ) -> Iterator[np.ndarray]:
-    close = series.close[index]
-    scale = _atr_scale(series, ts_ms, close)
-    day = rule.trading_day(series.ts_ms)
-    starts = np.flatnonzero(np.diff(day, prepend=day[0] - 1) != 0)
-    ends = np.append(starts[1:], len(day))
-    group = np.cumsum(np.isin(np.arange(len(day)), starts)) - 1
-    row_group = group[index]
-    del group
-    valid = (ends - starts) >= rule.min_day_bars
-    newest = np.maximum.accumulate(np.where(valid, np.arange(len(starts)), -1))
-    # 各取引日の直前にある、足が十分な取引日
-    previous = np.concatenate(([-1], newest[:-1]))[row_group]
-    found = previous >= 0
-    found[found] = day[starts[row_group[found]]] - day[starts[previous[found]]] <= (
-        _PREVIOUS_DAY_LIMIT
-    )
-    high = np.maximum.reduceat(series.high, starts)
-    low = np.minimum.reduceat(series.low, starts)
-    last_close = series.close[ends - 1]
-
-    def previous_level(values: np.ndarray) -> np.ndarray:
-        level = np.full(len(index), np.nan)
-        level[found] = values[previous[found]]
-        return _per_scale(close - level, scale)
-
-    yield previous_level(high)
-    yield previous_level(low)
-    yield previous_level(last_close)
-    yield _per_scale(close - series.open[starts[row_group]], scale)
-    for values, reducer in ((series.high, np.maximum), (series.low, np.minimum)):
+    days = rule.trading_day(series.ts_ms)
+    # 取引日ごとの最初の足の位置と、日の番号
+    first = np.flatnonzero(np.concatenate(([True], days[1:] != days[:-1])))
+    numbers = days[first]
+    del days
+    counts = np.diff(first, append=len(series.ts_ms))
+    today = np.searchsorted(first, index, side="right") - 1
+    # 各日までで、足がそろう最後の日の番号。ない場合は-1
+    full = np.where(counts >= rule.min_day_bars, np.arange(len(first)), -1)
+    latest = np.maximum.accumulate(full)
+    previous = np.concatenate(([-1], latest[:-1]))[today]
+    # FXと暗号資産は日本時間7時の区切りの時刻、株式は日の最初の足の時刻
+    if rule.exchange is None:
+        start_ms = numbers[previous] * _DAY_MS - TRADING_DAY_SHIFT_MS
+    else:
+        start_ms = series.ts_ms[first][previous]
+    found = (previous >= 0) & (start_ms >= ts_ms - HISTORY_MS)
+    for values in (
+        np.maximum.reduceat(series.high, first),
+        np.minimum.reduceat(series.low, first),
+        series.close[first + counts - 1],
+    ):
+        yield np.where(found, values[previous], np.nan)
+    yield series.open[first[today]]
+    for extreme, values in ((np.maximum, series.high), (np.minimum, series.low)):
+        # 日ごとに、その足までの最大か最小を求める
         running = np.empty(len(values))
-        for first, last in zip(starts, ends, strict=True):
-            running[first:last] = reducer.accumulate(values[first:last])
-        yield _per_scale(close - running[index], scale)
+        for start, count in zip(first.tolist(), counts.tolist(), strict=True):
+            part = slice(start, start + count)
+            extreme.accumulate(values[part], out=running[part])
+        yield running[index]
 
 
 # {
-#   "責務": {"_round_columns": "きりのよい価格からの距離を作る"},
-#   "処理": [
-#     "価格の桁から、0.5×10^(桁−2)の区切りを決める",
-#     "最も近い区切りまでの差を、60分のATRで割る"
-#   ],
-#   "引数": {"series": "1分足", "index": "各行の最後の足の位置", "ts_ms": "予測の時刻"},
-#   "戻り値": {"columns": "round_gapの列"},
-#   "補足": ["区切りは150円で0.5円、1.08ドルで0.005、1500万円で5万円です"]
+#   "責務": {"_round_price": "終値に近い、キリの良い区切りの価格を返す"},
+#   "処理": ["価格の桁から区切りの幅を決める", "区切りの幅の倍数のうち、終値に近い値にする"],
+#   "引数": {"close": "終値(正の値)"},
+#   "戻り値": {"price": "区切りの価格"},
+#   "補足": ["幅は、150円で0.5円、1.08で0.005、1500万円で5万円です"]
 # }
-def _round_columns(
-    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
-) -> Iterator[np.ndarray]:
-    close = series.close[index]
+def _round_price(close: np.ndarray) -> np.ndarray:
     step = 0.5 * 10.0 ** (np.floor(np.log10(2 * close)) - 2)
-    yield _per_scale(close - step * np.round(close / step), _atr_scale(series, ts_ms, close))
+    return step * np.round(close / step)
 
 
 # {
-#   "責務": {"_session_columns": "取引の時間帯、仲値までの時間、暦の目印を作る"},
+#   "責務": {"_session_columns": "予測の時刻の時間帯と、仲値までの長さの列を作る"},
 #   "処理": [
-#     "予測の時刻の日本時間の分から、東京、欧州、米国の時間帯を求める",
-#     "9時55分までの1日に対する時間の割合を求める",
-#     "取引日の日付から、5と10の付く日と月末の平日を求める"
+#     "日本時間の1日の中の分を求める",
+#     "東京、欧州、米国の時間帯の中なら1にする",
+#     "次の9時55分までの分を、1日を1とした値にする"
 #   ],
-#   "引数": {"series": "1分足", "index": "各行の最後の足の位置", "ts_ms": "予測の時刻"},
-#   "戻り値": {
-#     "columns": "sess_tokyo、sess_europe、sess_us、to_fixing、gotobi、month_endの順の列"
-#   },
+#   "引数": {"ts_ms": "予測の時刻のUTCエポックミリ秒"},
+#   "戻り値": {"columns": "sess_tokyo、sess_europe、sess_us、to_fixingの順の列"},
+#   "補足": ["時間帯は開始を含み、終わりを含みません。夏時間は考えません"]
+# }
+def _session_columns(ts_ms: np.ndarray) -> Iterator[np.ndarray]:
+    minute = (ts_ms + _JST_MS) % _DAY_MS // MINUTE_MS
+    for start, end in _SESSION_HOURS:
+        after, before = minute >= start * 60, minute < end * 60
+        # 日をまたぐ時間帯は、開始の後か終わりの前
+        yield after & before if start < end else after | before
+    yield (_FIXING_MIN - minute) % (24 * 60) / (24 * 60)
+
+
+# {
+#   "責務": {"calendar_flags": "取引日の日付が、特定の日にあたるかを返す"},
+#   "処理": [
+#     "5と10の付く日か調べる。土日にあたる場合は、直前の金曜日にする",
+#     "その月の最後の平日か調べる",
+#     "その月の最初の金曜日か調べる"
+#   ],
+#   "引数": {"days": "取引日の番号(int64)。取引日の開始の日本時間の、1970年1月1日からの日数"},
+#   "戻り値": ["5と10の付く日", "月の最後の平日", "月の最初の金曜日"],
 #   "補足": [
-#     "時間帯は日本時間の固定の時刻です。東京は9時から15時、欧州は16時から1時、",
-#     "米国は22時から6時です",
-#     "取引日の日付は、日本時間7時の区切りの日付です"
+#     "月の日数が30日未満の月は、最後の日も5と10の付く日に含めます",
+#     "平日は暦だけで決め、祝日は見ません"
 #   ]
 # }
-def _session_columns(
-    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
-) -> Iterator[np.ndarray]:
-    minute = ((ts_ms + _JST_MS) % _DAY_MS) // MINUTE_MS
-    yield ((minute >= 9 * 60) & (minute < 15 * 60)).astype(np.float64)
-    yield ((minute >= 16 * 60) | (minute < 60)).astype(np.float64)
-    yield ((minute >= 22 * 60) | (minute < 6 * 60)).astype(np.float64)
-    yield ((_FIXING_MINUTE - minute) % _MINUTES_PER_DAY) / _MINUTES_PER_DAY
-    days = rule.trading_day(series.ts_ms[index])
-    yield _calendar_flags(days, _is_gotobi)
-    yield _calendar_flags(days, _is_month_end)
+def calendar_flags(days: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    dates = days.astype("datetime64[D]")
+    # 1970年1月1日は木曜日。月曜日を0にする
+    weekday = (days + 3) % 7
+    working, friday = weekday < 5, weekday == 4
+    # 金曜日は、次の土曜と日曜の分も引き受ける
+    moved = friday & (_fives(dates + _ONE_DAY) | _fives(dates + 2 * _ONE_DAY))
+    gotobi = working & (_fives(dates) | moved)
+    next_working = dates + np.where(friday, 3, 1).astype("timedelta64[D]")
+    month_end = working & (next_working.astype("datetime64[M]") != dates.astype("datetime64[M]"))
+    first_friday = friday & (_day_of_month(dates) <= 7)
+    return gotobi, month_end, first_friday
 
 
 # {
-#   "責務": {"_events_columns": "月の最初の金曜日の目印を作る"},
-#   "処理": ["取引日の日付が、その月の最初の金曜日なら1にする"],
-#   "引数": {"series": "1分足", "index": "各行の最後の足の位置", "ts_ms": "予測の時刻"},
-#   "戻り値": {"columns": "nfp_dayの列"},
-#   "補足": ["雇用統計の日の例外は扱いません。第1金曜の規則だけです"]
+#   "責務": {"_fives": "日付が、5と10の付く日として数える日かを返す"},
+#   "処理": ["日が5の倍数か、30日未満の月の最後の日かを調べる"],
+#   "引数": {"dates": "日付(datetime64の日)"},
+#   "戻り値": {"found": "該当すればTrue"}
 # }
-def _events_columns(
-    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule
-) -> Iterator[np.ndarray]:
-    yield _calendar_flags(rule.trading_day(series.ts_ms[index]), _is_first_friday)
-
-
-# 群の名前から、列を作る関数
-_GROUP_BUILDERS: dict[
-    str, Callable[[Series, np.ndarray, np.ndarray, SessionRule], Iterator[np.ndarray]]
-] = {
-    "trend": _trend_columns,
-    "levels": _levels_columns,
-    "round": _round_columns,
-    "session": _session_columns,
-    "events": _events_columns,
-}
-# 取引日の番号0の日付
-_EPOCH = date(1970, 1, 1)
+def _fives(dates: np.ndarray) -> np.ndarray:
+    day = _day_of_month(dates)
+    month = dates.astype("datetime64[M]")
+    after = month + np.timedelta64(1, "M")
+    length = (after.astype("datetime64[D]") - month.astype("datetime64[D]")).astype(np.int64)
+    return (day % 5 == 0) | ((length < 30) & (day == length))
 
 
 # {
-#   "責務": {"_calendar_flags": "取引日の番号ごとに、日付の規則を調べて1か0の列にする"},
-#   "処理": ["重複のない番号だけ規則を調べ、各行に戻す"],
-#   "引数": {"days": "各行の取引日の番号", "rule": "日付から真偽を返す関数"},
-#   "戻り値": {"flags": "規則を満たせば1、満たさなければ0(float64)"}
+#   "責務": {"_day_of_month": "日付の、月の中の日を返す"},
+#   "処理": ["月の最初の日との差に1を足す"],
+#   "引数": {"dates": "日付(datetime64の日)"},
+#   "戻り値": {"day": "1から31(int64)"}
 # }
-def _calendar_flags(days: np.ndarray, rule: Callable[[date], bool]) -> np.ndarray:
-    unique, inverse = np.unique(days, return_inverse=True)
-    flags = np.array([rule(_EPOCH + timedelta(days=int(day))) for day in unique], dtype=np.float64)
-    return flags[inverse]
-
-
-# {
-#   "責務": {"_is_gotobi": "5と10の付く日か、その振替の平日かを判定する"},
-#   "処理": [
-#     "日の数字が5の倍数の日と、30日未満の月の最後の日を、対象の日にする",
-#     "対象の日が土日なら、直前の金曜日に振り替える"
-#   ],
-#   "引数": {"day": "取引日の日付"},
-#   "戻り値": {"flag": "平日で、対象の日か振替の日ならTrue"}
-# }
-def _is_gotobi(day: date) -> bool:
-    def target(candidate: date) -> bool:
-        length = calendar.monthrange(candidate.year, candidate.month)[1]
-        return candidate.day % 5 == 0 or (candidate.day == length and length < 30)
-
-    if day.weekday() >= 5:
-        return False
-    if target(day):
-        return True
-    return day.weekday() == 4 and any(target(day + timedelta(days=gap)) for gap in (1, 2))
-
-
-# {
-#   "責務": {"_is_month_end": "その月の最後の平日かを判定する"},
-#   "処理": ["月の最後の日から、平日まで戻した日と比べる"],
-#   "引数": {"day": "取引日の日付"},
-#   "戻り値": {"flag": "最後の平日ならTrue"},
-#   "補足": ["日本の祝日は見ません"]
-# }
-def _is_month_end(day: date) -> bool:
-    last = date(day.year, day.month, calendar.monthrange(day.year, day.month)[1])
-    while last.weekday() >= 5:
-        last -= timedelta(days=1)
-    return day == last
-
-
-# {
-#   "責務": {"_is_first_friday": "その月の最初の金曜日かを判定する"},
-#   "処理": ["金曜日で、日が7以下かを調べる"],
-#   "引数": {"day": "取引日の日付"},
-#   "戻り値": {"flag": "最初の金曜日ならTrue"}
-# }
-def _is_first_friday(day: date) -> bool:
-    return day.weekday() == 4 and day.day <= 7
+def _day_of_month(dates: np.ndarray) -> np.ndarray:
+    first = dates.astype("datetime64[M]").astype("datetime64[D]")
+    return (dates - first).astype(np.int64) + 1

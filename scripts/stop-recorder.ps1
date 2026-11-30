@@ -1,4 +1,4 @@
-# 記録の処理を止める。処理番号のファイルと実行内容が一致する場合だけ停止する。
+﻿# 記録の処理を止める。処理番号のファイルと実行内容が一致する場合だけ停止する。
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $pidFile = "$root/data/recorder.pid"

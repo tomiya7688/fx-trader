@@ -5,14 +5,15 @@ import math
 import tomllib
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields, replace
+from datetime import date
 from pathlib import Path
 from statistics import NormalDist
 
 from fx_trader.config import ConfigError
 from fx_trader.equities import VENUE_EXCHANGE
-from fx_trader.predict.backtest import EdgeWeight
-from fx_trader.predict.features import FEATURE_GROUPS
-from fx_trader.predict.sessions import EOD_HORIZON
+from fx_trader.predict.backtest import Carry, EdgeWeight
+from fx_trader.predict.features import ordered_groups
+from fx_trader.predict.sessions import DAY_HORIZON, EOD_HORIZON
 
 # 分の数で指定する時間幅の上限
 _MAX_FIXED_HORIZON_MIN = 1200
@@ -20,8 +21,35 @@ _MAX_FIXED_HORIZON_MIN = 1200
 RESEARCH_CLASSES = ("fx", "crypto_margin", "crypto_spot")
 # 株式の市場の取引日と全決済の設定の項目
 SESSION_KEYS = ("no_entry_open_min", "close_all_before_close_min", "eod_min_remaining_min")
+# 研究の口座で使える倍率の段階。FXの8倍は仮想の口座の確認が必要で、確認の仕組みがない
+_RESEARCH_STEPS = {"fx": (1, 2, 4), "crypto_margin": (1, 2), "crypto_spot": (1,)}
+# 前と後の比較で、群の採用を判定する銘柄と時間幅の組の数
+ADOPT_UNITS = 10
 # 組み合わせの試行の候補の行で、版の数の上限を超えて外した版の理由
 OVER_MAX_CANDIDATES = "over_max_candidates"
+# 合算に足せる追加の予想役の名前(類似チャート、テクニカル総合、建玉の偏り)
+EXTRA_EXPERTS = ("analog", "rating", "cot")
+# 合算の設定のうち、正の整数にする項目
+_ORCHESTRATION_POSITIVE_INTS = (
+    "min_expert_rows",
+    "min_effective_rows",
+    "vol_days",
+    "refit_days",
+    "learned_min_rows",
+    "meta_min_rows",
+    "pbo_min_days",
+    "max_cells",
+    "time_limit_minutes",
+    "cot_max_age_days",
+    "analog_neighbors",
+    "analog_library_step_min",
+)
+# 倍率の段階。過去データの模擬の上限は、この中の値にする
+_LEVERAGE_STEPS = (1, 2, 4, 8)
+# 持ち越しの費用の表に必ず置くキー。*は表にないFXの銘柄
+_CARRY_REQUIRED = ("*", "crypto_margin", "crypto_spot")
+# 建玉の数え方。symbolは1銘柄に1つ、horizonは銘柄と時間幅の組ごとに1つ
+POSITION_MODES = ("symbol", "horizon")
 
 
 # {
@@ -45,7 +73,11 @@ OVER_MAX_CANDIDATES = "over_max_candidates"
 #     "kelly_shrink_trades": "平均を0に近づける件数",
 #     "lot_sizes": "取得元ごとの、銘柄の最小数量。キー*はその取得元の全部の銘柄",
 #     "research_budget_yen": "研究の口座の予算(円)",
-#     "research_leverage": "研究の口座の区分(fx、crypto_margin、crypto_spot)ごとのレバレッジ"
+#     "research_leverage": "研究の口座の区分(fx、crypto_margin、crypto_spot)ごとの倍率の段階",
+#     "trail_start_atr": "追いかけ始める利益の幅の候補(ATRの倍率)",
+#     "trail_gap_atr": "追いかける水準までの幅の候補(ATRの倍率)",
+#     "carry": "日をまたぐ建玉の、持ち越しの費用の設定",
+#     "position_mode": "建玉の数え方。symbolは1銘柄に1つ、horizonは時間幅ごとに1つ"
 #   }
 # }
 @dataclass(frozen=True)
@@ -69,6 +101,89 @@ class PortfolioConfig:
     lot_sizes: dict[str, dict[str, float]]
     research_budget_yen: float
     research_leverage: dict[str, float]
+    trail_start_atr: tuple[float, ...]
+    trail_gap_atr: tuple[float, ...]
+    carry: Carry
+    position_mode: str
+
+
+# {
+#   "責務": {"OrchestrationConfig": "予想役の合算、二段目の判定、倍率の段階の設定値を保持する"},
+#   "フィールド": {
+#     "half_life_days": "予想役の成績の重みが半分になる、確定の時刻からの日数",
+#     "shrink_rows": "場面の成績を全場面の成績に近づける件数。件数÷(件数+この値)が場面の重み",
+#     "min_expert_rows": "重みを付けるのに必要な、全場面の確定した件数",
+#     "min_effective_rows": "成績を作るのに必要な、有効な件数(重みの和の2乗÷2乗の和)",
+#     "std_floor_r": "成績の分母にする、Rの標準偏差の下限",
+#     "adx_trend": "流れが強いとするADXの下限",
+#     "vol_days": "値動きの大きさを比べる、直前の日数",
+#     "refit_days": "指標の対応と模型を作り直す間隔(日)",
+#     "indicator_bins": "指標の値を分ける区分の数",
+#     "history_days": "最初の合図より前に読み込む価格の日数",
+#     "pbo_max": "採用を認める偶然の確率の上限。この値以上は採用しない",
+#     "learned_min_rows": "学習で重み付けする模型に必要な、確定した行の数",
+#     "ridge_alpha": "学習で重み付けする模型の正則化の強さ",
+#     "meta_min_rows": "二段目の模型に必要な、確定した行の数",
+#     "meta_thresholds": "二段目の判定の閾値の候補",
+#     "tier_edges": "期待値÷費用を倍率の区分に分ける境目",
+#     "tier_z": "区分の平均の下限を求める係数",
+#     "max_tier_backtest": "過去データの模擬で使う倍率の上限",
+#     "pbo_blocks": "偶然の確率を求める時に、日を分ける数",
+#     "pbo_min_days": "偶然の確率を求めるのに必要な日の数",
+#     "max_cells": "予想役の表の、行の数×予想役の数の上限",
+#     "time_limit_minutes": "合算の比較の時間の上限(分)",
+#     "cot_path": "CFTCの建玉を保存するCSVの場所",
+#     "cot_delays": "公表が遅れた報告日の始め、終わり(含む)、利用できる日の組",
+#     "cot_max_age_days": "建玉の一番新しい報告日から、値を使える日数",
+#     "analog_source": "類似チャートの過去の形の元にする、長い価格の取得元",
+#     "analog_window": "類似チャートの形の本数",
+#     "analog_neighbors": "類似チャートで平均する、近い過去の形の数",
+#     "analog_library_step_min": "類似チャートの過去の形の間隔(分)",
+#     "rating_timeframe_min": "時間幅(分)ごとの、テクニカル総合の指標を計算する足の長さ(分)",
+#     "extra_experts": "合算に足す追加の予想役の名前(EXTRA_EXPERTS)。空なら足さない"
+#   }
+# }
+@dataclass(frozen=True)
+class OrchestrationConfig:
+    half_life_days: float = 20.0
+    shrink_rows: int = 100
+    min_expert_rows: int = 30
+    min_effective_rows: int = 10
+    std_floor_r: float = 0.25
+    adx_trend: float = 25.0
+    vol_days: int = 20
+    refit_days: int = 7
+    indicator_bins: int = 5
+    history_days: int = 100
+    pbo_max: float = 0.5
+    learned_min_rows: int = 500
+    ridge_alpha: float = 10.0
+    meta_min_rows: int = 300
+    meta_thresholds: tuple[float, ...] = (0.5, 0.55, 0.6)
+    tier_edges: tuple[float, ...] = (1.0, 1.5, 2.0, 3.0)
+    tier_z: float = 1.645
+    max_tier_backtest: int = 4
+    pbo_blocks: int = 16
+    pbo_min_days: int = 64
+    max_cells: int = 20_000_000
+    time_limit_minutes: int = 240
+    cot_path: str = "data/external/cot.csv"
+    # 版の情報と試行はJSONにするので、日付はISO形式の文字列で持つ
+    cot_delays: tuple[tuple[str, str, str], ...] = (
+        ("2013-10-01", "2013-11-05", "2013-11-12"),
+        ("2018-12-18", "2019-03-05", "2019-03-12"),
+        ("2023-01-31", "2023-03-14", "2023-03-28"),
+        ("2025-09-30", "2025-12-16", "2025-12-30"),
+    )
+    cot_max_age_days: int = 21
+    analog_source: str = "fxcm"
+    analog_window: int = 40
+    analog_neighbors: int = 100
+    analog_library_step_min: int = 30
+    rating_timeframe_min: dict[int, int] = field(
+        default_factory=lambda: {15: 5, 60: 15, 240: 60, 1440: 60, 11440: 60}
+    )
+    extra_experts: tuple[str, ...] = EXTRA_EXPERTS
 
 
 # {
@@ -109,7 +224,7 @@ class GuardConfig:
 # {
 #   "責務": {"PredictConfig": "予測と過去データでの検証の設定値を保持する"},
 #   "フィールド": {
-#     "horizons": "予想の時間幅(分)。1から1200と、当日の終わりまでを表す1440",
+#     "horizons": "予想の時間幅(分)。1から1200、当日の終わりまでを表す1440、1日後の11440",
 #     "step_minutes": "時間幅(分)ごとの、予測の時刻の間隔(分)",
 #     "threshold": "方向を出すのに必要な見込みの下限",
 #     "delay_min": "予測の時刻から約定の足の開始までの分",
@@ -124,8 +239,9 @@ class GuardConfig:
 #     "holdout_days": "最終確認用に残す日数",
 #     "adopt_win_day_ratio": "版の採用に必要な、市場が開いた日のうち勝ちの日の割合の下限",
 #     "groups": "特徴に一緒に使う銘柄の組。1つの銘柄は1つの組だけに入る",
+#     "feature_groups": "追加の特徴の群の名前。列を作る順。空なら追加しない",
 #     "portfolio": "組み合わせの選択と口座の模擬の設定",
-#     "feature_groups": "特徴に足す群の名前。空なら基本の列だけ。省略すると空",
+#     "orchestration": "予想役の合算の設定",
 #     "fx_conversion_rates": "取引先ごとの、片道の為替費用の割合。手数料に足す。省略すると空",
 #     "sessions": "株式の取引先ごとの、建てない時間帯と全決済の設定。省略すると空",
 #     "guard": "過学習の関門の設定。省略すると既定"
@@ -146,8 +262,9 @@ class PredictConfig:
     holdout_days: int
     adopt_win_day_ratio: float
     groups: tuple[tuple[str, ...], ...]
+    feature_groups: tuple[str, ...]
     portfolio: PortfolioConfig
-    feature_groups: tuple[str, ...] = ()
+    orchestration: OrchestrationConfig
     edge_margin: float = 1.0
     edge_weight: EdgeWeight = EdgeWeight()
     fx_conversion_rates: dict[str, float] = field(default_factory=dict)
@@ -184,8 +301,6 @@ def load_predict_config(path: Path) -> PredictConfig:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"設定を読めません: {path}: {error}") from error
     names = {field.name for field in fields(PredictConfig)}
-    # 省略した場合は、群を足さない
-    raw.setdefault("feature_groups", [])
     raw.setdefault("edge_margin", 1.0)
     raw.setdefault("edge_weight", {})
     raw.setdefault("fx_conversion_rates", {})
@@ -204,8 +319,11 @@ def load_predict_config(path: Path) -> PredictConfig:
     for value in horizons:
         _positive_int("horizons", value)
         # 長すぎる固定の時間幅は、当日のうちに決済できる時刻がほとんどない
-        if value > _MAX_FIXED_HORIZON_MIN and value != EOD_HORIZON:
-            allowed = f"{_MAX_FIXED_HORIZON_MIN}以下か、当日の終わりまでの{EOD_HORIZON}"
+        if value > _MAX_FIXED_HORIZON_MIN and value not in (EOD_HORIZON, DAY_HORIZON):
+            allowed = (
+                f"{_MAX_FIXED_HORIZON_MIN}以下、当日の終わりまでの{EOD_HORIZON}、"
+                f"1日後の{DAY_HORIZON}のどれか"
+            )
             raise ConfigError(f"horizons は{allowed}にします: {value}")
     if len(set(horizons)) != len(horizons):
         raise ConfigError("horizons に重複があります")
@@ -255,9 +373,10 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw["assumed_spread_rates"] = _spread_rates(raw["assumed_spread_rates"])
     _positive_int("min_units", raw["min_units"])
     raw["groups"] = _groups(raw["groups"])
+    raw["feature_groups"] = _feature_groups(raw["feature_groups"])
     raw["portfolio"] = _portfolio(raw["portfolio"])
     raw["guard"] = guard_config(raw["guard"])
-    raw["feature_groups"] = _feature_groups(raw["feature_groups"])
+    raw["orchestration"] = _orchestration(raw["orchestration"])
     return PredictConfig(**raw)
 
 
@@ -424,11 +543,11 @@ def _sessions(value: object) -> dict[str, dict[str, int]]:
 
 
 # {
-#   "責務": {"_feature_groups": "特徴の群の一覧を検査して、タプルにする"},
-#   "処理": ["文字列の一覧か調べる", "知らない名前と重複を断る"],
+#   "責務": {"_periods": "取得元ごとの学習の日数の表を検査する"},
+#   "処理": ["取得元ごとに、4つの日数が正の整数か調べる"],
 #   "引数": {"value": "設定の値"},
-#   "戻り値": {"groups": "検査済みの群の名前。空も受け付ける"},
-#   "エラー": {"ConfigError": "一覧でない、知らない名前、重複"}
+#   "戻り値": {"periods": "検査済みの表"},
+#   "エラー": {"ConfigError": "表でない、項目の過不足、正の整数でない"}
 # }
 def _periods(value: object) -> dict[str, dict[str, int]]:
     names = ("train_days", "calibrate_days", "test_days", "holdout_days")
@@ -466,24 +585,15 @@ def _spread_rates(value: object) -> dict[str, float]:
     return rates
 
 
-def _feature_groups(value: object) -> tuple[str, ...]:
-    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
-        raise ConfigError("feature_groups は文字列の一覧にします")
-    unknown = sorted(set(value) - FEATURE_GROUPS.keys())
-    if unknown:
-        raise ConfigError(f"feature_groups に知らない群があります: {', '.join(unknown)}")
-    if len(set(value)) != len(value):
-        raise ConfigError("feature_groups に重複があります")
-    return tuple(value)
-
-
 # {
 #   "責務": {"_portfolio": "組み合わせの設定の表を検査して、PortfolioConfigにする"},
 #   "処理": [
 #     "項目の過不足を調べる",
 #     "予算と割合の範囲、整数の項目、利益確定の幅の一覧を調べる",
 #     "グループを銘柄の組と同じ決まりで調べる",
-#     "賭ける割合の倍率、縮める件数、最小数量の表、研究の口座の値を調べる"
+#     "賭ける割合の倍率、縮める件数、最小数量の表、研究の口座の予算を調べる",
+#     "研究の口座の倍率が、区分で使える段階の値か調べる",
+#     "追いかける決済の幅の候補、持ち越しの費用、建玉の数え方を調べる"
 #   ],
 #   "引数": {"value": "設定の表"},
 #   "戻り値": {"config": "検査済みの設定"},
@@ -516,13 +626,14 @@ def _portfolio(value: object) -> PortfolioConfig:
     _positive_int("limit_minutes", raw["limit_minutes"])
     for name in ("hour_min_trades", "max_candidates", "max_selected", "confirm_min_days"):
         _positive_int(name, raw[name])
-    widths = raw["take_profit_atr"]
-    if not isinstance(widths, list) or not widths:
-        raise ConfigError("take_profit_atr は空でない一覧にします")
-    widths = tuple(_finite("take_profit_atr", width) for width in widths)
-    if any(width < 0 for width in widths) or len(set(widths)) != len(widths):
-        raise ConfigError("take_profit_atr は重複のない0以上の数にします")
-    raw["take_profit_atr"] = widths
+    for name in ("take_profit_atr", "trail_start_atr", "trail_gap_atr"):
+        raw[name] = _widths(name, raw[name])
+    # 幅が0の組は、追いかけない方式になる
+    if 0 in raw["trail_gap_atr"]:
+        raise ConfigError("trail_gap_atr は0より大きい数にします")
+    raw["carry"] = _carry(raw["carry"])
+    if raw["position_mode"] not in POSITION_MODES:
+        raise ConfigError(f"position_mode は {', '.join(POSITION_MODES)} のどれかにします")
     raw["money_groups"] = _groups(raw["money_groups"])
     raw["kelly_fraction"] = _finite("kelly_fraction", raw["kelly_fraction"])
     if not 0 < raw["kelly_fraction"] <= 1:
@@ -548,9 +659,215 @@ def _portfolio(value: object) -> PortfolioConfig:
     raw["research_leverage"] = {
         name: _finite("research_leverage", leverage[name]) for name in RESEARCH_CLASSES
     }
-    if any(value < 1 for value in raw["research_leverage"].values()):
-        raise ConfigError("research_leverage は1以上にします")
+    for name, value in raw["research_leverage"].items():
+        if value not in _RESEARCH_STEPS[name]:
+            raise ConfigError(
+                f"research_leverage.{name} は {_RESEARCH_STEPS[name]} のどれかにします"
+            )
     return PortfolioConfig(**raw)
+
+
+# {
+#   "責務": {"_orchestration": "合算の設定の表を検査して、OrchestrationConfigにする"},
+#   "処理": [
+#     "項目の過不足を調べる",
+#     "件数、日数、上限の整数を調べる",
+#     "割合と係数の数の範囲を調べる",
+#     "閾値の候補と倍率の区分の境目が、空でない小さい順の一覧か調べる",
+#     "倍率の上限と、偶然の確率を求める分け方と日の数を調べる",
+#     "建玉の保存先と、公表が遅れた範囲を調べる",
+#     "類似チャートの価格の取得元と形の本数、テクニカル総合の足の長さの表を調べる",
+#     "追加の予想役の名前を調べる"
+#   ],
+#   "引数": {"value": "設定の表"},
+#   "戻り値": {"config": "検査済みの設定"},
+#   "エラー": {"ConfigError": "形、過不足、型や範囲の違反"}
+# }
+def _orchestration(value: object) -> OrchestrationConfig:
+    if not isinstance(value, dict):
+        raise ConfigError("orchestration は表にします")
+    names = {field.name for field in fields(OrchestrationConfig)}
+    if set(value) != names:
+        raise ConfigError(f"orchestration の項目の過不足があります: {sorted(set(value) ^ names)}")
+    raw = dict(value)
+    for name in _ORCHESTRATION_POSITIVE_INTS:
+        _positive_int(name, raw[name])
+    for name in ("shrink_rows", "history_days"):
+        if type(raw[name]) is not int or raw[name] < 0:
+            raise ConfigError(f"{name} は0以上の整数にします")
+    # 区分が1つでは、指標の値の違いを使わない
+    if type(raw["indicator_bins"]) is not int or raw["indicator_bins"] < 2:
+        raise ConfigError("indicator_bins は2以上の整数にします")
+    for name in ("half_life_days", "std_floor_r", "ridge_alpha", "tier_z"):
+        raw[name] = _finite(name, raw[name])
+        if raw[name] <= 0:
+            raise ConfigError(f"{name} は正の数にします")
+    raw["adx_trend"] = _finite("adx_trend", raw["adx_trend"])
+    if not 0 <= raw["adx_trend"] <= 100:
+        raise ConfigError("adx_trend は0以上100以下にします")
+    raw["pbo_max"] = _finite("pbo_max", raw["pbo_max"])
+    if not 0 < raw["pbo_max"] <= 1:
+        raise ConfigError("pbo_max は0より大きく1以下にします")
+    raw["meta_thresholds"] = _ascending("meta_thresholds", raw["meta_thresholds"])
+    if raw["meta_thresholds"][-1] >= 1:
+        raise ConfigError("meta_thresholds は1未満にします")
+    raw["tier_edges"] = _ascending("tier_edges", raw["tier_edges"])
+    limit = raw["max_tier_backtest"]
+    if type(limit) is not int or limit not in _LEVERAGE_STEPS:
+        raise ConfigError(f"max_tier_backtest は {_LEVERAGE_STEPS} のどれかにします")
+    # 前半と後半を同じ数にするので偶数。1つの区切りには1日以上が必要
+    blocks = raw["pbo_blocks"]
+    if type(blocks) is not int or blocks < 2 or blocks % 2:
+        raise ConfigError("pbo_blocks は2以上の偶数にします")
+    if raw["pbo_min_days"] < blocks:
+        raise ConfigError("pbo_min_days は pbo_blocks 以上にします")
+    if not isinstance(raw["cot_path"], str) or not raw["cot_path"]:
+        raise ConfigError("cot_path は空でない文字列にします")
+    raw["cot_delays"] = _delays(raw["cot_delays"])
+    if not isinstance(raw["analog_source"], str) or not raw["analog_source"]:
+        raise ConfigError("analog_source は空でない文字列にします")
+    # 変化が1本では、平均を引くと0になり、形が作れない
+    if type(raw["analog_window"]) is not int or raw["analog_window"] < 2:
+        raise ConfigError("analog_window は2以上の整数にします")
+    raw["rating_timeframe_min"] = _timeframes(raw["rating_timeframe_min"])
+    raw["extra_experts"] = _extra_experts(raw["extra_experts"])
+    return OrchestrationConfig(**raw)
+
+
+# {
+#   "責務": {"_extra_experts": "追加の予想役の名前の一覧を調べる"},
+#   "処理": ["一覧で、名前がEXTRA_EXPERTSにあり、重複しないか調べる"],
+#   "引数": {"value": "設定の値"},
+#   "戻り値": {"names": "設定の順の名前。空なら追加しない"},
+#   "エラー": {"ConfigError": "一覧でない、知らない名前、重複"}
+# }
+def _extra_experts(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list):
+        raise ConfigError("extra_experts は名前の一覧にします")
+    for name in value:
+        if name not in EXTRA_EXPERTS:
+            raise ConfigError(f"extra_experts の名前は {EXTRA_EXPERTS} のどれかにします: {name}")
+    if len(set(value)) != len(value):
+        raise ConfigError("extra_experts の名前は重複させません")
+    return tuple(value)
+
+
+# {
+#   "責務": {"_timeframes": "時間幅ごとの足の長さの表を検査して、キーを整数にする"},
+#   "処理": [
+#     "空でない表で、キーが正の整数の文字列か調べる",
+#     "値が正の整数か調べる"
+#   ],
+#   "引数": {"value": "設定の表"},
+#   "戻り値": {"timeframes": "時間幅(分)と足の長さ(分)の対応"},
+#   "エラー": {"ConfigError": "形か値の違反"},
+#   "補足": [
+#     "予想の時間幅の一覧との一致は調べません。表にない時間幅は、使う側で値なしにします"
+#   ]
+# }
+def _timeframes(value: object) -> dict[int, int]:
+    if not isinstance(value, dict) or not value:
+        raise ConfigError("rating_timeframe_min は時間幅ごとの分の表にします")
+    for key, minutes in value.items():
+        # 先頭の0を許すと、同じ時間幅が2つの行になる
+        if not (key.isascii() and key.isdecimal() and not key.startswith("0")):
+            raise ConfigError(f"rating_timeframe_min のキーは時間幅の分にします: {key}")
+        _positive_int("rating_timeframe_min", minutes)
+    return {int(key): minutes for key, minutes in value.items()}
+
+
+# {
+#   "責務": {"_delays": "公表が遅れた範囲の一覧を検査して、変えられない一覧にする"},
+#   "処理": [
+#     "行ごとに、YYYY-MM-DDの文字列が3つあるか調べる",
+#     "始めが終わり以前か調べる"
+#   ],
+#   "引数": {"value": "設定値"},
+#   "戻り値": {"delays": "始め、終わり、利用できる日の組の一覧"},
+#   "エラー": {"ConfigError": "形、日付、順の違反"}
+# }
+def _delays(value: object) -> tuple[tuple[str, str, str], ...]:
+    message = "cot_delays は、始め、終わり、利用できる日のYYYY-MM-DDの組の一覧にします"
+    if not isinstance(value, list):
+        raise ConfigError(message)
+    rows = []
+    for row in value:
+        if not isinstance(row, list) or len(row) != 3:
+            raise ConfigError(message)
+        try:
+            days = [date.fromisoformat(text) for text in row]
+        except (TypeError, ValueError) as error:
+            raise ConfigError(f"{message}: {row}") from error
+        if [day.isoformat() for day in days] != row or days[0] > days[1]:
+            raise ConfigError(f"{message}: {row}")
+        rows.append(tuple(row))
+    return tuple(rows)
+
+
+# {
+#   "責務": {"_ascending": "正の数の小さい順の一覧を検査して、変えられない一覧にする"},
+#   "処理": ["空でない一覧で、正の有限の数が重複なく小さい順に並ぶか調べる"],
+#   "引数": {"name": "項目名", "value": "設定値"},
+#   "戻り値": {"numbers": "数の一覧"},
+#   "エラー": {"ConfigError": "形、範囲、順の違反"}
+# }
+def _ascending(name: str, value: object) -> tuple[float, ...]:
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"{name} は空でない一覧にします")
+    numbers = tuple(_finite(name, number) for number in value)
+    rising = all(low < high for low, high in zip(numbers, numbers[1:], strict=False))
+    if numbers[0] <= 0 or not rising:
+        raise ConfigError(f"{name} は正の数を小さい順に並べます")
+    return numbers
+
+
+# {
+#   "責務": {"_widths": "幅の候補の設定を検査して、変えられない一覧にする"},
+#   "処理": ["空でない一覧で、重複のない0以上の有限の数か調べる"],
+#   "引数": {"name": "項目名", "value": "設定値"},
+#   "戻り値": {"widths": "幅の一覧"},
+#   "エラー": {"ConfigError": "形、範囲の違反、重複"}
+# }
+def _widths(name: str, value: object) -> tuple[float, ...]:
+    if not isinstance(value, list) or not value:
+        raise ConfigError(f"{name} は空でない一覧にします")
+    widths = tuple(_finite(name, width) for width in value)
+    if any(width < 0 for width in widths) or len(set(widths)) != len(widths):
+        raise ConfigError(f"{name} は重複のない0以上の数にします")
+    return widths
+
+
+# {
+#   "責務": {"_carry": "持ち越しの費用の表を検査して、Carryにする"},
+#   "処理": [
+#     "項目の過不足、確認の印の型、3日分の曜日の範囲を調べる",
+#     "費用の表に、表にない銘柄と暗号資産の区分の行があるか調べる",
+#     "行ごとに、買いと売りの割合が0以上1未満か調べる"
+#   ],
+#   "引数": {"value": "設定の表"},
+#   "戻り値": {"carry": "検査済みの設定"},
+#   "エラー": {"ConfigError": "形、過不足、範囲の違反"}
+# }
+def _carry(value: object) -> Carry:
+    names = {field.name for field in fields(Carry)}
+    if not isinstance(value, dict) or set(value) != names:
+        raise ConfigError(f"carry は {', '.join(sorted(names))} の表にします")
+    if type(value["verified"]) is not bool:
+        raise ConfigError("carry.verified は true か false にします")
+    triple = value["triple_weekday"]
+    if type(triple) is not int or not 0 <= triple <= 6:
+        raise ConfigError("carry.triple_weekday は0(月曜)から6(日曜)の整数にします")
+    table = value["pay_rate"]
+    if not isinstance(table, dict) or not set(_CARRY_REQUIRED) <= set(table):
+        raise ConfigError(f"carry.pay_rate には {', '.join(_CARRY_REQUIRED)} の行が必要です")
+    pay_rate = {}
+    for key, row in table.items():
+        if not isinstance(row, dict) or set(row) != {"buy", "sell"}:
+            raise ConfigError(f"carry.pay_rate.{key} は buy と sell の表にします")
+        pay_rate[key] = {side: _finite("carry.pay_rate", rate) for side, rate in row.items()}
+        if not all(0 <= rate < 1 for rate in pay_rate[key].values()):
+            raise ConfigError(f"carry.pay_rate.{key} は0以上1未満にします")
+    return Carry(pay_rate, triple, value["verified"])
 
 
 # {
@@ -573,6 +890,27 @@ def _groups(value: object) -> tuple[tuple[str, ...], ...]:
     if len(set(names)) != len(names):
         raise ConfigError("groups に同じ銘柄が2回あります")
     return tuple(tuple(group) for group in value)
+
+
+# {
+#   "責務": {"_feature_groups": "追加の特徴の群の設定を検査して、列を作る順にする"},
+#   "処理": [
+#     "文字列の一覧で、重複がないか調べる。空の一覧も受け付ける",
+#     "知らない名前がないか調べて、列を作る順に並べる"
+#   ],
+#   "引数": {"value": "設定値"},
+#   "戻り値": {"groups": "群の名前"},
+#   "エラー": {"ConfigError": "形の違反、重複、知らない名前"}
+# }
+def _feature_groups(value: object) -> tuple[str, ...]:
+    if not isinstance(value, list) or not all(isinstance(name, str) for name in value):
+        raise ConfigError("feature_groups は群の名前の一覧にします")
+    if len(set(value)) != len(value):
+        raise ConfigError("feature_groups に重複があります")
+    try:
+        return ordered_groups(value)
+    except ValueError as error:
+        raise ConfigError(f"feature_groups: {error}") from error
 
 
 # {

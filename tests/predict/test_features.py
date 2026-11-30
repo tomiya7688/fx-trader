@@ -1,16 +1,31 @@
+import json
 from dataclasses import fields, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import numpy as np
 import pytest
+from features_v2_fixture import FIXTURE, fixture_inputs
 
 from fx_trader.models import MINUTE_MS, to_ms
-from fx_trader.predict.features import HISTORY_MS, build_features, subset
+from fx_trader.predict import features as features_module
+from fx_trader.predict.features import (
+    FEATURE_GROUPS,
+    FEATURE_VERSION,
+    HISTORY_MS,
+    build_features,
+    calendar_flags,
+    feature_names,
+    subset,
+)
 from fx_trader.predict.indicators import adx, atr
 from fx_trader.predict.series import Series, resample
 
 # 月曜日の0時(UTC)
 START_MS = to_ms(datetime(2026, 3, 2, tzinfo=UTC))
+HOUR_MS = 3_600_000
+DAY_MS = 24 * HOUR_MS
+# macroは外部市場の系列が要るので、この試験の対象に含めない(tests/predict/test_macro_features.py)
+ALL_GROUPS = tuple(group for group in FEATURE_GROUPS if group != "macro")
 BASE_NAMES = (
     "ret_5",
     "ret_15",
@@ -411,9 +426,18 @@ def test_strength_and_range_columns():
     np.testing.assert_allclose(column(features, "atr_rate"), width, rtol=1e-6)
 
 
+# {
+#   "責務": {
+#     "test_history_is_enough_for_the_same_values":
+#       "予測で読む履歴の長さで、最後の行が同じ値になることを確かめる"
+#   },
+#   "処理": ["全期間と履歴の期間の、最後の行を比べる"],
+#   "引数": {"step_min": "予測の時刻の間隔(分)"},
+#   "戻り値": []
+# }
 @pytest.mark.parametrize("step_min", [5, 15])
 def test_history_is_enough_for_the_same_values(step_min):
-    series = walk(20 * 1440)
+    series = walk(50 * 1440)
     full = build_features(series, step_min=step_min, others={})
     recent = series.ts_ms >= full.ts_ms[-1] - HISTORY_MS
     short = build_features(take(series, recent), step_min=step_min, others={})
@@ -432,7 +456,7 @@ def test_history_is_enough_for_the_same_values(step_min):
 @pytest.mark.parametrize("step_min", [5, 15])
 def test_history_is_enough_with_gaps(step_min):
     # 週末にあたる2日の欠けと、ばらばらの欠けがあっても、同じ値になる
-    series = gapped(walk(20 * 1440), 6, share=0.003, block=slice(14 * 1440, 16 * 1440))
+    series = gapped(walk(50 * 1440), 6, share=0.003, block=slice(44 * 1440, 46 * 1440))
     full = build_features(series, step_min=step_min, others={})
     recent = series.ts_ms >= full.ts_ms[-1] - HISTORY_MS
     short = build_features(take(series, recent), step_min=step_min, others={})
@@ -449,3 +473,707 @@ def test_subset_keeps_the_masked_rows():
     assert np.array_equal(part.matrix, features.matrix[mask])
     assert np.array_equal(part.index, features.index[mask])
     assert part.matrix.dtype == np.float32
+
+
+# {
+#   "責務": {"segments": "指定の区間の分だけに足がある、乱歩の1分足を作る"},
+#   "処理": ["区間ごとの時刻を並べ、続けて動く価格を割り当てる"],
+#   "引数": {"spans": "(最初の足の開始, 足の数)の昇順の並び", "seed": "乱数の種"},
+#   "戻り値": {"series": "1分足"}
+# }
+def segments(*spans, seed=7):
+    ts = np.concatenate(
+        [start + np.arange(count, dtype=np.int64) * MINUTE_MS for start, count in spans]
+    )
+    return replace(walk(len(ts), seed=seed), ts_ms=ts)
+
+
+# {
+#   "責務": {"day_start": "2026年3月の取引日が始まる時刻(日本時間7時)を返す"},
+#   "処理": ["日付の0時(UTC)の2時間前にする"],
+#   "引数": {"day": "3月の日"},
+#   "戻り値": {"start_ms": "UTCエポックミリ秒"}
+# }
+def day_start(day):
+    return to_ms(datetime(2026, 3, day, tzinfo=UTC)) - 2 * HOUR_MS
+
+
+# {
+#   "責務": {"jst": "2026年3月の日本時間をUTCエポックミリ秒にする"},
+#   "処理": ["同じ値のUTCから9時間を引く"],
+#   "引数": {"day": "日", "hour": "時", "minute": "分"},
+#   "戻り値": {"ts_ms": "UTCエポックミリ秒"}
+# }
+def jst(day, hour, minute=0):
+    return to_ms(datetime(2026, 3, day, hour, minute, tzinfo=UTC)) - 9 * HOUR_MS
+
+
+# {
+#   "責務": {"hour_atr": "テストの側で、各時刻までに終わった60分の足のATRを求める"},
+#   "処理": ["そろう60分の足にまとめ、時刻までに終わった最後の足の値を選ぶ"],
+#   "引数": {"series": "1分足", "ts_ms": "予測の時刻"},
+#   "戻り値": {"atr": "時刻ごとの値"}
+# }
+def hour_atr(series, ts_ms):
+    bars = resample(series, 60)
+    last = np.searchsorted(bars.ts_ms + HOUR_MS, ts_ms, side="right") - 1
+    assert (last >= 13).all()
+    return atr(bars.high, bars.low, bars.close, 14)[last]
+
+
+# {
+#   "責務": {"day_rows": "指定の期間の足を選ぶ条件を返す"},
+#   "処理": ["開始以後で終了より前の足を選ぶ"],
+#   "引数": {"series": "1分足", "start_ms": "開始", "end_ms": "終了(含まない)"},
+#   "戻り値": {"mask": "足ごとのbool"}
+# }
+def day_rows(series, start_ms, end_ms):
+    return (series.ts_ms >= start_ms) & (series.ts_ms < end_ms)
+
+
+# {
+#   "責務": {
+#     "test_feature_groups_match_the_design":
+#       "特徴の版、履歴の長さ、群の列が設計と同じことを確かめる"
+#   },
+#   "処理": ["定数を設計の表と比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_feature_groups_match_the_design():
+    assert FEATURE_VERSION == 5
+    assert HISTORY_MS == 40 * DAY_MS
+    assert list(FEATURE_GROUPS.items()) == [
+        ("trend", ("ret_240", "ret_1440", "vol_ratio")),
+        (
+            "levels",
+            ("prev_high", "prev_low", "prev_close", "day_open", "day_high", "day_low"),
+        ),
+        ("round", ("round_gap",)),
+        (
+            "session",
+            ("sess_tokyo", "sess_europe", "sess_us", "to_fixing", "gotobi", "month_end"),
+        ),
+        ("events", ("nfp_day",)),
+        ("macro", ()),
+    ]
+
+
+# {
+#   "責務": {
+#     "test_calendar_flags_only_for_date_groups":
+#       "日付の印は時間帯か指標の群がある場合だけ計算することを確かめる"
+#   },
+#   "処理": ["呼び出しを数えて特徴を作る"],
+#   "引数": {"monkeypatch": "差し替え", "groups": "特徴の群", "calls": "期待する呼び出しの数"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("groups", "calls"),
+    [
+        ((), 0),
+        (("trend", "levels", "round"), 0),
+        (("session",), 1),
+        (("events",), 1),
+        (("session", "events"), 1),
+    ],
+)
+def test_calendar_flags_only_for_date_groups(monkeypatch, groups, calls):
+    seen = []
+
+    # {
+    #   "責務": {"spy": "日付の印の計算の呼び出しを数える"},
+    #   "処理": ["日の配列を記録して、本物の関数を呼ぶ"],
+    #   "引数": {"days": "取引日の番号"},
+    #   "戻り値": {"flags": "本物の関数の結果"}
+    # }
+    def spy(days):
+        seen.append(days)
+        return calendar_flags(days)
+
+    monkeypatch.setattr(features_module, "calendar_flags", spy)
+    build_features(walk(3000), step_min=15, others={}, groups=groups)
+    assert len(seen) == calls
+
+
+# {
+#   "責務": {
+#     "test_group_names_are_in_the_table_order":
+#       "列の名前が、基本、他の銘柄、群の表の順になることを確かめる"
+#   },
+#   "処理": ["順を入れ替えた指定で名前を調べる", "知らない群で失敗することを調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_group_names_are_in_the_table_order():
+    names = feature_names(["b", "a"], ("events", "trend"))
+    assert names == (
+        *BASE_NAMES,
+        "ret_15_a",
+        "ret_15_b",
+        "ret_240",
+        "ret_1440",
+        "vol_ratio",
+        "nfp_day",
+    )
+    assert feature_names(["a"]) == (*BASE_NAMES, "ret_15_a")
+    with pytest.raises(ValueError, match="unknown"):
+        feature_names([], ("unknown",))
+
+
+# {
+#   "責務": {
+#     "test_v2_columns_unchanged":
+#       "群が空なら、版2で保存した値と名前、行が同じになることを確かめる"
+#   },
+#   "処理": ["保存した条件で同じ足を作り直し、特徴を完全一致で比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_v2_columns_unchanged():
+    with np.load(FIXTURE, allow_pickle=False) as data:
+        series, step_min, others = fixture_inputs(json.loads(str(data["parameters"])))
+        features = build_features(series, step_min=step_min, others=others, groups=())
+        assert features.names == tuple(data["names"].tolist())
+        assert np.array_equal(features.ts_ms, data["ts_ms"])
+        assert features.matrix.dtype == data["matrix"].dtype
+        assert np.array_equal(features.matrix, data["matrix"])
+        assert np.array_equal(features.index, data["index"])
+
+
+# {
+#   "責務": {
+#     "test_new_features_ignore_future_bars":
+#       "使う最後の足より後の足を変えても、全部の列が同じことを確かめる"
+#   },
+#   "処理": [
+#     "後の足の値と欠け方を変えて、前の行を比べる",
+#     "行の足で系列を打ち切って、同じ行になることを比べる"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_new_features_ignore_future_bars():
+    count, cut = 34_000, 31_000
+    series, other = gapped(walk(count), 3, share=0.0005), walk(count, seed=2)
+    full = build_features(series, step_min=60, others={"x": other}, groups=ALL_GROUPS)
+    cut_ms = START_MS + cut * MINUTE_MS
+    later = series.ts_ms >= cut_ms
+    changed = replace(
+        series,
+        **{
+            name: np.where(later, getattr(series, name) * 1.5, getattr(series, name))
+            for name in ("open", "high", "low", "close", "spread")
+        },
+    )
+    changed = take(changed, ~later | (np.arange(len(later)) % 3 == 0))
+    changed_other = take(other, other.ts_ms < cut_ms)
+    after = build_features(changed, step_min=60, others={"x": changed_other}, groups=ALL_GROUPS)
+    before = full.ts_ms <= cut_ms
+    assert before.sum() > 20
+    assert np.array_equal(full.ts_ms[before], after.ts_ms[after.ts_ms <= cut_ms])
+    assert np.array_equal(full.matrix[before], after.matrix[after.ts_ms <= cut_ms])
+    # 各行は、その行の足で系列を打ち切っても同じ
+    for row in np.flatnonzero(before)[:: max(int(before.sum()) // 4, 1)]:
+        short = build_features(
+            take(series, slice(0, full.index[row] + 1)),
+            step_min=60,
+            others={"x": other},
+            groups=ALL_GROUPS,
+        )
+        assert short.ts_ms[-1] == full.ts_ms[row]
+        assert np.array_equal(short.matrix[-1], full.matrix[row])
+
+
+# {
+#   "責務": {
+#     "test_previous_day_is_finished":
+#       "前の取引日の値が、終わった日の値になることを確かめる"
+#   },
+#   "処理": ["3つの取引日の足を作る", "各日の行の列を、前の日の値から求めた値と比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_previous_day_is_finished():
+    # 火曜から木曜の3つの取引日。最初の日は前の日がないので行を作らない
+    series = segments((day_start(3), 3 * 1440))
+    features = build_features(series, step_min=15, others={}, groups=("levels",))
+    assert features.ts_ms[0] > day_start(4)
+    scale = hour_atr(series, features.ts_ms)
+    close = series.close[features.index]
+    for day in (4, 5):
+        # 7時ちょうどの行は前の日に入るので、開始より後の行だけを選ぶ
+        rows = (features.ts_ms > day_start(day)) & (features.ts_ms <= day_start(day + 1))
+        assert rows.sum() > 80
+        previous = day_rows(series, day_start(day - 1), day_start(day))
+        for name, value in (
+            ("prev_high", series.high[previous].max()),
+            ("prev_low", series.low[previous].min()),
+            ("prev_close", series.close[previous][-1]),
+        ):
+            expected = (close[rows] - value) / scale[rows]
+            np.testing.assert_allclose(column(features, name)[rows], expected, rtol=1e-5, atol=1e-5)
+
+
+# {
+#   "責務": {
+#     "test_previous_day_skips_weekend_and_short_day":
+#       "前の取引日が、週末と足の少ない日を飛ばすことを確かめる"
+#   },
+#   "処理": ["土曜の足の数を変えて、月曜の行の前の日を調べる"],
+#   "引数": {"short_minutes": "土曜の足の数", "previous_day": "期待する前の取引日(3月の日)"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(("short_minutes", "previous_day"), [(359, 6), (360, 7)])
+def test_previous_day_skips_weekend_and_short_day(short_minutes, previous_day):
+    # 木曜、金曜、足の少ない土曜、日曜を空けて月曜
+    series = segments(
+        (day_start(5), 1440),
+        (day_start(6), 1440),
+        (day_start(7), short_minutes),
+        (day_start(9), 1440),
+    )
+    features = build_features(series, step_min=15, others={}, groups=("levels",))
+    rows = features.ts_ms > day_start(9) + 240 * MINUTE_MS
+    assert rows.sum() > 50
+    previous = day_rows(series, day_start(previous_day), day_start(previous_day + 1))
+    scale = hour_atr(series, features.ts_ms[rows])
+    close = series.close[features.index[rows]]
+    expected = (close - series.high[previous].max()) / scale
+    np.testing.assert_allclose(column(features, "prev_high")[rows], expected, rtol=1e-5, atol=1e-5)
+    expected = (close - series.close[previous][-1]) / scale
+    np.testing.assert_allclose(column(features, "prev_close")[rows], expected, rtol=1e-5, atol=1e-5)
+
+
+# {
+#   "責務": {
+#     "test_previous_day_is_searched_within_the_history":
+#       "前の取引日を、履歴の期間の中だけで探すことを確かめる"
+#   },
+#   "処理": ["2つの取引日の間を空けて、後の日の行の有無を調べる"],
+#   "引数": {"later_day": "2つ目の日が何日後か", "found": "行ができる場合はTrue"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(("later_day", "found"), [(38, True), (41, False)])
+def test_previous_day_is_searched_within_the_history(later_day, found):
+    first = day_start(2)
+    second = first + later_day * DAY_MS
+    series = segments((first, 1440), (second, 1440))
+    features = build_features(series, step_min=15, others={}, groups=("levels",))
+    assert bool((features.ts_ms > second).any()) is found
+    assert not (features.ts_ms <= second).any()
+
+
+# {
+#   "責務": {
+#     "test_day_levels_are_cumulative":
+#       "当日の始値、高値、安値が、行の足までから求まることを確かめる"
+#   },
+#   "処理": ["2日目の全部の行を、その日の最初からの値と比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_day_levels_are_cumulative():
+    series = segments((day_start(3), 2 * 1440))
+    features = build_features(series, step_min=5, others={}, groups=("levels",))
+    scale = hour_atr(series, features.ts_ms)
+    first = 1440
+    rows = np.flatnonzero(features.index >= first)
+    assert len(rows) > 200
+    for row in rows:
+        index = features.index[row]
+        close = series.close[index]
+        for name, value in (
+            ("day_open", series.open[first]),
+            ("day_high", series.high[first : index + 1].max()),
+            ("day_low", series.low[first : index + 1].min()),
+        ):
+            expected = (close - value) / scale[row]
+            assert column(features, name)[row] == pytest.approx(expected, rel=1e-5, abs=1e-5)
+
+
+# {
+#   "責務": {
+#     "test_seven_oclock_row":
+#       "7時ちょうどの行は、6時59分の足の取引日を当日とすることを確かめる"
+#   },
+#   "処理": ["7時と次の行の当日と前の日の値を比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_seven_oclock_row():
+    series = segments((day_start(3), 3 * 1440))
+    features = build_features(series, step_min=15, others={}, groups=("levels",))
+    scale = hour_atr(series, features.ts_ms)
+    seven = day_start(5)
+    # 7時ちょうどの行は6時59分の足の日、次の行は新しい日
+    for ts_ms, today in ((seven, 4), (seven + 15 * MINUTE_MS, 5)):
+        row = features.ts_ms.tolist().index(ts_ms)
+        close = series.close[features.index[row]]
+        day_open = series.open[day_rows(series, day_start(today), day_start(today + 1))][0]
+        previous = day_rows(series, day_start(today - 1), day_start(today))
+        for name, value in (("day_open", day_open), ("prev_close", series.close[previous][-1])):
+            expected = (close - value) / scale[row]
+            assert column(features, name)[row] == pytest.approx(expected, rel=1e-5, abs=1e-5)
+
+
+# {
+#   "責務": {"test_round_step": "区切りの幅が価格の桁で決まることを確かめる"},
+#   "処理": ["指定の価格の周りの足を作り、区切りの価格との差を比べる"],
+#   "引数": {"level": "中心の価格", "step": "期待する区切りの幅"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(("level", "step"), [(150.0, 0.5), (1.08, 0.005), (15_000_000.0, 50_000.0)])
+def test_round_step(level, step):
+    base = walk(3000)
+    # 150円の乱歩と同じ割合で、指定の価格の周りを動かす
+    series = replace(
+        base,
+        **{
+            name: getattr(base, name) * (level / 150.0)
+            for name in ("open", "high", "low", "close", "spread")
+        },
+    )
+    features = build_features(series, step_min=15, others={}, groups=("round",))
+    close = series.close[features.index]
+    expected = (close - step * np.round(close / step)) / hour_atr(series, features.ts_ms)
+    assert np.abs(expected).max() > 0.1
+    np.testing.assert_allclose(column(features, "round_gap"), expected, rtol=1e-5, atol=1e-5)
+
+
+# {
+#   "責務": {
+#     "test_flat_prices_give_zero_levels":
+#       "値動きがない場合、ATRで割る列が0になることを確かめる"
+#   },
+#   "処理": ["同じ価格の足で列を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_flat_prices_give_zero_levels():
+    series = make_series(np.full(3 * 1440, 150.3), start_ms=day_start(3))
+    features = build_features(series, step_min=15, others={}, groups=("levels", "round"))
+    assert len(features.ts_ms) > 50
+    for name in (*FEATURE_GROUPS["levels"], "round_gap"):
+        assert (column(features, name) == 0).all(), name
+
+
+# {
+#   "責務": {"test_levels_need_the_hour_atr": "60分の足のATRが作れない行を除くことを確かめる"},
+#   "処理": ["そろう60分の足が足りない系列で、行がないことを調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_levels_need_the_hour_atr():
+    # 60分の足が14本そろわない行は作らない
+    series = segments((day_start(3), 1440), (day_start(4), 1440))
+    holes = np.arange(len(series.ts_ms)) % 60 == 30
+    features = build_features(
+        take(series, ~holes | (np.arange(len(holes)) >= 1440 + 13 * 60)),
+        step_min=5,
+        others={},
+        groups=("round",),
+    )
+    assert len(features.ts_ms) == 0
+
+
+# {
+#   "責務": {
+#     "test_calendar_flags":
+#       "5と10の付く日、土日の振替、月末の平日、最初の金曜日の判定を確かめる"
+#   },
+#   "処理": ["日付を取引日の番号にして、3つの印を比べる"],
+#   "引数": {
+#     "day": "日付",
+#     "gotobi": "5と10の付く日",
+#     "month_end": "月末の平日",
+#     "nfp": "最初の金曜日"
+#   },
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("day", "gotobi", "month_end", "nfp"),
+    [
+        (date(2026, 3, 4), 0, 0, 0),
+        (date(2026, 3, 5), 1, 0, 0),
+        (date(2026, 3, 6), 0, 0, 1),
+        (date(2026, 3, 10), 1, 0, 0),
+        # 15日は日曜なので、直前の金曜日にする
+        (date(2026, 3, 13), 1, 0, 0),
+        (date(2026, 3, 14), 0, 0, 0),
+        (date(2026, 3, 15), 0, 0, 0),
+        (date(2026, 3, 20), 1, 0, 0),
+        (date(2026, 3, 30), 1, 0, 0),
+        (date(2026, 3, 31), 0, 1, 0),
+        (date(2026, 5, 1), 0, 0, 1),
+        # 10日は日曜なので、最初の金曜ではない8日にする
+        (date(2026, 5, 8), 1, 0, 0),
+        (date(2026, 5, 28), 0, 0, 0),
+        # 30日は土曜、31日は日曜
+        (date(2026, 5, 29), 1, 1, 0),
+        (date(2026, 5, 30), 0, 0, 0),
+        (date(2026, 5, 31), 0, 0, 0),
+        # 30日がない月は、最後の日も含める。2026年の28日は土曜
+        (date(2026, 2, 25), 1, 0, 0),
+        (date(2026, 2, 26), 0, 0, 0),
+        (date(2026, 2, 27), 1, 1, 0),
+        (date(2026, 2, 28), 0, 0, 0),
+        (date(2028, 2, 28), 0, 0, 0),
+        (date(2028, 2, 29), 1, 1, 0),
+        (date(2026, 12, 31), 0, 1, 0),
+        (date(2027, 1, 1), 0, 0, 1),
+    ],
+)
+def test_calendar_flags(day, gotobi, month_end, nfp):
+    number = (day - date(1970, 1, 1)).days
+    flags = calendar_flags(np.array([number], dtype=np.int64))
+    assert [int(values[0]) for values in flags] == [gotobi, month_end, nfp]
+
+
+# {
+#   "責務": {
+#     "test_calendar_columns_use_the_trading_day":
+#       "日付の列が、取引日の日付で決まることを確かめる"
+#   },
+#   "処理": ["日本時間の7時の前後の行を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_calendar_columns_use_the_trading_day():
+    # 3月5日の取引日は、6日の7時まで続く
+    series = segments((day_start(5), 2 * 1440))
+    features = build_features(series, step_min=5, others={}, groups=("session", "events"))
+    for ts_ms, gotobi, nfp in ((jst(6, 3), 1, 0), (jst(6, 7), 1, 0), (jst(6, 7, 5), 0, 1)):
+        row = features.ts_ms.tolist().index(ts_ms)
+        assert column(features, "gotobi")[row] == gotobi
+        assert column(features, "nfp_day")[row] == nfp
+        assert column(features, "month_end")[row] == 0
+
+
+# {
+#   "責務": {
+#     "test_session_flags_use_japan_time":
+#       "時間帯の列が、日本時間の固定の時刻で決まることを確かめる"
+#   },
+#   "処理": ["境目の時刻の行の3つの列を調べる"],
+#   "引数": {
+#     "hour": "日本時間の時",
+#     "minute": "分",
+#     "tokyo": "東京の値",
+#     "europe": "欧州の値",
+#     "us": "米国の値"
+#   },
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("hour", "minute", "tokyo", "europe", "us"),
+    [
+        (8, 55, 0, 0, 0),
+        (9, 0, 1, 0, 0),
+        (14, 55, 1, 0, 0),
+        (15, 0, 0, 0, 0),
+        (15, 55, 0, 0, 0),
+        (16, 0, 0, 1, 0),
+        (21, 55, 0, 1, 0),
+        (22, 0, 0, 1, 1),
+        (0, 55, 0, 1, 1),
+        (1, 0, 0, 0, 1),
+        (5, 55, 0, 0, 1),
+        (6, 0, 0, 0, 0),
+    ],
+)
+def test_session_flags_use_japan_time(hour, minute, tokyo, europe, us):
+    series = segments((day_start(4), 2 * 1440))
+    features = build_features(series, step_min=5, others={}, groups=("session",))
+    row = features.ts_ms.tolist().index(jst(5, hour, minute))
+    values = [column(features, name)[row] for name in ("sess_tokyo", "sess_europe", "sess_us")]
+    assert values == [tokyo, europe, us]
+
+
+# {
+#   "責務": {"test_minutes_to_the_fixing": "仲値までの分の列を確かめる"},
+#   "処理": ["9時55分の前後の行を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_minutes_to_the_fixing():
+    series = segments((day_start(4), 2 * 1440))
+    features = build_features(series, step_min=5, others={}, groups=("session",))
+    for minute_of_day, expected in (((9, 50), 5), ((9, 55), 0), ((10, 0), 1435)):
+        row = features.ts_ms.tolist().index(jst(5, *minute_of_day))
+        assert column(features, "to_fixing")[row] == pytest.approx(expected / 1440)
+
+
+# {
+#   "責務": {
+#     "test_vol_ratio_needs_history":
+#       "28800本の変化がそろう行だけを作り、長い流れの値が合うことを確かめる"
+#   },
+#   "処理": ["行の位置を調べる", "直接求めた比と変化率を比べる", "足りない系列は0行"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_vol_ratio_needs_history():
+    series = walk(29_000)
+    features = build_features(series, step_min=5, others={}, groups=("trend",))
+    # 28800本の変化がそろう、最初の予測の時刻から行を作る
+    assert np.array_equal(features.index, np.arange(28_804, 29_000, 5))
+    changes = np.diff(np.log(series.close))
+    for row, index in enumerate(features.index[:5]):
+        short = np.sqrt(np.mean(changes[index - 60 : index] ** 2))
+        long = np.sqrt(np.mean(changes[index - 28_800 : index] ** 2))
+        assert column(features, "vol_ratio")[row] == pytest.approx(short / long, rel=1e-5)
+        for minutes in (240, 1440):
+            expected = series.close[index] / series.close[index - minutes] - 1
+            assert column(features, f"ret_{minutes}")[row] == pytest.approx(expected, rel=1e-5)
+    assert len(build_features(walk(28_800), step_min=5, others={}, groups=("trend",)).ts_ms) == 0
+
+
+# {
+#   "責務": {
+#     "test_vol_ratio_of_flat_prices_is_zero":
+#       "値動きがない場合、値動きの大きさの比が0になることを確かめる"
+#   },
+#   "処理": ["同じ価格の足で列を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_vol_ratio_of_flat_prices_is_zero():
+    series = make_series(np.full(29_000, 150.0))
+    features = build_features(series, step_min=60, others={}, groups=("trend",))
+    assert len(features.ts_ms) > 0
+    assert (column(features, "vol_ratio") == 0).all()
+
+
+# {
+#   "責務": {"history_row": "予測の時刻の直前の、履歴の期間の足だけで特徴を作る"},
+#   "処理": ["時刻より前で、時刻から履歴の長さ以内に始まる足を選んで、特徴を作る"],
+#   "引数": {
+#     "series": "1分足", "others": "他の銘柄の足", "ts_ms": "予測の時刻",
+#     "step_min": "予測の時刻の間隔(分)", "groups": "特徴の群"
+#   },
+#   "戻り値": {"row": "時刻の行の値。行がなければNone"}
+# }
+def history_row(series, others, ts_ms, step_min, groups):
+    # {
+    #   "責務": {"recent": "足のうち、履歴の期間の足を返す"},
+    #   "処理": ["開始が範囲に入る足を選ぶ"],
+    #   "引数": {"whole": "1分足"},
+    #   "戻り値": {"part": "範囲の足"}
+    # }
+    def recent(whole):
+        return take(whole, (whole.ts_ms >= ts_ms - HISTORY_MS) & (whole.ts_ms < ts_ms))
+
+    features = build_features(
+        recent(series),
+        step_min=step_min,
+        others={name: recent(other) for name, other in others.items()},
+        groups=groups,
+    )
+    found = np.flatnonzero(features.ts_ms == ts_ms)
+    return features.matrix[found[0]] if len(found) else None
+
+
+# {
+#   "責務": {
+#     "test_full_series_and_history_window_give_the_same_rows":
+#       "学習の全期間と、予測で読む履歴の期間で、行の有無と値が同じになることを確かめる"
+#   },
+#   "処理": [
+#     "平日だけの期間の後に、週の3日だけに足がある期間を続けた系列を作る",
+#     "同じ時刻の行を、全期間の特徴と履歴の期間の特徴で比べる",
+#     "行がある時刻とない時刻の両方を調べたことを確かめる"
+#   ],
+#   "引数": {"step_min": "予測の時刻の間隔(分)"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("step_min", [5, 15, 30, 60])
+def test_full_series_and_history_window_give_the_same_rows(step_min):
+    count = 100 * 1440
+    day = np.arange(count) // 1440
+    # 後半は足が少なく、28800本の変化が40日より長くかかる
+    keep = np.where(day < 50, day % 7 < 5, day % 7 < 3)
+    random = np.random.default_rng(3)
+    keep &= random.random(count) >= 0.0005
+    series = take(walk(count), keep)
+    others = {"EUR_JPY": take(walk(count, seed=2, level=160.0), keep)}
+    full = build_features(series, step_min=step_min, others=others, groups=ALL_GROUPS)
+    step_ms = step_min * MINUTE_MS
+    # 直前の分に足がある予測の時刻を、行の有無によらず等間隔に選ぶ
+    ends = series.ts_ms + MINUTE_MS
+    times = ends[(ends % step_ms == 0) & (ends > START_MS + 30 * DAY_MS)]
+    times = times[:: max(len(times) // 60, 1)]
+    present = 0
+    for ts_ms in times.tolist():
+        found = np.flatnonzero(full.ts_ms == ts_ms)
+        row = history_row(series, others, ts_ms, step_min, ALL_GROUPS)
+        assert (row is not None) == bool(len(found)), (ts_ms - START_MS) / DAY_MS
+        if row is not None:
+            present += 1
+            np.testing.assert_allclose(row, full.matrix[found[0]], rtol=1e-6, atol=1e-6)
+    assert 5 < present < len(times) - 5
+
+
+# {
+#   "責務": {
+#     "test_vol_ratio_is_limited_to_the_history":
+#       "必要な最も古い足が履歴の期間より前の行を、作らないことを確かめる"
+#   },
+#   "処理": [
+#     "28800本目の足の開始が、予測の時刻のちょうど40日前になる欠けと、1分古くなる欠けを作る",
+#     "最後の行の有無を調べる"
+#   ],
+#   "引数": {"extra_min": "40日より古くする分", "found": "行ができる場合はTrue"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(("extra_min", "found"), [(0, True), (1, False)])
+def test_vol_ratio_is_limited_to_the_history(extra_min, found):
+    # 後の区間は28800本。予測で使う最後の足から28800本前の足は、前の区間の最後の足になる
+    recent = 28_800
+    old_count = 100
+    end_ms = START_MS + 60 * DAY_MS
+    old_last = end_ms - HISTORY_MS - extra_min * MINUTE_MS
+    series = segments(
+        (old_last - (old_count - 1) * MINUTE_MS, old_count),
+        (end_ms - recent * MINUTE_MS, recent),
+    )
+    features = build_features(series, step_min=60, others={}, groups=("trend",))
+    assert bool((features.ts_ms == end_ms).any()) is found
+
+
+# {
+#   "責務": {
+#     "test_hour_atr_is_limited_to_the_history":
+#       "長い欠けの後は、履歴の期間の中で60分の足がそろうまで行を作らないことを確かめる"
+#   },
+#   "処理": ["2日の足の後に41日を空けて足を続け、欠けの後の最初の行の時刻を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_hour_atr_is_limited_to_the_history():
+    second = START_MS + 43 * DAY_MS
+    series = segments((START_MS, 2 * 1440), (second, 1440))
+    features = build_features(series, step_min=5, others={}, groups=("round",))
+    after = features.ts_ms[features.ts_ms > second]
+    # 14本目の60分の足が終わる時刻
+    assert after[0] == second + 14 * HOUR_MS
+
+
+# {
+#   "責務": {
+#     "test_history_is_enough_for_the_group_columns":
+#       "週末の欠けがあっても、履歴の期間の足で群の列が同じ値になることを確かめる"
+#   },
+#   "処理": ["全期間と履歴の期間の、最後の行を比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_history_is_enough_for_the_group_columns():
+    # 週末の欠けを入れた50日
+    keep = (np.arange(50 * 1440) // 1440) % 7 < 5
+    series = take(walk(50 * 1440), keep)
+    full = build_features(series, step_min=60, others={}, groups=ALL_GROUPS)
+    recent = series.ts_ms >= full.ts_ms[-1] - HISTORY_MS
+    short = build_features(take(series, recent), step_min=60, others={}, groups=ALL_GROUPS)
+    assert short.ts_ms[-1] == full.ts_ms[-1]
+    np.testing.assert_allclose(short.matrix[-1], full.matrix[-1], rtol=1e-5, atol=1e-6)

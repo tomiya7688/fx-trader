@@ -7,4 +7,5 @@
 - 環境の準備: [scripts/setup.ps1](scripts/setup.ps1)
 - 整形の確認・検査・テスト: [scripts/check.ps1](scripts/check.ps1)
 - 記録と取り込みの操作: [データ収集の操作](docs/features/data-collection.md#操作)
+- 仮想取引の操作: [仮想取引の操作](docs/features/virtual-trading.md#操作)
 - レビュー手順: [REVIEW_OPERATIONS.md](../REVIEW_OPERATIONS.md)

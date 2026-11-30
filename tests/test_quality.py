@@ -352,3 +352,101 @@ def test_stock_quality_is_written_in_the_report(tmp_path):
     assert "yahoo 7203.T: 対象=" in text and "yahoo SPY: 対象=" in text
     rows = (tmp_path / "r" / "quality-20261125.csv").read_text(encoding="utf-8-sig")
     assert "yahoo,7203.T,trade," in rows
+
+
+# {
+#   "責務": {
+#     "test_symbol_quality_matches_the_report":
+#       "銘柄の品質の判定がレポートと同じ基準であることを確かめる"
+#   },
+#   "処理": ["合格、対象外、参考、判定できない取得元を調べる"],
+#   "引数": {"quality_run": "保存先と実行の関数"},
+#   "戻り値": []
+# }
+def test_symbol_quality_matches_the_report(quality_run):
+    store, directory, run = quality_run
+    run()
+    config = replace(load_config(DEFAULT), required_days=1)
+
+    found = reports.symbol_quality(store, config, "gmo_fx", "USD_JPY", END)
+
+    assert (found["source"], found["symbol"], found["verdict"]) == ("gmo_fx", "USD_JPY", "yes")
+    assert [row["price_type"] for row in found["series"]] == ["bid", "ask"]
+    bid = found["series"][0]
+    assert (bid["days"], bid["expected"], bid["present"], bid["reasons"]) == (1, 1440, 1430, [])
+    assert bid["missing_ratio"] == pytest.approx(10 / 1440)
+    missing = reports.symbol_quality(store, config, "gmo_fx", "EUR_JPY", END)
+    assert missing["verdict"] == "no"
+    assert any("欠け" in reason for reason in missing["series"][0]["reasons"])
+    # bitFlyerは期間が短いため、レポートと同じく参考の判定にする
+    reference = reports.symbol_quality(store, config, "bitflyer", "BTC_JPY", END)
+    assert reference["verdict"] == "reference"
+    assert reference["series"][0]["days"] == 30
+    with pytest.raises(ValueError, match="品質を判定できない"):
+        reports.symbol_quality(store, config, "fxcm", "USD_JPY", END)
+
+
+# {
+#   "責務": {
+#     "test_read_quality_returns_the_latest_report": "最新の品質のレポートを読むことを確かめる"
+#   },
+#   "処理": ["古いファイルと新しいレポートを置いて、読んだ値を比べる"],
+#   "引数": {"quality_run": "保存先と実行の関数"},
+#   "戻り値": []
+# }
+def test_read_quality_returns_the_latest_report(quality_run):
+    store, directory, run = quality_run
+    assert reports.read_quality(directory) == (None, [])
+    directory.mkdir()
+    (directory / "quality-20200101.csv").write_text("old", encoding="utf-8")
+    run()
+    config = replace(load_config(DEFAULT), required_days=1)
+
+    name, found = reports.read_quality(directory)
+
+    assert name == "quality-20261127.csv"
+    by_key = {(item["source"], item["symbol"]): item for item in found}
+    expected = reports.symbol_quality(store, config, "gmo_fx", "EUR_JPY", END)
+    shown = by_key[("gmo_fx", "EUR_JPY")]
+    assert shown["verdict"] == expected["verdict"]
+    for old, new in zip(shown["series"], expected["series"], strict=True):
+        assert old["missing_ratio"] == pytest.approx(new["missing_ratio"], abs=1e-4)
+        assert {**old, "missing_ratio": 0} == {**new, "missing_ratio": 0}
+    assert by_key[("bitflyer", "BTC_JPY")]["verdict"] == "reference"
+
+
+# {
+#   "責務": {
+#     "test_read_quality_ignores_a_broken_report":
+#       "壊れた品質のレポートは記録なしにすることを確かめる"
+#   },
+#   "処理": ["壊れた内容のファイルを読む"],
+#   "引数": {"tmp_path": "一時フォルダ", "content": "ファイルの内容"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("content", [b"", b"a,b\n1,2\n", b"\xff\xfe\x00"])
+def test_read_quality_ignores_a_broken_report(tmp_path, content):
+    (tmp_path / "quality-20261127.csv").write_bytes(content)
+    assert reports.read_quality(tmp_path) == (None, [])
+
+
+# {
+#   "責務": {"test_quality_series_lists_the_configured_symbols": "設定の銘柄の一覧を確かめる"},
+#   "処理": ["取得元ごとの順を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_quality_series_lists_the_configured_symbols():
+    config = replace(
+        load_config(DEFAULT),
+        gmo_fx_symbols=("USD_JPY",),
+        gmo_crypto_symbols=("BTC",),
+        bitflyer_products=("ETH_BTC",),
+        yahoo_jp_symbols=(),
+        yahoo_us_symbols=(),
+    )
+    assert reports.quality_series(config) == [
+        ("gmo_fx", "USD_JPY"),
+        ("gmo_crypto", "BTC"),
+        ("bitflyer", "ETH_BTC"),
+    ]

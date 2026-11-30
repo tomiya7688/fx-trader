@@ -14,6 +14,7 @@ from fx_trader.book import BookAggregator
 from fx_trader.book_recorder import flush_books, record_book_stream
 from fx_trader.book_storage import BookStore
 from fx_trader.cli import main
+from fx_trader.live_bars import LiveBarBuilder, LiveBarWriter
 from fx_trader.locks import single_instance
 from fx_trader.models import to_ms
 from fx_trader.sources.book_feeds import (
@@ -225,7 +226,8 @@ def saved(store, source="gmo_crypto", symbol="BTC"):
 #     "commands": "購読の要求",
 #     "parse": "通知の解析の関数",
 #     "on_pause": "再接続の待ちの時に呼ぶ関数",
-#     "books": "集計。省略すると新しく作る"
+#     "books": "集計。省略すると新しく作る",
+#     "options": "record_book_streamに渡す追加の指定(記録中の約定の足など)"
 #   },
 #   "戻り値": {"result": "使った接続と再接続の待ちの一覧"}
 # }
@@ -239,6 +241,7 @@ def run_stream(
     parse=parse_gmo_book,
     on_pause=None,
     books=None,
+    **options,
 ):
     """接続を順に使い、使い切った後の再接続の待ちで停止する。"""
     commands = gmo_subscriptions(SYMBOLS) if commands is None else commands
@@ -292,6 +295,7 @@ def run_stream(
             sleep=sleep,
             clock=clock,
             monotonic=lambda: (clock.now - T0) / 1000,
+            **options,
         )
         # 購読を送る処理が残っていないこと
         assert len(asyncio.all_tasks()) == 1
@@ -1076,7 +1080,7 @@ def test_flush_closes_quiet_buckets(store):
 @pytest.fixture
 def config_path(tmp_path):
     text = DEFAULT.read_text(encoding="utf-8")
-    for name in ("fx_trader", "book"):
+    for name in ("fx_trader", "book", "live_bars"):
         db = (tmp_path / "data" / f"{name}.sqlite3").as_posix()
         text = text.replace(f'"data/{name}.sqlite3"', json.dumps(db))
     path = tmp_path / "config.toml"
@@ -1235,8 +1239,15 @@ def test_book_recorder_wiring(config_path, monkeypatch):
         bitflyer_subscriptions(config.bitflyer_products),
         parse_bitflyer_book,
     )
+    gmo_live, bf_live = (stream[5].pop("live") for stream in streams)
+    gmo_sink, bf_sink = (stream[5].pop("live_sink") for stream in streams)
     assert gmo_stream[5] == {"subscribe_interval_s": 1.1}
     assert bf_stream[5] == {"subscribe_interval_s": 0.05}
+    # 2つの接続は、同じ記録中の約定の足の集計と書き込みを使う
+    assert isinstance(gmo_live, LiveBarBuilder) and gmo_live is bf_live
+    assert isinstance(gmo_sink.__self__, LiveBarWriter) and gmo_sink.__self__ is bf_sink.__self__
+    # 約定の足の保存先は、最初の書き込みまで作らない
+    assert not config.live_bar_db_path.exists()
     # 2つの接続は、同じ集計と保存先を使う
     assert gmo_stream[3] is bf_stream[3] is flushed[0] is watched[0][0]
     assert gmo_stream[4] is bf_stream[4]

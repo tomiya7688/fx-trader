@@ -1,4 +1,4 @@
-# 過去データの取り込みを止める。同じコマンドで続きから再開できる。
+﻿# 過去データの取り込みを止める。同じコマンドで続きから再開できる。
 # 例: pwsh scripts/stop-backfill.ps1 backfill
 param(
     [Parameter(Mandatory)]

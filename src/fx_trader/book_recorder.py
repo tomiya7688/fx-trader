@@ -8,6 +8,7 @@ from collections.abc import Callable, Sequence
 
 from fx_trader.book import BookAggregator
 from fx_trader.book_storage import BookStore
+from fx_trader.live_bars import LiveBarBuilder, LiveMinute
 from fx_trader.recorder import StreamFault, pause, receive_stream
 from fx_trader.sources import SourceRejected
 from fx_trader.sources.book_feeds import BoardUpdate, Trade
@@ -135,10 +136,13 @@ class _Refusals:
 #     "books": "集計。他の取得元と共有する", "store": "保存先", "stop": "停止の指示",
 #     "subscribe_interval_s": "購読の送信の前に空ける秒数", "recv_timeout_s": "無言とみなす秒数",
 #     "sleep": "待つ関数", "clock": "受信した時刻(UTCのミリ秒)を返す関数",
-#     "monotonic": "接続の長さとログの間隔を測る単調時刻(秒)を返す関数"
+#     "monotonic": "接続の長さとログの間隔を測る単調時刻(秒)を返す関数",
+#     "live": "記録中の約定の1分足を作る集計。Noneは作らない。他の取得元と共有する",
+#     "live_sink": "確定した約定の足の行を保存する関数。例外を出さないもの(LiveBarWriter.write)"
 #   },
 #   "戻り値": [],
-#   "エラー": {"sqlite3.Error": "保存の失敗はそのまま送出する"}
+#   "エラー": {"sqlite3.Error": "板の保存の失敗はそのまま送出する"},
+#   "補足": ["約定の足の失敗は、ログに残して板の記録を続けます"]
 # }
 async def record_book_stream(
     connect: Callable,
@@ -154,9 +158,39 @@ async def record_book_stream(
     sleep: Callable = asyncio.sleep,
     clock: Callable[[], int] = _now_ms,
     monotonic: Callable[[], float] = time.monotonic,
+    live: LiveBarBuilder | None = None,
+    live_sink: Callable[[list[LiveMinute]], None] | None = None,
 ) -> None:
     label = f"{source}の板"
     refusals = _Refusals(label, monotonic)
+    # 約定の足の失敗のERRORを次に残せる時刻
+    next_live_log: list[float | None] = [None]
+
+    # {
+    #   "責務": {"live_step": "受信した約定を約定の足の集計に渡し、確定した行を保存する"},
+    #   "処理": [
+    #     "約定を渡す", "確定した行を保存する",
+    #     "失敗は間隔を空けてログに残し、例外を出さない"
+    #   ],
+    #   "引数": {"events": "受信した出来事", "now_ms": "受信した時刻"},
+    #   "戻り値": []
+    # }
+    def live_step(events: list[BoardUpdate | Trade], now_ms: int) -> None:
+        if live is None:
+            return
+        try:
+            for event in events:
+                if isinstance(event, Trade):
+                    live.accept(event, now_ms)
+            rows = live.confirm(source, now_ms)
+            if live_sink is not None:
+                live_sink(rows)
+        except Exception:
+            # 約定の足の失敗で、板の記録を止めない
+            now = monotonic()
+            if next_live_log[0] is None or now >= next_live_log[0]:
+                log.exception("%sの記録中の約定の足を作れません。板の記録は続けます", source)
+                next_live_log[0] = now + _REFUSED_LOG_S
 
     # {
     #   "責務": {"handle": "受信した1通を集計に渡し、確かめた行を保存する"},
@@ -182,10 +216,14 @@ async def record_book_stream(
             books.accept(event, now_ms)
         # 出来事がない通知も、接続が生きている証拠になる
         store.insert(books.confirm(source, now_ms))
+        live_step(events, now_ms)
 
     # {
     #   "責務": {"cut": "受信が途切れた取得元の状態を捨てる"},
-    #   "処理": ["接続の終わりを記録する", "その取得元の板、約定、保留した行を捨てる"],
+    #   "処理": [
+    #     "接続の終わりを記録する", "その取得元の板、約定、保留した行を捨てる",
+    #     "約定の足の確定していない分を捨てる"
+    #   ],
     #   "引数": {},
     #   "戻り値": []
     # }
@@ -193,6 +231,9 @@ async def record_book_stream(
         refusals.disconnected()
         # 切れたと分かるまでに終わった区切りは約定が欠けるため、保存しない
         books.reset(source)
+        if live is not None:
+            # 切断をまたぐ分は、そろった分にしない
+            live.reset(source)
 
     await receive_stream(
         connect,

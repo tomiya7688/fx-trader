@@ -8,7 +8,12 @@ from fx_trader.config import load_config
 from fx_trader.http import FetchError
 from fx_trader.locks import single_instance
 from fx_trader.models import Bar, to_ms
-from fx_trader.reconcile import next_reconcile_ms, reconcile
+from fx_trader.reconcile import (
+    RECONCILE_MARKER,
+    next_reconcile_ms,
+    read_reconcile_marker,
+    reconcile,
+)
 from fx_trader.stats import hourly_stats
 from fx_trader.storage import Store
 
@@ -109,6 +114,9 @@ def test_reconcile_continues(tmp_path):
     reports = config.db_path.parent / "reports"
     assert (reports / "quality-20261127.csv").exists()
     assert (reports / "stats-20261127.csv").exists()
+    # 仮想取引が価格の保持を作り直すための印
+    assert read_reconcile_marker(config.db_path.parent / RECONCILE_MARKER) == NOW
+    assert read_reconcile_marker(config.db_path.parent / "none") is None
 
 
 def test_reconcile_skips_locked_imports(tmp_path):

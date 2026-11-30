@@ -4,6 +4,7 @@ from decimal import Decimal
 import pytest
 
 from fx_trader.models import Bar, Execution, Quote, to_ms
+from fx_trader.predict.series import load_series
 from fx_trader.storage import Store
 
 D = Decimal
@@ -125,3 +126,45 @@ def test_checkpoint_and_import_log(store):
     assert store.load_checkpoint("a") == {"done": []}
     store.log_import("gmo_fx", "USD_JPY", "20260101", 3, "ok")
     assert store.import_log()[-1][:5] == ("gmo_fx", "USD_JPY", "20260101", 3, "ok")
+
+
+# {
+#   "責務": {
+#     "test_closing_bar_iterators_closes_their_cursors":
+#       "片方が先に終わる気配の読み出しが、読みかけの読み出しを閉じることを確かめる"
+#   },
+#   "処理": ["読み出しを覚える保存先で、買値が長い気配を読み、全部の反復子が閉じたか調べる"],
+#   "引数": {"tmp_path": "一時フォルダ", "quotes_only": "気配だけの読み方か"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("quotes_only", [True, False])
+def test_closing_bar_iterators_closes_their_cursors(tmp_path, quotes_only):
+    made = []
+
+    # {
+    #   "責務": {"Tracking": "作った読み出しを覚える保存先"},
+    #   "フィールド": {}
+    # }
+    class Tracking(Store):
+        # {
+        #   "責務": {"iter_bars": "読み出しを一覧に残して返す"},
+        #   "処理": ["元の読み出しを覚える"],
+        #   "引数": {"args": "元の引数"},
+        #   "戻り値": {"bars": "足の反復子"}
+        # }
+        def iter_bars(self, *args):
+            made.append(super().iter_bars(*args))
+            return made[-1]
+
+    key = ("gmo_fx", "USD_JPY")
+    with Tracking(tmp_path / "bars.sqlite3") as store:
+        price = Decimal("150")
+        store.upsert_bars(
+            [
+                Bar(*key, minute * 60_000, side, price, price, price, price, "quote")
+                for minute, side in ((0, "bid"), (0, "ask"), (1, "bid"), (2, "bid"))
+            ]
+        )
+        series = load_series(store, *key, 0, 10 * 60_000, quotes_only=quotes_only)
+        assert series.ts_ms.tolist() == [0]
+        assert made and all(item.gi_frame is None for item in made)

@@ -30,7 +30,7 @@ class Workspace:
     #   "責務": {"__init__": "一時フォルダに設定を作る"},
     #   "処理": [
     #     "保存先を一時フォルダにした設定を作る",
-    #     "短い日数で分割できる予測の設定を作る"
+    #     "短い日数で分割できる予測の設定を作る。8日の足では作れないので、特徴の群は空にする"
     #   ],
     #   "引数": {"root": "一時フォルダ"},
     #   "戻り値": [],
@@ -51,9 +51,8 @@ class Workspace:
             ("calibrate_days = 30", "calibrate_days = 1"),
             ("test_days = 30", "test_days = 1"),
             ("holdout_days = 90", "holdout_days = 2"),
-            # 合成の価格は短く、長い期間の特徴に足りない
             (
-                'feature_groups = ["trend", "levels", "round", "session", "events"]',
+                'feature_groups = ["trend", "levels", "round", "events"]',
                 "feature_groups = []",
             ),
         ):
@@ -154,6 +153,91 @@ def test_train_method_option_rejects_unknown(value, capsys):
     with pytest.raises(SystemExit):
         build_parser().parse_args([*arguments, "--method", value])
     assert "手法" in capsys.readouterr().err
+
+
+# {
+#   "責務": {"test_train_feature_groups_option": "特徴の群の指定が、群の一覧になることを確かめる"},
+#   "処理": ["引数を解析して値を比べる"],
+#   "引数": {"value": "指定。Noneは指定なし", "expected": "期待する値"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (None, None),
+        ("none", ()),
+        ("trend", ("trend",)),
+        (" events , levels ", ("levels", "events")),
+    ],
+)
+def test_train_feature_groups_option(value, expected):
+    from fx_trader.cli import build_parser
+
+    arguments = ["train", "--symbol", "USD_JPY", "--horizon", "15", "--source", "fxcm"]
+    if value is not None:
+        arguments += ["--feature-groups", value]
+    assert build_parser().parse_args(arguments).feature_groups == expected
+
+
+# {
+#   "責務": {
+#     "test_train_feature_groups_option_rejects_unknown":
+#       "知らない群、空、重複の指定を断ることを確かめる"
+#   },
+#   "処理": ["引数の解析が失敗して、理由が出ることを調べる"],
+#   "引数": {"value": "指定", "capsys": "出力の取得"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    "value", ["unknown", "trend,unknown", "", "trend,,levels", "trend,trend", "none,trend"]
+)
+def test_train_feature_groups_option_rejects_unknown(value, capsys):
+    from fx_trader.cli import build_parser
+
+    arguments = ["train", "--symbol", "USD_JPY", "--horizon", "15", "--source", "fxcm"]
+    with pytest.raises(SystemExit):
+        build_parser().parse_args([*arguments, "--feature-groups", value])
+    assert "特徴の群" in capsys.readouterr().err
+
+
+# {
+#   "責務": {
+#     "test_train_feature_groups_override_the_config":
+#       "コマンドの特徴の群の指定が、設定より優先して版と試行に残ることを確かめる"
+#   },
+#   "処理": ["設定の群と違う指定で学習し、版の情報と試行を調べる"],
+#   "引数": {
+#     "tmp_path": "一時フォルダ", "fx_db": "合成の足の保存先", "configured": "設定の群",
+#     "option": "コマンドの指定", "groups": "期待する群", "added": "期待する群の列"
+#   },
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("configured", "option", "groups", "added"),
+    [
+        ("[]", "events", ["events"], ["nfp_day"]),
+        ('["events"]', "none", [], []),
+        ('["events"]', None, ["events"], ["nfp_day"]),
+    ],
+)
+def test_train_feature_groups_override_the_config(
+    tmp_path, fx_db, configured, option, groups, added
+):
+    workspace = Workspace(tmp_path)
+    shutil.copy(fx_db, workspace.db)
+    predict = tmp_path / "predict.toml"
+    text = predict.read_text(encoding="utf-8")
+    text = text.replace("feature_groups = []", f"feature_groups = {configured}")
+    predict.write_text(text, encoding="utf-8")
+    extra = () if option is None else ("--feature-groups", option)
+    assert workspace.run(*train_arguments(), *extra) == 0
+    record = workspace.trials()[0]
+    assert record["config"]["feature_groups"] == groups
+    assert record["feature_groups"] == groups
+    path = workspace.db.parent / "models" / record["version"] / "meta.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    assert meta["feature_groups"] == groups
+    assert [name for name in meta["features"] if name == "nfp_day"] == added
 
 
 def test_failed_train_command(tmp_path, fx_db, capsys):
@@ -379,4 +463,4 @@ def test_train_rejects_bad_feature_groups(tmp_path, capsys, value):
 
 def test_train_feature_groups_none_means_no_groups():
     args = build_parser().parse_args([*train_arguments(), "--feature-groups", "none"])
-    assert args.feature_groups == []
+    assert args.feature_groups == ()

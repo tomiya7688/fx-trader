@@ -40,8 +40,8 @@ def build(macro, series=None):
     return build_features(series, step_min=60, others={}, groups=["macro"], macro=macro)
 
 
-def test_feature_version_is_four_and_macro_group_is_last():
-    assert FEATURE_VERSION == 4
+def test_feature_version_is_five_and_macro_group_is_last():
+    assert FEATURE_VERSION == 5
     assert list(FEATURE_GROUPS)[-1] == "macro"
     assert FEATURE_GROUPS["macro"] == ()
 

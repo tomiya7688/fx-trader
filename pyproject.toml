@@ -26,7 +26,7 @@ addopts = "--basetemp=.pytest-tmp"
 [tool.ruff]
 line-length = 100
 target-version = "py314"
-extend-exclude = [".venv", "data", "data.*", ".superpowers", "docs", ".pytest-tmp", ".cache"]
+extend-exclude = [".venv", "data", "data.*", ".superpowers", "docs", ".pytest-tmp", ".cache", ".claude", "tools"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
