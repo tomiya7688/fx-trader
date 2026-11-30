@@ -72,7 +72,7 @@
 
 コマンド:
 
-```
+```text
 diagnose --source fxcm --symbol USD_JPY --horizon 240 [--stage ic|decile|scene|adaptive|all]
          [--from-year 2020] [--hl-days 60] [--max-rows N] [--methods tsmom,supertrend]
          [--feature-groups trend,levels] [--json PATH] [--record]
