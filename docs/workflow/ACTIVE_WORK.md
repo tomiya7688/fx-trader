@@ -15,6 +15,7 @@
 | 診断と分析（`predict/diagnose*`、`strategies/`、`external/`） | 手法の予測力を、銘柄・時間幅・場面ごとに測る | 2026-11-30 | 作業中 |
 | 統合システムの強化（`predict/blend.py` 系、`allocation/`、新規 `predict/adaptive.py`、`predict/adaptive_command.py`） | 手法と場面の重み付けの適応、銘柄をまたぐ階層的な縮め、内側の前向き検証、見送りの状態 | 2026-11-30 | 作業中 |
 | 暗号資産の取り込みと診断（`gmo_crypto`） | 過去データの取り込み、費用の前提の確認 | 2026-11-30 | 作業中 |
+| diagnoseの新手法（新規 `predict/diagnose_extra.py`、`predict/diagnose_methods.py` の登録、`diagnose_frame.py` のFrameの追加の列、`diagnose_command.py` の銘柄の組） | トレンド日を避ける反転、銘柄をプールした学習、並びの特徴、暗号資産に固有の特徴 | 2026-11-30 | 作業中 |
 
 ## 完了
 
