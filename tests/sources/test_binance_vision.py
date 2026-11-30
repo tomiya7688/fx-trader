@@ -3,6 +3,7 @@ import io
 import zipfile
 from datetime import date
 
+from fx_trader.locks import single_instance
 from fx_trader.sources import binance_vision as bv
 
 
@@ -161,3 +162,21 @@ def test_run_resume(tmp_path) -> None:
         lambda m: None,
     )  # type: ignore[arg-type]
     assert len(calls) == n
+
+
+# {
+#   "責務": {"test_second_run_is_refused": "取得の実行中は、2つ目の起動を断り、取得しない"},
+#   "処理": ["鍵を持ったまま起動して断られることと、外した後は実行できることを確かめる"],
+#   "引数": {"tmp_path": "一時フォルダ", "capsys": "出力の取得", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_second_run_is_refused(tmp_path, capsys, monkeypatch) -> None:
+    calls = []
+    monkeypatch.setattr(bv, "run", lambda *args: calls.append(args) or {})
+    db = tmp_path / "b.sqlite3"
+    with single_instance(db.with_suffix(".lock")):
+        assert bv.main(["--db", str(db)]) == 2
+    assert "別の取得が実行中です" in capsys.readouterr().err
+    assert calls == []
+    assert bv.main(["--db", str(db)]) == 0
+    assert len(calls) == 1

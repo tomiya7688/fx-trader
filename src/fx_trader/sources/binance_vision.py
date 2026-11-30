@@ -11,7 +11,6 @@ import argparse
 import array
 import calendar
 import csv
-import fcntl
 import io
 import sqlite3
 import sys
@@ -23,6 +22,8 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+
+from fx_trader.locks import AlreadyRunning, single_instance
 
 BASE_URL = "https://data.binance.vision/data/"
 USER_AGENT = "fx-trader-research"
@@ -629,22 +630,20 @@ def main(argv: list[str] | None = None) -> int:
     end = date.fromisoformat(a.end) if a.end else datetime.now(UTC).date() - timedelta(days=1)
     db = Path(a.db)
     db.parent.mkdir(parents=True, exist_ok=True)
-    lock = open(db.with_suffix(".lock"), "w")  # noqa: SIM115 プロセス終了まで保持する
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError:
+        with single_instance(db.with_suffix(".lock")):
+            stats = run(
+                open_db(db),
+                names,
+                [s.strip() for s in a.symbols.split(",") if s.strip()],
+                start,
+                end,
+                Fetcher(a.delay),
+                lambda m: print(m, flush=True),
+            )
+    except AlreadyRunning:
         print("別の取得が実行中です", file=sys.stderr)
         return 2
-    conn = open_db(db)
-    stats = run(
-        conn,
-        names,
-        [s.strip() for s in a.symbols.split(",") if s.strip()],
-        start,
-        end,
-        Fetcher(a.delay),
-        lambda m: print(m, flush=True),
-    )
     print("summary", stats, flush=True)
     return 1 if any(s["error"] for s in stats.values()) else 0
 
