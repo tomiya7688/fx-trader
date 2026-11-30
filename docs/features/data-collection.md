@@ -285,3 +285,43 @@
 - `--dataset`: 取得元名（カンマ区切り）、`core`（先頭5つ）、`all`（既定）。順番は klines・metrics・funding・premium を先に、bookdepth、aggtrades を最後にします。
 - 全体の取り込みは `setsid nohup` で起動し、出力は `data/binance-backfill.out` です。
 - 実装は `src/fx_trader/sources/binance_vision.py`、テストは `tests/sources/test_binance_vision.py`（実際のzipの形の見本。ネットワークは使いません）です。
+
+## 外部データ(金利・建玉・予定表)
+
+### 要約
+
+為替(円)・日本株ETF・暗号資産の予想の材料として、価格以外の外部の公開データを `data/external.sqlite3` に取り込みます。金利・為替・リスク指標の日次系列、CFTCの主体別建玉(週次)、暗号資産の恐怖と強欲指数、経済指標と中央銀行の予定表です。個人利用で再配布しません。実装は [external_data.py](../../src/fx_trader/sources/external_data.py)、テストは [test_external_data.py](../../tests/sources/test_external_data.py) です。
+
+### 取得元と保存先
+
+| 取得元(`--source`) | 内容 | 保存先 |
+| --- | --- | --- |
+| `fred` | 米日独の政策金利と長短金利、期待インフレ、信用スプレッド、ドル指数、VIX、金融ストレス指数、為替、株価など30余りの系列 | `series(source='fred')` |
+| `ecb` | ECBの為替(対ユーロ8通貨)と政策金利3本。履歴CSVが古い(2010年まで)ため、続きはECBのデータAPIから取る | `series(source='ecb')` |
+| `cot` | CFTCのTFF報告。円・ユーロ・ポンド・豪ドル・加ドル・NZドル・スイスフラン・メキシコペソ・ドル指数・BTC・ETH・ニッケイ(ドル建て)の先物の、ディーラー・資産運用・レバレッジ・その他・小口の買い・売り・両建て | `cot` |
+| `fng` | 暗号資産の恐怖と強欲指数(alternative.me、2018年から日次) | `series(source='fng')` |
+| `crypto` | CoinbaseのBTC-USD・ETH-USD日足(終値と出来高)、DefiLlamaのステーブルコイン総供給 | `series(source='coinbase'/'defillama')` |
+| `events` | 米雇用統計・米CPI・FOMC・日銀・ECB・BoEの予定表 | `events` |
+
+- `series(source, series_id, date, value)` は同じ日を上書きします。
+- `events(kind, ts_ms, label, source, forecast, actual, previous)` の時刻はUTCのミリ秒です。予想・実績・前回の列は将来の取り込み用で、今は空です。`source` には根拠(公式ページ)と、今日より後の行の「(予定)」を書きます。
+- `cot(code, name, date, oi, dealer_*, asset_*, lev_*, other_*, nonrept_*)` の日付は火曜日の報告日で、公表は金曜日です。予想に使う時は、公表の時刻(報告日の3日後の金曜)以降だけを使ってください。
+
+### 予定表の根拠
+
+- 米雇用統計・米CPI: BLSの公式の公表実績(`empsit`と`cpi`のアーカイブの公表日)と、2026年12月分以降の公式の予定。8:30 ET。休止(2025年10月)は含めません。
+- FOMC: Fed公式の `fomccalendars.htm`(2021年以降)と `fomchistorical{年}.htm`(2012〜2020年)。決定日の14:00 ETは名目の時刻で、年により声明の時刻は異なります。臨時会合と書面投票は含めません。
+- 日銀: 公式の会合日程ページ。公表時刻は不定で、正午JSTは名目です。2027年は決定日の明記がなく2日目としました。
+- ECB・BoE: 公式ページで確認できた日付だけです(ECBは2015年・2026年10月以降、BoEは2026〜2027年)。過去分の欠けは今後の課題です。
+
+### 操作
+
+```
+.venv/bin/python -m fx_trader.sources.external_data --help
+.venv/bin/python -m fx_trader.sources.external_data --source fred --source cot
+.venv/bin/python -m fx_trader.sources.external_data --source fred --series DGS10,VIXCLS
+```
+
+- 省略するとすべての取得元を順に取り込みます(同時に1件)。保存済みの最終日の次から続きを取ります。
+- 1リクエストごとに0.5秒以上あけ、User-Agentは `fx-trader-research` です。失敗した対象は表示し、終了コード1で終わります。
+- 取得元が古いデータを返すことがあります(ECBの履歴CSV)。壊れた行は除き、最終日を表示します。

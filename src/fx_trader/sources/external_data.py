@@ -585,10 +585,10 @@ def ingest_fred(conn, series: Sequence[str] | None = None, log=print) -> list[st
 
 # {
 #   "責務": {"ingest_ecb": "ECBの為替(日次)と政策金利を取り込む"},
-#   "処理": ["eurofxref-histを解析して通貨ごとに保存", "政策金利3本をデータAPIから取る"],
+#   "処理": ["eurofxref-histを解析して通貨ごとに保存", "政策金利3本と為替の続きをデータAPIから取る"],
 #   "引数": {"conn": "接続", "log": "進捗の出力先"},
 #   "戻り値": {"failed": "失敗した対象の並び"},
-#   "副作用": {"ネットワーク": "4要求", "DB": "seriesへ書く"}
+#   "副作用": {"ネットワーク": "12要求", "DB": "seriesへ書く"}
 # }
 def ingest_ecb(conn, log=print) -> list[str]:
     failed: list[str] = []
@@ -603,7 +603,11 @@ def ingest_ecb(conn, log=print) -> list[str]:
     except RuntimeError as error:
         failed.append("fx")
         log(f"ecb fx: 失敗 {error}")
-    for series_id, key in ECB_RATE_KEYS.items():
+    # 履歴CSVが古いまま配られることがあるため、為替もデータAPIで続きを取る
+    rate_keys = dict(ECB_RATE_KEYS)
+    for currency in ECB_CURRENCIES:
+        rate_keys[f"EUR{currency}"] = f"EXR/D.{currency}.EUR.SP00.A"
+    for series_id, key in rate_keys.items():
         params = {"format": "csvdata"}
         last = _last_date(conn, "ecb", series_id)
         if last:
