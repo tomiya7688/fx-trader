@@ -26,7 +26,7 @@ def fixture(name):
 def config_path(tmp_path):
     text = DEFAULT.read_text(encoding="utf-8")
     db = (tmp_path / "data" / "fx.sqlite3").as_posix()
-    aux = (tmp_path / "data" / "aux.sqlite3").as_posix()
+    aux = (tmp_path / "data" / "macro_aux.sqlite3").as_posix()
     text = text.replace('"data/fx_trader.sqlite3"', json.dumps(db))
     text = text.replace('"data/yahoo_aux.sqlite3"', json.dumps(aux))
     text = text.replace(
@@ -90,7 +90,7 @@ def test_backfill_yahoo_auxiliary_goes_to_the_other_database(config_path, tmp_pa
         now_ms=NOW + 10 * 86_400_000,
     )
     assert code == 0
-    assert len(stored(tmp_path / "data" / "aux.sqlite3", "yahoo_1d", "SPY")) == 2
+    assert len(stored(tmp_path / "data" / "macro_aux.sqlite3", "yahoo_1d", "SPY")) == 2
     assert not (tmp_path / "data" / "fx.sqlite3").exists()
 
 

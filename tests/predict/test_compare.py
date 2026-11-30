@@ -447,6 +447,8 @@ def test_compare_allows_portfolio_keys_added_after_training(store, root, newer):
         "trail_gap_atr": [0.5],
         "carry": {"verified": False},
         "position_mode": "symbol",
+        "promotion_min_days": 10,
+        "promotion_max_days": 20,
     }
     for name in ("before", "after"):
         portfolio = old | added if name == newer else old

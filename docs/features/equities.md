@@ -19,7 +19,7 @@
 
 利用者が使うことを了承した取得元です（2026-11-29）。公式に公開されたAPIではありません。
 
-```
+```text
 https://query1.finance.yahoo.com/v8/finance/chart/{シンボル}?interval=1m&range=5d
 ```
 

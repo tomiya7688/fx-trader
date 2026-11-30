@@ -44,6 +44,7 @@ from fx_trader.predict.registry import (
 from fx_trader.predict.sequence import require_torch
 from fx_trader.predict.series import Series, load_series, with_assumed_spread
 from fx_trader.predict.sessions import TRADING_DAY_SHIFT_MS
+from fx_trader.sources import bitflyer, gmo
 from fx_trader.storage import Store
 
 __all__ = [
@@ -88,6 +89,10 @@ _ROW_KEYS = frozenset(
 )
 # 数え方の記録がない以前の試行の数え方
 _OLD_POSITION_MODE = "symbol"
+# 仮想取引が価格を読み、建てられる取得元
+_PAPER_SOURCES = frozenset((gmo.FX_SOURCE, gmo.CRYPTO_SOURCE, bitflyer.SOURCE))
+# 判定の口座に版がない日がこの数だけ続けば、動かない組み合わせと扱う
+_IDLE_DAYS = 2
 
 
 # {
@@ -360,6 +365,7 @@ def _position_mode(trial: Mapping) -> str:
 #   "処理": [
 #     "建玉の数え方が分かるか調べる",
 #     "版の行に知らない項目がないか調べる",
+#     "仮想取引が扱わない取得元の行がないか調べる",
 #     "約定と決済の条件と建てる時刻の指定が、模擬の関数で使える値か調べる",
 #     "決済の方式が追いかける決済か利益確定なら、必要な幅があるか調べる"
 #   ],
@@ -374,6 +380,9 @@ def _unsupported(trial: Mapping) -> str | None:
         unknown = sorted(set(row) - _ROW_KEYS)
         if unknown:
             return f"知らない条件の項目があります: {', '.join(unknown)}"
+        # 一部の行だけを動かすと、過去データの模擬と違う組み合わせになる
+        if "venue" in row and row["venue"] not in _PAPER_SOURCES:
+            return f"仮想取引が扱わない取得元です: {row['venue']}"
         try:
             options = _options(row)
             # 約定の方式と幅は、模擬と同じ決まりで確かめる
@@ -425,6 +434,9 @@ class JudgeChoice:
 #     "記録がある最初の日は、以前の決め方の組み合わせから始め、日ごとに順に進める",
 #     "日の始めに、より新しい試行のうち最新を選ぶ。今の組み合わせがなければ判定の口座に使う",
 #     "今の組み合わせが対応していなければ、選んだ試行をすぐ使う。対応していない試行は候補にしない",
+#     "判定の口座に版がない日(no_model)が、記録のある日で2日続けば、動かない組み合わせと扱う",
+#     "動かない組み合わせは、候補が動いた日の次の取引日か、新しい試行が届いた日に比べず入れ替える",
+#     "動かない組み合わせと同じ日に版がない候補は落とす",
 #     "他は候補にして、判定が出るまで替えない",
 #     "日の終わりに両方の口座がokの日を数え、日数の下限にそろった時点で1回だけ判定する",
 #     "比べる損益は、判定の口座は今の、候補の口座は候補の組み合わせの版の建玉だけにする",
@@ -496,6 +508,8 @@ def judge_portfolio(
     pairs: list[tuple[Decimal, Decimal]] = []
     recorded = 0
     switches = []
+    # 判定の口座に版がなかった日の連続の数。一時的な失敗で替えないように数える
+    idle = 0
     for current in range(begun, day + 1):
         found = None if candidate is not None else newest(current, floor)
         if found is not None:
@@ -505,16 +519,28 @@ def judge_portfolio(
             elif _unsupported(found) is not None:
                 # 候補の口座で動かせないので、比べずに落とす
                 pass
-            elif _unsupported(incumbent) is not None:
+            elif idle >= _IDLE_DAYS or _unsupported(incumbent) is not None:
                 switches.append((current, incumbent["id"], found["id"]))
-                incumbent, since = found, current
+                incumbent, since, idle = found, current, 0
             else:
                 candidate, pairs, recorded, candidate_since = found, [], 0, current
-        if current == day or candidate is None or current not in records:
+        if current == day or current not in records:
             continue
+        rows = records[current]
+        idle = idle + 1 if rows.get(JUDGE, {}).get("status") == "no_model" else 0
+        if candidate is None:
+            continue
+        if idle >= _IDLE_DAYS:
+            status = rows.get(CANDIDATE, {}).get("status")
+            if status == "ok":
+                switches.append((current + 1, incumbent["id"], candidate["id"]))
+                incumbent, since, candidate, idle = candidate, current + 1, None, 0
+                continue
+            if status == "no_model":
+                candidate = None
+                continue
         # 記録のある取引日だけを数える。停止していた日は数えない
         recorded += 1
-        rows = records[current]
         if all(rows.get(name, {}).get("status") == "ok" for name in (JUDGE, CANDIDATE)):
             pairs.append(
                 (

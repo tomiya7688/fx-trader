@@ -631,6 +631,11 @@ class PaperAccount:
                 amount = limits[sized_by]
                 if amount <= budget * _MIN_AMOUNT_SHARE:
                     reason = sized_by
+                else:
+                    # 重みは上限で決めた取引額に掛ける。上限を超えないよう、1を超える分は使わない
+                    amount *= _money(min(signal.prediction.weight, 1.0))
+                    if amount <= budget * _MIN_AMOUNT_SHARE:
+                        reason = "weight"
             if reason is None:
                 quantity = amount / (price * rate)
                 lot = _lot_size(venue, self.config)
@@ -867,6 +872,9 @@ class PaperAccount:
             return False
         # nanは比較がFalseになるので、一緒に除ける
         if signal.direction == 0 or not signal.stop_width > 0 or not signal.cost > 0:
+            return False
+        # 重み0は、過去データの模擬と同じく建てない
+        if not signal.prediction.weight > 0:
             return False
         if not math.isfinite(signal.ev) or not signal.price > 0:
             return False

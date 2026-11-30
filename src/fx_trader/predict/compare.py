@@ -112,7 +112,14 @@ _INPUT_MATCH_KEYS = ("source", "symbol", "others")
 # 組の前と後で違ってよい設定の項目。比べる対象そのもの
 _FREE_SETTING = "feature_groups"
 # 学習の後で口座の設定に足した項目。比較の模擬は版の値を使わず、今の設定を使う
-_ADDED_PORTFOLIO_KEYS = ("trail_start_atr", "trail_gap_atr", "carry", "position_mode")
+_ADDED_PORTFOLIO_KEYS = (
+    "trail_start_atr",
+    "trail_gap_atr",
+    "carry",
+    "position_mode",
+    "promotion_min_days",
+    "promotion_max_days",
+)
 # 群の採用を判定する時間幅
 _GROUP_HORIZONS = (240, EOD_HORIZON)
 # 群の採用の判定(ADOPT_UNITSの組)で、後が上回る必要がある組の数

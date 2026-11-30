@@ -64,7 +64,7 @@ from fx_trader.paper.store import (
 from fx_trader.predict.backtest import entry_start_ms
 from fx_trader.predict.config import PredictConfig
 from fx_trader.predict.portfolio import Options, price_key
-from fx_trader.predict.registry import check_version
+from fx_trader.predict.registry import check_version, macro_window, version_macro
 from fx_trader.predict.series import Series, load_series
 from fx_trader.predict.sessions import (
     TRADING_DAY_SHIFT_MS,
@@ -159,6 +159,7 @@ class RunnerState:
     logged: set[tuple[int, str]] = field(default_factory=set)
     steps: dict[str, int] = field(default_factory=dict)
     history: list[dict] = field(default_factory=list)
+    macro_path: Path | None = None
 
 
 # {
@@ -191,7 +192,8 @@ def configured_symbols(data: Config) -> tuple[tuple[str, str], ...]:
 #     "series_bytes": "価格の保持の上限", "model_bytes": "模型の保持の上限",
 #     "reconcile_marker": "照合の印のファイル。Noneは模型の保存先と同じフォルダの印",
 #     "live": "記録中の約定の足の保存先。Noneは読まない",
-#     "verified": "照合で合格した(取得元, 銘柄)を返す関数"
+#     "verified": "照合で合格した(取得元, 銘柄)を返す関数",
+#     "macro_path": "外部市場の日足の補助の保存先。Noneか、ファイルがなければ価格の保存先を読む"
 #   },
 #   "戻り値": {"state": "常駐の状態"},
 #   "エラー": {
@@ -213,6 +215,7 @@ def recover(
     reconcile_marker: Path | None = None,
     live: LiveBarStore | None = None,
     verified: Callable[[], frozenset] = frozenset,
+    macro_path: Path | None = None,
 ) -> RunnerState:
     marker = reconcile_marker or Path(root).parent / RECONCILE_MARKER
     last = paper.last_progress()
@@ -268,6 +271,7 @@ def recover(
         reconciled=read_reconcile_marker(marker),
         rebuilt_ms=now_ms,
         history=_load_history(paper),
+        macro_path=None if macro_path is None else Path(macro_path),
     )
 
 
@@ -835,6 +839,27 @@ def _held_versions(state: RunnerState, pred_ms: int, known: set[str]) -> list[Pl
 
 
 # {
+#   "責務": {"_version_macro": "版が使う外部市場の日足を読み込む"},
+#   "処理": [
+#     "特徴の群にmacroがなければ読まない",
+#     "補助の保存先があれば読み取り専用で開き、なければ価格の保存先を読む"
+#   ],
+#   "引数": {"state": "常駐の状態", "meta": "版の情報", "pred_ms": "予測の時刻"},
+#   "戻り値": {"macro": "日足の系列の表。群にmacroがなければNone"},
+#   "エラー": {"ValueError": "版の系列の日足がない", "sqlite3.Error": "保存先を読めない"}
+# }
+def _version_macro(state: RunnerState, meta: dict, pred_ms: int):
+    if "macro" not in meta.get("feature_groups", []):
+        return None
+    window = macro_window(meta, pred_ms)
+    path = state.macro_path
+    if path is not None and path.exists():
+        with Store.read_only(path) as store:
+            return version_macro(meta, store, *window)
+    return version_macro(meta, state.market, *window)
+
+
+# {
 #   "責務": {"_predict_one": "1つの版の予測を作る"},
 #   "処理": [
 #     "模型を読む。失敗はmodel_error",
@@ -870,7 +895,10 @@ def _predict_one(state: RunnerState, item: PlannedVersion, pred_ms: int):
         if not len(series.ts_ms) or int(series.ts_ms[-1]) + MINUTE_MS != pred_ms:
             reason = "予測の時刻で終わる足がありません"
             return _prediction_row(item, pred_ms, "no_bar", reason, mark), None
-        signal = predict_from_series(models, meta, series, others, pred_ms, device="cpu")
+        macro = _version_macro(state, meta, pred_ms)
+        signal = predict_from_series(
+            models, meta, series, others, pred_ms, device="cpu", macro=macro
+        )
     except Exception as error:
         text = f"{type(error).__name__}: {error}"
         key = (int(trading_day(pred_ms)), item.version)
@@ -1419,6 +1447,7 @@ async def run_paper(
             reconcile_marker=data_dir / RECONCILE_MARKER,
             live=live,
             verified=VerifiedSymbols(data_dir / LIVE_CHECK_FILE, clock),
+            macro_path=data.yahoo_aux_db_path,
         )
         latest = paper.latest_daily_day()
         if latest is not None:

@@ -481,8 +481,7 @@ def predict_latest(
     macro = version_macro(
         meta,
         macro_store if macro_store is not None else store,
-        now_ms - history_ms - LEAD_MS,
-        now_ms,
+        *macro_window(meta, now_ms),
     )
     signal = predict_from_series(
         models,
@@ -688,6 +687,16 @@ def version_macro(
     if "macro" not in _feature_groups(meta):
         return None
     return load_macro(store, macro_specs(meta), start_ms, end_ms)
+
+
+# {
+#   "責務": {"macro_window": "最新の予測に使う、外部市場の日足の読み込みの期間を返す"},
+#   "処理": ["価格の履歴の期間より、日足の先読み分だけ前から現在までにする"],
+#   "引数": {"meta": "版の情報", "now_ms": "予測の時刻"},
+#   "戻り値": ["開始(含む)", "終わり"]
+# }
+def macro_window(meta: dict, now_ms: int) -> tuple[int, int]:
+    return now_ms - _history_ms(meta) - LEAD_MS, now_ms
 
 
 # {

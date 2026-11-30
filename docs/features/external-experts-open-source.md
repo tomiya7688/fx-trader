@@ -94,7 +94,7 @@
 - 合図の向きは手法本来の向きで測ります。学習で向きを替えた結果ではないので、ICが負の予想役は「逆向きなら使える」と読めます。ただし、向きを替えて使う場合は、替えた後の試行も数に入れる必要があります。
 - 読む価格は、最終確認の境目より前だけです。
 
-```
+```text
 .venv/Scripts/python.exe -m fx_trader external-experts --source fxcm --symbol USD_JPY --horizon 60 --days 3000 --runs 100
 ```
 

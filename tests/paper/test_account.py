@@ -1411,3 +1411,35 @@ def test_paper_restart_keeps_marks(tmp_path):
         (found,) = store.open_state("judge").earlier.values()
     assert [row.values for row in again] == [row.values for row in rest]
     assert found == sum(row["amount_yen"] for row in table(first, "marks"))
+
+
+# {
+#   "責務": {"test_signal_weight_scales_amount": "建玉の重みが仮想取引の数量に効くことを確認する"},
+#   "処理": ["重みを1、0.5、2、0、ごく小さい値にした合図の注文を比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_signal_weight_scales_amount():
+    pred_ms = at(0, 10)
+
+    # {
+    #   "責務": {"placed": "重みを指定した合図を、新しい口座に渡す"},
+    #   "処理": ["予測の重みを置き換えた合図で、注文の行を作る"],
+    #   "引数": {"weight": "建玉の重み"},
+    #   "戻り値": {"rows": "追記する行"}
+    # }
+    def placed(weight):
+        base = signal(pred_ms)
+        weighted = replace(base, prediction=replace(base.prediction, weight=weight))
+        return make_account().on_signals([(weighted, MARKET)], RATES)
+
+    full = table(placed(1.0), "orders")[0]["quantity"]
+    half = table(placed(0.5), "orders")[0]["quantity"]
+    assert Decimal(0) < half <= full / 2
+    assert half * 2 >= full * Decimal("0.9")
+    # 上限を超えないよう、1を超える重みは使わない
+    assert table(placed(2.0), "orders")[0]["quantity"] == full
+    # 重み0は建てない合図と同じで、行を残さない
+    assert table(placed(0.0), "orders") == []
+    reasons = [row.get("reason") for row in table(placed(1e-9), "order_events")]
+    assert reasons == ["weight"]

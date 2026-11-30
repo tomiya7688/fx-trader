@@ -309,6 +309,73 @@ def test_candidate_pinned_until_decision():
 
 # {
 #   "責務": {
+#     "test_incumbent_without_model_is_replaced":
+#       "版のない日が続く組み合わせの入れ替えを確認する"
+#   },
+#   "処理": ["版がない日の数と、候補の日の状態を変えて、選び方を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_incumbent_without_model_is_replaced():
+    trials = [trial(1, B), trial(2, B + 1)]
+    broken = [("no_model", 0)] * 2
+    # 1日だけでは替えない
+    rows = start() + paired(B + 1, broken[:1], [("ok", WIN)])
+    assert ids(judge_portfolio(trials, rows, B + 2, CONFIG)) == (1, 2)
+    # 版がない日が2日続き、候補が動いた場合は、次の取引日から候補を使う
+    rows = start() + paired(B + 1, broken, [("ok", WIN)] * 2)
+    choice = judge_portfolio(trials, rows, B + 3, CONFIG)
+    assert ids(choice) == (2, None)
+    assert choice.switches == ((B + 3, 1, 2),)
+    # 版がある日をはさめば、数え直す
+    judge = [("no_model", 0), ("ok", BASE), ("no_model", 0)]
+    rows = start() + paired(B + 1, judge, [("ok", WIN)] * 3)
+    assert ids(judge_portfolio(trials, rows, B + 4, CONFIG)) == (1, 2)
+    # 候補が動かない日は残し、動いた日の次の取引日から使う
+    candidate = [("ok", WIN), ("market_closed", 0), ("ok", WIN)]
+    rows = start() + paired(B + 1, [("no_model", 0)] * 3, candidate)
+    assert ids(judge_portfolio(trials, rows, B + 3, CONFIG)) == (1, 2)
+    assert judge_portfolio(trials, rows, B + 4, CONFIG).switches == ((B + 4, 1, 2),)
+
+
+# {
+#   "責務": {
+#     "test_candidate_without_model_gives_way_to_newer_one":
+#       "版のない候補を落とすことを確認する"
+#   },
+#   "処理": ["判定と候補の両方に版がない記録で、届いた次の組み合わせを調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_candidate_without_model_gives_way_to_newer_one():
+    trials = [trial(1, B), trial(2, B + 1)]
+    broken = [("no_model", 0)] * 2
+    rows = start() + paired(B + 1, broken, broken)
+    # 両方に版がなければ候補を落とし、届いた次の組み合わせを比べずに使う
+    assert ids(judge_portfolio(trials, rows, B + 3, CONFIG)) == (1, None)
+    choice = judge_portfolio([*trials, trial(3, B + 3)], rows, B + 3, CONFIG)
+    assert ids(choice) == (3, None)
+    assert choice.switches == ((B + 3, 1, 3),)
+
+
+# {
+#   "責務": {
+#     "test_portfolio_with_venue_outside_paper_is_unsupported":
+#       "扱わない取得元の組み合わせを除くことを確認する"
+#   },
+#   "処理": ["株式の行を足した組み合わせが、候補にならないか調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_portfolio_with_venue_outside_paper_is_unsupported():
+    good = portfolio_record([("a", "gmo_fx", "USD_JPY")])["chosen"]
+    mixed = portfolio_record([("a", "gmo_fx", "USD_JPY"), ("b", "yahoo", "SPY")])["chosen"]
+    trials = [trial(1, B, chosen=good), trial(2, B + 1, chosen=mixed)]
+    assert ids(judge_portfolio(trials, start(), B + 1, CONFIG)) == (1, None)
+
+
+# {
+#   "責務": {
 #     "test_unsupported_incumbent_is_replaced_at_once":
 #       "今の組み合わせが対応していない場合は、候補をすぐに使うことを確認する"
 #   },

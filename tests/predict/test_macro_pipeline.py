@@ -84,7 +84,7 @@ def run_train(db, models, macro_store=None, groups=("macro",)):
 
 @pytest.fixture
 def aux(tmp_path):
-    path = tmp_path / "aux.sqlite3"
+    path = tmp_path / "macro_aux.sqlite3"
     put_daily(path)
     return path
 
