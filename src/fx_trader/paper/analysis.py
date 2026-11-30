@@ -107,6 +107,17 @@ _TRADE_VALUES = (
     "mean_interval_high",
 )
 _TRADE_COLUMNS = (*_TRADE_KEYS, *_TRADE_VALUES)
+_SYMBOL_KEYS = ("account", "trading_day", "source", "symbol", "market")
+# 足し合わせられる値だけにする。銘柄ごとの合計でも同じ名前を使う
+_SYMBOL_VALUES = (
+    "count",
+    "wins",
+    "quote_tail_count",
+    "gross_profit_yen",
+    "gross_loss_yen",
+    "total_yen",
+)
+_SYMBOL_COLUMNS = (*_SYMBOL_KEYS, *_SYMBOL_VALUES)
 _EVIDENCE_COLUMNS = (
     "section",
     "scope",
@@ -576,6 +587,63 @@ def trade_rows(paper: PaperStore, first_day: int, last_day: int) -> list[dict]:
 
 
 # {
+#   "責務": {"symbol_day_rows": "期間に決済した仮想の取引を、口座と銘柄と決済の取引日ごとに足す"},
+#   "処理": [
+#     "取引を1件ずつ読み、件数、利益の件数、気配の足を含む件数、利益と損失の大きさを足す",
+#     "口座、取引日、取得元、銘柄の順に並べる"
+#   ],
+#   "引数": {"paper": "仮想取引の記録", "first_day": "最初の取引日", "last_day": "最後の取引日"},
+#   "戻り値": {"rows": "_SYMBOL_COLUMNSの値を持つ行。取引がない銘柄と日の行は作らない"},
+#   "補足": ["持ち越し中の建玉の評価は入りません。口座どうしは合算しません"]
+# }
+def symbol_day_rows(paper: PaperStore, first_day: int, last_day: int) -> list[dict]:
+    found: dict[tuple[str, int, str, str], dict] = {}
+    for row in paper.trade_details(first_day, last_day):
+        key = (row["account"], row["exit_day"], row["source"], row["symbol"])
+        entry = found.get(key)
+        if entry is None:
+            entry = found[key] = dict.fromkeys(_SYMBOL_VALUES, 0)
+        pnl = row["pnl_yen"]
+        entry["count"] += 1
+        entry["wins"] += pnl > 0
+        entry["quote_tail_count"] += bool(row["quote_tail"])
+        entry["gross_profit_yen" if pnl > 0 else "gross_loss_yen"] += abs(pnl)
+        entry["total_yen"] += pnl
+    return [
+        {
+            "account": account,
+            "trading_day": day_text(day),
+            "source": source,
+            "symbol": symbol,
+            "market": _MARKETS[venue_market(source)],
+        }
+        | found[(account, day, source, symbol)]
+        for account, day, source, symbol in sorted(found)
+    ]
+
+
+# {
+#   "責務": {"_symbol_totals": "銘柄と日の行を、口座と銘柄ごとの期間の合計にする"},
+#   "処理": ["同じ口座と銘柄の値を足し、決済があった日を数える"],
+#   "引数": {"rows": "symbol_day_rowsの行"},
+#   "戻り値": {"totals": "口座、取得元、銘柄の順の行。traded_daysは決済があった日の数"}
+# }
+def _symbol_totals(rows: Sequence[Mapping]) -> list[dict]:
+    totals: dict[tuple[str, str, str], dict] = {}
+    for row in rows:
+        key = (row["account"], row["source"], row["symbol"])
+        entry = totals.get(key)
+        if entry is None:
+            entry = totals[key] = {
+                name: row[name] for name in ("account", "source", "symbol", "market")
+            } | dict.fromkeys(("traded_days", *_SYMBOL_VALUES), 0)
+        entry["traded_days"] += 1
+        for name in _SYMBOL_VALUES:
+            entry[name] += row[name]
+    return [totals[key] for key in sorted(totals)]
+
+
+# {
 #   "責務": {"_expected_yen": "取引の、予想の利益の円を返す"},
 #   "処理": ["(期待値の大きさ−費用)に、数量と円の値を掛ける"],
 #   "引数": {"row": "trade_detailsの1件"},
@@ -871,7 +939,7 @@ def _trial_row(trial: Mapping, current: Mapping | None) -> dict:
 #     "first_day": "最初の取引日", "last_day": "最後の取引日"
 #   },
 #   "戻り値": {
-#     "report": "first_day、last_day、latest_closed_day、accuracy、trades、evidence"
+#     "report": "first_day、last_day、latest_closed_day、accuracy、trades、symbol_days、evidence"
 #   },
 #   "補足": ["判断の材料は、最初の取引日に関係なく、判定の口座の全期間です"]
 # }
@@ -884,6 +952,7 @@ def build_report(
         "latest_closed_day": paper.latest_daily_day(),
         "accuracy": accuracy_rows(prediction_outcomes(paper, market, first_day, last_day)),
         "trades": trade_rows(paper, first_day, last_day),
+        "symbol_days": symbol_day_rows(paper, first_day, last_day),
         "evidence": judge_evidence(paper, market.trials(), config, last_day),
     }
 
@@ -893,12 +962,13 @@ def build_report(
 #   "処理": [
 #     "予測の分け方と自信の帯を、accuracy.csvとconfidence.csvに書く",
 #     "取引の分け方と、月と年の合計を、trades.csvとmonthly.csvに書く",
+#     "口座と銘柄と取引日ごとの損益をsymbol_daily.csvに書く",
 #     "判断の材料をevidence.csvに書き、全部の表をreport.htmlに書く",
 #     "全部の表の最初の列に仮想と書く"
 #   ],
 #   "引数": {"report": "build_reportの形の表", "directory": "保存先のフォルダ"},
 #   "戻り値": {
-#     "paths": "書いたCSV(accuracy、confidence、trades、monthly、evidenceの順)とHTML"
+#     "paths": "書いたCSV(accuracy、confidence、trades、monthly、evidence、symbol_dailyの順)とHTML"
 #   },
 #   "副作用": {"ファイル": "作るか置き換える"}
 # }
@@ -927,6 +997,7 @@ def write_analysis(report: Mapping, directory: Path) -> list[Path]:
             [row for row in trades if row["split"] in ("month", "year")],
         ),
         ("evidence.csv", _EVIDENCE_COLUMNS, _evidence_table(report["evidence"])),
+        ("symbol_daily.csv", _SYMBOL_COLUMNS, report["symbol_days"]),
     )
     paths = []
     for name, columns, rows in tables:
@@ -1314,6 +1385,27 @@ def _page(report: Mapping) -> str:
     for split, name in trade_tables:
         rows = [row for row in report["trades"] if row["split"] == split]
         parts.append(_table(f"取引の損益: {name}", money, rows))
+    parts += [
+        "<p>銘柄と取引日ごとの値は symbol_daily.csv です。"
+        "持ち越し中の建玉の評価は入らないため、日の損益と違う日があります。</p>",
+        _table(
+            "取引の損益: 銘柄ごとの合計",
+            (
+                _plain("口座", "account"),
+                _plain("取得元", "source"),
+                _plain("銘柄", "symbol"),
+                _plain("市場", "market"),
+                _plain("決済があった日", "traded_days"),
+                _plain("件数", "count"),
+                _plain("利益の件数", "wins"),
+                _plain("気配の足を含む件数", "quote_tail_count"),
+                _plain("利益合計(円)", "gross_profit_yen"),
+                _plain("損失合計(円)", "gross_loss_yen"),
+                _plain("損益の合計(円)", "total_yen"),
+            ),
+            _symbol_totals(report["symbol_days"]),
+        ),
+    ]
     return (
         '<!doctype html>\n<html lang="ja">\n<head>\n<meta charset="utf-8">\n'
         f"<title>{_LABEL}取引の分析 {last}</title>\n"

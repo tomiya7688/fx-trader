@@ -18,6 +18,7 @@ from fx_trader.paper.analysis import (
     accuracy_rows,
     judge_evidence,
     prediction_outcomes,
+    symbol_day_rows,
     trade_rows,
     write_analysis,
 )
@@ -241,6 +242,7 @@ def report_of(paper, market, first=FIRST, last=FIRST + 1, trials=()):
         "latest_closed_day": paper.latest_daily_day(),
         "accuracy": accuracy_rows(prediction_outcomes(paper, market, first, last)),
         "trades": trade_rows(paper, first, last),
+        "symbol_days": symbol_day_rows(paper, first, last),
         "evidence": judge_evidence(paper, list(trials), make_config(), last),
     }
 
@@ -400,6 +402,7 @@ def test_zero_counts_shown_without_ratio(stores, tmp_path):
         "trades.csv",
         "monthly.csv",
         "evidence.csv",
+        "symbol_daily.csv",
         "report.html",
     ]
     row = pick(read_csv(paths[0]), split="all")
@@ -751,6 +754,7 @@ def test_report_reads_only(tmp_path, capsys):
         "evidence.csv",
         "monthly.csv",
         "report.html",
+        "symbol_daily.csv",
         "trades.csv",
     ]
     assert pick(read_csv(out / "accuracy.csv"), split="all")["scored"] == "1"
@@ -1206,3 +1210,60 @@ def test_cli_shows_excluded_loss_caution(tmp_path, capsys):
     (line,) = [text for text in lines if "全期間" in text]
     assert "満たす 注意: 除いた日に、仮想の負けの日が1日あります" in line
     assert "-12,000.00円" in line and "上限10,000円を超えています" in line
+
+
+# {
+#   "責務": {"test_symbol_daily_pnl": "仮想の損益を、口座と銘柄と取引日ごとに出すことを確認する"},
+#   "処理": [
+#     "2つの口座、2つの銘柄、2日と期間の外の取引を書いて、行と合計を調べる",
+#     "CSVの値と、HTMLの銘柄ごとの合計を調べる"
+#   ],
+#   "引数": {"stores": "保存先", "tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_symbol_daily_pnl(stores, tmp_path):
+    paper, market = stores
+    crypto = {"source": "gmo_crypto", "symbol": "BTC_JPY"}
+    append(
+        paper,
+        [
+            *trade(at(0, 10), "300"),
+            *trade(at(0, 11), "-100"),
+            *trade(at(0, 12), "-7", version="c1", quote_tail=1, **crypto),
+            *trade(at(1, 10), "40", day=FIRST + 1),
+            *trade(at(0, 13), "5", account="research"),
+            *trade(at(2, 10), "999", day=FIRST + 2),
+        ],
+    )
+
+    rows = symbol_day_rows(paper, FIRST, FIRST + 1)
+
+    keys = ("account", "trading_day", "source", "symbol", "count", "wins", "total_yen")
+    first, second = day_text(FIRST), day_text(FIRST + 1)
+    assert [tuple(row[name] for name in keys) for row in rows] == [
+        ("judge", first, "gmo_crypto", "BTC_JPY", 1, 0, Decimal("-7")),
+        ("judge", first, "gmo_fx", "USD_JPY", 2, 1, Decimal("200")),
+        ("judge", second, "gmo_fx", "USD_JPY", 1, 1, Decimal("40")),
+        ("research", first, "gmo_fx", "USD_JPY", 1, 1, Decimal("5")),
+    ]
+    bitcoin = rows[0]
+    assert (bitcoin["market"], bitcoin["quote_tail_count"]) == ("暗号資産", 1)
+    assert (bitcoin["gross_profit_yen"], bitcoin["gross_loss_yen"]) == (0, Decimal("7"))
+    assert (rows[1]["market"], rows[1]["quote_tail_count"]) == ("FX", 0)
+    assert (rows[1]["gross_profit_yen"], rows[1]["gross_loss_yen"]) == (300, 100)
+    # 銘柄と日の合計は、口座の全体の合計と一致する
+    whole = pick(trade_rows(paper, FIRST, FIRST + 1), split="account", account="judge")
+    assert sum(row["total_yen"] for row in rows if row["account"] == "judge") == whole["total_yen"]
+
+    paths = write_analysis(report_of(paper, market), tmp_path / "out")
+
+    found = read_csv(tmp_path / "out" / "symbol_daily.csv")
+    assert [row["total_yen"] for row in found] == ["-7", "200", "40", "5"]
+    assert {row["区分(仮想)"] for row in found} == {"仮想"}
+    page = paths[-1].read_text(encoding="utf-8")
+    caption = "<caption>仮想: 取引の損益: 銘柄ごとの合計</caption>"
+    table = page.split(caption)[1].split("</table>")[0]
+    # 2日のjudgeのUSD_JPYは1行にまとめ、2日、3件、240円になる
+    cells = ("judge", "gmo_fx", "USD_JPY", "FX", "2", "3", "2", "0", "340.00", "100.00", "240.00")
+    assert "".join(f"<td>{cell}</td>" for cell in cells) in table
+    assert table.count("<td>USD_JPY</td>") == 2
