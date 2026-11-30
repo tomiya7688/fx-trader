@@ -73,7 +73,9 @@ POSITION_MODES = ("symbol", "horizon")
 #     "trail_start_atr": "追いかけ始める利益の幅の候補(ATRの倍率)",
 #     "trail_gap_atr": "追いかける水準までの幅の候補(ATRの倍率)",
 #     "carry": "日をまたぐ建玉の、持ち越しの費用の設定",
-#     "position_mode": "建玉の数え方。symbolは1銘柄に1つ、horizonは時間幅ごとに1つ"
+#     "position_mode": "建玉の数え方。symbolは1銘柄に1つ、horizonは時間幅ごとに1つ",
+#     "promotion_min_days": "候補の組み合わせを判定する、判定と候補の口座の両方がokの取引日の数",
+#     "promotion_max_days": "候補を比べる、記録のある取引日の上限。超えたら候補を落とす"
 #   }
 # }
 @dataclass(frozen=True)
@@ -101,6 +103,8 @@ class PortfolioConfig:
     trail_gap_atr: tuple[float, ...]
     carry: Carry
     position_mode: str
+    promotion_min_days: int
+    promotion_max_days: int
 
 
 # {
@@ -315,7 +319,8 @@ def load_predict_config(path: Path) -> PredictConfig:
 #     "グループを銘柄の組と同じ決まりで調べる",
 #     "賭ける割合の倍率、縮める件数、最小数量の表、研究の口座の予算を調べる",
 #     "研究の口座の倍率が、区分で使える段階の値か調べる",
-#     "追いかける決済の幅の候補、持ち越しの費用、建玉の数え方を調べる"
+#     "追いかける決済の幅の候補、持ち越しの費用、建玉の数え方を調べる",
+#     "候補を比べる日数が正の整数で、下限が上限以下か調べる"
 #   ],
 #   "引数": {"value": "設定の表"},
 #   "戻り値": {"config": "検査済みの設定"},
@@ -346,8 +351,17 @@ def _portfolio(value: object) -> PortfolioConfig:
     if not 0 < raw["select_share"] < 1:
         raise ConfigError("select_share は0より大きく1未満にします")
     _positive_int("limit_minutes", raw["limit_minutes"])
-    for name in ("hour_min_trades", "max_candidates", "max_selected", "confirm_min_days"):
+    for name in (
+        "hour_min_trades",
+        "max_candidates",
+        "max_selected",
+        "confirm_min_days",
+        "promotion_min_days",
+        "promotion_max_days",
+    ):
         _positive_int(name, raw[name])
+    if raw["promotion_min_days"] > raw["promotion_max_days"]:
+        raise ConfigError("promotion_min_days は promotion_max_days 以下にします")
     for name in ("take_profit_atr", "trail_start_atr", "trail_gap_atr"):
         raw[name] = _widths(name, raw[name])
     # 幅が0の組は、追いかけない方式になる

@@ -74,6 +74,8 @@ from fx_trader.predict.sessions import (
 # 判定の口座と研究の口座の名前
 JUDGE = "judge"
 RESEARCH = "research"
+# 候補の口座の名前。判定の口座と同じ予算、1倍、quote_tail の制限で、新しい組み合わせを比べる
+CANDIDATE = "candidate"
 _SYMBOL_PREFIX = "symbol:"
 # 上限の比較の許し。口座の模擬と同じ値
 _TOLERANCE = Decimal("1e-9")
@@ -145,14 +147,15 @@ def symbol_account(source: str, symbol: str) -> str:
 
 
 # {
-#   "責務": {"account_specs": "判定、研究、銘柄ごとの台帳の口座を作る"},
+#   "責務": {"account_specs": "判定、研究、候補、銘柄ごとの台帳の口座を作る"},
 #   "処理": [
 #     "判定の口座は基準予算の1倍にする",
 #     "研究の口座は研究の予算と、設定のレバレッジにする",
+#     "候補の口座は、判定の口座と同じ基準予算の1倍にする",
 #     "銘柄ごとの台帳は、基準予算の1倍で、その銘柄だけにする"
 #   ],
 #   "引数": {"config": "予測の設定", "symbols": "(取得元, 銘柄)の一覧"},
-#   "戻り値": {"specs": "判定、研究、銘柄の順の口座"}
+#   "戻り値": {"specs": "判定、研究、候補、銘柄の順の口座"}
 # }
 def account_specs(config: PredictConfig, symbols: Sequence[tuple[str, str]]) -> list[AccountSpec]:
     settings = config.portfolio
@@ -161,6 +164,7 @@ def account_specs(config: PredictConfig, symbols: Sequence[tuple[str, str]]) -> 
     specs = [
         AccountSpec(JUDGE, budget, {}, None),
         AccountSpec(RESEARCH, _money(settings.research_budget_yen), leverage, None),
+        AccountSpec(CANDIDATE, budget, {}, None),
     ]
     for source, symbol in symbols:
         keys = frozenset((price_key(source, symbol),))
@@ -315,7 +319,9 @@ class _Order:
 #     "_cancelled": "取り消したが、枠をまだ返していない注文",
 #     "_realized": "取引日ごとの確定損益", "_counts": "取引日ごとの取引数",
 #     "_earlier": "決済の取引日ごとの、確定損益のうち前の日の評価と費用にした分",
-#     "_signals": "予想し直して決済する版の、予測の時刻と(向き, 期待値)"
+#     "_signals": "予想し直して決済する版の、予測の時刻と(向き, 期待値)",
+#     "_closed": "締めた最後の取引日。締めていなければNone",
+#     "_parts": "決済の取引日ごとの、(版, 予測の時刻)ごとの確定損益から前の日の分を引いた値"
 #   },
 #   "処理": [
 #     "同じ時刻の合図を受けて、建てるか決める",
@@ -346,6 +352,8 @@ class PaperAccount:
         self._counts = dict(state.trade_counts)
         self._earlier = dict(state.earlier)
         self._signals = {version: dict(found) for version, found in state.signals.items()}
+        self._closed = state.closed_day
+        self._parts = {day: dict(found) for day, found in state.parts.items()}
         self._orders: list[_Order] = []
         for record in state.positions:
             order = _restored(record)
@@ -406,6 +414,36 @@ class PaperAccount:
         return self._counts.get(day, 0) > 0
 
     # {
+    #   "責務": {"closed_pnl": "取引日に決済した取引の損益のうち、その日の分を返す"},
+    #   "処理": ["確定損益から、前の日の評価と費用にした分を引く"],
+    #   "引数": {"day": "取引日"},
+    #   "戻り値": {"pnl": "円。取引がなければ0"},
+    #   "補足": ["その日の評価と費用の行を足すと、記録のday_pnlと同じ値になります"]
+    # }
+    def closed_pnl(self, day: int) -> Decimal:
+        return self._realized.get(day, Decimal(0)) - self._earlier.get(day, Decimal(0))
+
+    # {
+    #   "責務": {"closed_parts": "取引日に決済した取引の、その日の分の損益を建玉ごとに返す"},
+    #   "処理": ["(版, 予測の時刻)ごとの、確定損益から前の日の評価と費用を引いた値を写す"],
+    #   "引数": {"day": "取引日"},
+    #   "戻り値": {"parts": "(版, 予測の時刻)と円の対応"}
+    # }
+    def closed_parts(self, day: int) -> dict[tuple[str, int], Decimal]:
+        return dict(self._parts.get(day, {}))
+
+    # {
+    #   "責務": {"_exit_day": "決済を数える取引日を返す"},
+    #   "処理": ["決済の時刻の取引日と、締めた最後の日の次の日の、遅い方にする"],
+    #   "引数": {"exit_ms": "決済の時刻"},
+    #   "戻り値": {"day": "取引日"},
+    #   "補足": ["締めた日の記録と、後で読み直す日の損益を食い違わせないためです"]
+    # }
+    def _exit_day(self, exit_ms: int) -> int:
+        day = int(trading_day(exit_ms))
+        return day if self._closed is None else max(day, self._closed + 1)
+
+    # {
     #   "責務": {"on_signal": "合図1件で、建てるか決める"},
     #   "処理": ["同じ時刻の合図が1件の場合として扱う"],
     #   "引数": {"signal": "合図", "options": "版の条件", "rates": "円の値"},
@@ -421,7 +459,7 @@ class PaperAccount:
     #     "建玉の枠と向きの対立は、symbolは通貨ごと、horizonは通貨と時間幅の組ごとにする",
     #     "枠を返す時刻を過ぎた取消を忘れる",
     #     "対象の銘柄で、予測の時刻に分かる値で建てられる合図を残す",
-    #     "判定の口座は、気配の足を含む入力の合図を理由quote_tailで拒否して、以後の判断から外す",
+    #     "判定と候補の口座は、気配の足を含む入力の合図を理由quote_tailで拒否し、判断から外す",
     #     "期待値÷費用の順にし、同じ通貨は費用の小さい取引先を先にする",
     #     "次の足で必ず決済する建玉は、枠を返したものとし、見込みの損益を日の損失に入れる",
     #     "日の損失は、その取引日の確定した損益と、持っている1日後の建玉の評価損益の合計にする",
@@ -462,8 +500,9 @@ class PaperAccount:
         self._cancelled = [order for order in self._cancelled if order.release_ms > now]
         usable = [item for item in batch if self._usable(*item)]
         rows: list[Row] = []
-        # 判定の口座は、学習と入力の作り方が違う合図では建てない
-        if self.spec.name == JUDGE:
+        # 判定と候補の口座は、学習と入力の作り方が違う合図では建てない。
+        # 候補は判定の口座と同じ条件で比べるため、同じ制限にする
+        if self.spec.name in (JUDGE, CANDIDATE):
             for signal, options in [item for item in usable if item[0].quote_tail]:
                 decided = None if clock is None else int(clock())
                 rows += _rejected(self.spec.name, signal, options, "quote_tail", decided)
@@ -512,7 +551,7 @@ class PaperAccount:
         active = []
         for order in self._orders:
             if self._closing_by(order, now):
-                if int(trading_day(order.last.ts_ms + MINUTE_MS)) == day:
+                if self._exit_day(order.last.ts_ms + MINUTE_MS) == day:
                     realized += self._expected_pnl(order)
             else:
                 active.append(order)
@@ -547,7 +586,7 @@ class PaperAccount:
             currency = _quote_currency(signal.symbol)
             rate_value = None
             lever = Decimal(1)
-            # 判定の口座と銘柄ごとの台帳は、設定に関係なく1倍
+            # 判定と候補の口座と銘柄ごとの台帳は、設定に関係なく1倍
             if self.spec.name == RESEARCH:
                 market = _market_class(signal.source, signal.symbol)
                 lever = self.spec.leverage.get(market, Decimal(1))
@@ -773,7 +812,8 @@ class PaperAccount:
     #   "責務": {"end_day": "残る注文を確かめて、取引日の記録を作る"},
     #   "処理": [
     #     "待ちの注文か、1日後でない建玉があれば失敗にする",
-    #     "始めの残高は、予算に前の取引日までの確定損益を足す"
+    #     "始めの残高は、予算に前の取引日までの確定損益を足す",
+    #     "締めた最後の日を、この取引日にする"
     #   ],
     #   "引数": {"day": "取引日", "status": "日の状態", "reason": "状態の理由"},
     #   "戻り値": {"rows": "dailyの行"},
@@ -785,6 +825,7 @@ class PaperAccount:
             keys = ", ".join(sorted(left))
             raise RuntimeError(f"建玉か待ちの注文が残っています: {self.spec.name}: {keys}")
         self._cancelled = []
+        self._closed = day if self._closed is None else max(self._closed, day)
         before = sum((pnl for other, pnl in self._realized.items() if other < day), Decimal(0))
         # 取引日の始まり(日本時間7時)の後の最初の3時30分
         close_ms = int(next_close_all(day * _DAY_MS - 2 * _HOUR_MS))
@@ -1148,6 +1189,7 @@ class PaperAccount:
     #   "処理": [
     #     "まだ締めていない区切りごとに、最後に処理した足の終値を評価の値にする",
     #     "評価は、前の評価の値(最初は建値)との差にする。最初の日は建てた手数料を引く",
+    #     "締めた日の区切りは行にしない。その分は後の日の行か決済の日に入る",
     #     "費用は、区切りの回数(3日分の曜日は3回)で数える",
     #     "区切りの時刻の円の値を使う。値がなければ建てた時の値を使う"
     #   ],
@@ -1162,7 +1204,8 @@ class PaperAccount:
         rows: list[Row] = []
         boundaries = day_boundaries(order.entry_ms, until_ms)
         for boundary, (day, count) in zip(boundaries, counts, strict=True):
-            if day in done:
+            # 締めた日の行は足さない。その日の値動きと費用は、後の日の行か決済の日に入る
+            if day in done or (self._closed is not None and day <= self._closed):
                 continue
             found = rates.at(_quote_currency(order.symbol), boundary, order.source)
             rate = order.rate if found is None else _money(found)
@@ -1212,7 +1255,8 @@ class PaperAccount:
     #   "処理": [
     #     "1日後の建玉は、締めていない区切りの評価と費用の行を先に作る",
     #     "決済の時刻の円の値で損益を計算する。値がなければ建てた時の値を使う",
-    #     "確定損益と取引数と、前の日の評価と費用にした分を足して、建玉を外す"
+    #     "確定損益と取引数と、前の日の評価と費用にした分と建玉ごとの内訳を足して、建玉を外す",
+    #     "数える取引日は、決済の時刻の取引日と、締めた最後の日の次の日の遅い方にする"
     #   ],
     #   "引数": {
     #     "order": "建玉", "exit_ms": "決済の時刻", "price": "決済の価格", "reason": "理由",
@@ -1227,11 +1271,13 @@ class PaperAccount:
         found = rates.at(_quote_currency(order.symbol), exit_ms, order.source)
         rate = order.rate if found is None else _money(found)
         fee, pnl = self._amounts(order, price, rate, exit_ms)
-        day = int(trading_day(exit_ms))
+        # 締めた日より前の時刻の決済も、締めていない最初の日に数える
+        day = self._exit_day(exit_ms)
         self._realized[day] = self._realized.get(day, Decimal(0)) + pnl
         self._counts[day] = self._counts.get(day, 0) + 1
         earlier = sum((item.amount for item in order.booked), Decimal(0))
         self._earlier[day] = self._earlier.get(day, Decimal(0)) + earlier
+        self._parts.setdefault(day, {})[(order.version, order.pred_ms)] = pnl - earlier
         self._remove(order)
         kind = {"stop": "stop", "take_profit": "limit"}.get(reason, "market")
         close_order = Row(

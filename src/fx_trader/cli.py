@@ -7,6 +7,7 @@ import json
 import logging
 import math
 import os
+import sqlite3
 import subprocess
 import sys
 import threading
@@ -900,6 +901,74 @@ def _check_live_bars(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_paper_report": "仮想取引の分析と判断の材料のレポートを書く"},
+#   "処理": [
+#     "記録と価格を読み取り専用で開く",
+#     "終了の日の指定がなければ締めた最後の取引日、開始の日の指定がなければ最初の記録の日にする",
+#     "レポートを作って、仮想の判定の結果、除いた日の負けの注意、保存先を表示する"
+#   ],
+#   "引数": {
+#     "context": "実行の情報",
+#     "args": "開始の日と終了の日(取引日。指定なしはNone)を含む引数"
+#   },
+#   "戻り値": {"code": "成功は0、記録を読めないか期間が不正なら1"},
+#   "エラー": {"ConfigError": "予測の設定が不正"},
+#   "補足": ["注文と設定は変えません。保存先はレポートのフォルダのanalysis-終了の日です"]
+# }
+def _paper_report(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.paper import analysis
+    from fx_trader.paper.store import PaperStore, day_text
+    from fx_trader.predict.config import load_predict_config
+
+    config = load_predict_config(args.predict_config)
+    epoch = date(1970, 1, 1)
+    from_day = None if args.from_date is None else (args.from_date - epoch).days
+    to_day = None if args.to_date is None else (args.to_date - epoch).days
+    try:
+        with (
+            PaperStore.read_only(context.config.paper_db_path) as paper,
+            Store.read_only(context.config.db_path) as market,
+        ):
+            last_day = paper.latest_daily_day() if to_day is None else to_day
+            if last_day is None:
+                print(
+                    "締めた取引日の記録がありません。--toで終了の日を指定してください",
+                    file=sys.stderr,
+                )
+                return 1
+            first_day = from_day
+            if first_day is None:
+                found = paper.first_day()
+                first_day = last_day if found is None else min(found, last_day)
+            if first_day > last_day:
+                print("開始の日が終了の日より後です", file=sys.stderr)
+                return 1
+            report = analysis.build_report(paper, market, config, first_day, last_day)
+    except (sqlite3.Error, ConfigError) as error:
+        print(f"仮想取引の記録か価格を読めません: {error}", file=sys.stderr)
+        return 1
+    directory = context.data_dir / "reports" / "paper" / f"analysis-{day_text(last_day)}"
+    analysis.write_analysis(report, directory)
+    print(f"仮想取引の分析: 取引日 {day_text(first_day)} から {day_text(last_day)}(仮想)")
+    evidence = report["evidence"]
+    minimum = evidence["criteria_values"]["min_days"]
+    for name, period in (("全期間", evidence["main"]), ("今の組み合わせ", evidence["current"])):
+        if period is None:
+            print(f"仮想の判定の口座の{name}: 採用された組み合わせがありません")
+            continue
+        caution = "" if period["caution"] is None else f" {period['caution']}"
+        print(
+            f"仮想の判定の口座の{name}: {period['result']}{caution}"
+            f" 対象の日{period['days']}(必要{minimum}) 除いた日{len(period['excluded'])}"
+            f" 仮想の損益{period['total_yen']:+,.2f}円"
+            f" 除いた日の仮想の損益{period['excluded_pnl_yen']:+,.2f}円"
+        )
+    print(f"出力: {directory}")
+    print("注文と設定は変えません")
+    return 0
+
+
+# {
 #   "責務": {"_train": "指定の手法と全部の方式の版を学習して検証し、組ごとの要約を表示する"},
 #   "処理": [
 #     "予測の設定を読む。特徴の群の指定があれば、設定の群より優先する",
@@ -1462,6 +1531,22 @@ def build_parser() -> argparse.ArgumentParser:
     book.set_defaults(run=_record_book)
     paper = commands.add_parser("paper", help="記録中の価格で仮想取引を続ける(注文は送らない)")
     paper.set_defaults(run=_paper)
+    analysis = commands.add_parser(
+        "paper-report", help="仮想取引の分析と、判断の材料のレポートを出す"
+    )
+    analysis.add_argument(
+        "--from",
+        dest="from_date",
+        type=date.fromisoformat,
+        help="最初の取引日(YYYY-MM-DD)。省略時は最初の記録の日",
+    )
+    analysis.add_argument(
+        "--to",
+        dest="to_date",
+        type=date.fromisoformat,
+        help="最後の取引日(YYYY-MM-DD)。省略時は締めた最後の取引日",
+    )
+    analysis.set_defaults(run=_paper_report)
     history = commands.add_parser("backfill-bitflyer", help="bitFlyerの約定履歴を取り込む")
     history.set_defaults(run=_backfill_bitflyer)
     klines = commands.add_parser("backfill", help="GMOコインの過去の足を取り込む")

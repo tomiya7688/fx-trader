@@ -371,7 +371,7 @@ def test_judge_leverage_is_one():
         (order,) = table(account.on_signals([(wide, MARKET)], RATES), "orders")
         assert order["amount"] / order["margin"] == pytest.approx(Decimal(expected))
     specs = {spec.name: spec for spec in account_specs(CONFIG, [("gmo_fx", "USD_JPY")])}
-    assert list(specs) == ["judge", "research", "symbol:gmo_fx:USD_JPY"]
+    assert list(specs) == ["judge", "research", "candidate", "symbol:gmo_fx:USD_JPY"]
     assert specs["judge"].leverage == {}
     assert specs["research"].budget_yen == Decimal(1_000_000)
     assert specs["research"].leverage["fx"] == Decimal(2)

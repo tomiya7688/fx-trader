@@ -395,7 +395,7 @@ def test_day_ends_in_yen_for_all_accounts(env):
     run(env, at(1, 2, 0), at(1, 7, 10))
     day = int(trading_day(at(1, 2, 0)))
     rows = query(env.paper, "SELECT * FROM daily WHERE day=?", (day,))
-    accounts = {"judge", "research"} | {f"symbol:{s}:{n}" for s, n in SYMBOLS}
+    accounts = {"judge", "research", "candidate"} | {f"symbol:{s}:{n}" for s, n in SYMBOLS}
     assert {row["account"] for row in rows} == accounts
     with PaperStore(env.paper) as paper:
         # 7時より前の予測の建玉と待ちの注文は残らない
@@ -412,6 +412,7 @@ def test_day_ends_in_yen_for_all_accounts(env):
         assert row["close_all_ms"] == at(0, 27, 30)
     status = {row["account"]: row["status"] for row in rows}
     assert status["judge"] == "ok"
+    assert status["candidate"] == "no_candidate"
     assert status["symbol:gmo_fx:GBP_JPY"] == "no_model"
     assert trades
     with report.open(encoding="utf-8-sig", newline="") as file:
