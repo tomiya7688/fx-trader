@@ -392,6 +392,23 @@ def test_the_published_snapshot_has_the_position_stop_and_exit_time(ledger, stat
     assert view.unrealized_pnl > 0
 
 
+def test_the_prediction_weight_scales_the_order_size(tmp_path):
+    sizes = {}
+    for weight in (1.0, 0.5, 0.0):
+        with (
+            Store(tmp_path / f"fx{weight}.sqlite3") as other,
+            StatusStore(tmp_path / f"status{weight}.sqlite3") as other_status,
+        ):
+            runtime = make(other, other_status, predict=predictor(1, 0.15, 0.7, weight))
+            runtime.start(START)
+            run(runtime, START, START + 5 * MINUTE_MS)
+            positions = runtime.account.list_positions()
+            sizes[weight] = sum(position.units for position in positions)
+    # 損失の上限で決めた数量に重みを掛けて切り下げる。重み0は建てない
+    assert sizes[1.0] > 0 and sizes[0.0] == 0
+    assert sizes[0.5] == pytest.approx(sizes[1.0] * 0.5, abs=sizes[1.0] * 0.05)
+
+
 def test_a_spot_crypto_sell_is_not_entered(ledger, status):
     item = Target("BTC", "gmo_crypto", "v-btc", 15, 15)
     runtime = Runtime(

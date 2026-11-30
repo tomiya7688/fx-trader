@@ -47,7 +47,9 @@ _LEAD_MS = 60 * MINUTE_MS
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "config": "予測の設定",
 #     "before": "前の版の名前", "after": "後の版の名前",
-#     "random_runs": "同じ費用と損切りの乱数売買を行う回数。0なら行わない", "seed": "乱数の種"
+#     "random_runs": "同じ費用と損切りの乱数売買を行う回数。0なら行わない", "seed": "乱数の種",
+#     "weight_before": "前の版で、合図の重みを使うか。Falseなら重み1で、向きがある合図を全部建てる",
+#     "weight_after": "後の版で、合図の重みを使うか"
 #   },
 #   "戻り値": {
 #     "result": "pairsに組ごとの項目、前と後の成績、重なりの期間、差を持つ表。countは組の数。",
@@ -65,6 +67,8 @@ def compare_versions(
     exchanges: Mapping[str, Exchange] | None = None,
     random_runs: int = 0,
     seed: int = 0,
+    weight_before: bool = True,
+    weight_after: bool = True,
 ) -> dict[str, Any]:
     first, second = _index(root, before, "前"), _index(root, after, "後")
     if first.keys() != second.keys():
@@ -87,10 +91,30 @@ def compare_versions(
         )
         level = corrected_level(trial_count, config.guard.alpha)
         before_result = _perform(
-            store, root, config, old, start_ms, end_ms, exchanges, random_runs, seed, level
+            store,
+            root,
+            config,
+            old,
+            start_ms,
+            end_ms,
+            exchanges,
+            random_runs,
+            seed,
+            level,
+            weight_before,
         )
         after_result = _perform(
-            store, root, config, new, start_ms, end_ms, exchanges, random_runs, seed, level
+            store,
+            root,
+            config,
+            new,
+            start_ms,
+            end_ms,
+            exchanges,
+            random_runs,
+            seed,
+            level,
+            weight_after,
         )
         diff = _difference(before_result["mean"], after_result["mean"])
         pair = names | {
@@ -130,8 +154,21 @@ def run_compare(
     exchanges: Mapping[str, Exchange] | None = None,
     random_runs: int = 0,
     seed: int = 0,
+    weight_before: bool = True,
+    weight_after: bool = True,
 ) -> dict[str, Any]:
-    result = compare_versions(store, root, config, before, after, exchanges, random_runs, seed)
+    result = compare_versions(
+        store,
+        root,
+        config,
+        before,
+        after,
+        exchanges,
+        random_runs,
+        seed,
+        weight_before,
+        weight_after,
+    )
     record = {
         "kind": "compare",
         "status": "ok",
@@ -141,6 +178,8 @@ def run_compare(
         "after": list(after),
         "pair_count": result["count"],
         "random_runs": random_runs,
+        "weight_before": weight_before,
+        "weight_after": weight_after,
         "pairs": result["pairs"],
     }
     record["id"] = store.save_trial(record)
@@ -188,7 +227,8 @@ def _index(root: Path, versions: Sequence[str], label: str) -> dict[tuple, dict[
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "config": "予測の設定",
 #     "item": "_indexの値", "start_ms": "期間の最初の予測の時刻", "end_ms": "最後の予測の時刻",
-#     "exchanges": "取引所の表。株式の版に必要", "level": "試行数で補正した水準"
+#     "exchanges": "取引所の表。株式の版に必要", "level": "試行数で補正した水準",
+#     "weighted": "合図の重みを使うか。Falseは、重み1で向きがある合図を全部建てる"
 #   },
 #   "戻り値": {
 #     "performance": "meanは1日の平均損益、win_day_ratio、trades、worst、daysを持つ表"
@@ -206,6 +246,7 @@ def _perform(
     random_runs: int = 0,
     seed: int = 0,
     level: float = DEFAULT_LEVEL,
+    weighted: bool = True,
 ) -> dict[str, Any]:
     meta, version = item["meta"], item["version"]
     arrays = load_signals(root, version)
@@ -221,6 +262,8 @@ def _perform(
     stop_width = np.asarray(arrays["stop_width"], dtype=np.float64)
     with np.errstate(invalid="ignore"):
         usable = inside & (np.asarray(arrays["direction"]) != 0) & (stop_width > 0)
+        if weighted:
+            usable &= np.asarray(arrays["weight"], dtype=np.float64) > 0
     usable &= ~np.asarray(rule.no_entry(ts_ms + MINUTE_MS))
     table = (inputs.get("spread_tables") or {}).get(symbol)
     spread = spread_from_table(table, f"{venue} {symbol}") if table else None
@@ -240,6 +283,13 @@ def _perform(
     stop = np.full(len(series.ts_ms), np.nan)
     chosen = usable & found
     stop[position[chosen]] = stop_width[chosen]
+    weight = None
+    if weighted:
+        # 重みが全部1なら、重みなしと同じ結果なので、渡さない
+        saved = np.asarray(arrays["weight"], dtype=np.float64)
+        if not (saved[chosen] == 1.0).all():
+            weight = np.ones(len(series.ts_ms))
+            weight[position[chosen]] = saved[chosen]
     directions = np.asarray(arrays["direction"])[chosen].tolist()
     costs = Costs(
         rate_of(config.fee_rates, config.fx_conversion_rates, cost_venue),
@@ -252,6 +302,7 @@ def _perform(
         stop=stop,
         costs=costs,
         rule=rule,
+        weight=weight,
     )
     open_days = set(np.asarray(rule.trading_day(ts_ms[inside])).tolist())
     result = daily_performance(trades, lambda ms: int(rule.trading_day(ms)), open_days)

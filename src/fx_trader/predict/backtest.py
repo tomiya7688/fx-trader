@@ -6,7 +6,7 @@
 #   ]
 # }
 from collections.abc import Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import numpy as np
 
@@ -22,11 +22,28 @@ _PASS_TOLERANCE = 1e-9
 
 
 # {
+#   "責務": {"EdgeWeight": "純期待値に応じた、建玉の重み付けの条件を保持する"},
+#   "フィールド": {
+#     "enabled": "重み付けを使うか。Falseなら重みは全部1",
+#     "scale_costs": "純期待値がこの費用の倍数で重みが1になる",
+#     "w_max": "重みの上限", "w_min": "これ未満の重みは0にする(建てない)"
+#   }
+# }
+@dataclass(frozen=True)
+class EdgeWeight:
+    enabled: bool = False
+    scale_costs: float = 2.0
+    w_max: float = 1.0
+    w_min: float = 0.1
+
+
+# {
 #   "責務": {"Costs": "模擬の売買の費用の条件を保持する"},
 #   "フィールド": {
 #     "fee_rate": "1回の約定の手数料の、約定の価格に対する割合",
 #     "slippage_spreads": "片道のすべりの、約定する足のスプレッドに対する倍率",
-#     "edge_margin": "建てる判定で、期待値の大きさが超えるべき費用の倍率。模擬の費用は変えない"
+#     "edge_margin": "建てる判定で、期待値の大きさが超えるべき費用の倍率。模擬の費用は変えない",
+#     "edge_weight": "建玉の重み付けの条件。既定は使わない"
 #   }
 # }
 @dataclass(frozen=True)
@@ -34,6 +51,7 @@ class Costs:
     fee_rate: float
     slippage_spreads: float
     edge_margin: float = 1.0
+    edge_weight: EdgeWeight = EdgeWeight()
 
 
 # {
@@ -43,7 +61,8 @@ class Costs:
 #     "exit_ms": "決済した足の開始。系列の最後の終値か利益確定の指値で決済した場合は、足の終わり",
 #     "direction": "買いが1、売りが-1", "entry_price": "費用を含む建値",
 #     "exit_price": "費用を含む決済の価格", "pnl_rate": "手数料を引いた損益の、建値に対する割合",
-#     "reason": "決済の理由。stop、gap、close_all、horizon、end、take_profitのどれか"
+#     "reason": "決済の理由。stop、gap、close_all、horizon、end、take_profitのどれか",
+#     "weight": "建玉の重み。pnl_rateには掛け済み。重み付けなしは1"
 #   }
 # }
 @dataclass(frozen=True)
@@ -55,6 +74,7 @@ class Trade:
     exit_price: float
     pnl_rate: float
     reason: str
+    weight: float = 1.0
 
 
 # {
@@ -71,17 +91,19 @@ class Trade:
 #     "horizon_min": "建玉を持つ最長の分",
 #     "stop": "系列の位置ごとの損切りの幅(価格差)。合図の位置の値を使う",
 #     "costs": "費用の条件",
-#     "rule": "取引日と全決済の規則。既定はFXと暗号資産"
+#     "rule": "取引日と全決済の規則。既定はFXと暗号資産",
+#     "weight": "系列の位置ごとの建玉の重み。合図の位置の値を使う。Noneは全部1"
 #   },
 #   "戻り値": {"trades": "建てた順の取引の一覧"},
 #   "エラー": {
-#     "ValueError": "stopの長さが系列と違う",
+#     "ValueError": "stopかweightの長さが系列と違う",
 #     "IndexError": "合図の位置が系列の外"
 #   },
 #   "補足": [
 #     "予測の時刻は、合図の足が終わった時刻です",
 #     "予測の時刻が直前の決済の時刻と同じ合図は建てます",
-#     "損切りの幅がnanか0以下の合図は建てません"
+#     "損切りの幅がnanか0以下の合図は建てません",
+#     "重みが0以下かnanの合図は建てません。重みは損益の割合に掛けます(建玉の大きさに比例するため)"
 #   ]
 # }
 def simulate(
@@ -92,10 +114,13 @@ def simulate(
     stop: np.ndarray,
     costs: Costs,
     rule: SessionRule = FX_CRYPTO_RULE,
+    weight: np.ndarray | None = None,
 ) -> list[Trade]:
     ts = series.ts_ms
     if len(stop) != len(ts):
         raise ValueError(f"stopの長さが系列と違います: {len(stop)} != {len(ts)}")
+    if weight is not None and len(weight) != len(ts):
+        raise ValueError(f"weightの長さが系列と違います: {len(weight)} != {len(ts)}")
     trades: list[Trade] = []
     # 直前の取引を決済した時刻。これより前の予測の時刻では建てない
     free_ms: int | None = None
@@ -110,10 +135,16 @@ def simulate(
         width = float(stop[position])
         if not width > 0:
             continue
+        # nanは比較がFalseになるので、一緒に除ける
+        size = 1.0 if weight is None else float(weight[position])
+        if not size > 0:
+            continue
         entry = _entry_bar(ts, position, rule)
         if entry is None:
             continue
         trade = _trade(series, entry, int(direction), width, horizon_min, costs, rule=rule)
+        if size != 1.0:
+            trade = replace(trade, pnl_rate=trade.pnl_rate * size, weight=size)
         trades.append(trade)
         free_ms = trade.exit_ms
     return trades

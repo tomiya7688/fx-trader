@@ -9,7 +9,7 @@
 import numpy as np
 from numpy.typing import ArrayLike
 
-from fx_trader.predict.backtest import Costs
+from fx_trader.predict.backtest import Costs, EdgeWeight
 
 # 建てる判定の方式。値の変化の方向と大きさ、変化の直接予測、両方の一致
 DECISIONS: tuple[str, ...] = ("direction_size", "change", "agree")
@@ -144,3 +144,41 @@ def _beyond(expected: np.ndarray, cost: np.ndarray) -> np.ndarray:
     # 費用が負の無限だと比較が成り立つので、有限かどうかを別に調べる
     enter = np.isfinite(expected) & np.isfinite(cost) & (np.abs(expected) > cost)
     return np.where(enter, np.sign(expected), 0).astype(np.int8)
+
+
+# {
+#   "責務": {"entry_weight": "純期待値に応じた、建玉の重みを行ごとに求める"},
+#   "処理": [
+#     "重み付けを使わない設定なら、全部の行を1にする",
+#     "純期待値(期待値の大きさ−費用)を、費用のscale_costs倍で割り、0からw_maxに切る",
+#     "有限でない値の行と、純期待値が0以下の行は0にする",
+#     "w_min未満の重みは0にする"
+#   ],
+#   "引数": {
+#     "expected": "期待値(価格差)。decideに渡す期待値と同じ値(method_expected_valueの値)",
+#     "cost": "往復の費用(価格差)。decideに渡す費用と同じ値。全部の行で同じ値なら1つでもよい",
+#     "weighting": "重み付けの条件"
+#   },
+#   "戻り値": {"weight": "行ごとの重み(float64)。0は建てない"},
+#   "補足": [
+#     "重みが正の行の向きは、decideの向きと同じです。decideが建てない行の重みは0です",
+#     "費用が0で純期待値が正の行は、w_maxにします",
+#     "予測の時刻に分かる期待値と費用だけで決まります"
+#   ]
+# }
+def entry_weight(expected: ArrayLike, cost: ArrayLike, weighting: EdgeWeight) -> np.ndarray:
+    expected, cost = np.broadcast_arrays(
+        np.asarray(expected, dtype=np.float64), np.asarray(cost, dtype=np.float64)
+    )
+    if not weighting.enabled:
+        return np.ones(expected.shape, dtype=np.float64)
+    net = np.abs(expected) - cost
+    with np.errstate(invalid="ignore", divide="ignore"):
+        raw = net / (weighting.scale_costs * cost)
+    # 費用が0以下では割り算の結果が使えないので、純期待値が正なら上限にする
+    raw = np.where(cost > 0, raw, np.inf)
+    weight = np.minimum(raw, weighting.w_max)
+    # nanは比較がFalseになるので、有限かどうかを別に調べる
+    enter = np.isfinite(expected) & np.isfinite(cost) & (net > 0)
+    weight = np.where(enter & (weight >= weighting.w_min), weight, 0.0)
+    return weight.astype(np.float64)

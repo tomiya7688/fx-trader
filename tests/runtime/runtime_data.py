@@ -88,10 +88,14 @@ class Market:
 
 # {
 #   "責務": {"predictor": "予測の時刻の間隔に切り下げた時刻で、決まった予測を返す関数を作る"},
-#   "引数": {"direction": "向き", "expected": "予想の変化", "confidence": "自信"},
+#   "引数": {
+#     "direction": "向き", "expected": "予想の変化", "confidence": "自信", "weight": "建玉の重み"
+#   },
 #   "戻り値": {"predict": "(対象, 現在の時刻)から予測を返す関数"}
 # }
-def predictor(direction: int = 1, expected: float = 0.15, confidence: float = 0.7):
+def predictor(
+    direction: int = 1, expected: float = 0.15, confidence: float = 0.7, weight: float = 1.0
+):
     def predict(item: Target, now_ms: int) -> Prediction:
         step_ms = item.step_min * MINUTE_MS
         ts = now_ms // step_ms * step_ms
@@ -106,6 +110,7 @@ def predictor(direction: int = 1, expected: float = 0.15, confidence: float = 0.
             decision="direction_size",
             cost=0.012,
             entry=direction,
+            weight=weight,
         )
 
     return predict

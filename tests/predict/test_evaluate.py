@@ -1508,7 +1508,7 @@ def test_signals_are_saved_per_version(fx_db, tmp_path, monkeypatch):
     saved = []
     for record, expected in zip(records, calls[::2], strict=True):
         arrays = load_signals(root, record["version"])
-        assert set(arrays) == set("ts_ms direction ev cost stop_width atr hour vote".split())
+        assert set(arrays) == set("ts_ms direction ev cost stop_width atr hour vote weight".split())
         assert {len(values) for values in arrays.values()} == {record["results"]["rows"]}
         direction, ev, cost = arrays["direction"], arrays["ev"], arrays["cost"]
         assert direction.dtype == np.int8

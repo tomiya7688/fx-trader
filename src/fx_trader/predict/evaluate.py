@@ -31,9 +31,15 @@ from fx_trader.equities import (
 from fx_trader.macro import spec_to_dict
 from fx_trader.market_hours import Exchange, is_open
 from fx_trader.models import MINUTE_MS
-from fx_trader.predict.backtest import Costs, Trade, simulate
+from fx_trader.predict.backtest import Costs, EdgeWeight, Trade, simulate
 from fx_trader.predict.config import GuardConfig, PredictConfig, guard_config, periods_for, rate_of
-from fx_trader.predict.decision import DECISIONS, decide, entry_cost, method_expected_value
+from fx_trader.predict.decision import (
+    DECISIONS,
+    decide,
+    entry_cost,
+    entry_weight,
+    method_expected_value,
+)
 from fx_trader.predict.features import HISTORY_MS, Features, build_features, subset
 from fx_trader.predict.guard import (
     apply_random,
@@ -632,6 +638,7 @@ def _run_training(
         rate_of(config.fee_rates, config.fx_conversion_rates, cost_venue),
         config.slippage_spreads,
         config.edge_margin,
+        config.edge_weight,
     )
     tables, record["input_missing_spread_hours"] = _input_tables(
         store, venue, (venue_symbol, *venue_others.values())
@@ -1151,6 +1158,7 @@ def _prepare_check(
             rate_of(config["fee_rates"], config.get("fx_conversion_rates"), cost_venue),
             config["slippage_spreads"],
             config.get("edge_margin", 1.0),
+            EdgeWeight(**config.get("edge_weight", {})),
         ),
         horizon_min=horizon_min,
         decision=meta["decision"],
@@ -1691,24 +1699,47 @@ def _market_signals(data: _Evaluation, atr_multiple: float) -> dict[str, np.ndar
 
 # {
 #   "責務": {"_method_signals": "合図のうち、手法と方式で変わる行ごとの値を作る"},
-#   "処理": ["版の方式で向きを決め、同じ方式の期待値を求める"],
+#   "処理": ["版の方式で向きを決め、同じ方式の期待値と、建玉の重みを求める"],
 #   "引数": {"data": "手法の予測と方式を入れた、評価区間の足と行ごとの値"},
-#   "戻り値": {"arrays": "direction(int8の1、-1、0)とev(符号付きの価格差の期待値)"}
+#   "戻り値": {
+#     "arrays": "direction(int8の1、-1、0)、ev(符号付きの価格差の期待値)、weight(建玉の重み)"
+#   }
 # }
 def _method_signals(data: _Evaluation) -> dict[str, np.ndarray]:
-    predicted = data.predicted
     _, _, sides = _decisions(data)
-    expected = method_expected_value(
+    return {"direction": sides, "ev": _expected(data), "weight": _weights(data)}
+
+
+# {
+#   "責務": {"_expected": "版の方式の期待値を、行ごとに求める"},
+#   "処理": ["方式で1つにした期待値を返す"],
+#   "引数": {"data": "評価区間の足と行ごとの値"},
+#   "戻り値": {"expected": "符号付きの価格差の期待値"}
+# }
+def _expected(data: _Evaluation) -> np.ndarray:
+    predicted = data.predicted
+    return method_expected_value(
         data.decision, predicted.prob_up, predicted.size, predicted.expected_change
     )
-    return {"direction": sides, "ev": expected}
+
+
+# {
+#   "責務": {"_weights": "行ごとの建玉の重みを、建てる判定と同じ期待値と費用で求める"},
+#   "処理": ["費用に余裕の倍率を掛けた値と、方式の期待値から、重みを求める"],
+#   "引数": {"data": "評価区間の足と行ごとの値"},
+#   "戻り値": {"weight": "行ごとの重み。重み付けを使わない設定では全部1"}
+# }
+def _weights(data: _Evaluation) -> np.ndarray:
+    _, cost, _ = _decisions(data)
+    return entry_weight(_expected(data), cost * data.costs.edge_margin, data.costs.edge_weight)
 
 
 # {
 #   "責務": {"_score": "1つの評価区間の、予測と模擬の売買の成績を計算する"},
 #   "処理": [
 #     "行ごとに、合図の足の終値とスプレッドから費用を求める",
-#     "方式で決めた合図と、多数決の合図を、同じ条件で模擬の売買にする",
+#     "方式で決めた合図と、多数決の合図を、同じ条件で模擬の売買にする。重み付けを使う設定では、",
+#     "方式の合図の損益に重みを掛け、重みを使わない場合の成績をunweightedに加える(多数決は重み1)",
 #     "市場が開いた日の全部で日ごとの成績を求め、採用の基準を調べる",
 #     "正解がある行で、的中率、Brier、自信の区分、値幅に入った割合を求める",
 #     "合図のうち実績が変化なしだった割合と、その合図の取引の損益を求める",
@@ -1726,7 +1757,9 @@ def _score(data: _Evaluation) -> dict[str, Any]:
     #   "引数": {"mask": "合図にする行はTrue", "direction": "行ごとの向き"},
     #   "戻り値": {"trades": "取引の一覧"}
     # }
-    def trade(mask: np.ndarray, direction: np.ndarray) -> list[Trade]:
+    def trade(
+        mask: np.ndarray, direction: np.ndarray, weights: np.ndarray | None = None
+    ) -> list[Trade]:
         signals = zip(data.positions[mask].tolist(), direction[mask].tolist(), strict=True)
         return simulate(
             data.segment,
@@ -1735,11 +1768,13 @@ def _score(data: _Evaluation) -> dict[str, Any]:
             stop=data.stop,
             costs=data.costs,
             rule=data.rule,
+            weight=weights,
         )
 
     price, cost, sides = _decisions(data)
     signal = sides != 0
-    model_trades = trade(signal, sides)
+    weighted = data.costs.edge_weight.enabled
+    model_trades = trade(signal, sides, _series_weights(data) if weighted else None)
     vote_trades = trade(data.votes != 0, data.votes)
     model = _trade_results(model_trades, data.rule)
     baseline = _trade_results(vote_trades, data.rule)
@@ -1768,7 +1803,7 @@ def _score(data: _Evaluation) -> dict[str, Any]:
     unlabelled = signal & ~valid
     pnl, unlabelled_pnl = pnl_of(unchanged), pnl_of(unlabelled)
     signals, unchanged_count = int(labelled.sum()), int(unchanged.sum())
-    return {
+    result = {
         "rows": len(valid),
         "labelled_rows": int(valid.sum()),
         "direction_count": direction_count,
@@ -1795,6 +1830,26 @@ def _score(data: _Evaluation) -> dict[str, Any]:
             "unlabelled_total_pnl_rate": float(sum(unlabelled_pnl)),
         },
     }
+    if weighted:
+        # 重みを使わない場合は、向きがある合図を全部、重み1で建てる
+        flat = trade(signal, sides)
+        result["unweighted"] = {
+            "trades": _trade_results(flat, data.rule),
+            "daily": _daily_results(flat, data.ts_ms, data.step_min, data.rule),
+        }
+    return result
+
+
+# {
+#   "責務": {"_series_weights": "合図の足の位置ごとの建玉の重みを、区間の位置の配列にする"},
+#   "処理": ["区間の全部の位置を1にして、行の合図の足の位置に、行の重みを置く"],
+#   "引数": {"data": "評価区間の足と行ごとの値"},
+#   "戻り値": {"weight": "区間の位置ごとの重み。simulateのweight"}
+# }
+def _series_weights(data: _Evaluation) -> np.ndarray:
+    weight = np.ones(len(data.segment.ts_ms), dtype=np.float64)
+    weight[data.positions] = _weights(data)
+    return weight
 
 
 # {

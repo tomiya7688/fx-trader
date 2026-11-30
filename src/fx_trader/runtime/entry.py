@@ -305,6 +305,7 @@ def _size(
             lot=lot_for(config.predict, target.source, target.symbol),
             risk_base=base,
             open_risk_used=open_risk,
+            weight=prediction.weight,
         ),
         config.risk,
     )
