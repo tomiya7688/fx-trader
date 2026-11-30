@@ -24,7 +24,7 @@ CONFIG = load_predict_config(REAL_CONFIG)
 
 
 # {
-#   "責務": {"save_version": "検証の期間と最終確認の境目を持つ、合図つきの版を保存する"},
+#   "責務": {"save_version": "期間の中の合図だけを持つ、最終確認の境目つきの版を保存する"},
 #   "処理": ["情報を書く", "合図を保存する"],
 #   "引数": {
 #     "root": "模型の保存先", "name": "版の名前", "arrays": "合図",
@@ -35,7 +35,11 @@ CONFIG = load_predict_config(REAL_CONFIG)
 def save_version(root, name, arrays, first, last, **changes):
     directory = root / name
     directory.mkdir(parents=True)
+    # 統合した比較は検証の期間を合図の時刻から求めるので、期間の外の合図は保存しない
+    inside = (arrays["ts_ms"] >= first) & (arrays["ts_ms"] <= last)
+    arrays = {key: value[inside] for key, value in arrays.items()}
     meta = {
+        "config": {"atr_multiple": 2.0},
         "symbol": "USD_JPY",
         "horizon_min": 15,
         "step_min": 5,
@@ -63,6 +67,8 @@ def rising_prices(days=DAYS, after_holdout=0.5):
 def setup(tmp_path):
     root = tmp_path / "models"
     store = Store(tmp_path / "fx.sqlite3")
+    # 統合した比較は、学習の取得元(fxcm)の足を読み、入力の取引先(gmo_fx)のスプレッドを下限にする
+    store_quotes(store, rising_prices(), "fxcm", "USD_JPY")
     store_quotes(store, rising_prices(), "gmo_fx", "USD_JPY")
     arrays = signal_arrays(DAYS, {at(day, 10): 1 for day in range(DAYS)})
     yield store, root, arrays
@@ -79,7 +85,7 @@ def test_compare_uses_common_period(setup):
     # 重なりの2日だけで比べるので、どちらも同じ成績になる
     assert pair["before"]["trades"] == pair["after"]["trades"] == 2
     assert pair["before"]["days"] == pair["after"]["days"] == 2
-    assert pair["difference"] == pytest.approx(0.0)
+    assert pair["difference"]["mean"] == pytest.approx(0.0)
 
 
 def test_compare_reads_v2_signals(setup):
@@ -96,12 +102,13 @@ def test_compare_reads_v2_signals(setup):
 def test_compare_ignores_holdout_prices(tmp_path):
     root = tmp_path / "models"
     arrays = signal_arrays(DAYS, {at(day, 10): 1 for day in range(DAYS)})
-    save_version(root, "old", arrays, at(0, 0), at(5, 23))
-    save_version(root, "new", arrays, at(0, 0), at(5, 23))
+    save_version(root, "old", arrays, at(0, 0), at(3, 23))
+    save_version(root, "new", arrays, at(0, 0), at(3, 23))
     results = []
     for number, after in enumerate((0.5, -3.0)):
         with Store(tmp_path / f"fx{number}.sqlite3") as store:
-            store_quotes(store, rising_prices(after_holdout=after), "gmo_fx", "USD_JPY")
+            for venue in ("fxcm", "gmo_fx"):
+                store_quotes(store, rising_prices(after_holdout=after), venue, "USD_JPY")
             results.append(compare_versions(store, root, CONFIG, ["old"], ["new"]))
     assert results[0] == results[1]
     # 境目以後の足がないので、境目より前の4日だけが取引になる
@@ -131,7 +138,7 @@ def test_compare_rejects_mismatched_pairs(setup, changes):
     store, root, arrays = setup
     save_version(root, "old", arrays, at(0, 0), at(3, 23))
     save_version(root, "new", arrays, at(0, 0), at(3, 23), **changes)
-    with pytest.raises(ValueError, match="組が合いません"):
+    with pytest.raises(ValueError, match="同じ組がありません"):
         compare_versions(store, root, CONFIG, ["old"], ["new"])
 
 
@@ -158,6 +165,7 @@ def test_compare_cli_records_trial(tmp_path, capsys):
     )
     arrays = signal_arrays(DAYS, {at(day, 10): 1 for day in range(DAYS)})
     with Store(db) as store:
+        store_quotes(store, rising_prices(), "fxcm", "USD_JPY")
         store_quotes(store, rising_prices(), "gmo_fx", "USD_JPY")
     save_version(data / "models", "old", arrays, at(0, 0), at(3, 23))
     save_version(data / "models", "new", arrays, at(0, 0), at(3, 23))
@@ -172,7 +180,7 @@ def test_compare_cli_records_trial(tmp_path, capsys):
         (trial,) = store.trials()
     assert trial["kind"] == "compare_guard"
     assert trial["pair_count"] == 1
-    # 比べられない場合は、試行を記録しない
+    # 比べられない場合は、統合した比較と同じく、失敗した試行として記録する
     code = main(
         ["--config", str(config), "--predict-config", str(REAL_CONFIG)]
         + ["compare-guard", "--before", "old", "--after", "missing"],
@@ -180,7 +188,7 @@ def test_compare_cli_records_trial(tmp_path, capsys):
     )
     assert code == 1
     with Store(db) as store:
-        assert len(store.trials()) == 1
+        assert [trial["status"] for trial in store.trials()] == ["ok", "failed"]
 
 
 def test_compare_section(setup):

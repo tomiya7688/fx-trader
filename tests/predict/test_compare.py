@@ -1906,6 +1906,7 @@ def judged_run(
     config=None,
     pbo=None,
     matrix=None,
+    guard_ok=True,
 ):
     values = {choose: 100.0, "tiered": 100.0} | (means or {})
     # 選ぶ期間の開始より後に始まる模擬は、確かめる期間
@@ -1937,6 +1938,15 @@ def judged_run(
     with monkeypatch.context() as patch:
         calls = spy_accounts(patch, change)
         patch.setattr(compare, "confirm_criteria", criteria)
+        # 合成の日ごとの値は偏るので、関門の基準は指定の結果に置き換える
+        patch.setattr(
+            compare,
+            "assess_guard",
+            lambda daily, trials, settings: {
+                "trial_count": trials,
+                "criteria": {"interval_low_corrected": guard_ok, "beats_random": False},
+            },
+        )
         if matrix is not None:
             patch.setattr(compare, "_daily_matrix", matrix)
         else:
@@ -1968,6 +1978,19 @@ def test_baselines_required(orch, monkeypatch):
     # 均等の二段目なしを選んだ場合は、均等の基準を上回れないので採用しない
     record = judged_run(orch, monkeypatch, choose="equal_nometa")
     assert record["adopted"] is False and record["criteria"]["beats"]["equal_nometa"] is False
+
+
+# {
+#   "責務": {"test_adoption_needs_the_guard": "補正した関門を満たさないと採用しないことを確認する"},
+#   "処理": ["関門を通す場合は採用し、通さない場合は他の基準を満たしても採用しない"],
+#   "引数": {"orch": "テストの入力", "monkeypatch": "テストの入力"},
+#   "戻り値": []
+# }
+def test_adoption_needs_the_guard(orch, monkeypatch):
+    assert judged_run(orch, monkeypatch)["criteria"]["guard_ok"] is True
+    record = judged_run(orch, monkeypatch, guard_ok=False)
+    assert record["adopted"] is False and record["criteria"]["guard_ok"] is False
+    assert record["guard"]["trial_count"] >= 1
 
 
 # {
