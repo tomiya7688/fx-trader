@@ -79,6 +79,7 @@ class PortfolioConfig:
 #     "delay_min": "予測の時刻から約定の足の開始までの分",
 #     "atr_multiple": "損切りの幅のATRに対する倍率",
 #     "slippage_spreads": "片道のすべりのスプレッドに対する倍率",
+#     "edge_margin": "建てる判定の余裕。期待値が費用のこの倍率を超える時だけ建てる(省略は1)",
 #     "fee_rates": "取得元ごとの、1回の約定の手数料の割合",
 #     "train_days": "学習の日数",
 #     "calibrate_days": "自信の補正の日数",
@@ -109,6 +110,7 @@ class PredictConfig:
     groups: tuple[tuple[str, ...], ...]
     portfolio: PortfolioConfig
     feature_groups: tuple[str, ...] = ()
+    edge_margin: float = 1.0
     fx_conversion_rates: dict[str, float] = field(default_factory=dict)
     sessions: dict[str, dict[str, int]] = field(default_factory=dict)
     periods: dict[str, dict[str, int]] = field(default_factory=dict)
@@ -144,6 +146,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     names = {field.name for field in fields(PredictConfig)}
     # 省略した場合は、群を足さない
     raw.setdefault("feature_groups", [])
+    raw.setdefault("edge_margin", 1.0)
     raw.setdefault("fx_conversion_rates", {})
     raw.setdefault("sessions", {})
     raw.setdefault("periods", {})
@@ -189,6 +192,9 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw["atr_multiple"] = _finite("atr_multiple", raw["atr_multiple"])
     if raw["atr_multiple"] <= 0:
         raise ConfigError("atr_multiple は正の数にします")
+    raw["edge_margin"] = _finite("edge_margin", raw["edge_margin"])
+    if raw["edge_margin"] < 1:
+        raise ConfigError("edge_margin は1以上にします")
     raw["slippage_spreads"] = _finite("slippage_spreads", raw["slippage_spreads"])
     if raw["slippage_spreads"] < 0:
         raise ConfigError("slippage_spreads は0以上にします")

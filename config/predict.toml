@@ -4,6 +4,7 @@ threshold = 0.55  # 上がる見込みと下がる見込みの高い方がこれ
 delay_min = 1  # 予測の時刻から約定の足の開始までの分
 atr_multiple = 2.0  # 損切りの幅。時間幅の足(当日の終わりは240分の足)のATR(14本)の何倍か
 slippage_spreads = 0.5  # 片道のすべり。スプレッドの何倍か
+edge_margin = 1.0  # 建てる判定の余裕。期待値の大きさが費用のこの倍率を超える時だけ建てる(1以上)。大きいほど取引が減る
 train_days = 365
 calibrate_days = 30
 test_days = 30

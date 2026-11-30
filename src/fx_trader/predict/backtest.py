@@ -25,13 +25,15 @@ _PASS_TOLERANCE = 1e-9
 #   "責務": {"Costs": "模擬の売買の費用の条件を保持する"},
 #   "フィールド": {
 #     "fee_rate": "1回の約定の手数料の、約定の価格に対する割合",
-#     "slippage_spreads": "片道のすべりの、約定する足のスプレッドに対する倍率"
+#     "slippage_spreads": "片道のすべりの、約定する足のスプレッドに対する倍率",
+#     "edge_margin": "建てる判定で、期待値の大きさが超えるべき費用の倍率。模擬の費用は変えない"
 #   }
 # }
 @dataclass(frozen=True)
 class Costs:
     fee_rate: float
     slippage_spreads: float
+    edge_margin: float = 1.0
 
 
 # {

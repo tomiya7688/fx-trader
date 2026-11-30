@@ -581,7 +581,9 @@ def _run_training(
     record["trading_venue"] = cost_venue
     rule = rule_of(venue, venue_symbol, exchanges, config.sessions)
     costs = Costs(
-        rate_of(config.fee_rates, config.fx_conversion_rates, cost_venue), config.slippage_spreads
+        rate_of(config.fee_rates, config.fx_conversion_rates, cost_venue),
+        config.slippage_spreads,
+        config.edge_margin,
     )
     tables, record["input_missing_spread_hours"] = _input_tables(
         store, venue, (venue_symbol, *venue_others.values())
@@ -1046,6 +1048,7 @@ def _prepare_check(
         costs=Costs(
             rate_of(config["fee_rates"], config.get("fx_conversion_rates"), cost_venue),
             config["slippage_spreads"],
+            config.get("edge_margin", 1.0),
         ),
         horizon_min=horizon_min,
         decision=meta["decision"],
@@ -1550,7 +1553,11 @@ def _decisions(data: _Evaluation) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     price = data.segment.close[data.positions]
     cost = entry_cost(price, data.segment.spread[data.positions], data.costs)
     sides = decide(
-        data.decision, predicted.prob_up, predicted.size, predicted.expected_change, cost
+        data.decision,
+        predicted.prob_up,
+        predicted.size,
+        predicted.expected_change,
+        cost * data.costs.edge_margin,
     )
     return price, cost, sides
 

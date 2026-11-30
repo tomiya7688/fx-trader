@@ -247,3 +247,19 @@ def test_rejects_bad_equity_values(tmp_path, old, new):
     path.write_text(text.replace(old, new, 1), encoding="utf-8")
     with pytest.raises(ConfigError):
         load_predict_config(path)
+
+
+def test_edge_margin_default_override_and_reject(tmp_path):
+    text = REAL.read_text(encoding="utf-8")
+    assert load_predict_config(REAL).edge_margin == 1.0
+    old = "edge_margin = 1.0"
+    assert old in text
+    path = tmp_path / "predict.toml"
+    path.write_text(text.replace(old, ""), encoding="utf-8")
+    assert load_predict_config(path).edge_margin == 1.0
+    path.write_text(text.replace(old, "edge_margin = 2.5"), encoding="utf-8")
+    assert load_predict_config(path).edge_margin == 2.5
+    for bad in ("0.5", "-1", '"x"'):
+        path.write_text(text.replace(old, f"edge_margin = {bad}"), encoding="utf-8")
+        with pytest.raises(ConfigError):
+            load_predict_config(path)

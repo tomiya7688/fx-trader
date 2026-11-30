@@ -405,11 +405,12 @@ def predict_latest(
     costs = Costs(
         rate_of(config["fee_rates"], config.get("fx_conversion_rates"), cost_venue),
         config["slippage_spreads"],
+        config.get("edge_margin", 1.0),
     )
     cost = entry_cost(series.close[last], series.spread[last], costs)
     size, change = models.move.predict(inputs_of_row)
     by_size, by_change = expected_values(prob_up, size, change)
-    entry = decide(meta["decision"], prob_up, size, change, cost)
+    entry = decide(meta["decision"], prob_up, size, change, cost * costs.edge_margin)
     return replace(
         prediction,
         decision=meta["decision"],
