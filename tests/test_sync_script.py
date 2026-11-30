@@ -1,3 +1,4 @@
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -5,7 +6,46 @@ from pathlib import Path
 import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "sync-start.sh"
-pytestmark = pytest.mark.skipif(shutil.which("bash") is None, reason="bashがない")
+
+
+# {
+#   "責務": {"find_bash": "同期のスクリプトを実行するbashの場所を返す"},
+#   "処理": [
+#     "Windowsでは、名前だけで起動するとSystem32のWSLが選ばれるため、gitに付属するbashを探す"
+#   ],
+#   "引数": {},
+#   "戻り値": {"path": "bashの場所。なければNone"}
+# }
+def find_bash():
+    if os.name != "nt":
+        return shutil.which("bash")
+    git_path = shutil.which("git")
+    if git_path is None:
+        return None
+    found = (parent / "bin" / "bash.exe" for parent in Path(git_path).parents)
+    return next((str(path) for path in found if path.is_file()), None)
+
+
+BASH = find_bash()
+pytestmark = pytest.mark.skipif(BASH is None, reason="bashがない")
+
+
+# {
+#   "責務": {"clean_env": "利用者のgitの設定を読まない環境変数を作る"},
+#   "処理": ["Windowsではgitを見つけるために元のPATHを残す"],
+#   "引数": {"home": "HOMEにするフォルダ"},
+#   "戻り値": {"env": "環境変数"}
+# }
+def clean_env(home):
+    base = dict(os.environ) if os.name == "nt" else {"PATH": "/usr/bin:/bin:/usr/local/bin"}
+    return base | {
+        "GIT_AUTHOR_NAME": "t",
+        "GIT_AUTHOR_EMAIL": "t@example.com",
+        "GIT_COMMITTER_NAME": "t",
+        "GIT_COMMITTER_EMAIL": "t@example.com",
+        "GIT_CONFIG_NOSYSTEM": "1",
+        "HOME": str(home),
+    }
 
 
 # {
@@ -19,15 +59,8 @@ def git(cwd, *args):
         cwd=cwd,
         check=True,
         capture_output=True,
-        text=True,
-        env={
-            "GIT_AUTHOR_NAME": "t",
-            "GIT_AUTHOR_EMAIL": "t@example.com",
-            "GIT_COMMITTER_NAME": "t",
-            "GIT_COMMITTER_EMAIL": "t@example.com",
-            "PATH": "/usr/bin:/bin:/usr/local/bin",
-            "HOME": str(cwd),
-        },
+        encoding="utf-8",
+        env=clean_env(cwd),
     )
     return done.stdout
 
@@ -62,18 +95,11 @@ def repos(tmp_path):
 # }
 def run(cwd, *args):
     done = subprocess.run(
-        ["bash", str(SCRIPT), *args],
+        [BASH, str(SCRIPT), *args],
         cwd=cwd,
         capture_output=True,
-        text=True,
-        env={
-            "GIT_AUTHOR_NAME": "t",
-            "GIT_AUTHOR_EMAIL": "t@example.com",
-            "GIT_COMMITTER_NAME": "t",
-            "GIT_COMMITTER_EMAIL": "t@example.com",
-            "PATH": "/usr/bin:/bin:/usr/local/bin",
-            "HOME": str(cwd),
-        },
+        encoding="utf-8",
+        env=clean_env(cwd),
     )
     return done.returncode, done.stdout + done.stderr
 
