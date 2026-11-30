@@ -22,6 +22,8 @@ from fx_trader.predict.trials import market_key
 # 標準正規分布の最大値の期待値に使う、オイラーの定数
 _EULER = 0.5772156649015329
 _NORMAL = NormalDist()
+# 診断コマンドの試行の種類。検定した鍵を試行数に数える
+DIAGNOSE_KIND = "diagnose"
 
 
 # {
@@ -100,7 +102,8 @@ def trial_key(record: Mapping[str, Any]) -> str:
 #   },
 #   "処理": [
 #     "成功した学習の試行から、市場、時間幅、検証の期間が合うものを選ぶ",
-#     "設定の同一性で重複を除き、今回の組の鍵を加えて数える"
+#     "設定の同一性で重複を除き、今回の組の鍵を加えて数える",
+#     "成功した診断(種類diagnose)の試行は、期間が合えば、検定した鍵ごとに数える"
 #   ],
 #   "引数": {
 #     "trials": "store.trials()の一覧", "symbol": "銘柄", "horizon_min": "時間幅(分)",
@@ -118,9 +121,12 @@ def count_trials(
 ) -> int:
     market, keys = market_key(symbol), set(extra)
     for record in trials:
-        if record.get("kind") != "train" or record.get("status") != "ok":
+        kind = record.get("kind")
+        if kind not in ("train", DIAGNOSE_KIND) or record.get("status") != "ok":
             continue
-        if "results" not in record or record.get("horizon_min") != horizon_min:
+        if kind == "train" and "results" not in record:
+            continue
+        if record.get("horizon_min") != horizon_min:
             continue
         if market_key(str(record.get("symbol") or " ")) != market:
             continue
@@ -128,7 +134,11 @@ def count_trials(
         first, last = periods.get("test_first_ms"), periods.get("test_last_ms")
         if first is None or last is None or first > period[1] or period[0] > last:
             continue
-        keys.add(trial_key(record))
+        if kind == DIAGNOSE_KIND:
+            # 診断は、検定した対象ごとの鍵を持つ。同じ鍵は1つ
+            keys.update(str(key) for key in record.get("trial_keys") or [])
+        else:
+            keys.add(trial_key(record))
     return max(1, len(keys))
 
 
