@@ -4,9 +4,9 @@
 
 - 目的: 価格の方向と値幅を、自信の度合いと合わせて予想します。
 - 状態: 承認
-- 最終確認日: 2026-11-28
+- 最終確認日: 2026-11-30
 - 親ページ: [設計書の目次](../README.md)
-- 関連機能・ADR: [データ収集](data-collection.md)、[成績の分析](ledger-and-analytics.md)
+- 関連機能・ADR: [データ収集](data-collection.md)、[成績の分析](ledger-and-analytics.md)、[値動きの関連の調べ](relation-research.md)
 - 子文書: [建てる判定と日ごとの採用基準](prediction-entry.md)（承認。この文書の建て方と採用の基準を置き換えます。実装中です）
 
 ## 背景と範囲

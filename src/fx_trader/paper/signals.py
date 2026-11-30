@@ -1,7 +1,8 @@
 # {
 #   "責務": {"paper.signals": "取引日の版の一覧を決め、記録中の価格と版を保持して予測に使う"},
 #   "補足": [
-#     "版の一覧は、取引日の始め(日本時間7時)より前に記録された試行だけで決めます。",
+#     "版の一覧は、取引日の始め(日本時間7時)より前の試行と、前の取引日までの日の記録で決めます。",
+#     "新しい組み合わせは候補の口座で比べてから、判定の口座に入れ替えます",
 #     "対応していない条件の組み合わせは、別の条件に置き換えずに使いません",
 #     "日の途中で再起動しても同じ一覧になります",
 #     "予測の計算はregistryのpredict_from_seriesです",
@@ -20,13 +21,14 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import closing
 from dataclasses import dataclass, field, fields
 from datetime import datetime
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
 
 from fx_trader.live_bars import LiveBarStore
 from fx_trader.models import MINUTE_MS
-from fx_trader.paper.account import JUDGE, RESEARCH, symbol_account
+from fx_trader.paper.account import CANDIDATE, JUDGE, RESEARCH, symbol_account
 from fx_trader.predict.config import POSITION_MODES, PredictConfig
 from fx_trader.predict.execution import Plan
 from fx_trader.predict.features import HISTORY_MS
@@ -47,6 +49,7 @@ from fx_trader.storage import Store
 __all__ = [
     "DayPlan",
     "InputBars",
+    "JudgeChoice",
     "LiveRates",
     "LiveSignal",
     "ModelCache",
@@ -54,6 +57,7 @@ __all__ = [
     "SeriesCache",
     "combined_input",
     "day_plan",
+    "judge_portfolio",
     "predict_from_series",
 ]
 
@@ -204,9 +208,11 @@ class DayPlan:
 # {
 #   "責務": {"day_plan": "取引日の口座ごとの版の一覧を決める"},
 #   "処理": [
-#     "取引日の始めより前に記録された試行だけを使う",
-#     "判定と研究の口座は、最新の採用された組み合わせの版と条件と建玉の数え方を使う",
+#     "取引日の始めより前に記録された試行と、前の取引日までの日の記録だけを使う",
+#     "judge_portfolioで、判定の口座の組み合わせと、候補の組み合わせを決める",
+#     "判定と研究の口座は、判定の口座の組み合わせの版と条件と建玉の数え方を使う",
 #     "対応していない条件がある組み合わせは使わず、状態と理由を残す",
+#     "候補の口座は、候補の組み合わせの版と条件と数え方を使う。候補がなければno_candidateにする",
 #     "銘柄ごとの台帳の数え方は、今の設定にする",
 #     "銘柄ごとの台帳は、時間幅ごとの最新の学習の版を、成行、利益確定なしで使う",
 #     "模型を読まずに版を調べ、使えない版は理由を残して除く",
@@ -214,7 +220,8 @@ class DayPlan:
 #   ],
 #   "引数": {
 #     "store": "試行の保存先", "root": "模型の保存先", "config": "予測の設定",
-#     "symbols": "対象の(取得元, 銘柄)の一覧", "day": "取引日"
+#     "symbols": "対象の(取得元, 銘柄)の一覧", "day": "取引日",
+#     "daily": "判定と候補の口座の日の記録(judge_portfolioの形)。空なら以前の決め方"
 #   },
 #   "戻り値": {"plan": "版の一覧"},
 #   "エラー": {"sqlite3.OperationalError": "試行を読めない"}
@@ -225,6 +232,7 @@ def day_plan(
     config: PredictConfig,
     symbols: Sequence[tuple[str, str]],
     day: int,
+    daily: Sequence[Mapping] = (),
 ) -> DayPlan:
     start_ms = day * _DAY_MS - TRADING_DAY_SHIFT_MS
     trials = [trial for trial in store.trials() if _logged_ms(trial) < start_ms]
@@ -279,8 +287,23 @@ def day_plan(
             reasons = [f"{version}: {excluded[version]}" for version, _ in wanted]
             problems[account] = ("no_model", " / ".join(reasons) or "版がありません")
 
+    # {
+    #   "責務": {"wanted_of": "組み合わせの試行の版を、使えるかを調べて並べる"},
+    #   "処理": ["chosenの行ごとに、版を調べて条件を付ける"],
+    #   "引数": {"trial": "組み合わせの試行"},
+    #   "戻り値": {"wanted": "版の名前と、使える場合の版の一覧"}
+    # }
+    def wanted_of(trial: Mapping) -> list[tuple[str, PlannedVersion | None]]:
+        wanted = []
+        for row in trial.get("chosen") or []:
+            key = (str(row["venue"]), str(row["venue_symbol"]))
+            item = planned(row["version"], key, int(row["horizon_min"]), _options(row))
+            wanted.append((row["version"], item))
+        return wanted
+
     modes: dict[str, str] = {}
-    portfolio = _latest_adopted(trials)
+    choice = judge_portfolio(trials, daily, day, config)
+    portfolio = choice.incumbent
     refused = None
     if portfolio is None:
         refused = ("no_portfolio", "採用された組み合わせがありません")
@@ -292,14 +315,16 @@ def day_plan(
             accounts[account] = ()
             problems[account] = refused
     else:
-        wanted = []
-        for row in portfolio.get("chosen") or []:
-            key = (str(row["venue"]), str(row["venue_symbol"]))
-            item = planned(row["version"], key, int(row["horizon_min"]), _options(row))
-            wanted.append((row["version"], item))
+        wanted = wanted_of(portfolio)
         for account in (JUDGE, RESEARCH):
             assign(account, wanted)
             modes[account] = _position_mode(portfolio)
+    if choice.candidate is None:
+        accounts[CANDIDATE] = ()
+        problems[CANDIDATE] = ("no_candidate", "候補の組み合わせがありません")
+    else:
+        assign(CANDIDATE, wanted_of(choice.candidate))
+        modes[CANDIDATE] = _position_mode(choice.candidate)
 
     latest: dict[tuple[str, str], dict[int, dict]] = {}
     for trial in sorted(trials, key=lambda item: item["id"]):
@@ -378,20 +403,177 @@ def _logged_ms(trial: Mapping) -> int:
 
 
 # {
-#   "責務": {"_latest_adopted": "最新の、採用された組み合わせの試行を返す"},
-#   "処理": ["状態がokで採用の組み合わせの試行から、番号が最大のものを選ぶ"],
-#   "引数": {"trials": "試行"},
-#   "戻り値": {"trial": "試行。なければNone"}
+#   "責務": {"JudgeChoice": "取引日の、判定の口座の組み合わせと候補の組み合わせを保持する"},
+#   "フィールド": {
+#     "incumbent": "判定と研究の口座が使う組み合わせの試行。なければNone",
+#     "candidate": "候補の口座で比べている組み合わせの試行。なければNone",
+#     "switches": "判定の口座の組み合わせを替えた(使い始めの取引日, 前の番号, 次の番号)の一覧"
+#   }
 # }
-def _latest_adopted(trials: Sequence[Mapping]) -> Mapping | None:
-    found = [
-        trial
-        for trial in trials
-        if trial.get("kind") == "portfolio"
-        and trial.get("status") == "ok"
-        and trial.get("adopted") is True
-    ]
-    return max(found, key=lambda trial: trial["id"], default=None)
+@dataclass(frozen=True)
+class JudgeChoice:
+    incumbent: Mapping | None
+    candidate: Mapping | None
+    switches: tuple = ()
+
+
+# {
+#   "責務": {"judge_portfolio": "取引日に判定の口座と候補の口座が使う組み合わせを決める"},
+#   "処理": [
+#     "状態がokで採用の組み合わせの試行と、前の取引日までの判定と候補の口座の日の記録を使う",
+#     "候補の口座の記録がなければ、以前と同じく日の始めより前の最新の採用を判定の口座に使う",
+#     "記録がある最初の日は、以前の決め方の組み合わせから始め、日ごとに順に進める",
+#     "日の始めに、より新しい試行のうち最新を選ぶ。今の組み合わせがなければ判定の口座に使う",
+#     "今の組み合わせが対応していなければ、選んだ試行をすぐ使う。対応していない試行は候補にしない",
+#     "他は候補にして、判定が出るまで替えない",
+#     "日の終わりに両方の口座がokの日を数え、日数の下限にそろった時点で1回だけ判定する",
+#     "比べる損益は、判定の口座は今の、候補の口座は候補の組み合わせの版の建玉だけにする",
+#     "その建玉も、組み合わせを使い始めた日以後に建てたものだけにする",
+#     "入れ替えは、候補の合計が正、今の口座の合計より大きい、最悪の日が日の損失の上限以内の全部",
+#     "不合格の候補と、記録のある取引日が上限に達してもそろわない候補は落とす"
+#   ],
+#   "引数": {
+#     "trials": "試行",
+#     "daily": "日の記録。account、day、status、pnl_yen(日に分けた損益の円)と、parts",
+#     "day": "取引日", "config": "予測の設定"
+#   },
+#   "戻り値": {"choice": "判定と候補の組み合わせと、入れ替えの一覧"},
+#   "補足": [
+#     "日の記録は、判定と候補の口座の、当日より前の行だけを使います",
+#     "選び直しの状態は保存せず、毎回最初から計算するので、再起動と並びの順で結果は変わりません",
+#     "合計と最悪の日は、両方の口座がokの日の損益だけで比べます",
+#     "partsは(版, 予測の時刻)ごとの日の損益です。partsがない行は口座全体の損益を使います",
+#     "判定の日の記録の次の取引日から入れ替えます。持っている建玉は建てた時の条件で決済します"
+#   ]
+# }
+def judge_portfolio(
+    trials: Sequence[Mapping], daily: Sequence[Mapping], day: int, config: PredictConfig
+) -> JudgeChoice:
+    adopted = sorted(
+        (
+            trial
+            for trial in trials
+            if trial.get("kind") == "portfolio"
+            and trial.get("status") == "ok"
+            and trial.get("adopted") is True
+        ),
+        key=lambda trial: trial["id"],
+    )
+    # 試行を使い始める取引日。日の始めが記録の日時より後になる最初の日
+    opens = [(_logged_ms(trial) + TRADING_DAY_SHIFT_MS) // _DAY_MS + 1 for trial in adopted]
+
+    # {
+    #   "責務": {"newest": "取引日の始めに使える、番号が指定より大きい最新の試行を返す"},
+    #   "処理": ["番号の大きい順に、使い始めの日が来ている試行を探す"],
+    #   "引数": {"current": "取引日", "floor": "これ以下の番号は選ばない。Noneは全部"},
+    #   "戻り値": {"trial": "試行。なければNone"}
+    # }
+    def newest(current: int, floor: int | None) -> Mapping | None:
+        for trial, first in zip(reversed(adopted), reversed(opens), strict=True):
+            if floor is not None and trial["id"] <= floor:
+                return None
+            if first <= current:
+                return trial
+        return None
+
+    records: dict[int, dict[str, Mapping]] = {}
+    for row in daily:
+        if row["day"] < day and row["account"] in (JUDGE, CANDIDATE):
+            records.setdefault(int(row["day"]), {})[row["account"]] = row
+    begun = min((found for found, rows in records.items() if CANDIDATE in rows), default=None)
+    if begun is None:
+        # 候補の口座がまだない記録。以前と同じく最新の採用を判定の口座に使う
+        return JudgeChoice(newest(day, None), None)
+    settings = config.portfolio
+    limit = Decimal(str(settings.budget_yen)) * Decimal(str(settings.daily_loss_share))
+    incumbent = newest(begun, None)
+    # 判定の口座の組み合わせを使い始めた取引日。以前の決め方の分は、その試行を使い始めた日
+    since = begun if incumbent is None else opens[adopted.index(incumbent)]
+    # これ以下の番号の試行は、使ったか、候補にしたか、落としたので選ばない
+    floor = None if incumbent is None else incumbent["id"]
+    candidate = None
+    candidate_since = begun
+    pairs: list[tuple[Decimal, Decimal]] = []
+    recorded = 0
+    switches = []
+    for current in range(begun, day + 1):
+        found = None if candidate is not None else newest(current, floor)
+        if found is not None:
+            floor = found["id"]
+            if incumbent is None:
+                incumbent, since = found, current
+            elif _unsupported(found) is not None:
+                # 候補の口座で動かせないので、比べずに落とす
+                pass
+            elif _unsupported(incumbent) is not None:
+                switches.append((current, incumbent["id"], found["id"]))
+                incumbent, since = found, current
+            else:
+                candidate, pairs, recorded, candidate_since = found, [], 0, current
+        if current == day or candidate is None or current not in records:
+            continue
+        # 記録のある取引日だけを数える。停止していた日は数えない
+        recorded += 1
+        rows = records[current]
+        if all(rows.get(name, {}).get("status") == "ok" for name in (JUDGE, CANDIDATE)):
+            pairs.append(
+                (
+                    _own_pnl(rows[JUDGE], incumbent, since),
+                    _own_pnl(rows[CANDIDATE], candidate, candidate_since),
+                )
+            )
+        if len(pairs) >= settings.promotion_min_days:
+            if _promotes(pairs, limit):
+                switches.append((current + 1, incumbent["id"], candidate["id"]))
+                incumbent, since = candidate, current + 1
+            candidate = None
+        elif recorded >= settings.promotion_max_days:
+            candidate = None
+    return JudgeChoice(incumbent, candidate, tuple(switches))
+
+
+# {
+#   "責務": {"_own_pnl": "日の損益のうち、組み合わせの版で使い始めた後に建てた建玉の分を返す"},
+#   "処理": [
+#     "partsがなければ口座全体の損益を返す",
+#     "partsを(版, 予測の時刻)の順にし、組み合わせの版で、予測の取引日が使い始め以後の分を足す"
+#   ],
+#   "引数": {"row": "日の記録", "trial": "組み合わせの試行", "since": "使い始めた取引日"},
+#   "戻り値": {"pnl": "円"},
+#   "補足": ["前の組み合わせや落とした候補の、持ち越した建玉の損益を比べる日に入れないためです"]
+# }
+def _own_pnl(row: Mapping, trial: Mapping | None, since: int) -> Decimal:
+    parts = row.get("parts")
+    if parts is None:
+        return Decimal(row["pnl_yen"])
+    versions = {item["version"] for item in (trial or {}).get("chosen") or []}
+    total = Decimal(0)
+    for (version, pred_ms), amount in sorted(parts.items()):
+        # 予測の時刻の取引日。その日の版の一覧で建てた建玉
+        opened = (pred_ms + TRADING_DAY_SHIFT_MS) // _DAY_MS
+        if version in versions and opened >= since:
+            total += Decimal(amount)
+    return total
+
+
+# {
+#   "責務": {"_promotes": "候補が入れ替えの3条件を全部満たすか調べる"},
+#   "処理": [
+#     "候補の合計が正か調べる",
+#     "候補の合計が今の口座の合計より大きいか調べる。同額は満たさない",
+#     "候補の最悪の日が、日の損失の上限以内か調べる。上限ちょうどは満たす"
+#   ],
+#   "引数": {
+#     "pairs": "両方の口座がokの日の(今の口座の損益, 候補の損益)",
+#     "limit": "日の損失の上限"
+#   },
+#   "戻り値": {"promotes": "全部満たせばTrue"}
+# }
+def _promotes(pairs: Sequence[tuple[Decimal, Decimal]], limit: Decimal) -> bool:
+    incumbent = sum((left for left, _ in pairs), Decimal(0))
+    candidate = sum((right for _, right in pairs), Decimal(0))
+    worst = min(right for _, right in pairs)
+    return candidate > 0 and candidate > incumbent and worst >= -limit
 
 
 # {
