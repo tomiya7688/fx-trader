@@ -6,7 +6,7 @@
 - 状態: 承認（2026-11-28に利用者が承認しました。値は初期値で、設定で変えられます）。作業の順序の1（時間幅の追加）と2（特徴の追加と、前との比較の道具）は実装済みです。3は[予想役の表](#予想役の表)、[合算の実装](#合算の実装)、[二段目の判定](#二段目の判定)、[基準との比較と偶然の確率](#基準との比較と偶然の確率)まで実装済みです。[倍率の段階](risk-and-allocation.md#段階の実装)は過去データの模擬に実装済みです。[追加の予想役](external-experts.md)の組み込みも実装済みです。2026-11-29の実データの学習と合算の比較では、不採用でした（[結果](external-experts.md#実データの結果)）
 - 最終確認日: 2026-11-29
 - 親ページ: [設計書の目次](../README.md)
-- 関連機能・ADR: [予測](prediction.md)、[建てる判定](prediction-entry.md)、[全体の判定](portfolio-selection.md)、[板と約定の記録](market-microstructure.md)
+- 関連機能・ADR: [適応的な重み付けの強化](adaptive-weighting.md)、[予測](prediction.md)、[建てる判定](prediction-entry.md)、[全体の判定](portfolio-selection.md)、[板と約定の記録](market-microstructure.md)
 
 ## 背景と範囲
 

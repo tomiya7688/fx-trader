@@ -7,7 +7,7 @@
 #     "終わりの時刻を渡すと、それ以後の足は行を作る前に切り落とします(最終確認の境目を守る)"
 #   ]
 # }
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 
 import numpy as np
@@ -54,6 +54,8 @@ class Frame:
     pos: np.ndarray | None = None
     series: Series | None = None
     atr_unit: np.ndarray | None = None
+    atr_bp: np.ndarray | None = None
+    peers: Mapping[str, Frame] | None = None
 
     # {
     #   "責務": {"make": "時刻から年、年月、日本時間の時を求めて、行を作る"},
@@ -61,14 +63,15 @@ class Frame:
     #     "ts_ms": "予測の時刻", "names": "特徴の名前", "matrix": "特徴の行列",
     #     "ret_bp": "結果(bp)", "cost_bp": "費用(bp)", "avail_ms": "結果の確定時刻",
     #     "horizon_min": "時間幅", "step_min": "予測の間隔", "spread_bp": "スプレッド(bp)",
-    #     "pos": "足の位置", "series": "1分足", "atr_unit": "ATRを1とした結果"
+    #     "pos": "足の位置", "series": "1分足", "atr_unit": "ATRを1とした結果",
+    #     "atr_bp": "予測の時刻のATR(bp)", "peers": "他の銘柄の行"
     #   },
     #   "戻り値": {"frame": "行"}
     # }
     @classmethod
     def make(
         cls, ts_ms, names, matrix, ret_bp, cost_bp, avail_ms, *, horizon_min, step_min,
-        spread_bp=None, pos=None, series=None, atr_unit=None,
+        spread_bp=None, pos=None, series=None, atr_unit=None, atr_bp=None, peers=None,
     ):  # fmt: skip
         ts_ms = np.asarray(ts_ms, dtype=np.int64)
         months = ts_ms.astype("datetime64[ms]").astype("datetime64[M]")
@@ -80,7 +83,7 @@ class Frame:
             np.asarray(ret_bp, dtype=np.float64), np.asarray(cost_bp, dtype=np.float64),
             np.zeros(len(ts_ms)) if spread_bp is None else np.asarray(spread_bp, dtype=np.float64),
             np.asarray(avail_ms, dtype=np.int64), years, month, hour, int(horizon_min),
-            int(step_min), pos, series, atr_unit,
+            int(step_min), pos, series, atr_unit, atr_bp, peers,
         )  # fmt: skip
 
     # {
@@ -159,11 +162,11 @@ def build_frame(
     ret_bp[labels.valid] = np.log1p(labels.change[labels.valid] / close[labels.valid]) * 1e4
     avail_ms = np.asarray(rule.label_end_ms(ts_ms, horizon_min, market), dtype=np.int64)
     cost_bp = entry_cost(close, series.spread[pos], costs) / close * 1e4
-    atr_unit = _atr_unit(series, pos, labels, horizon_min, rule, atr_multiple)
+    atr_unit, atr_bp = _atr_unit(series, pos, labels, horizon_min, rule, atr_multiple)
     return Frame.make(
         ts_ms, features.names, matrix, ret_bp, cost_bp, avail_ms, horizon_min=horizon_min,
         step_min=step_min, spread_bp=series.spread[pos] / close * 1e4, pos=pos, series=series,
-        atr_unit=atr_unit,
+        atr_unit=atr_unit, atr_bp=atr_bp,
     )  # fmt: skip
 
 
@@ -173,12 +176,14 @@ def build_frame(
 #     "series": "1分足", "pos": "足の位置", "labels": "正解", "horizon_min": "時間幅",
 #     "rule": "規則", "atr_multiple": "損切りの倍率"
 #   },
-#   "戻り値": {"values": "行ごとの値。結果かATRがない行はnan"}
+#   "戻り値": {"values": "行ごとの値", "atr_bp": "行ごとのATR(bp)。なければnan"}
 # }
-def _atr_unit(series, pos, labels, horizon_min, rule, atr_multiple) -> np.ndarray:
+def _atr_unit(series, pos, labels, horizon_min, rule, atr_multiple):
     from fx_trader.predict.evaluate import stop_widths
 
     stop = stop_widths(series, rule.stop_basis_min(horizon_min), atr_multiple)
     atr = stop[pos] / atr_multiple
     usable = labels.valid & (atr > 0)
-    return np.where(usable, labels.change / np.where(atr > 0, atr, 1.0), np.nan)
+    unit = np.where(usable, labels.change / np.where(atr > 0, atr, 1.0), np.nan)
+    close = series.close[pos]
+    return unit, np.where(atr > 0, atr / close * 1e4, np.nan)

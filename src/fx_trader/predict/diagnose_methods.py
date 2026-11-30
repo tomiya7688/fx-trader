@@ -4,7 +4,8 @@
 #     "手法は fit(frame, 学習の行) が predict(行) を返す形です。予測の符号が向き、大きさが強さです",
 #     "標準化の平均と標準偏差、目的変数の切り落としの幅は、学習の行だけで決めます",
 #     "外部の予想役(external/の8手法)は、名前に ext: を付けて登録します",
-#     "必要な特徴の列がない手法は、MethodUnavailable で飛ばします"
+#     "必要な特徴の列がない手法は、MethodUnavailable で飛ばします",
+#     "新手法(NEW_METHODS)は DEFAULT_METHODS に入れず、--methods で足します"
 #   ]
 # }
 from collections.abc import Callable, Iterable, Sequence
@@ -15,6 +16,7 @@ from sklearn.linear_model import Ridge
 
 from fx_trader.external.experts import external_inputs, external_names, fit_external_experts
 from fx_trader.external.signals import SignalSettings
+from fx_trader.predict.diagnose_extra import calendar_columns, lag_columns, range_change_column
 from fx_trader.predict.diagnose_frame import Frame
 
 # 学習の行から作る予測関数。行の番号を受け取り、行ごとの予測(float64)を返す
@@ -36,6 +38,26 @@ FEW = (
 DEFAULT_METHODS = ("reversal", "day_trend", "ridge_few", "ridge_all", "shallow_boost")
 # 少数の線形に最低限必要な列の数
 _MIN_FEW = 3
+# 新手法の名前。登録の順
+NEW_METHODS = ("calm_reversal", "reversal_tail", "pooled_ridge", "ridge_lags", "ridge_crypto")
+# 反転の合図に使う特徴(標準化の平均に-1を掛ける)
+_REVERSAL = ("ret_15", "ret_60", "stoch")
+# トレンド日らしさに使う特徴と、方向の一貫性に使う特徴
+_TREND = ("atr_rate", "vol_ratio", "adx")
+_DIRECTION = ("ret_5", "ret_15", "ret_60", "ret_240", "ret_1440")
+# 見送る閾値の候補(トレンド日らしさの学習の行の分位)。1.0は見送らない
+_CALM_QUANTILES = (0.4, 0.6, 0.8, 1.0)
+# 閾値を選ぶ時の、建てる行(反転の強さの絶対値が学習の行の上位の割合)
+_CALM_TOP = 0.3
+# 平均−尾の罰の、尾(下側5%点)の係数と分位、区画の件数が少ない時に0へ縮める件数
+_TAIL_LAMBDA = 0.05
+_TAIL_QUANTILE = 0.05
+_CELL_N0 = 100.0
+# 反転の強さの区画の境目(学習の行の絶対値の分位)と、トレンド日らしさの区画の境目
+_STRENGTH_EDGES = (0.5, 0.8, 0.95)
+_TREND_EDGES = (0.25, 0.5, 0.75)
+# 他の銘柄の行が、これより少なければプールに入れない
+_MIN_POOL_ROWS = 500
 
 
 # {
@@ -110,7 +132,9 @@ class MethodRegistry:
 #   "エラー": {"ValueError": "知らない名前"}
 # }
 def resolve_names(names: Iterable[str]) -> list[str]:
-    known = {*DEFAULT_METHODS, *(EXTERNAL_PREFIX + name for name in external_names())}
+    known = {
+        *DEFAULT_METHODS, *NEW_METHODS, *(EXTERNAL_PREFIX + name for name in external_names())
+    }  # fmt: skip
     resolved: list[str] = []
     for name in names:
         full = EXTERNAL_PREFIX + name if name in external_names() else name
@@ -122,7 +146,7 @@ def resolve_names(names: Iterable[str]) -> list[str]:
 
 
 # {
-#   "責務": {"default_registry": "組み込みの5手法と、外部の予想役の8手法を登録した登録を作る"},
+#   "責務": {"default_registry": "組み込み5手法、新手法5つ、外部の予想役8手法を登録した登録を作る"},
 #   "引数": {},
 #   "戻り値": {"registry": "新しい登録(呼ぶたびに別のもの)"}
 # }
@@ -133,6 +157,11 @@ def default_registry() -> MethodRegistry:
     registry.register("ridge_few", _linear(FEW))
     registry.register("ridge_all", _linear(None))
     registry.register("shallow_boost", _boost)
+    registry.register("calm_reversal", _calm_reversal)
+    registry.register("reversal_tail", _reversal_tail)
+    registry.register("pooled_ridge", _pooled_ridge)
+    registry.register("ridge_lags", _extra_ridge(lag_columns))
+    registry.register("ridge_crypto", _extra_ridge(_crypto_columns))
     for name in external_names():
         registry.register(EXTERNAL_PREFIX + name, _external(name))
     return registry
@@ -253,6 +282,244 @@ def _external(name: str) -> Make:
         def fit(_frame: Frame, rows: np.ndarray) -> Predict:
             maps = fit_external_experts(inputs, rows, frame.atr_unit)
             return lambda selected: maps[name].predict(values[selected])
+
+        return fit
+
+    return make
+
+
+# {
+#   "責務": {"_scaler": "学習の行だけで、列ごとの平均と標準偏差を求め、標準化する関数を返す"},
+#   "処理": ["標準偏差が0の列は1として割る(one-hotの列が検証で初めて現れても振れない)"],
+#   "引数": {"matrix": "行×列", "rows": "学習の行"},
+#   "戻り値": {"standardize": "行の番号から標準化した値を返す関数"}
+# }
+def _scaler(matrix: np.ndarray, rows: np.ndarray):
+    train = matrix[rows]
+    mean, spread = train.mean(axis=0), train.std(axis=0)
+    spread = np.where(spread > 1e-9, spread, 1.0)
+    return lambda selected: (matrix[selected] - mean) / spread
+
+
+# {
+#   "責務": {"_need": "指定の特徴の列の位置を返す"},
+#   "引数": {"frame": "行", "names": "特徴の名前"},
+#   "戻り値": {"columns": "列の位置"},
+#   "エラー": {"MethodUnavailable": "列がない"}
+# }
+def _need(frame: Frame, names: Sequence[str]) -> list[int]:
+    missing = [name for name in names if name not in frame.names]
+    if missing:
+        raise MethodUnavailable(f"特徴の列がありません(群が足りません): {missing}")
+    return [frame.names.index(name) for name in names]
+
+
+# {
+#   "責務": {"_trend_inputs": "反転の合図と、トレンド日らしさの材料を、行ごとの配列にする"},
+#   "引数": {"frame": "行"},
+#   "戻り値": {"reversal": "反転の3列", "trend": "atr_rate、vol_ratio、adxと方向の一貫性の4列"},
+#   "補足": ["方向の一貫性は、あるret_5からret_1440の符号の平均の絶対値です(0から1)"],
+#   "エラー": {"MethodUnavailable": "必要な列がない"}
+# }
+def _trend_inputs(frame: Frame) -> tuple[np.ndarray, np.ndarray]:
+    reversal = frame.matrix[:, _need(frame, _REVERSAL)]
+    parts = frame.matrix[:, _need(frame, _TREND)]
+    direction = [frame.names.index(name) for name in _DIRECTION if name in frame.names]
+    consistency = np.abs(np.sign(frame.matrix[:, direction]).mean(axis=1))
+    return reversal, np.column_stack([parts, consistency])
+
+
+# {
+#   "責務": {"_reversal_and_trend": "学習の行で標準化し、反転の強さとトレンド日らしさを返す"},
+#   "引数": {"reversal": "反転の3列", "trend": "トレンド日らしさの4列", "rows": "学習の行"},
+#   "戻り値": {"score": "行の番号から(反転の強さ, トレンド日らしさ)を返す関数"}
+# }
+def _reversal_and_trend(reversal: np.ndarray, trend: np.ndarray, rows: np.ndarray):
+    standardize_r, standardize_t = _scaler(reversal, rows), _scaler(trend, rows)
+
+    def score(selected: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        return -standardize_r(selected).mean(axis=1), standardize_t(selected).mean(axis=1)
+
+    return score
+
+
+# {
+#   "責務": {"_penalized": "向きを揃えた損益の、平均−尾の罰(平均+係数×下側5%点)を返す"},
+#   "引数": {"values": "向きを揃えた損益(bp)"},
+#   "戻り値": {"value": "罰を引いた値。件数がなければ-inf"}
+# }
+def _penalized(values: np.ndarray) -> float:
+    if not len(values):
+        return float("-inf")
+    return float(values.mean() + _TAIL_LAMBDA * np.quantile(values, _TAIL_QUANTILE))
+
+
+# {
+#   "責務": {"_calm_reversal": "トレンド日らしくない時だけ反転を建てる手法の作り方"},
+#   "処理": [
+#     "学習の行で、反転の強さとトレンド日らしさを標準化して求める",
+#     "反転の強さが上位30%の行で、「平均−尾の罰」が最大の見送る閾値を選ぶ",
+#     "予測は、閾値以下なら反転の強さ、超えたら0(見送り)"
+#   ],
+#   "引数": {"frame": "行"},
+#   "戻り値": {"fit": "学習の関数"},
+#   "エラー": {"MethodUnavailable": "作る時に、必要な列がない"}
+# }
+def _calm_reversal(frame: Frame) -> Fit:
+    reversal, trend = _trend_inputs(frame)
+
+    def fit(_frame: Frame, rows: np.ndarray) -> Predict:
+        score = _reversal_and_trend(reversal, trend, rows)
+        strength, state = score(rows)
+        strong = np.abs(strength) >= np.quantile(np.abs(strength), 1.0 - _CALM_TOP)
+        gross = np.sign(strength) * frame.ret_bp[rows]
+        best, limit = float("-inf"), float("inf")
+        for share in _CALM_QUANTILES:
+            cut = float(np.quantile(state, share)) if share < 1.0 else float("inf")
+            value = _penalized(gross[strong & (state <= cut) & np.isfinite(gross)])
+            if value > best:
+                best, limit = value, cut
+
+        def predict(selected: np.ndarray) -> np.ndarray:
+            strength, state = score(selected)
+            return np.where(state <= limit, strength, 0.0)
+
+        return predict
+
+    return fit
+
+
+# {
+#   "責務": {"_reversal_tail": "反転の強さ×トレンド日らしさの区画ごとの「平均−尾の罰」で建てる"},
+#   "処理": [
+#     "学習の行で、反転の強さの絶対値とトレンド日らしさを、分位の境目で区画に分ける",
+#     "区画ごとに、向きを揃えた損益の平均+0.05×下側5%点を、件数/(件数+100)で縮める",
+#     "予測は、区画の値が正なら反転の向きに区画の値、0以下なら0(見送り)"
+#   ],
+#   "引数": {"frame": "行"},
+#   "戻り値": {"fit": "学習の関数"},
+#   "エラー": {"MethodUnavailable": "作る時に、必要な列がない"}
+# }
+def _reversal_tail(frame: Frame) -> Fit:
+    reversal, trend = _trend_inputs(frame)
+
+    def fit(_frame: Frame, rows: np.ndarray) -> Predict:
+        score = _reversal_and_trend(reversal, trend, rows)
+        strength, state = score(rows)
+        strong_edges = np.quantile(np.abs(strength), _STRENGTH_EDGES)
+        trend_edges = np.quantile(state, _TREND_EDGES)
+        gross = np.sign(strength) * frame.ret_bp[rows]
+
+        def cell(strength: np.ndarray, state: np.ndarray) -> np.ndarray:
+            width = len(trend_edges) + 1
+            return np.searchsorted(strong_edges, np.abs(strength)) * width + np.searchsorted(
+                trend_edges, state
+            )
+
+        cells = cell(strength, state)
+        table = np.zeros((len(strong_edges) + 1) * (len(trend_edges) + 1))
+        for number in range(len(table)):
+            inside = gross[(cells == number) & np.isfinite(gross)]
+            if len(inside):
+                value = _penalized(inside) * len(inside) / (len(inside) + _CELL_N0)
+                table[number] = max(value, 0.0)
+
+        def predict(selected: np.ndarray) -> np.ndarray:
+            strength, state = score(selected)
+            return np.sign(strength) * table[cell(strength, state)]
+
+        return predict
+
+    return fit
+
+
+# {
+#   "責務": {"_pooled_ridge": "銘柄ごとに標準化した特徴を1つのRidgeに合算して予測する"},
+#   "処理": [
+#     "学習の行は、対象の学習の行と、他の銘柄の「確定が学習の行の最大の確定時刻以前」の行",
+#     "特徴は銘柄ごとに、その銘柄の学習の行の平均と標準偏差で標準化する",
+#     "目的変数は先リターン(bp)÷予測の時刻のATR(bp)(切り落とす)。予測はATR(bp)を掛けてbpに戻す"
+#   ],
+#   "引数": {"frame": "行。peersに他の銘柄の行を持つ"},
+#   "戻り値": {"fit": "学習の関数"},
+#   "エラー": {"MethodUnavailable": "他の銘柄の行かATRがない、使える特徴が少ない"}
+# }
+def _pooled_ridge(frame: Frame) -> Fit:
+    if not frame.peers or frame.atr_bp is None:
+        raise MethodUnavailable("他の銘柄の行がありません(プールする銘柄がありません)")
+    peers = dict(frame.peers)
+    if any(item.atr_bp is None for item in peers.values()):
+        raise MethodUnavailable("他の銘柄にATRがありません")
+    shared = [
+        name
+        for name in FEW
+        if name in frame.names and all(name in item.names for item in peers.values())
+    ]
+    if len(shared) < _MIN_FEW:
+        raise MethodUnavailable(f"共通の特徴の列が{_MIN_FEW}本未満です")
+
+    def table(item: Frame) -> np.ndarray:
+        return item.matrix[:, [item.names.index(name) for name in shared]]
+
+    def usable(item: Frame) -> np.ndarray:
+        return np.isfinite(item.ret_bp) & np.isfinite(item.atr_bp) & (item.atr_bp > 0)
+
+    def fit(_frame: Frame, rows: np.ndarray) -> Predict:
+        cutoff, first = frame.avail_ms[rows].max(), frame.ts_ms[rows].min()
+        own = rows[usable(frame)[rows]]
+        parts = [(frame, own)]
+        for item in peers.values():
+            chosen = np.flatnonzero(
+                (item.avail_ms <= cutoff) & (item.ts_ms >= first) & usable(item)
+            )
+            if len(chosen) >= _MIN_POOL_ROWS:
+                parts.append((item, chosen))
+        features = [_scaler(table(item), chosen)(chosen) for item, chosen in parts]
+        y = np.concatenate([item.ret_bp[chosen] / item.atr_bp[chosen] for item, chosen in parts])
+        limit = 4.0 * float(y.std()) if len(y) > 1 else 0.0
+        y = np.clip(y, -limit, limit) if limit > 0 else y
+        model = Ridge(alpha=RIDGE_PER_ROW * len(y)).fit(np.vstack(features), y)
+        standardize = _scaler(table(frame), own)
+        atr = np.where(np.isfinite(frame.atr_bp) & (frame.atr_bp > 0), frame.atr_bp, 0.0)
+        return lambda selected: model.predict(standardize(selected)) * atr[selected]
+
+    return fit
+
+
+# {
+#   "責務": {"_crypto_columns": "暗号資産に固有の特徴(時間帯、曜日、値動きの変化)の列を作る"},
+#   "引数": {"frame": "足を持つ行"},
+#   "戻り値": {"names": "列の名前", "matrix": "行×列"},
+#   "エラー": {"ValueError": "足がない行"}
+# }
+def _crypto_columns(frame: Frame) -> tuple[tuple[str, ...], np.ndarray]:
+    names, matrix = calendar_columns(frame)
+    return (*names, "range_change"), np.column_stack([matrix, range_change_column(frame)])
+
+
+# {
+#   "責務": {"_extra_ridge": "ridge_fewの特徴に、diagnoseの中だけの追加の列を足したRidgeを作る"},
+#   "引数": {"columns": "frameから(列の名前, 行列)を作る関数。足がなければValueError"},
+#   "戻り値": {"make": "手法の作り方"},
+#   "エラー": {"MethodUnavailable": "作る時に、足かATRがない、使える列が少ない"}
+# }
+def _extra_ridge(columns: Callable[[Frame], tuple[tuple[str, ...], np.ndarray]]) -> Make:
+    def make(frame: Frame) -> Fit:
+        chosen = [frame.names.index(name) for name in FEW if name in frame.names]
+        if len(chosen) < _MIN_FEW:
+            raise MethodUnavailable(f"使える特徴の列が{_MIN_FEW}本未満です")
+        try:
+            _, extra = columns(frame)
+        except ValueError as error:
+            raise MethodUnavailable(str(error)) from error
+        matrix = np.column_stack([frame.matrix[:, chosen], extra])
+
+        def fit(_frame: Frame, rows: np.ndarray) -> Predict:
+            standardize = _scaler(matrix, rows)
+            model = Ridge(alpha=RIDGE_PER_ROW * len(rows)).fit(
+                standardize(rows), _target(frame, rows)
+            )
+            return lambda selected: model.predict(standardize(selected))
 
         return fit
 

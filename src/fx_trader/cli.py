@@ -1822,6 +1822,54 @@ def _external_experts(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_compare_adaptive": "従来の適応と、階層的な縮めを使う新しい適応を、複数銘柄で比べる"},
+#   "処理": [
+#     "最終確認の境目より前の足で比べる。--recordの時だけ試した数を保存する",
+#     "表を表示し、--jsonがあればJSONを書く(-は標準出力)"
+#   ],
+#   "引数": {"context": "実行の情報", "args": "取得元、銘柄、時間幅、手法などを含む引数"},
+#   "戻り値": {"code": "成功は0、比べられなければ1"},
+#   "副作用": {"ファイル": "--jsonのファイルを書く"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"}
+# }
+def _compare_adaptive(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.adaptive_command import render_compare, run_compare_adaptive
+    from fx_trader.predict.config import load_predict_config
+    from fx_trader.predict.diagnose import to_json
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        try:
+            result = run_compare_adaptive(
+                store,
+                config,
+                source=args.source,
+                symbols=args.symbols,
+                horizon_min=args.horizon,
+                now_ms=context.now_ms(),
+                from_year=args.from_year,
+                hl_days=args.hl_days,
+                methods=args.methods,
+                max_rows=args.max_rows,
+                carry=not args.no_carry,
+                record=args.record,
+                exchanges=build_exchanges(context.config),
+                progress=print,
+                feature_groups=args.feature_groups,
+            )
+        except ValueError as error:
+            print(f"比べられません: {error}", file=sys.stderr)
+            return 1
+    print(render_compare(result))
+    if args.json == "-":
+        print(to_json(result))
+    elif args.json:
+        Path(args.json).write_text(to_json(result), encoding="utf-8")
+        print(f"JSON: {args.json}")
+    return 0
+
+
+# {
 #   "責務": {"_diagnose": "診断(IC、十分位、場面、適応運用)を過去データで行い、表とJSONで出す"},
 #   "処理": [
 #     "最終確認の境目より前の足で診断する。--recordの時だけ試した数を保存する",
@@ -2207,6 +2255,38 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose.add_argument("--json", default=None, help="結果のJSONの書き出し先。-は標準出力")
     diagnose.add_argument("--record", action="store_true", help="試した数を保存する")
     diagnose.set_defaults(run=_diagnose)
+    compare_adaptive = commands.add_parser(
+        "compare-adaptive",
+        help="従来の適応と、階層的な縮めを使う新しい適応を、複数銘柄で費用後に比べる",
+    )
+    compare_adaptive.add_argument(
+        "--source", required=True, help="取得元(暗号資産はgmo_cryptoなど)"
+    )
+    compare_adaptive.add_argument(
+        "--symbols", required=True, type=_names, help="銘柄。カンマ区切り(例 BTC,ETH)"
+    )
+    compare_adaptive.add_argument("--horizon", type=int, default=240, help="時間幅(分)")
+    compare_adaptive.add_argument(
+        "--from-year", type=int, default=None, help="この年(UTC)以降の価格だけを使う"
+    )
+    compare_adaptive.add_argument("--hl-days", type=float, default=60.0, help="従来の半減期(日)")
+    compare_adaptive.add_argument(
+        "--max-rows", type=int, default=None, help="新しい方から、行数をこれまでにする"
+    )
+    compare_adaptive.add_argument(
+        "--methods", type=_names, default=[], help="組み込みに加える手法。カンマ区切り"
+    )
+    compare_adaptive.add_argument(
+        "--feature-groups", type=_names, default=None, help="特徴の群。省略は設定のfeature_groups"
+    )
+    compare_adaptive.add_argument(
+        "--no-carry", action="store_true", help="暗号資産の持ち越し費用を引かない"
+    )
+    compare_adaptive.add_argument(
+        "--json", default=None, help="結果のJSONの書き出し先。-は標準出力"
+    )
+    compare_adaptive.add_argument("--record", action="store_true", help="試した数を保存する")
+    compare_adaptive.set_defaults(run=_compare_adaptive)
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)
     ledger = commands.add_parser(

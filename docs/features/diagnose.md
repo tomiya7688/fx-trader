@@ -8,6 +8,7 @@
 - 親ページ: [設計書の目次](../README.md)
 - 関連: [過学習の防止](overfitting-guard.md)、[公開手法の予想役](external-experts-open-source.md)、[データ生成用の戦略](generated-strategies.md)、[予測](prediction.md)
 - 実装計画: [診断コマンド](../plans/2026-11-30-diagnose.md)
+- 新しい手法: [diagnoseの新手法](diagnose-methods.md)
 
 ## 目的と範囲
 

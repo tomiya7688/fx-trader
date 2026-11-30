@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 
-from fx_trader.ledger.records import ACCOUNT_MAIN, Outcome, Prediction, Trade
+from fx_trader.ledger.records import ACCOUNT_MAIN, Decision, Outcome, Prediction, Trade
 from fx_trader.predict.metrics import (
     accuracy,
     bootstrap_interval,
@@ -98,6 +98,29 @@ def join_outcomes(predictions: Iterable[Prediction], outcomes: Iterable[Outcome]
 # }
 def confidence_of(made: Prediction) -> float:
     return max(made.prob_up, 1 - made.prob_up)
+
+
+# {
+#   "責務": {"abstain_share": "取引の判定のうち、見送った割合と、理由別の件数を求める"},
+#   "処理": ["建てた判定と見送った判定を数える", "見送りの理由ごとの件数を、多い順に並べる"],
+#   "引数": {"decisions": "取引の判定の記録"},
+#   "戻り値": {
+#     "result": "total、entered、abstained、share(件数0はNone)、by_reason(理由と件数の組。多い順)"
+#   }
+# }
+def abstain_share(decisions: Iterable[Decision]) -> dict[str, Any]:
+    items = list(decisions)
+    declined = [item for item in items if not item.entered]
+    reasons: dict[str, int] = defaultdict(int)
+    for item in declined:
+        reasons[item.reason] += 1
+    return {
+        "total": len(items),
+        "entered": len(items) - len(declined),
+        "abstained": len(declined),
+        "share": len(declined) / len(items) if items else None,
+        "by_reason": sorted(reasons.items(), key=lambda pair: (-pair[1], pair[0])),
+    }
 
 
 # {

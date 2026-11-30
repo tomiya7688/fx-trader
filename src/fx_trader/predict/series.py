@@ -483,6 +483,46 @@ def _jst_hour(ts_ms: int) -> int:
 
 
 # {
+#   "責務": {"fill_flat_minutes": "取引のない短い分を、直前の終値の平らな足で埋める"},
+#   "処理": [
+#     "隣り合う足の時刻の差から、抜けた分の数を数える",
+#     "抜けが指定の分以下の区間だけ、直前の終値を4つの価格にした足を差し込む",
+#     "スプレッドは直前の足の値にする"
+#   ],
+#   "引数": {"series": "1分足", "max_gap_min": "埋める抜けの最大の分。これより長い抜けは埋めない"},
+#   "戻り値": {"series": "埋めた足。抜けがなければ同じ足"},
+#   "補足": [
+#     "取引のない分に足がない取得元(暗号資産の約定の足)のための処理です",
+#     "差し込む足は、直前の足までの情報だけで作るので、将来を使いません",
+#     "長い抜け(メンテナンスなど)は埋めず、特徴の条件で除かれます"
+#   ]
+# }
+def fill_flat_minutes(series: Series, max_gap_min: int) -> Series:
+    ts = series.ts_ms
+    if len(ts) < 2:
+        return series
+    missing = np.diff(ts) // MINUTE_MS - 1
+    fill = np.where((missing > 0) & (missing <= max_gap_min), missing, 0)
+    if not fill.any():
+        return series
+    counts = np.ones(len(ts), dtype=np.int64)
+    counts[:-1] += fill
+    source = np.repeat(np.arange(len(ts)), counts)
+    # 各足の後に差し込む足の通し番号。0は元の足
+    offset = np.arange(len(source)) - np.repeat(np.cumsum(counts) - counts, counts)
+    flat = offset > 0
+    close = series.close[source]
+    return Series(
+        ts[source] + offset * MINUTE_MS,
+        np.where(flat, close, series.open[source]),
+        np.where(flat, close, series.high[source]),
+        np.where(flat, close, series.low[source]),
+        close,
+        series.spread[source],
+    )
+
+
+# {
 #   "責務": {"load_equity_series": "株式とETFの約定の足を、割合のスプレッドを付けて読み込む"},
 #   "処理": ["気配の記録がないので、スプレッド0で読む", "スプレッドを、終値に割合を掛けた値にする"],
 #   "引数": {

@@ -54,7 +54,11 @@ def test_quality_table_is_optional(tmp_path):
 def test_predict_config_has_equity_tables():
     config = load_predict_config(PREDICT)
     assert config.min_units == 3
-    assert config.assumed_spread_rates == {"yahoo_jp": 0.0003, "yahoo_us": 0.0002}
+    assert config.assumed_spread_rates == {
+        "yahoo_jp": 0.0003,
+        "yahoo_us": 0.0002,
+        "gmo_crypto": 0.0001,
+    }
     assert config.periods["yahoo"] == {
         "train_days": 8,
         "calibrate_days": 2,

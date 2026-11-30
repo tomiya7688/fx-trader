@@ -131,3 +131,52 @@ def test_from_year_and_max_rows_limit_rows(store):
     # 価格が届く範囲より後の年は、価格がない
     with pytest.raises(ValueError):
         run(store, from_year=2030)
+
+
+# {
+#   "責務": {"_crypto_store": "暗号資産の2銘柄(BTCとETH)の買値と売値の足を持つ保存先を作る"},
+#   "引数": {"path": "データベースのパス"},
+#   "戻り値": {"store": "開いた保存先"}
+# }
+def _crypto_store(path):
+    store = Store(path)
+    for symbol, seed in (("BTC", 21), ("ETH", 22)):
+        series = walk(DAYS, seed=seed)
+        bars = []
+        for ts_ms, mid, spread in zip(
+            series.ts_ms.tolist(), series.close.tolist(), series.spread.tolist(), strict=True
+        ):
+            for price_type, side in (("bid", -1), ("ask", 1)):
+                price = Decimal(f"{mid + side * spread / 2:.5f}")
+                bars.append(
+                    Bar(
+                        "gmo_crypto",
+                        symbol,
+                        ts_ms,
+                        price_type,
+                        price,
+                        price,
+                        price,
+                        price,
+                        "broker",
+                    )
+                )
+        store.upsert_bars(bars)
+    return store
+
+
+# {"責務": {"test_pool": "pooled_ridgeを指定した時だけ、他の銘柄を読む"}}
+def test_pooled_ridge_reads_peers_only_when_asked(tmp_path):
+    with _crypto_store(tmp_path / "crypto.sqlite3") as crypto:
+        base = dict(source="gmo_crypto", symbol="BTC", horizon_min=60, now_ms=NOW_MS)
+        base |= {"stages": ("decile",)}
+        asked = run_diagnose(crypto, CONFIG, methods=("pooled_ridge",), **base)
+        assert "pooled_ridge" in asked["methods"]["used"]
+        plain = run_diagnose(crypto, CONFIG, **base)
+        assert "pooled_ridge" not in plain["methods"]["used"]
+
+
+# {"責務": {"test_pool_alone": "プールの対象でない銘柄では、pooled_ridgeを理由つきで飛ばす"}}
+def test_pooled_ridge_is_skipped_for_a_symbol_outside_the_pool(store):
+    result = run(store, methods=("pooled_ridge",), stages=("decile",))
+    assert "pooled_ridge" in result["methods"]["skipped"]

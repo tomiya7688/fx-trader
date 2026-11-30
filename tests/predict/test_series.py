@@ -269,3 +269,23 @@ def test_floor_spread():
     floored = floor_spread(series, {9: 0.0005, 10: 7.0})
     assert floored.spread.tolist() == [series.spread[0], 7.0, series.spread[2]]
     assert floored.close is series.close
+
+
+def test_fill_flat_minutes_fills_short_gaps_only():
+    from fx_trader.models import MINUTE_MS
+    from fx_trader.predict.series import Series, fill_flat_minutes
+
+    ts = np.array([0, 1, 4, 5, 50, 51], dtype=np.int64) * MINUTE_MS
+    close = np.array([10.0, 11.0, 12.0, 13.0, 14.0, 15.0])
+    series = Series(ts, close - 0.5, close + 0.5, close - 1, close, np.full(6, 0.1))
+    filled = fill_flat_minutes(series, max_gap_min=10)
+    # 1→4の抜け(2分)は埋め、5→50の抜け(44分)は埋めない
+    minutes = (filled.ts_ms // MINUTE_MS).tolist()
+    assert minutes == [0, 1, 2, 3, 4, 5, 50, 51]
+    # 差し込んだ足は、直前の終値の平らな足で、元の足は変わらない
+    assert filled.close.tolist() == [10.0, 11.0, 11.0, 11.0, 12.0, 13.0, 14.0, 15.0]
+    assert filled.open[2] == filled.high[2] == filled.low[2] == 11.0
+    assert filled.open[0] == 9.5 and filled.high[4] == 12.5
+    assert np.all(np.diff(filled.ts_ms[:6]) == MINUTE_MS)
+    # 抜けがなければ同じ系列を返す
+    assert fill_flat_minutes(series, max_gap_min=0) is series

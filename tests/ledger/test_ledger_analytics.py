@@ -4,6 +4,7 @@ import pytest
 from ledger_data import DAY_MS, T0, judged_set, prediction, trade, virtual_trades
 
 from fx_trader.ledger.analytics import (
+    abstain_share,
     account_ids,
     by_account,
     direction_metrics,
@@ -14,7 +15,7 @@ from fx_trader.ledger.analytics import (
     trade_metrics,
     trading_date,
 )
-from fx_trader.ledger.records import judge_outcome
+from fx_trader.ledger.records import Decision, judge_outcome
 from fx_trader.models import to_ms
 from fx_trader.predict.metrics import bootstrap_interval
 
@@ -186,3 +187,19 @@ def test_metrics_of_one_account_exclude_the_other_accounts_trades():
     rows = pnl_by_symbol_day(by_account(trades, "trend-01"))
     assert sum(row["pnl"] for row in rows) == 1000.0
     assert sum(row["pnl"] for row in period_pnl(by_account(trades, "trend-01"), "month")) == 1000.0
+
+
+def test_abstain_share_counts_declined_decisions_by_reason():
+    made = prediction()
+    decisions = [
+        Decision(made.key, "virtual", T0, True, "期待値が基準以上"),
+        Decision(made.key, "virtual", T0, False, "見送り: 基準未達"),
+        Decision(made.key, "virtual", T0, False, "見送り: 基準未達"),
+        Decision(made.key, "virtual", T0, False, "見送り: データ不足"),
+    ]
+    result = abstain_share(decisions)
+    assert result["total"] == 4 and result["entered"] == 1 and result["abstained"] == 3
+    assert result["share"] == 0.75
+    assert result["by_reason"] == [("見送り: 基準未達", 2), ("見送り: データ不足", 1)]
+    empty = abstain_share([])
+    assert empty["total"] == 0 and empty["share"] is None and empty["by_reason"] == []

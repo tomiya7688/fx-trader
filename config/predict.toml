@@ -89,6 +89,8 @@ holdout_days = 5
 [assumed_spread_rates]
 yahoo_jp = 0.0003
 yahoo_us = 0.0002
+# GMOコインの取引所の気配の実測(2026-11-30): BTCは約0.00001%、ETHは約0.0026%。足に気配の記録がない過去データ用に、保守的に1bpを仮置きする
+gmo_crypto = 0.0001
 
 # 組み合わせの選択と口座の模擬。根拠は docs/features/portfolio-selection.md と docs/features/risk-and-allocation.md
 [portfolio]
@@ -221,3 +223,19 @@ extra_experts = ["analog", "rating", "cot"]
 "240" = 60
 "1440" = 60
 "11440" = 60
+
+# 適応的な重み付け。階層的な縮め、ハイパーパラメータの内側の前向き検証、証拠金の持ち越し費用。根拠は docs/features/adaptive-weighting.md
+# 省略した値は既定。候補の数(半減期×n0×z)は、過学習の関門の試した数に数える
+[adaptive]
+hl_days = [20.0, 60.0, 180.0]  # 半減期の候補(日)
+z = [0.0, 1.0, 2.0]  # 信頼下限の倍率の候補
+n0 = [30.0, 100.0, 300.0]  # 0へ縮める件数の候補
+select_half_life_days = 120.0  # 候補の成績を薄める半減期(日)
+select_z = 2.0  # 候補の成績の下限の倍率の下限(実行時は試した数で補正した値と大きい方)
+select_min_rows = 30.0  # 候補を比べるのに必要な確定した行の重み
+min_weight = 5.0  # 手法を使うのに必要な確定した重み
+warmup_days = 180  # 建て始めるまでの日数
+# 暗号資産の証拠金取引で、日本時間6時をまたぐ建玉にかかる1日分の費用の割合。未確認の仮置き。FXと株式の費用は変えない
+margin_carry_rate = 0.0004
+margin_carry_hour_jst = 6
+margin_carry_venues = ["gmo_crypto", "bitflyer"]

@@ -16,6 +16,7 @@ from typing import Any
 
 from fx_trader.ledger.analytics import (
     Pair,
+    abstain_share,
     account_ids,
     by_account,
     direction_metrics,
@@ -26,7 +27,7 @@ from fx_trader.ledger.analytics import (
     trade_metrics,
 )
 from fx_trader.ledger.journal import load
-from fx_trader.ledger.records import Outcome, Prediction, Trade
+from fx_trader.ledger.records import Decision, Outcome, Prediction, Trade
 from fx_trader.reports import JST, jst_text, write_csv
 from fx_trader.storage import Store
 
@@ -135,6 +136,7 @@ def render_ledger_report(store: Store, now_ms: int, account_id: str | None = Non
         parts.append(_calibration(pairs))
     else:
         parts.append(f"<p>予測の成績: {_ZERO}</p>")
+    parts.append(_abstain(by_account(load(store, Decision), account_id)))
     for account, name in (("virtual", "仮想口座の損益"), ("real", "実口座の損益")):
         parts.append(f"<h2>{name}</h2>")
         shown = [t for t in trades if t.account == account]
@@ -146,6 +148,24 @@ def render_ledger_report(store: Store, now_ms: int, account_id: str | None = Non
         '<!doctype html>\n<html lang="ja"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
         f"<title>記録と成績</title><style>{_STYLE}</style></head>\n<body>\n{body}\n</body></html>\n"
+    )
+
+
+# {
+#   "責務": {"_abstain": "取引の判定のうち、建てなかった(見送った)割合と、理由別の件数の節を作る"},
+#   "引数": {"decisions": "取引の判定の記録"},
+#   "戻り値": {"html": "節。判定がなければ件数0の文"}
+# }
+def _abstain(decisions: Sequence[Decision]) -> str:
+    found = abstain_share(decisions)
+    if not found["total"]:
+        return f"<h2>見送りの割合</h2>\n<p>取引の判定: {_ZERO}</p>"
+    rows = [[reason, str(count)] for reason, count in found["by_reason"]]
+    return (
+        "<h2>見送りの割合</h2>\n"
+        f"<p>取引の判定: {found['total']}件、建てた: {found['entered']}件、"
+        f"見送り: {found['abstained']}件、見送りの割合: {_percent(found['share'])}</p>\n"
+        + _table("見送りの理由", ["理由", "件数"], rows)
     )
 
 
