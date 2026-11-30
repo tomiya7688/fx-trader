@@ -421,7 +421,8 @@ def stop_price(entry_price: float, side: int, width: float) -> float | None:
 #     "leverage": "レバレッジ", "lot": "業者の最小数量。分からなければNone",
 #     "risk_base": "損失の割合を掛ける元の額(risk_base)",
 #     "open_risk_used": "今の建玉の損失の見込みの合計(円)",
-#     "min_units": "建てる最小の単位数(最小数量の何個分か)。株は設定のmin_units、他は1"
+#     "min_units": "建てる最小の単位数(最小数量の何個分か)。株は設定のmin_units、他は1",
+#     "weight": "建玉の重み。上限で決めた数量に掛ける(1を超える分は使わない)。1なら重み付けなし"
 #   }
 # }
 @dataclass(frozen=True)
@@ -438,13 +439,14 @@ class SizeInput:
     risk_base: float
     open_risk_used: float
     min_units: int = 1
+    weight: float = 1.0
 
 
 # {
 #   "責務": {"Sizing": "注文数量の計算結果を保持する"},
 #   "フィールド": {
 #     "units": "注文する数量。取引しない場合は0",
-#     "reason": "ok、または取引しない理由(invalid、leverage、no_lot、open_risk、lot、granularity)",
+#     "reason": "ok、または取引しない理由(invalid、weight、leverage、no_lot、open_risk、lot等)",
 #     "sized_by": "数量を決めた制約。lossは損失の上限、open_riskは同時の損失の上限、marginは証拠金",
 #     "expected_loss": "損切りに届いた時の損失の見込み(円。費用を含む)",
 #     "margin": "使う証拠金(円)"
@@ -465,7 +467,8 @@ class Sizing:
 #     "入力の範囲と、レバレッジが固定の段階か調べる",
 #     "1回の損失の上限と、同時の損失の残りの小さいほうを、(損切りの幅+費用)÷で数量にする",
 #     "割り当てた証拠金×レバレッジ÷価格を、数量にする",
-#     "小さいほうを最小数量の単位に切り下げ、最小数量に満たなければ取引しない"
+#     "小さいほうに重み(1を超える分は使わない)を掛け、最小数量の単位に切り下げ、",
+#     "最小数量に満たなければ取引しない"
 #   ],
 #   "引数": {"item": "入力", "config": "リスクの設定"},
 #   "戻り値": {"sizing": "数量と、決めた制約。取引しない場合はunitsが0"},
@@ -482,6 +485,9 @@ def size_order(item: SizeInput, config: RiskConfig) -> Sizing:
         return Sizing(0.0, "invalid")
     if not (item.margin > 0 and item.risk_base > 0):
         return Sizing(0.0, "invalid")
+    # nanは比較がFalseになるので、一緒に除ける
+    if not item.weight > 0:
+        return Sizing(0.0, "weight")
     if item.leverage not in allowed_leverages(item.venue, item.symbol, config):
         return Sizing(0.0, "leverage")
     if item.lot is None or not item.lot > 0:
@@ -497,7 +503,8 @@ def size_order(item: SizeInput, config: RiskConfig) -> Sizing:
         "margin": item.margin * item.leverage / (item.price * item.rate),
     }
     sized_by = min(limits, key=lambda name: limits[name])
-    units = math.floor(limits[sized_by] / item.lot + _TOLERANCE) * item.lot
+    # 重みは上限で決めた数量に掛ける。掛けた後の数量は、上限を超えない
+    units = math.floor(limits[sized_by] * min(item.weight, 1.0) / item.lot + _TOLERANCE) * item.lot
     if units < item.lot * (1 - _TOLERANCE):
         return Sizing(0.0, "lot", sized_by)
     # 粒度が粗くて、最小の単位数に満たない商品は建てない

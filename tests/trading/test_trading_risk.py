@@ -484,3 +484,25 @@ def test_check_edge_false_skips_only_the_confidence_and_expected_value_checks():
     result = decide_entry(entry(**weak, check_edge=False, open_symbols=held), CONFIG)
     assert result.reason == "open_position"
     assert decide_entry(entry(**weak, check_edge=False, direction=0), CONFIG).reason == "direction"
+
+
+def test_weight_scales_units_within_limits_and_rounds_down():
+    full = size_order(sizing(margin=400_000.0), CONFIG)
+    assert full.units == 1666.0
+    assert size_order(sizing(margin=400_000.0, weight=1.0), CONFIG) == full
+    half = size_order(sizing(margin=400_000.0, weight=0.5), CONFIG)
+    # 損失の上限で決めた1666.67単位の半分を、最小数量1で切り下げる
+    assert half.units == 833.0 and half.sized_by == "loss"
+    assert half.expected_loss == pytest.approx(833.0 * 1.2)
+    # 1を超える重みは、上限で決めた数量を増やさない
+    assert size_order(sizing(margin=400_000.0, weight=2.0), CONFIG).units == 1666.0
+    # 最小数量の単位に切り下げる。満たなければ今までと同じ理由で建てない
+    assert size_order(sizing(weight=0.5, lot=300.0), CONFIG).units == 0.0
+    assert size_order(sizing(weight=0.5, lot=300.0), CONFIG).reason == "lot"
+    assert size_order(sizing(lot=100.0, weight=0.74), CONFIG).units == 200.0
+
+
+@pytest.mark.parametrize("weight", [0.0, -1.0, float("nan")])
+def test_zero_or_invalid_weight_does_not_trade(weight):
+    result = size_order(sizing(weight=weight), CONFIG)
+    assert result.units == 0.0 and result.reason == "weight"

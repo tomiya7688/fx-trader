@@ -249,6 +249,44 @@ def daily_performance(
 
 
 # {
+#   "責務": {"weight_comparison": "建玉の重み付けを使った成績と、使わない成績を並べる"},
+#   "処理": [
+#     "それぞれの取引を日ごとの成績にする",
+#     "1日の平均損益と損益の合計の、使った場合から使わない場合を引いた差を求める"
+#   ],
+#   "引数": {
+#     "weighted": "重みを掛けた取引", "unweighted": "同じ合図を重み1で建てた取引",
+#     "day_of": "取引のexit_msから取引日の整数を返す関数", "open_days": "市場が開いた取引日"
+#   },
+#   "戻り値": {
+#     "comparison": [
+#       "weighted、unweighted(どちらもdaily_performance)",
+#       "mean_differenceとtotal_difference(使った場合−使わない場合。求められない差はNone)"
+#     ]
+#   },
+#   "補足": ["重みを使わない取引は、重みで割り戻さず、呼ぶ側で建て直した取引を渡します"]
+# }
+def weight_comparison(
+    weighted: Sequence[Trade],
+    unweighted: Sequence[Trade],
+    day_of: Callable[[int], int],
+    open_days: Iterable[int],
+) -> dict[str, Any]:
+    days = list(open_days)
+    with_weight = daily_performance(weighted, day_of, days)
+    without = daily_performance(unweighted, day_of, days)
+    mean_difference = None
+    if with_weight["mean"] is not None and without["mean"] is not None:
+        mean_difference = with_weight["mean"] - without["mean"]
+    return {
+        "weighted": with_weight,
+        "unweighted": without,
+        "mean_difference": mean_difference,
+        "total_difference": with_weight["total"] - without["total"],
+    }
+
+
+# {
 #   "責務": {"meets_criteria": "日ごとの成績が、版の採用の基準を満たすか調べる"},
 #   "処理": [
 #     "日の平均損益の区間の下限が0より大きいか調べる",

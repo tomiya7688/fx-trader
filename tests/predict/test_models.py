@@ -242,7 +242,21 @@ def test_combine():
     assert [p.range_confidence for p in out] == [0.25, 0.5, 0.75]
     # 保存できるように、Pythonの型にする
     types = [type(getattr(out[0], field.name)) for field in fields(Prediction)]
-    assert types == [int, int, float, float, float, float, float, str, float, float, float, int]
+    assert types == [
+        int,
+        int,
+        float,
+        float,
+        float,
+        float,
+        float,
+        str,
+        float,
+        float,
+        float,
+        int,
+        float,
+    ]
     # 建てる判定の項目は、予測のコマンドが埋める。まとめただけでは未設定
     assert (out[0].decision, out[0].entry) == ("", 0)
     assert all(math.isnan(value) for value in (out[0].ev_change, out[0].cost))

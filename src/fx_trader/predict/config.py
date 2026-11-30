@@ -10,6 +10,7 @@ from statistics import NormalDist
 
 from fx_trader.config import ConfigError
 from fx_trader.equities import VENUE_EXCHANGE
+from fx_trader.predict.backtest import EdgeWeight
 from fx_trader.predict.features import FEATURE_GROUPS
 from fx_trader.predict.sessions import EOD_HORIZON
 
@@ -80,6 +81,7 @@ class PortfolioConfig:
 #     "atr_multiple": "損切りの幅のATRに対する倍率",
 #     "slippage_spreads": "片道のすべりのスプレッドに対する倍率",
 #     "edge_margin": "建てる判定の余裕。期待値が費用のこの倍率を超える時だけ建てる(省略は1)",
+#     "edge_weight": "建玉の重み付けの条件。省略すると使わない",
 #     "fee_rates": "取得元ごとの、1回の約定の手数料の割合",
 #     "train_days": "学習の日数",
 #     "calibrate_days": "自信の補正の日数",
@@ -111,6 +113,7 @@ class PredictConfig:
     portfolio: PortfolioConfig
     feature_groups: tuple[str, ...] = ()
     edge_margin: float = 1.0
+    edge_weight: EdgeWeight = EdgeWeight()
     fx_conversion_rates: dict[str, float] = field(default_factory=dict)
     sessions: dict[str, dict[str, int]] = field(default_factory=dict)
     periods: dict[str, dict[str, int]] = field(default_factory=dict)
@@ -147,6 +150,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     # 省略した場合は、群を足さない
     raw.setdefault("feature_groups", [])
     raw.setdefault("edge_margin", 1.0)
+    raw.setdefault("edge_weight", {})
     raw.setdefault("fx_conversion_rates", {})
     raw.setdefault("sessions", {})
     raw.setdefault("periods", {})
@@ -195,6 +199,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw["edge_margin"] = _finite("edge_margin", raw["edge_margin"])
     if raw["edge_margin"] < 1:
         raise ConfigError("edge_margin は1以上にします")
+    raw["edge_weight"] = _edge_weight(raw["edge_weight"])
     raw["slippage_spreads"] = _finite("slippage_spreads", raw["slippage_spreads"])
     if raw["slippage_spreads"] < 0:
         raise ConfigError("slippage_spreads は0以上にします")
@@ -215,6 +220,35 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw["portfolio"] = _portfolio(raw["portfolio"])
     raw["feature_groups"] = _feature_groups(raw["feature_groups"])
     return PredictConfig(**raw)
+
+
+# {
+#   "責務": {"_edge_weight": "建玉の重み付けの設定の表を検査して、EdgeWeightにする"},
+#   "処理": ["項目の過不足と型を調べる", "倍率、上限、下限の範囲を調べる"],
+#   "引数": {"table": "edge_weightの表。空の表は既定(使わない)"},
+#   "戻り値": {"weighting": "検査済みの条件"},
+#   "エラー": {"ConfigError": "表でない、項目の過不足、型や範囲の違反"}
+# }
+def _edge_weight(table: object) -> EdgeWeight:
+    if not isinstance(table, dict):
+        raise ConfigError("edge_weight は表にします")
+    names = {field.name for field in fields(EdgeWeight)}
+    if set(table) - names:
+        raise ConfigError(f"edge_weight の項目が不明です: {sorted(set(table) - names)}")
+    values = dict(table)
+    if "enabled" in values and not isinstance(values["enabled"], bool):
+        raise ConfigError("edge_weight.enabled は真偽にします")
+    for name in names - {"enabled"}:
+        if name in values:
+            values[name] = _finite(f"edge_weight.{name}", values[name])
+    weighting = EdgeWeight(**values)
+    if weighting.scale_costs <= 0:
+        raise ConfigError("edge_weight.scale_costs は正の数にします")
+    if weighting.w_max <= 0:
+        raise ConfigError("edge_weight.w_max は正の数にします")
+    if not 0 <= weighting.w_min <= weighting.w_max:
+        raise ConfigError("edge_weight.w_min は0以上、w_max以下にします")
+    return weighting
 
 
 # {

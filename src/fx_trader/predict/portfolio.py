@@ -166,7 +166,7 @@ class AccountResult:
 #     "hour": "予測の時刻の日本時間の時", "filled": "建てたか", "entry_ms": "約定の足の開始",
 #     "exit_ms": "決済の時刻", "entry_price": "建値", "exit_price": "決済の価格",
 #     "pnl_unit": "手数料を引いた1単位の損益(価格の単位)", "release_ms": "枠を返す時刻",
-#     "reason": "決済の理由"
+#     "reason": "決済の理由", "weight": "建玉の重み(0以上)。重み付けを使わない合図は1"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -185,6 +185,7 @@ class _Table:
     pnl_unit: np.ndarray
     release_ms: np.ndarray
     reason: np.ndarray
+    weight: np.ndarray
 
 
 # {
@@ -519,9 +520,21 @@ def kelly_share(r: np.ndarray, config: PredictConfig) -> dict[str, Any]:
 
 
 # {
+#   "責務": {"_signal_weight": "合図の建玉の重みを、行ごとに返す"},
+#   "処理": ["weightがない合図は、全部1にする"],
+#   "引数": {"signals": "合図"},
+#   "戻り値": {"weight": "行ごとの重み(float64)"}
+# }
+def _signal_weight(signals: Mapping[str, np.ndarray]) -> np.ndarray:
+    if "weight" not in signals:
+        return np.ones(len(signals["ts_ms"]), dtype=np.float64)
+    return np.asarray(signals["weight"], dtype=np.float64)
+
+
+# {
 #   "責務": {"_usable": "予測の時刻に分かる値で、建てる対象になる合図の行を選ぶ"},
 #   "処理": [
-#     "行の指定と向きがあり、損切りの幅と費用が正で、期待値がある行を選ぶ",
+#     "行の指定と向きがあり、損切りの幅と費用が正で、期待値があり、重みが正の行を選ぶ",
 #     "利益確定を置く場合は、幅が正の行だけにする",
 #     "建てない時間帯に約定の足が始まる行を除く"
 #   ],
@@ -545,6 +558,7 @@ def _usable(
     ev = np.asarray(signals["ev"], dtype=np.float64)
     with np.errstate(invalid="ignore", divide="ignore"):
         usable = rows & (direction != 0) & (stop > 0) & (cost > 0) & np.isfinite(ev)
+        usable &= _signal_weight(signals) > 0
         if plan.take_profit_atr > 0:
             usable &= plan.take_profit_atr * atr > 0
     # 建てない時間帯は予測の時刻に分かる。約定の足の開始は予測の時刻の1分後
@@ -656,6 +670,7 @@ def _trade_table(
         pnl_unit=values[:, 2],
         release_ms=release,
         reason=reason,
+        weight=_signal_weight(signals)[index],
     )
 
 
@@ -702,7 +717,8 @@ class _Rates:
 #     "時刻ごとに、その時刻までの枠の返却と、確定した損益の反映を先に行う",
 #     "同じ時刻に同じ通貨で向きが反対の合図は、両方建てない",
 #     "現物の売りの合図は建てない",
-#     "建玉の枠、日の損失、取引額の上限、最小数量を調べて建てる"
+#     "建玉の枠、日の損失、取引額の上限を調べる",
+#     "上限で決めた取引額に重み(1を超える分は使わない)を掛け、最小数量に切り下げて建てる"
 #   ],
 #   "引数": {
 #     "items": "(版, 条件, 結果の表)の一覧", "rates": "円に直す値", "config": "設定",
@@ -801,6 +817,12 @@ def _run_account(
             if amount <= budget * _MIN_AMOUNT_SHARE:
                 skipped[sized_by] += 1
                 continue
+            # 重みは上限で決めた取引額に掛ける。上限を超えないよう、1を超える分は使わない
+            size = min(float(table.weight[i]), 1.0)
+            amount *= size
+            if amount <= budget * _MIN_AMOUNT_SHARE:
+                skipped["weight"] += 1
+                continue
             units = amount / (price * rate)
             lot = lots[number]
             if lot is None:
@@ -823,6 +845,7 @@ def _run_account(
                 "margin": amount / lever,
                 "risk": units * risk_unit * rate,
                 "sized_by": sized_by,
+                "weight": size,
                 "lot": lot,
                 "filled": bool(table.filled[i]),
             }
@@ -850,6 +873,7 @@ def _run_account(
                         float(table.exit_price[i]),
                         pnl,
                         str(table.reason[i]),
+                        size,
                     )
                 )
                 versions.append(candidate.version)
@@ -1084,7 +1108,7 @@ def objective(daily: Mapping[str, Any], config: PredictConfig) -> tuple:
 # {
 #   "責務": {"_voter": "版の合図の向きを多数決の向きにした、比較の基準の版を作る"},
 #   "処理": [
-#     "向きをvoteに置き換える",
+#     "向きをvoteに置き換え、重みは全部1にする",
 #     "期待値は0にして、模型の期待値で多数決の合図が除かれないようにする"
 #   ],
 #   "引数": {"candidate": "版"},
@@ -1092,7 +1116,8 @@ def objective(daily: Mapping[str, Any], config: PredictConfig) -> tuple:
 # }
 def _voter(candidate: Candidate) -> Candidate:
     vote = candidate.signals["vote"]
-    changes = {"direction": vote, "ev": np.zeros(len(vote))}
+    # 比較の基準は、重み付けを使わない(重み1)
+    changes = {"direction": vote, "ev": np.zeros(len(vote)), "weight": np.ones(len(vote))}
     return replace(candidate, signals=candidate.signals | changes)
 
 

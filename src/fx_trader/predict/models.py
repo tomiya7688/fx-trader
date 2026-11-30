@@ -312,7 +312,8 @@ class ModelBundle:
 #     "ev_direction_size": "方向と大きさから求めた期待値(価格差)。未設定はnan",
 #     "ev_change": "変化の直接予測の期待値(価格差)。未設定はnan",
 #     "cost": "往復の費用の見積もり(価格差)。未設定はnan",
-#     "entry": "方式で決めた建てる向き。買いが1、売りが-1、建てないが0"
+#     "entry": "方式で決めた建てる向き。買いが1、売りが-1、建てないが0",
+#     "weight": "建玉の重み。重み付けを使わない場合は1。建てない場合は0"
 #   }
 # }
 @dataclass(frozen=True)
@@ -329,6 +330,7 @@ class Prediction:
     ev_change: float = math.nan
     cost: float = math.nan
     entry: int = 0
+    weight: float = 1.0
 
 
 # {

@@ -22,9 +22,16 @@ import sklearn
 from fx_trader.equities import YAHOO_SOURCE, trading_venue
 from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
-from fx_trader.predict.backtest import Costs
+from fx_trader.predict.backtest import Costs, EdgeWeight
 from fx_trader.predict.config import rate_of
-from fx_trader.predict.decision import DECISIONS, decide, entry_cost, expected_values
+from fx_trader.predict.decision import (
+    DECISIONS,
+    decide,
+    entry_cost,
+    entry_weight,
+    expected_values,
+    method_expected_value,
+)
 from fx_trader.predict.features import (
     FEATURE_VERSION,
     HISTORY_MS,
@@ -53,7 +60,9 @@ _META_PARTIAL_FILE = "meta.json.part"
 _SIGNALS_FILE = "signals.npz"
 _SIGNALS_PARTIAL_FILE = "signals.npz.part"
 # 保存する合図の項目。全部が同じ長さの1次元の配列
-_SIGNAL_KEYS = ("ts_ms", "direction", "ev", "cost", "stop_width", "atr", "hour", "vote")
+_SIGNAL_KEYS = ("ts_ms", "direction", "ev", "cost", "stop_width", "atr", "hour", "vote", "weight")
+# 旧い合図にない項目。読む時に、全部1で補う
+_OPTIONAL_SIGNAL_KEYS = ("weight",)
 _META_KEYS = (
     "symbol",
     "horizon_min",
@@ -215,7 +224,8 @@ def save_signals(root: Path, version: str, arrays: Mapping[str, np.ndarray]) -> 
 #   "処理": [
 #     "版の名前とファイルが保存先の中を指すか調べる",
 #     "情報のファイルがあることを調べる",
-#     "pickleを使わずに配列を読み、項目と形を調べる"
+#     "pickleを使わずに配列を読み、項目と形を調べる",
+#     "weightがない旧い合図は、全部1のweightを補う"
 #   ],
 #   "引数": {"root": "模型の保存先", "version": "版の名前"},
 #   "戻り値": {"arrays": "項目の名前と配列の対応"},
@@ -235,6 +245,9 @@ def load_signals(root: Path, version: str) -> dict[str, np.ndarray]:
     with np.load(path, allow_pickle=False) as data:
         arrays = {name: data[name] for name in data.files}
     _check_signals(arrays)
+    # 旧い合図は、重み付けを使わない合図(重み1)として読む
+    if "weight" not in arrays:
+        arrays["weight"] = np.ones(len(arrays["ts_ms"]), dtype=np.float64)
     return arrays
 
 
@@ -286,18 +299,22 @@ def _version_directory(root: Path, version: str) -> tuple[Path, Path]:
 # {
 #   "責務": {"_check_signals": "合図の項目と配列の形を調べる"},
 #   "処理": [
-#     "項目の過不足を調べる",
+#     "項目の過不足を調べる。旧い合図にないweightは、なくてよい",
 #     "全部が数値の1次元の配列で、同じ長さか調べる",
-#     "多数決の向きのvoteが、int8の-1、0、1か調べる"
+#     "多数決の向きのvoteが、int8の-1、0、1か調べる",
+#     "重みのweightが、0以上の有限の値か調べる"
 #   ],
 #   "引数": {"arrays": "項目の名前と配列の対応"},
 #   "戻り値": [],
-#   "エラー": {"ValueError": "項目の過不足、型か次元か長さの違い、voteがint8の-1、0、1でない"}
+#   "エラー": {
+#     "ValueError": "項目の過不足、型か次元か長さの違い、voteが不正、weightが負か有限でない"
+#   }
 # }
 def _check_signals(arrays: Mapping[str, np.ndarray]) -> None:
-    if set(arrays) != set(_SIGNAL_KEYS):
+    required = set(_SIGNAL_KEYS) - set(_OPTIONAL_SIGNAL_KEYS)
+    if not required <= set(arrays) <= set(_SIGNAL_KEYS):
         raise ValueError(f"合図の項目の過不足があります: {sorted(set(arrays) ^ set(_SIGNAL_KEYS))}")
-    values = [np.asarray(arrays[name]) for name in _SIGNAL_KEYS]
+    values = [np.asarray(arrays[name]) for name in _SIGNAL_KEYS if name in arrays]
     # object型はpickleで保存されるので、整数と小数だけにする
     if any(value.dtype.kind not in "if" or value.ndim != 1 for value in values):
         raise ValueError("合図は数値の1次元の配列にします")
@@ -306,6 +323,10 @@ def _check_signals(arrays: Mapping[str, np.ndarray]) -> None:
     vote = np.asarray(arrays["vote"])
     if vote.dtype != np.int8 or not np.isin(vote, (-1, 0, 1)).all():
         raise ValueError("合図のvoteはint8の-1、0、1にします")
+    if "weight" in arrays:
+        weight = np.asarray(arrays["weight"], dtype=np.float64)
+        if not (np.isfinite(weight) & (weight >= 0)).all():
+            raise ValueError("合図のweightは0以上の有限の値にします")
 
 
 # {
@@ -406,11 +427,18 @@ def predict_latest(
         rate_of(config["fee_rates"], config.get("fx_conversion_rates"), cost_venue),
         config["slippage_spreads"],
         config.get("edge_margin", 1.0),
+        EdgeWeight(**config.get("edge_weight", {})),
     )
     cost = entry_cost(series.close[last], series.spread[last], costs)
     size, change = models.move.predict(inputs_of_row)
     by_size, by_change = expected_values(prob_up, size, change)
     entry = decide(meta["decision"], prob_up, size, change, cost * costs.edge_margin)
+    # 重みは、建てる判定と同じ期待値と費用で決める
+    weight = entry_weight(
+        method_expected_value(meta["decision"], prob_up, size, change),
+        cost * costs.edge_margin,
+        costs.edge_weight,
+    )
     return replace(
         prediction,
         decision=meta["decision"],
@@ -418,6 +446,7 @@ def predict_latest(
         ev_change=float(by_change[0]),
         cost=float(cost),
         entry=int(entry[0]),
+        weight=float(weight[0]),
     )
 
 

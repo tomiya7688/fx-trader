@@ -844,6 +844,8 @@ def _compare(context: Context, args: argparse.Namespace) -> int:
                 context.now_ms(),
                 build_exchanges(context.config),
                 args.random_runs,
+                weight_before=args.ignore_weight != "before",
+                weight_after=args.ignore_weight != "after",
             )
         except (ValueError, FileNotFoundError) as error:
             print(f"比べられません: {error}", file=sys.stderr)
@@ -1340,6 +1342,11 @@ def build_parser() -> argparse.ArgumentParser:
     compare.add_argument("--after", required=True, type=_names, help="後の版。カンマ区切り")
     compare.add_argument(
         "--random-runs", type=int, default=0, help="乱数売買の回数。0より大きいと上位5%%と比べる"
+    )
+    compare.add_argument(
+        "--ignore-weight",
+        choices=("before", "after"),
+        help="指定の側は合図の重みを使わず、重み1で建てる。同じ版を前と後に指定すると重み付けの有無を比べる",
     )
     compare.set_defaults(run=_compare)
     strategies = commands.add_parser(

@@ -197,6 +197,7 @@ def test_predict_command(trained, tmp_path, capsys):
         "ev_change",
         "cost",
         "entry",
+        "weight",
     }
     assert prediction["decision"] == "direction_size"
     assert prediction["cost"] > 0

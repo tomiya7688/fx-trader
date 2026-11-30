@@ -792,6 +792,7 @@ def make_signals(**changes):
         "atr": np.array([0.15, np.nan, 0.2]),
         "hour": np.array([9, 9, 10], dtype=np.int8),
         "vote": np.array([-1, 0, 1], dtype=np.int8),
+        "weight": np.array([1.0, 0.0, 0.5]),
     }
     return arrays | changes
 
