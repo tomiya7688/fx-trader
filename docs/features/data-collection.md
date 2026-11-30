@@ -4,7 +4,7 @@
 
 - 目的: 過去と現在の価格を集め、統計と予測に使える形で保存します。
 - 状態: 実装済み（過去データの取り込みと連続記録は確認中。全銘柄への拡大は準備済みで、実際のAPIでは未確認）
-- 最終確認日: 2026-11-29
+- 最終確認日: 2026-11-30
 - 親ページ: [設計書の目次](../README.md)
 - 関連機能・ADR: [株式とETF](equities.md)、[業者とデータの調査](../architecture/research.md)、[予測](prediction.md)、[板と約定の記録](market-microstructure.md)
 
@@ -238,3 +238,90 @@
 - 完了条件: 銘柄ごとに、必要なデータがそろったか、対象外にした理由が分かること。欠けの一覧も出力できること。
 - 保存先の確認: 壊れた保存先を検出し、ファイルを変えないこと。土曜の照合だけで確認すること。
 - 記録中の約定の足の確認: 照合が印の前に結果を書き、確認の失敗でも照合を続けること（[test_live_check.py](../../tests/test_live_check.py)）。
+
+## Binance公開データ
+
+### 要約
+
+- 目的: 暗号資産の予想の材料（注文の流れ・建玉・資金調達率・板の厚み）を、Binanceの公開データ置き場から取り込みます。
+- 状態: 実装済み（小範囲で実際の取得を確認。全期間の取り込みは実行中）
+- 最終確認日: 2026-11-30
+- 利用条件: 個人利用の調査です。再配布しません。保存先 `data/binance.sqlite3` は gitignore 済みです。
+
+### 取得方法
+
+- 取得元は `https://data.binance.vision/data/` の公開ファイル（zip+csv）です。認証はありません。
+- リクエストは1件ずつ順に行い、間隔は0.2秒以上（既定0.25秒）です。User-Agent は `fx-trader-research` です。
+- 銘柄は BTCUSDT、ETHUSDT、XRPUSDT、SOLUSDT、DOGEUSDT、LTCUSDT です。期間は2020-01-01から昨日（UTC）までです。
+- 404は「その日（月）は無い」として `fetch_log` に記録して飛ばします。直近3日以内の404は未公開の可能性があるため記録しません。
+- 失敗（404以外）は `fetch_log` に `error` で残し、先へ進みます。次の実行で再試行します。
+- 完了済み（`ok` と `404`）は飛ばすため、止まっても同じコマンドで続きから再開できます。二重起動は終了コード2です。
+
+### 保存先（`data/binance.sqlite3`）
+
+主キーはすべて `(symbol, ts_ms)` です。`ts_ms` はUTCのミリ秒です（2025年以降の現物のマイクロ秒はミリ秒にそろえます）。
+
+| `--dataset` | テーブル | 元ファイル | 主な列 |
+| --- | --- | --- | --- |
+| `spot_klines` | `spot_klines_1m` | 現物 daily klines 1m | open, high, low, close, volume, quote_volume, trades, taker_buy_base, taker_buy_quote |
+| `um_klines` | `um_klines_1m` | USD-M先物 daily klines 1m | 同上（注文の流れの材料はtaker買い量） |
+| `metrics` | `um_metrics_5m` | 先物 daily metrics（5分） | open_interest, open_interest_value, top_count_ls_ratio, top_pos_ls_ratio, global_ls_ratio, taker_ls_vol_ratio |
+| `funding` | `um_funding_rate` | 先物 monthly fundingRate | interval_hours, rate |
+| `premium` | `um_premium_1m` | 先物 monthly premiumIndexKlines 1m | open, high, low, close |
+| `bookdepth` | `um_bookdepth_5m` | 先物 daily bookDepth（約30秒） | samples, bid_d1〜5, ask_d1〜5（±1〜5%の累積量の平均）, imb1〜5（買い-売り）/（買い+売り） |
+| `aggtrades` | `spot_aggtrades_1m` | 現物 daily aggTrades | buy_vol, sell_vol, buy_count, sell_count, big_buy_vol, big_sell_vol, big_threshold |
+
+- `bookdepth` は生データを保存せず、5分ごとの要約にします。
+- `aggtrades` は容量が大きいため BTCUSDT の2024-01-01以降だけです。1分ごとに集計し、生のファイルは保存しません。買い主導は `is_buyer_maker=False` です。大口は、その日の数量の上位1%（99パーセンタイル以上）です。
+- 取得の記録は `fetch_log(dataset, symbol, key, status, rows, fetched_at, detail)` です。
+
+### 操作
+
+```text
+.venv/bin/python -m fx_trader.sources.binance_vision --help
+.venv/bin/python -m fx_trader.sources.binance_vision --dataset core --symbols BTCUSDT --from 2024-01-01 --to 2024-01-07
+```
+
+- `--dataset`: 取得元名（カンマ区切り）、`core`（先頭5つ）、`all`（既定）。順番は klines・metrics・funding・premium を先に、bookdepth、aggtrades を最後にします。
+- 全体の取り込みは `setsid nohup` で起動し、出力は `data/binance-backfill.out` です。
+- 実装は `src/fx_trader/sources/binance_vision.py`、テストは `tests/sources/test_binance_vision.py`（実際のzipの形の見本。ネットワークは使いません）です。
+
+## 外部データ(金利・建玉・予定表)
+
+### 要約
+
+為替(円)・日本株ETF・暗号資産の予想の材料として、価格以外の外部の公開データを `data/external.sqlite3` に取り込みます。金利・為替・リスク指標の日次系列、CFTCの主体別建玉(週次)、暗号資産の恐怖と強欲指数、経済指標と中央銀行の予定表です。個人利用で再配布しません。実装は [external_data.py](../../src/fx_trader/sources/external_data.py)、テストは [test_external_data.py](../../tests/sources/test_external_data.py) です。
+
+### 取得元と保存先
+
+| 取得元(`--source`) | 内容 | 保存先 |
+| --- | --- | --- |
+| `fred` | 米日独の政策金利と長短金利、期待インフレ、信用スプレッド、ドル指数、VIX、金融ストレス指数、為替、株価など30余りの系列 | `series(source='fred')` |
+| `ecb` | ECBの為替(対ユーロ8通貨)と政策金利3本。履歴CSVが古い(2010年まで)ため、続きはECBのデータAPIから取る | `series(source='ecb')` |
+| `cot` | CFTCのTFF報告。円・ユーロ・ポンド・豪ドル・加ドル・NZドル・スイスフラン・メキシコペソ・ドル指数・BTC・ETH・ニッケイ(ドル建て)の先物の、ディーラー・資産運用・レバレッジ・その他・小口の買い・売り・両建て | `cot` |
+| `fng` | 暗号資産の恐怖と強欲指数(alternative.me、2018年から日次) | `series(source='fng')` |
+| `crypto` | CoinbaseのBTC-USD・ETH-USD日足(終値と出来高)、DefiLlamaのステーブルコイン総供給 | `series(source='coinbase'/'defillama')` |
+| `events` | 米雇用統計・米CPI・FOMC・日銀・ECB・BoEの予定表 | `events` |
+
+- `series(source, series_id, date, value)` は同じ日を上書きします。
+- `events(kind, ts_ms, label, source, forecast, actual, previous)` の時刻はUTCのミリ秒です。予想・実績・前回の列は将来の取り込み用で、今は空です。`source` には根拠(公式ページ)と、今日より後の行の「(予定)」を書きます。
+- `cot(code, name, date, oi, dealer_*, asset_*, lev_*, other_*, nonrept_*)` の日付は火曜日の報告日で、公表は金曜日です。予想に使う時は、公表の時刻(報告日の3日後の金曜)以降だけを使ってください。
+
+### 予定表の根拠
+
+- 米雇用統計・米CPI: BLSの公式の公表実績(`empsit`と`cpi`のアーカイブの公表日)と、2026年12月分以降の公式の予定。8:30 ET。休止(2025年10月)は含めません。
+- FOMC: Fed公式の `fomccalendars.htm`(2021年以降)と `fomchistorical{年}.htm`(2012〜2020年)。決定日の14:00 ETは名目の時刻で、年により声明の時刻は異なります。臨時会合と書面投票は含めません。
+- 日銀: 公式の会合日程ページ。公表時刻は不定で、正午JSTは名目です。2027年は決定日の明記がなく2日目としました。
+- ECB・BoE: 公式ページで確認できた日付だけです(ECBは2015年・2026年10月以降、BoEは2026〜2027年)。過去分の欠けは今後の課題です。
+
+### 操作
+
+```
+.venv/bin/python -m fx_trader.sources.external_data --help
+.venv/bin/python -m fx_trader.sources.external_data --source fred --source cot
+.venv/bin/python -m fx_trader.sources.external_data --source fred --series DGS10,VIXCLS
+```
+
+- 省略するとすべての取得元を順に取り込みます(同時に1件)。保存済みの最終日の次から続きを取ります。
+- 1リクエストごとに0.5秒以上あけ、User-Agentは `fx-trader-research` です。失敗した対象は表示し、終了コード1で終わります。
+- 取得元が古いデータを返すことがあります(ECBの履歴CSV)。壊れた行は除き、最終日を表示します。

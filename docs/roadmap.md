@@ -66,7 +66,7 @@
 | 取引のない分の扱い | 暗号資産の現物は足のない分がある。取り込みの完了後に品質の基準を見直す |
 | 緊急停止の依頼の範囲 | 仮想口座だけなので、緊急停止の依頼で新規注文を止め、建玉も閉じています。実口座を足す時に、建玉を閉じるかどうかを利用者が決める（[計画](plans/2026-11-29-runtime.md#判断の記録)の16） |
 | 仮想口座の保存 | 仮想口座はメモリだけで、再起動で建玉が消え、緊急停止になります。数日の連続運転の前に、建玉の保存が要るか利用者が確認する |
-| 状態の画面の方式 | 実装はブラウザで開くHTMLです（[計画](plans/2026-11-29-status-screen.md#判断した点曖昧な点の最小の解釈)）。設計書とADR-0004のPySide6とUI Automationの記載を、利用者が確認して更新する |
+| 状態の画面の方式 | 解決済み(2026-11-30)。設計どおりPySide6にしました(`status serve`)。HTML版は補助として `status web` に残します。UI Automationでの読み取りは実機(Windows)で未確認です |
 | 金額の計算の型（設計と実装の食い違い） | [全体設計](architecture/overview.md#横断のルール)は10進数。仮想口座（`paper/`）の金額は10進数。価格の判定と、過去データの口座の模擬（`predict/backtest.py`、`predict/portfolio.py`）は浮動小数。過去データの模擬も10進数にするかを決める |
 | 時刻の基準の置き場所（設計と実装の食い違い） | [データ収集](features/data-collection.md#データ形式)は基準と変換の規則を設定に書く。実装はコードに固定（`sources/histdata.py` のUTC-5など）。設定へ移すか、設計を直すか決める |
 | FXのグループの通貨ペア（設計と設定の食い違い） | [予算とリスク](features/risk-and-allocation.md#配分)の初期値は円がからむ通貨ペア。`money_groups` は最初の4組だけで、追加した円の通貨ペアは単独のグループになる。上限に関わるため利用者が決める |
@@ -74,8 +74,16 @@
 | 暗号資産の直前の足 | 約定の足は照合の後にしかできないため、仮想取引は直前の期間を気配の中値で埋め、その入力では[判定の口座を建てない](features/virtual-trading.md#気配の足を含む入力の扱い)。重なる期間で差を測って制限を解くか、約定の足を記録中に作るかを決める |
 | 過去データの模擬と学習の入力の違い | 約定の足で学習した版でも、最終確認、組み合わせの模擬、`predict`（`predict/evaluate.py`、`predict/portfolio.py`、`predict/registry.py` の `prefer_quotes`）は、期間内に買値と売値の足があれば気配の中値と記録した差を使う。差を測り、読み方をそろえるかを決める |
 | 仮想取引の起動と監視 | [起動と停止のスクリプトと自動起動の登録](features/virtual-trading.md#操作)は実装した。実際の起動、停止、タスクの登録は未確認。止まったことを知らせる仕組みはなく、方式は未決 |
-| 二重の実装: 仮想取引の運転 | main側の `paper/`（コマンド `paper`）と、クラウド側の `trading/`、`runtime/`、`modes/`、`ledger/`、`status/`（コマンド `run-virtual`）が同じ役割を持つ。どちらを運用の正にするか、統合するかを利用者が決める（[統合計画](plans/2026-11-30-integration.md#二重の実装)） |
-| 二重の実装: 前と後の比較 | main側の `predict/compare.py`（`compare`）と、クラウド側の `predict/compare_guard.py`（`compare-guard`）。1つにするなら、乱数基準と試行数の補正をmain側へ移す |
-| 二重の実装: 予想役の合算 | main側の `predict/orchestrate.py`、`predict/meta.py`と、クラウド側の `predict/orchestrate_blend.py`、`predict/blend.py`、`predict/experts.py`。どちらを残すか、合算の方式の違いを実データで比べて決める |
-| 二重の実装: 過学習の防止 | main側の `predict/overfit.py`（偶然の確率）と、クラウド側の `predict/guard.py`（試行数の補正、乱数基準、安定性）。採用の判定に両方を入れるか、片方にするかを決める |
-| 二重の実装: 外部の予想役 | main側の `predict/analog.py`、`predict/rating.py`、`predict/cot.py` と、クラウド側の `strategies/external.py`、`strategies/experts.py`。入力の元が違うため、残す範囲を決める |
+
+## 二重の実装の決定（2026-11-30）
+
+利用者から「あなたが決めて統合せよ」と任されたため、判断基準（設計書に合う、テストが厚い、過学習対策が強い、運用はローカル）で5組を決めました。消した機能はなく、残さない側は互換の入口にしています。経緯は[統合計画](plans/2026-11-30-integration.md#二重の実装)にあります。
+
+| 組 | 決定 | 理由 | 状態と残り |
+| --- | --- | --- | --- |
+| 前と後の比較 | `predict/compare.py`（`compare`）を正にした。`compare-guard` は `compare --random-runs N --weight both` の別名。`predict/compare_guard.py` は同じ関数名で `compare` を呼ぶ入口 | main側は群の採用、持ち越しの費用、複数の前の版、失敗の記録まで持ち、テストも厚い。クラウド側の差は乱数基準、試行数の補正、重みの有無だけだった | 統合済み。乱数基準、試行数の補正、重みの有無をmain側へ移した。`compare` の既定は従来どおり乱数基準なしで重み1。違い: 検証の期間は版の合図の時刻から求める（`test_period` は読まない）、価格は学習の取得元、失敗は失敗の試行として記録する |
+| 過学習の防止 | 両方残す。役割が別なので二重ではなかった。学習の採用は `predict/guard.py`（試行数の補正、乱数基準、安定性）、予想役の合算の選択は `predict/overfit.py`（偶然の確率）。合算の採用の判定にも `guard.py` の補正した下限と偏りの基準を足した | 学習の採用の判定で使うのは `guard.py` だけで、`overfit.py` は条件の選択（多数の条件から選ぶ）の偶然を測る。試行数の補正は多数の条件から選ぶ場合ほど要るため、合算にも足した | 統合済み。合算の採用は、偶然の確率と補正した関門の両方を満たす場合だけ（基準 `guard_ok`） |
+| 予想役の合算 | `predict/orchestrate.py`、`meta.py`、コマンド `compare-orchestration` を正にする。`orchestrate_blend.py`、`blend.py`、`experts.py`（コマンド `orchestrate`）は互換の入口として残す | main側は確定した結果だけで重みと対応を作り直す（先読みなし）、偶然の確率、追加の予想役まで持つ。クラウド側の固有の機能は、生成戦略を予想役の列に足すことだけ | 一部。生成戦略（`strategies/experts.py`）を `ExpertPanel` の列へ足す移行は未実施。表の列の確定時刻（`settle_ms`）の設計が要り、1回で安全に終わらないため。それまで `orchestrate` は生成戦略の入口として残す |
+| 外部の予想役 | 両方残す。二重ではなかった | `analog`、`rating`、`cot` は価格、建玉のデータから作る予想役。`strategies/external.py`、`strategies/experts.py` は規則の生成戦略を、仮想口座の方針 `external` と合算の予想役にする。入力も使う場所も別 | 決定のみ。合算への足し方は「予想役の合算」の残りに含める |
+| 仮想取引の運転 | 運用の正は `paper/`（コマンド `paper`、`scripts/start-paper.ps1`）にする。`runtime/`、`trading/`、`modes/`、`ledger/`、`status/`（`run-virtual`、`status`）は互換の層として残し、削除しない | 利用者がローカルで実際に動かしているのは `paper/` で、日の締め、持ち越しの費用、版の読み込みがこちらに依存する。保存先も `paper.sqlite` で分かれている | 未実施（コードの統合）。クラウド側にしかない運用モード、緊急停止、台帳の照合、状態の画面を `paper/` へ移すのは、約1.6万行の入れ替えで、1回で安全に終わらないため。移す順は、運用モードと緊急停止、台帳の照合、状態の画面。それまで `run-virtual` は試験用とし、実際の運用には使わない |
+

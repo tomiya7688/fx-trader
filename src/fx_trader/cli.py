@@ -1160,6 +1160,33 @@ def _names(text: str) -> list[str]:
 
 
 # {
+#   "責務": {"_print_random": "組の乱数基準と、試行数の補正つきの判定を表示する"},
+#   "処理": ["前と後の乱数の上位5%と比べた結果を出す", "補正した水準での差の判定を出す"],
+#   "引数": {"pair": "比較の行。randomとguardがなければ何も出さない"},
+#   "戻り値": {},
+#   "副作用": {"標準出力": "乱数基準の行を出す"}
+# }
+def _print_random(pair: dict) -> None:
+    def show(value: float | None) -> str:
+        return "なし" if value is None else f"{value:+.4%}"
+
+    for label in ("before", "after"):
+        drawn = pair[label].get("random")
+        if drawn:
+            mark = "超えた" if drawn["beats"] else "超えない"
+            print(f"  {label}: 乱数の上位5%({drawn['runs']}回) {show(drawn['p95'])} {mark}")
+    guard = pair.get("guard")
+    if guard:
+        verdict = "超えた" if guard["difference_exceeds"] else "超えない"
+        print(
+            f"  試行数 {guard['trial_count']}の補正(水準 {guard['level']:.4f}): "
+            f"差 {show(guard['difference'])} が乱数の差の点 "
+            f"{show(guard['difference_threshold'])} を{verdict}、"
+            f"後は補正した乱数を{'超えた' if guard['after_beats_random'] else '超えない'}"
+        )
+
+
+# {
 #   "責務": {"_compare_guard": "前と後の版を乱数基準と試行数の補正つきで比べ、結果を表示する"},
 #   "処理": ["設定を読む", "比べて試行を記録する", "組ごとに前と後の1日の平均損益を表示する"],
 #   "引数": {"context": "実行の情報", "args": "前と後の版の名前を含む引数"},
@@ -1198,20 +1225,7 @@ def _compare_guard(context: Context, args: argparse.Namespace) -> int:
             f"{pair['symbol']} {pair['horizon_min']}分 {pair['method']} {pair['decision']}: "
             f"前 {show(before)} 後 {show(after)}"
         )
-        for label in ("before", "after"):
-            drawn = pair[label].get("random")
-            if drawn:
-                mark = "超えた" if drawn["beats"] else "超えない"
-                print(f"  {label}: 乱数の上位5%({drawn['runs']}回) {show(drawn['p95'])} {mark}")
-        guard = pair.get("guard")
-        if guard:
-            verdict = "超えた" if guard["difference_exceeds"] else "超えない"
-            print(
-                f"  試行数 {guard['trial_count']}の補正(水準 {guard['level']:.4f}): "
-                f"差 {show(guard['difference'])} が乱数の差の点 "
-                f"{show(guard['difference_threshold'])} を{verdict}、"
-                f"後は補正した乱数を{'超えた' if guard['after_beats_random'] else '超えない'}"
-            )
+        _print_random(pair)
     return 0
 
 
@@ -1531,6 +1545,11 @@ def _compare(context: Context, args: argparse.Namespace) -> int:
                 args.before,
                 args.after,
                 context.now_ms(),
+                build_exchanges(context.config),
+                args.random_runs,
+                args.seed,
+                weight_before=args.weight in ("both", "before"),
+                weight_after=args.weight in ("both", "after"),
             )
         except ResultNotSaved as error:
             return _show_unsaved(error, error.records)
@@ -1561,6 +1580,7 @@ def _compare(context: Context, args: argparse.Namespace) -> int:
             f"最悪の日 {change(pair, 'worst', '+.4%')}、"
             f"行の数 {change(pair, 'rows', 'd')}"
         )
+        _print_random(pair)
     for group in record["groups"]:
         print(
             f"群 {group['group']}: 上回った組 {group['wins']}/{group['tested']}、"
@@ -1953,7 +1973,11 @@ def _ledger_report(context: Context, args: argparse.Namespace) -> int:
 
 # {
 #   "責務": {"_status": "状態の画面を開くか、コマンドで緊急停止する"},
-#   "処理": ["stopなら、画面と同じ仕組みで緊急停止を依頼する", "他は127.0.0.1だけで画面を配る"],
+#   "処理": [
+#     "stopなら、画面と同じ仕組みで緊急停止を依頼する",
+#     "serveはPySide6の画面を開く(設計書の方式)",
+#     "webは127.0.0.1だけでHTMLの画面を配る(補助)"
+#   ],
 #   "引数": {"context": "実行の情報", "args": "引数"},
 #   "戻り値": {"code": "0は成功、1は受け付けられなかった"}
 # }
@@ -1963,6 +1987,10 @@ def _status(context: Context, args: argparse.Namespace) -> int:
     status_path = context.data_dir / "status.sqlite3"
     if args.action == "stop":
         return run_stop(context.config.db_path, status_path, context.now_ms())
+    if args.action == "serve":
+        from fx_trader.status.gui import run_gui
+
+        return run_gui(context.config.db_path, status_path)
     serve(StatusApp(context.config.db_path, status_path, context.now_ms), args.port)
     return 0
 
@@ -2329,8 +2357,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     orchestrate.set_defaults(run=_orchestrate)
     status = commands.add_parser("status", help="状態の画面を開く。stopは緊急停止する")
-    status.add_argument("action", nargs="?", choices=["serve", "stop"], default="serve")
-    status.add_argument("--port", type=int, default=8765, help="画面のポート(127.0.0.1のみ)")
+    status.add_argument("action", nargs="?", choices=["serve", "web", "stop"], default="serve")
+    status.add_argument("--port", type=int, default=8765, help="webの画面のポート(127.0.0.1のみ)")
     status.set_defaults(run=_status)
     virtual = commands.add_parser("run-virtual", help="採用した版で仮想口座の運用を続ける")
     virtual.add_argument(
@@ -2356,6 +2384,16 @@ def build_parser() -> argparse.ArgumentParser:
     compare = commands.add_parser("compare", help="前と後の版を同じ期間で比べて記録する")
     compare.add_argument("--before", type=_versions, required=True, help="前の版。カンマ区切り")
     compare.add_argument("--after", type=_versions, required=True, help="後の版。カンマ区切り")
+    compare.add_argument(
+        "--random-runs", type=int, default=0, help="乱数売買の回数。0より大きいと上位5%%と比べる"
+    )
+    compare.add_argument("--seed", type=int, default=0, help="乱数の種")
+    compare.add_argument(
+        "--weight",
+        choices=("none", "both", "before", "after"),
+        default="none",
+        help="合図の重みを使う側。省略は重み1で建てる。compare-guardは両方を使う",
+    )
     compare.set_defaults(run=_compare)
     for name, run, text in (
         ("compare-exits", _compare_exits, "版ごとの決済の方式を比べて記録する"),
