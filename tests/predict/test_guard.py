@@ -279,3 +279,25 @@ def test_guard_config_defaults_and_limits():
             guard_config(bad)
     with pytest.raises(ConfigError):
         guard_config([])
+
+
+# {"責務": {"test_count_trials_diagnose": "診断の鍵も、市場と時間幅が同じで期間が重なれば数える"}}
+def test_count_trials_counts_diagnose_keys():
+    diagnose = {
+        "kind": "diagnose",
+        "status": "ok",
+        "symbol": "USD_JPY",
+        "horizon_min": 60,
+        "trial_keys": ["diagnose|ic|a", "diagnose|ic|b", "diagnose|ic|a"],
+        "periods": {"test_first_ms": 1000, "test_last_ms": 2000},
+    }
+    trials = [_trial("linear"), diagnose]
+    got = guard.count_trials(trials, symbol="USD_JPY", horizon_min=60, period=(1500, 3000))
+    assert got == 3
+    other = [
+        {**diagnose, "horizon_min": 15},
+        {**diagnose, "symbol": "EUR_JPY"},
+        {**diagnose, "periods": {"test_first_ms": 5000, "test_last_ms": 6000}},
+        {**diagnose, "status": "failed"},
+    ]
+    assert guard.count_trials(other, symbol="USD_JPY", horizon_min=60, period=(1500, 3000)) == 1
