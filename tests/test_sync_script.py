@@ -177,3 +177,12 @@ def test_missing_base_fails(repos):
     code, out = run(cloud, "--base", "origin/nothing")
     assert code == 2
     assert "見つかりません" in out
+
+
+def test_base_without_value_fails(repos):
+    _, cloud, local = repos
+    push_local(local, "c.txt", "c")
+    code, out = run(cloud, "--base")
+    assert code == 2
+    assert "値が必要" in out
+    assert not (cloud / "c.txt").exists()
