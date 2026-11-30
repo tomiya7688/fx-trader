@@ -38,12 +38,12 @@
 
 | 機能 | main側 | クラウド側 | どちらを使うか |
 | --- | --- | --- | --- |
-| 仮想取引の運転 | `paper/`、コマンド `paper`、`scripts/start-paper.ps1` | `trading/`、`runtime/`、`modes/`、`ledger/`、`status/`、コマンド `run-virtual`、`config/accounts.toml` | 未決。今は両方を残し、保存先も別（`paper.sqlite` と、クラウド側の記録）。統合の設計は利用者が決める |
-| 前と後の比較 | `predict/compare.py`（`compare`、`compare-exits`、`compare-positions`、`compare-orchestration`） | `predict/compare_guard.py`（`compare-guard`。乱数基準と試行数の補正、重みの有無） | 判断に使う成績はmain側。クラウド側は乱数基準の確認用 |
-| 予想役の合算 | `predict/orchestrate.py`、`predict/meta.py`、`predict/rating.py`、`predict/analog.py`、`predict/cot.py` | `predict/orchestrate_blend.py`、`predict/blend.py`、`predict/experts.py`、`strategies/` | 未決。main側は偶然の確率まで実装済み。クラウド側は生成戦略を予想役に足せる |
-| 過学習の防止 | `predict/overfit.py`（偶然の確率） | `predict/guard.py`（試行数の補正、乱数基準、安定性、シャッフル検定） | 両方が学習の採用の判定に入る。どちらも通る場合だけ採用の印が付くかは未確認 |
+| 仮想取引の運転 | `paper/`、コマンド `paper`、`scripts/start-paper.ps1` | `trading/`、`runtime/`、`modes/`、`ledger/`、`status/`、コマンド `run-virtual`、`config/accounts.toml` | 決定済み(2026-11-30): 運用の正は `paper/`。クラウド側は互換の層。移行は[ロードマップ](../roadmap.md#二重の実装の決定2026-11-30)の残り |
+| 前と後の比較 | `predict/compare.py`（`compare`、`compare-exits`、`compare-positions`、`compare-orchestration`） | `predict/compare_guard.py`（`compare-guard`。乱数基準と試行数の補正、重みの有無） | 決定済み(2026-11-30): `compare` に統合。`compare-guard` は別名 |
+| 予想役の合算 | `predict/orchestrate.py`、`predict/meta.py`、`predict/rating.py`、`predict/analog.py`、`predict/cot.py` | `predict/orchestrate_blend.py`、`predict/blend.py`、`predict/experts.py`、`strategies/` | 決定済み(2026-11-30): main側が正。生成戦略の移行が残り |
+| 過学習の防止 | `predict/overfit.py`（偶然の確率） | `predict/guard.py`（試行数の補正、乱数基準、安定性、シャッフル検定） | 決定済み(2026-11-30): 役割が別で両方残す。合算の採用は両方を満たす場合だけ |
 | 建玉の数え方と1日後 | `position_mode`、`DAY_HORIZON`（11440） | 当日の終わり（1440）のみ | 重ならない（別の時間幅）。株式は1日後を持たない |
-| 外部の予想役 | `predict/analog.py`、`predict/rating.py`、`predict/cot.py` | `strategies/external.py`、`strategies/experts.py` | 未決。入力の元が違う（建玉、類似チャート、外部のシグナル） |
+| 外部の予想役 | `predict/analog.py`、`predict/rating.py`、`predict/cot.py` | `strategies/external.py`、`strategies/experts.py` | 決定済み(2026-11-30): 入力の元が違うので両方残す |
 
 ## 判断の記録
 

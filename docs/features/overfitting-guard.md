@@ -102,7 +102,8 @@
 | --- | --- |
 | `train` | 1から4の全部。版の `adopted` に反映 |
 | `final-check` | 1から3。乱数は最終確認の価格で作る。保存した設定の `guard` を使う（なければ既定） |
-| `compare-guard` | 前後の差が、乱数と試行数の補正を超えたか表示する（採用の判定ではない） |
+| `compare --random-runs N`（別名 `compare-guard`） | 前後の差が、乱数と試行数の補正を超えたか表示する（採用の判定ではない）。`compare-guard` は重みを使う既定の別名 |
+| `compare-orchestration` の採用 | 偶然の確率（`overfit.py`）に加えて、選んだ条件の確かめる期間を、試した条件の数で補正した下限と利益の偏りの基準（`guard_ok`）で調べる。両方を満たす場合だけ採用 |
 | `portfolio` | 今回は変えません。版の `adopted` を通して、関門を通った版だけが候補になります |
 
 ### compare

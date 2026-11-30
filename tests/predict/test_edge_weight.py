@@ -272,7 +272,9 @@ def test_weight_comparison_reports_both_sides():
 def test_compare_can_turn_weights_off_on_either_side(tmp_path):
     root = tmp_path / "models"
     store = Store(tmp_path / "fx.sqlite3")
-    store_quotes(store, rising_prices(), "gmo_fx", "USD_JPY")
+    # 統合した比較は学習の取得元(fxcm)の足を読む
+    for venue in ("fxcm", "gmo_fx"):
+        store_quotes(store, rising_prices(), venue, "USD_JPY")
     arrays = signal_arrays(DAYS, {at(day, 10): 1 for day in range(DAYS)})
     arrays["weight"] = np.full(len(arrays["ts_ms"]), 0.5)
     save_version(root, "w", arrays, at(0, 0), at(3, 23))
@@ -282,7 +284,7 @@ def test_compare_can_turn_weights_off_on_either_side(tmp_path):
     (pair,) = result["pairs"]
     assert pair["before"]["trades"] == pair["after"]["trades"] == 4
     assert pair["after"]["mean"] == pytest.approx(pair["before"]["mean"] * 0.5)
-    assert pair["difference"] == pytest.approx(-pair["before"]["mean"] * 0.5)
+    assert pair["difference"]["mean"] == pytest.approx(-pair["before"]["mean"] * 0.5)
     # 既定は、保存した重みを使う。重みがなければ今までと同じ
     default = compare_versions(store, root, COMPARE_CONFIG, ["w"], ["w"])["pairs"][0]
     assert default["before"] == default["after"] == pair["after"]

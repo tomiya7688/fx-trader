@@ -334,6 +334,7 @@ def _compare_guard(records: Sequence[Mapping[str, Any]]) -> str:
             "after_mean": pair["after"]["mean"],
             "before_trades": pair["before"]["trades"],
             "after_trades": pair["after"]["trades"],
+            "difference": pair["difference"]["mean"],
         }
         for pair in latest.get("pairs", [])
     ]

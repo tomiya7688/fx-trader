@@ -27,6 +27,7 @@ from typing import Any
 
 import numpy as np
 
+from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import meta
 from fx_trader.predict.backtest import Costs, InstrumentCarry, Trade, simulate
@@ -42,6 +43,7 @@ from fx_trader.predict.evaluate import (
     input_for,
 )
 from fx_trader.predict.features import FEATURE_GROUPS, Features, build_features
+from fx_trader.predict.guard import assess_guard, corrected_level, count_trials
 from fx_trader.predict.metrics import (
     _REVERSAL_LIMIT,
     _REVERSAL_NAMES,
@@ -98,10 +100,18 @@ from fx_trader.predict.series import (
 from fx_trader.predict.sessions import (
     EOD_HORIZON,
     is_day_horizon,
+    rule_of,
     trading_day,
     venue_market,
 )
 from fx_trader.storage import Store
+from fx_trader.strategies.runs import (
+    DEFAULT_LEVEL,
+    RunSettings,
+    beats_random,
+    random_distribution,
+)
+from fx_trader.strategies.signals import StrategySettings
 
 # 前と後で同じにする、版の情報の項目
 _MATCH_KEYS = ("symbol", "horizon_min", "source", "method", "decision", "holdout_start")
@@ -210,6 +220,11 @@ def compare_versions(
     config: PredictConfig,
     before: Sequence[str],
     after: Sequence[str],
+    exchanges: Mapping[str, Exchange] | None = None,
+    random_runs: int = 0,
+    seed: int = 0,
+    weight_before: bool = False,
+    weight_after: bool = False,
 ) -> dict[str, Any]:
     if not before or not after:
         raise ValueError("前と後の版を、それぞれ1つ以上指定します")
@@ -238,7 +253,14 @@ def compare_versions(
             series = _load_prices(store, new, start_ms)
         if not len(series.ts_ms):
             raise ValueError(f"比べる価格がありません: {new.meta['source']} {new.meta['symbol']}")
-        pairs[position] = _compare_pair(series, config, old, new, periods[position])
+        pairs[position] = _compare_pair(
+            series,
+            config,
+            old,
+            new,
+            periods[position],
+            _Baseline(store, exchanges, random_runs, seed, (weight_before, weight_after)),
+        )
 
     groups = _group_results(pairs)
     units = {(pair["source"], pair["symbol"], pair["horizon_min"]) for pair in pairs}
@@ -277,9 +299,15 @@ def run_compare(
     before: Sequence[str],
     after: Sequence[str],
     now_ms: int,
+    exchanges: Mapping[str, Exchange] | None = None,
+    random_runs: int = 0,
+    seed: int = 0,
+    weight_before: bool = False,
+    weight_after: bool = False,
+    kind: str = "compare",
 ) -> dict[str, Any]:
     record: dict[str, Any] = {
-        "kind": "compare",
+        "kind": kind,
         "status": "ok",
         "reason": None,
         "before": list(before),
@@ -290,7 +318,36 @@ def run_compare(
             "slippage_spreads": config.slippage_spreads,
         },
     }
-    return _recorded(store, record, lambda: compare_versions(store, root, config, before, after))
+    if random_runs > 0:
+        record |= {"random_runs": random_runs, "weight_before": weight_before}
+        record["weight_after"] = weight_after
+    return _recorded(
+        store,
+        record,
+        lambda: _with_count(
+            compare_versions(
+                store,
+                root,
+                config,
+                before,
+                after,
+                exchanges,
+                random_runs,
+                seed,
+                weight_before,
+                weight_after,
+            )
+        ),
+    )
+
+
+# {
+#   "責務": {"_with_count": "比べた結果に、組の数 pair_count を足す"},
+#   "引数": {"result": "compare_versionsの結果"},
+#   "戻り値": {"result": "pair_countを足した結果"}
+# }
+def _with_count(result: dict[str, Any]) -> dict[str, Any]:
+    return result | {"pair_count": len(result["pairs"])}
 
 
 # {
@@ -960,7 +1017,9 @@ def compare_orchestration(
             tiered=name == _TIERED,
         )
     check("確かめる期間の模擬の後")
-    judged = _adoption(confirmed, selected, baseline_names, result["overfit"], config)
+    judged = _adoption(
+        confirmed, selected, baseline_names, result["overfit"], config, int(daily.shape[1])
+    )
     result["conditions"] = condition_rows(confirmed)
     result |= judged
     return result
@@ -1595,13 +1654,15 @@ def _overfit_result(
 #     "選んだ条件の1倍の口座と段階の口座が、全体の基準と確かめる期間の日数を満たすか調べる",
 #     "両方の口座の1日の平均が、基準ごとの平均より大きいか調べる",
 #     "偶然の確率が判定でき、上限より小さいか調べる",
+#     "選んだ条件の確かめる期間を、試した条件の数で補正した下限と、利益の偏りの基準で調べる",
 #     "全部を満たす場合だけ採用にする"
 #   ],
 #   "引数": {
 #     "confirmed": "条件ごとの確かめる期間の模擬の結果", "selected": "選んだ条件",
-#     "baselines": "基準の条件の名前", "overfit": "_overfit_resultの結果", "config": "予測の設定"
+#     "baselines": "基準の条件の名前", "overfit": "_overfit_resultの結果", "config": "予測の設定",
+#     "trial_count": "試した条件の数。関門の試行数の補正に使う"
 #   },
-#   "戻り値": {"judged": "differences、criteria、adopted"},
+#   "戻り値": {"judged": "differences、criteria(guard_okを含む)、guard、adopted"},
 #   "補足": [
 #     "平均が同じ場合と、値がない場合は、上回っていないとします。",
 #     "均等の二段目なしを選んだ場合は、均等の基準を上回れないので採用しません"
@@ -1613,6 +1674,7 @@ def _adoption(
     baselines: Sequence[str],
     overfit: Mapping[str, Any],
     config: PredictConfig,
+    trial_count: int = 1,
 ) -> dict[str, Any]:
     minimum = config.portfolio.confirm_min_days
     accounts = {"judge": confirmed[selected], "tiered": confirmed[_TIERED]}
@@ -1633,12 +1695,21 @@ def _adoption(
     overfit_ok = bool(
         overfit["determinable"] and overfit["probability"] < config.orchestration.pbo_max
     )
+    # 試した条件の数で補正した下限と、利益の偏りの基準。乱数基準は基準の条件との比較で足りる
+    guard = assess_guard(
+        [value for _, value in confirmed[selected].daily["daily"]], trial_count, config.guard
+    )
+    guard_ok = all(value for name, value in guard["criteria"].items() if name != "beats_random")
     adopted = (
-        all(criteria[key]["adopted"] for key in accounts) and all(beats.values()) and overfit_ok
+        all(criteria[key]["adopted"] for key in accounts)
+        and all(beats.values())
+        and overfit_ok
+        and guard_ok
     )
     return {
         "differences": differences,
-        "criteria": criteria | {"beats": beats, "overfit_ok": overfit_ok},
+        "criteria": criteria | {"beats": beats, "overfit_ok": overfit_ok, "guard_ok": guard_ok},
+        "guard": guard,
         "adopted": bool(adopted),
     }
 
@@ -1930,14 +2001,19 @@ def _compare_pair(
     old: _Version,
     new: _Version,
     period: tuple[int, int],
+    baseline: _Baseline | None = None,
 ) -> dict[str, Any]:
     meta = new.meta
     costs = Costs(config.fee_rates[meta["input"]["source"]], config.slippage_spreads)
+    baseline = baseline or _Baseline()
     inputs = meta["input"]
     carry = None
     if is_day_horizon(meta["horizon_min"]):
         carry = config.portfolio.carry.instrument(inputs["source"], inputs["symbol"])
-    sides = [_simulate_side(series, version, period, costs, carry) for version in (old, new)]
+    sides = [
+        _simulate_side(series, version, period, costs, carry, weighted)
+        for version, weighted in zip((old, new), baseline.weighted, strict=True)
+    ]
     # 合図の行がある時刻から、検証と同じ長さの条件で開いた日を決める
     times = np.union1d(sides[0][0], sides[1][0])
     days, counts = np.unique(trading_day(times), return_counts=True)
@@ -1957,21 +2033,123 @@ def _compare_pair(
     held = {}
     if is_day_horizon(meta["horizon_min"]):
         held = {"carry_verified": config.portfolio.carry.verified}
-    return held | {
-        "symbol": meta["symbol"],
-        "horizon_min": meta["horizon_min"],
-        "source": meta["source"],
-        "method": meta["method"],
-        "decision": meta["decision"],
-        "holdout_start_ms": meta["holdout_start"],
-        "before_version": old.name,
-        "after_version": new.name,
-        "before_groups": list(old.groups),
-        "after_groups": list(new.groups),
-        "period": {"start_ms": period[0], "end_ms": period[1]},
-        "before": before,
-        "after": after,
-        "difference": difference,
+    guard = None
+    if baseline.random_runs > 0:
+        guard = _add_random(
+            baseline, config, series, (old, new), (before, after), difference, period, costs
+        )
+    return (
+        held
+        | {
+            "symbol": meta["symbol"],
+            "horizon_min": meta["horizon_min"],
+            "source": meta["source"],
+            "method": meta["method"],
+            "decision": meta["decision"],
+            "holdout_start_ms": meta["holdout_start"],
+            "before_version": old.name,
+            "after_version": new.name,
+            "before_groups": list(old.groups),
+            "after_groups": list(new.groups),
+            "period": {"start_ms": period[0], "end_ms": period[1]},
+            "before": before,
+            "after": after,
+            "difference": difference,
+        }
+        | ({"guard": guard} if guard else {})
+    )
+
+
+# {
+#   "責務": {"_Baseline": "前と後の比べに足す乱数基準と、合図の重みの設定を保持する"},
+#   "フィールド": {
+#     "store": "試行数を数える保存先", "exchanges": "取引所の表。株式の版に必要",
+#     "random_runs": "乱数売買の回数。0なら乱数基準を使わない", "seed": "乱数の種",
+#     "weighted": "前と後で、合図の重みを使うか"
+#   }
+# }
+@dataclass(frozen=True)
+class _Baseline:
+    store: Store | None = None
+    exchanges: Mapping[str, Exchange] | None = None
+    random_runs: int = 0
+    seed: int = 0
+    weighted: tuple[bool, bool] = (False, False)
+
+
+# {
+#   "責務": {"_add_random": "前と後の成績に乱数売買の基準を足し、試行数の補正で差を判定する"},
+#   "処理": [
+#     "同じ市場と時間幅で、この期間に試した設定の数から、補正した水準を求める",
+#     "前と後それぞれを、同じ費用と損切りの倍率の乱数売買と比べる",
+#     "乱数の隣り合う2回の差の分布で、前後の差が乱数の差を超えたかを調べる"
+#   ],
+#   "引数": {
+#     "baseline": "乱数の設定", "config": "予測の設定", "series": "1分足",
+#     "versions": "前と後の版", "sides": "前と後の成績(randomを足す)",
+#     "difference": "前後の差の表", "period": "期間の最初と最後の予測の時刻", "costs": "費用の条件"
+#   },
+#   "戻り値": {"guard": "試行数、水準、差の点、差が超えたか、後が補正した乱数を超えたか"},
+#   "副作用": {"sides": "それぞれにrandom(上位5%の点、順位、超えたか、補正後の判定)を足す"},
+#   "補足": ["乱数売買の取引数は、それぞれの版の取引数に合わせます"]
+# }
+def _add_random(
+    baseline: _Baseline,
+    config: PredictConfig,
+    series: Series,
+    versions: Sequence[_Version],
+    sides: Sequence[dict[str, Any]],
+    difference: Mapping[str, Any],
+    period: tuple[int, int],
+    costs: Costs,
+) -> dict[str, Any]:
+    meta = versions[1].meta
+    inputs = meta["input"]
+    trial_count = count_trials(
+        baseline.store.trials() if baseline.store else [],
+        symbol=meta["symbol"],
+        horizon_min=int(meta["horizon_min"]),
+        period=period,
+    )
+    level = corrected_level(trial_count, config.guard.alpha)
+    rule = rule_of(inputs["source"], inputs["symbol"], baseline.exchanges, config.sessions)
+    nulls = []
+    for version, side in zip(versions, sides, strict=True):
+        settings = RunSettings(
+            int(version.meta["horizon_min"]),
+            float(version.meta["config"]["atr_multiple"]),
+            costs,
+            StrategySettings(step_min=int(version.meta["step_min"])),
+        )
+        dist = random_distribution(
+            series,
+            settings,
+            rule,
+            runs=baseline.random_runs,
+            seed=baseline.seed,
+            trade_count=side["trades"],
+            window=period,
+        )
+        mean = side["mean"]
+        side["random"] = {
+            "runs": baseline.random_runs,
+            "p95": dist.quantile(DEFAULT_LEVEL),
+            "rank": dist.rank(mean),
+            "beats": beats_random(mean, dist),
+            "level": level,
+            "threshold": dist.quantile(level),
+            "beats_corrected": beats_random(mean, dist, level),
+        }
+        nulls.append(np.sort(dist.mean - np.roll(dist.mean, 1)))
+    threshold = float(np.quantile(nulls[1], level))
+    gap = difference["mean"]
+    return {
+        "trial_count": trial_count,
+        "level": level,
+        "difference": gap,
+        "difference_threshold": threshold,
+        "difference_exceeds": gap is not None and bool(gap > threshold),
+        "after_beats_random": sides[1]["random"]["beats_corrected"],
     }
 
 
@@ -1984,7 +2162,8 @@ def _compare_pair(
 #   ],
 #   "引数": {
 #     "series": "1分足", "version": "版", "period": "期間の最初と最後の予測の時刻",
-#     "costs": "費用の条件", "carry": "銘柄の持ち越しの費用の条件。引かない場合はNone"
+#     "costs": "費用の条件", "carry": "銘柄の持ち越しの費用の条件。引かない場合はNone",
+#     "weighted": "合図の重みを使うか。Falseは重み1で、向きがある合図を全部建てる"
 #   },
 #   "戻り値": [
 #     "期間の中の合図の予測の時刻",
@@ -1998,6 +2177,7 @@ def _simulate_side(
     period: tuple[int, int],
     costs: Costs,
     carry: InstrumentCarry | None,
+    weighted: bool = False,
 ) -> tuple[np.ndarray, list[Trade], int]:
     signals = version.signals
     start_ms, end_ms = period
@@ -2011,6 +2191,14 @@ def _simulate_side(
     stop = np.full(len(series.ts_ms), np.nan)
     stop[positions[found]] = signals["stop_width"][inside][found]
     used = found & (direction != 0)
+    weight = None
+    if weighted:
+        # 重み0の合図は建てない。重みが全部1なら、重みなしと同じなので渡さない
+        saved = np.asarray(signals["weight"], dtype=np.float64)[inside]
+        used &= saved > 0
+        if not (saved[used] == 1.0).all():
+            weight = np.ones(len(series.ts_ms))
+            weight[positions[used]] = saved[used]
     trades = simulate(
         series,
         zip(positions[used].tolist(), direction[used].tolist(), strict=True),
@@ -2019,6 +2207,7 @@ def _simulate_side(
         costs=costs,
         market=venue_market(version.meta["input"]["source"]),
         carry=carry,
+        weight=weight,
     )
     return ts_ms, trades, int(np.count_nonzero(~found & (direction != 0)))
 
