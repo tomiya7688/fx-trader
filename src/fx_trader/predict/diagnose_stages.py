@@ -476,7 +476,7 @@ def _decile_one(
     edges = {}
     for share in options.shares:
         low, high = item.row_quantile(share / 2), item.row_quantile(1 - share / 2)
-        chosen = ok & ((score <= low) | (score >= high))
+        chosen = ok & (score != 0) & ((score <= low) | (score >= high))
         if not chosen.any():
             continue
         gross = np.sign(score[chosen]) * ret[chosen]
@@ -544,13 +544,13 @@ def _short(options: DiagnoseOptions) -> str:
 
 
 # {
-#   "責務": {"_active": "手法ごとに、閾値(学習の行の予測の絶対値の上位の点)以上の予測の行を返す"},
+#   "責務": {"_active": "予測の絶対値が閾値以上の行を返す。予測0(見送り)の行は除く"},
 #   "引数": {"frame": "行", "item": "予測", "options": "設定"},
 #   "戻り値": {"mask": "建てる行"}
 # }
 def _active(frame: Frame, item: Scored, options: DiagnoseOptions) -> np.ndarray:
     threshold = item.row_abs_quantile(1 - options.scene_top_share)
-    return np.isfinite(item.score) & (np.abs(item.score) >= threshold)
+    return np.isfinite(item.score) & (item.score != 0) & (np.abs(item.score) >= threshold)
 
 
 # {
