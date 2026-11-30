@@ -29,3 +29,54 @@ us_early_closes = ["2026-11-27", "2026-12-24", "2027-11-26"]  # 米国の13時�
 # yahooの1分足は、貯まった日数が20日以上で参考として学習できる。分足は量が多く、日数が短くても足りる(利用者の指示 2026-11-29)。
 # 欠けの上限は、実データ(5日分)の欠け1.0から1.4%に余裕を見た3%。取引が少ない分と寄り付きの遅れが欠けになる
 quality = { yahoo = { required_days = 20, max_missing_ratio = 0.03 } }
+
+# 外部市場の日足の系列(特徴の群macroの材料)。取得は backfill-yahoo --interval 1d。設計は docs/features/macro-features.md
+# close_time は終値が確定する現地の時刻、lag_days は取引日から確定の日までの日数。確定前の値を使わないよう、引けより遅い側に取る
+[macro."^GSPC"]  # S&P500。米国東部の引け16:00
+name = "gspc"
+zone = "us"
+close_time = "16:00"
+lag_days = 0
+features = ["1d", "5d"]
+[macro."^IXIC"]  # ナスダック総合
+name = "ixic"
+zone = "us"
+close_time = "16:00"
+lag_days = 0
+features = ["1d", "5d"]
+[macro."^N225"]  # 日経平均。大引けは2024年11月から15:30
+name = "n225"
+zone = "jp"
+close_time = "15:30"
+lag_days = 0
+features = ["1d", "5d"]
+[macro."^VIX"]  # 恐怖指数。水準の20日のzスコアも作る
+name = "vix"
+zone = "us"
+close_time = "16:15"
+lag_days = 0
+features = ["1d", "z20"]
+[macro."^TNX"]  # 米10年金利。水準の差と20日のzスコア
+name = "tnx"
+zone = "us"
+close_time = "16:15"
+lag_days = 0
+features = ["d1", "z20"]
+[macro."DX-Y.NYB"]  # ドル指数。ほぼ24時間取引なので翌日の始めに確定
+name = "dxy"
+zone = "us"
+close_time = "00:00"
+lag_days = 1
+features = ["1d", "5d"]
+[macro."GC=F"]  # 金の先物。翌日の始めに確定
+name = "gold"
+zone = "us"
+close_time = "00:00"
+lag_days = 1
+features = ["1d", "5d"]
+[macro."CL=F"]  # 原油の先物。翌日の始めに確定
+name = "oil"
+zone = "us"
+close_time = "00:00"
+lag_days = 1
+features = ["1d", "5d"]

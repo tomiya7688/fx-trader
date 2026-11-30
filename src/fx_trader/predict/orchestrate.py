@@ -60,7 +60,7 @@ from fx_trader.predict.portfolio import (
     simulate_account,
     summary,
 )
-from fx_trader.predict.registry import load_meta
+from fx_trader.predict.registry import load_meta, version_macro
 from fx_trader.predict.series import Series, load_series
 from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
 from fx_trader.predict.splits import walk_forward
@@ -212,7 +212,8 @@ def compare_blends(
 #     "decision": "予想役にする版の、建てる判定の方式", "settings": "合算の設定",
 #     "progress": "進み具合の文を受け取る関数。Noneは知らせない",
 #     "exchanges": "取引所の表。株式の版に必要",
-#     "strategies": "予想役に足す生成戦略の名前。空なら足さない。試した数は試行のtriedに足す"
+#     "strategies": "予想役に足す生成戦略の名前。空なら足さない。試した数は試行のtriedに足す",
+#     "macro_store": "外部市場の日足の保存先。Noneは価格の保存先。群macroの版に使う"
 #   },
 #   "戻り値": {"records": "記録した試行の一覧。版がなければ空"},
 #   "副作用": {"データベース": "kind=orchestrateの試行をまとまりごとに保存する"}
@@ -229,6 +230,7 @@ def run_orchestration(
     progress: Callable[[str], None] | None = None,
     exchanges: Mapping[str, Exchange] | None = None,
     strategies: Sequence[str] = (),
+    macro_store: Store | None = None,
 ) -> list[dict[str, Any]]:
     if decision not in DECISIONS:
         raise ValueError(f"知らない建てる判定の方式です: {decision!r}")
@@ -267,6 +269,7 @@ def run_orchestration(
                 settings,
                 report,
                 tuple(strategies),
+                macro_store,
             )
         except Exception as error:
             record |= {"status": "failed", "reason": _reason(error)}
@@ -320,6 +323,7 @@ def _run_group(
     settings: BlendSettings,
     report: Callable[[str], None],
     strategies: tuple[str, ...] = (),
+    macro_store: Store | None = None,
 ) -> dict[str, Any]:
     base = items[0]
     used = [item for item in items if (item.holdout_ms, item.step_min) == _shape(base)]
@@ -333,7 +337,9 @@ def _run_group(
     report("価格の読み込み")
     prices = load_prices(store, used, config, split_ms=split_ms)
     report("指標の予想役の学習")
-    rows = indicator_rows(store, meta, settings, start_ms, split_ms, base.rule)
+    rows = indicator_rows(
+        store, meta, settings, start_ms, split_ms, base.rule, macro_store=macro_store
+    )
     common = rows.ts_ms
     for item in used:
         common = np.intersect1d(common, item.signals["ts_ms"])
@@ -448,7 +454,7 @@ def _with_generated(
 #   "責務": {"indicator_rows": "選ぶ期間の検証の行の、指標の予想役の期待値と場面と結果を作る"},
 #   "処理": [
 #     "版の情報の条件で、最終確認の境目より前の足と他の銘柄の足を読む",
-#     "特徴と正解を作り、版の特徴の名前と合うか調べる",
+#     "版の群(macroは版の系列の日足)で特徴と正解を作り、版の特徴の名前と合うか調べる",
 #     "学習と同じ分割で、分割ごとに学習の行だけで指標の対応を作り、検証の行を予想する",
 #     "選ぶ期間の終わり以後に始まる分割は使わない",
 #     "場面は、特徴の値動きと流れの強さから、予測の時刻までの値だけで作る"
@@ -456,7 +462,8 @@ def _with_generated(
 #   "引数": {
 #     "store": "価格の保存先", "meta": "版の情報", "settings": "合算の設定",
 #     "start_ms": "選ぶ期間の開始", "split_ms": "選ぶ期間の終わり",
-#     "rule": "版の取引日と全決済の規則。既定はFXと暗号資産"
+#     "rule": "版の取引日と全決済の規則。既定はFXと暗号資産",
+#     "macro_store": "外部市場の日足の保存先。Noneは価格の保存先。群macroの版に使う"
 #   },
 #   "戻り値": {"rows": "検証の行の指標の予想役の値"},
 #   "エラー": {"ValueError": "足か特徴がない、特徴の名前が版と違う、検証の分割がない"}
@@ -468,6 +475,7 @@ def indicator_rows(
     start_ms: int,
     split_ms: int,
     rule: SessionRule = FX_CRYPTO_RULE,
+    macro_store: Store | None = None,
 ) -> IndicatorRows:
     source, symbol = meta["source"], meta["symbol"]
     horizon_min, step_min = int(meta["horizon_min"]), int(meta["step_min"])
@@ -482,7 +490,16 @@ def indicator_rows(
         loaded = _load_before(store, source, name, holdout_ms, rates)
         if len(loaded.ts_ms):
             others[name] = Series(loaded.ts_ms, *(loaded.close,) * 5)
-    features = build_features(series, step_min=step_min, others=others, rule=rule)
+    # 版の群と外部市場の系列で作る。版の特徴の列と行をそろえるため
+    macro = version_macro(meta, macro_store if macro_store is not None else store, 0, holdout_ms)
+    features = build_features(
+        series,
+        step_min=step_min,
+        others=others,
+        groups=meta.get("feature_groups", []),
+        rule=rule,
+        macro=macro,
+    )
     features = subset(features, rule.prediction_window(features.ts_ms, horizon_min))
     if list(features.names) != list(meta["features"]):
         raise ValueError("特徴の名前が版と違います。版を作った時と同じ足が必要です")

@@ -7,6 +7,8 @@ from dataclasses import dataclass, field, fields
 from datetime import date
 from pathlib import Path
 
+from fx_trader.macro import MacroSpec, parse_macro
+
 # 公開APIの現在価格は、これより短い間隔で呼び出さない
 _MIN_POLL_S = 5.0
 # Yahoo Financeの取り直しと呼び出しの間隔の下限(秒)
@@ -49,7 +51,8 @@ class ConfigError(Exception):
 #     "yahoo_aux_db_path": "補助の5分足と日足のSQLiteファイルの場所",
 #     "jp_holidays": "日本取引所の休場(YYYY-MM-DD)",
 #     "us_holidays": "米国の休場(YYYY-MM-DD)",
-#     "us_early_closes": "米国が13時に閉じる日(YYYY-MM-DD)"
+#     "us_early_closes": "米国が13時に閉じる日(YYYY-MM-DD)",
+#     "macro": "外部市場の日足の系列。シンボルごとの名前、時刻の規則、特徴。省略は空"
 #   }
 # }
 # {
@@ -88,6 +91,7 @@ class Config:
     us_holidays: tuple[str, ...]
     us_early_closes: tuple[str, ...]
     quality: dict[str, QualityStandard] = field(default_factory=dict)
+    macro: dict[str, MacroSpec] = field(default_factory=dict)
 
 
 # {
@@ -104,6 +108,7 @@ def load_config(path: Path) -> Config:
         raise ConfigError(f"設定を読めません: {path}: {error}") from error
     names = {item.name for item in fields(Config)}
     raw.setdefault("quality", {})
+    raw.setdefault("macro", {})
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -173,6 +178,10 @@ def load_config(path: Path) -> Config:
         if not 0 < raw[name] < 1:
             raise ConfigError(f"{name} は0より大きく1より小さい値にします")
     raw["quality"] = _quality(raw["quality"])
+    try:
+        raw["macro"] = parse_macro(raw["macro"])
+    except ValueError as error:
+        raise ConfigError(str(error)) from error
     return Config(**raw)
 
 

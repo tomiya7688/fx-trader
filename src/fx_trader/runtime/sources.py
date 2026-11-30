@@ -123,10 +123,15 @@ def atr_from_store(store: Store) -> Callable[[Target, int], float | None]:
 
 # {
 #   "責務": {"predict_from_registry": "保存した版で最新の予測を作る関数を作る"},
-#   "引数": {"store": "価格の保存先", "root": "模型の保存先"},
+#   "引数": {
+#     "store": "価格の保存先", "root": "模型の保存先",
+#     "macro_store": "外部市場の日足の保存先。Noneは価格の保存先"
+#   },
 #   "戻り値": {"predict": "(対象, 現在の時刻)から予測を返す関数。作れなければNone"}
 # }
-def predict_from_registry(store: Store, root: Path) -> Callable[[Target, int], Prediction | None]:
+def predict_from_registry(
+    store: Store, root: Path, macro_store: Store | None = None
+) -> Callable[[Target, int], Prediction | None]:
     # {
     #   "責務": {"predict": "対象の版で、最新の予測を作る"},
     #   "引数": {"target": "対象", "now_ms": "現在の時刻"},
@@ -134,7 +139,7 @@ def predict_from_registry(store: Store, root: Path) -> Callable[[Target, int], P
     #   "エラー": {"ModelMismatch": "版が今のコードと合わない", "FileNotFoundError": "版がない"}
     # }
     def predict(target: Target, now_ms: int) -> Prediction | None:
-        return predict_latest(store, root, target.version, now_ms)
+        return predict_latest(store, root, target.version, now_ms, macro_store=macro_store)
 
     return predict
 

@@ -20,7 +20,7 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "features_v2.npz"
 # 日本時間の月曜日7時(取引日の始まり)
 DAY_START_MS = to_ms(datetime(2026, 3, 1, 22, tzinfo=UTC))
 DAY_MS = 86_400_000
-ALL_GROUPS = tuple(FEATURE_GROUPS)
+ALL_GROUPS = tuple(group for group in FEATURE_GROUPS if group != "macro")
 
 
 def make_series(close, start_ms=DAY_START_MS, noise=0.0):

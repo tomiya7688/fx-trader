@@ -7,12 +7,13 @@
 #   ]
 # }
 import calendar
-from collections.abc import Callable, Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 import numpy as np
 
+from fx_trader.macro import MacroSpec
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.indicators import (
     adx,
@@ -24,11 +25,12 @@ from fx_trader.predict.indicators import (
     sma,
     stochastic,
 )
+from fx_trader.predict.macro import DailySeries, macro_columns, macro_names
 from fx_trader.predict.series import Series, resample
 from fx_trader.predict.sessions import FX_CRYPTO_RULE, SessionRule
 
 # 特徴の計算方法の版。保存した模型の版と違えば読み込まない
-FEATURE_VERSION = 3
+FEATURE_VERSION = 4
 _DAY_MS = 86_400_000
 _JST_MS = 9 * 3_600_000
 # まとめた足が必要な本数。MACDの合図の線が有効になる本数(26+9-1)
@@ -55,13 +57,14 @@ _ATR_PERIOD = 14
 # 日本時間の分で表した、仲値の決まる9時55分
 _FIXING_MINUTE = 9 * 60 + 55
 _MINUTES_PER_DAY = 1440
-# 銘柄の群の名前から、足す列の名前。この順に列を作る
+# 銘柄の群の名前から、足す列の名前。この順に列を作る。macroの列の名前は、外部市場の系列で決まる
 FEATURE_GROUPS: dict[str, tuple[str, ...]] = {
     "trend": ("ret_240", "ret_1440", "vol_ratio"),
     "levels": ("prev_high", "prev_low", "prev_close", "day_open", "day_high", "day_low"),
     "round": ("round_gap",),
     "session": ("sess_tokyo", "sess_europe", "sess_us", "to_fixing", "gotobi", "month_end"),
     "events": ("nfp_day",),
+    "macro": (),
 }
 
 # 他の銘柄がない場合の特徴の名前。この順に列を作る
@@ -103,16 +106,32 @@ class Features:
 #   "責務": {"feature_names": "指定の他の銘柄と群を使う場合の、特徴の名前を列の順で返す"},
 #   "処理": [
 #     "基本の名前の後に、他の銘柄の変化率の名前を銘柄の名前の順で足す",
-#     "その後に、群の列の名前をFEATURE_GROUPSの順で足す"
+#     "その後に、群の列の名前をFEATURE_GROUPSの順で足す。macroはシンボルの順に系列ごとの名前を足す"
 #   ],
-#   "引数": {"others": "他の銘柄の名前", "groups": "足す群の名前。順序は問わない"},
+#   "引数": {
+#     "others": "他の銘柄の名前", "groups": "足す群の名前。順序は問わない",
+#     "macro": "外部市場の系列の設定。群にmacroがある場合に必要"
+#   },
 #   "戻り値": {"names": "build_featuresが作る列の順の名前"},
-#   "エラー": {"ValueError": "知らない群の名前"}
+#   "エラー": {"ValueError": "知らない群の名前、macroの群があるのに系列がない"}
 # }
-def feature_names(others: Iterable[str], groups: Iterable[str] = ()) -> tuple[str, ...]:
+def feature_names(
+    others: Iterable[str], groups: Iterable[str] = (), macro: Iterable[MacroSpec] = ()
+) -> tuple[str, ...]:
     chosen = _chosen_groups(groups)
+    specs = sorted(macro, key=lambda spec: spec.symbol)
+    if "macro" in chosen and not specs:
+        raise ValueError("特徴の群macroには、外部市場の系列が必要です")
     cross = (f"ret_{_CROSS_MINUTES}_{symbol}" for symbol in sorted(others))
-    extra = (name for group in chosen for name in FEATURE_GROUPS[group])
+    extra = (
+        name
+        for group in chosen
+        for name in (
+            [name for spec in specs for name in macro_names(spec)]
+            if group == "macro"
+            else FEATURE_GROUPS[group]
+        )
+    )
     return (*_BASE_NAMES, *cross, *extra)
 
 
@@ -124,20 +143,22 @@ def feature_names(others: Iterable[str], groups: Iterable[str] = ()) -> tuple[st
 #     "予測の時刻までに終わった、まとめた足から指標を求める",
 #     "日本時間の時刻と曜日を、周期の値にする",
 #     "他の銘柄の直近15分の変化率を、名前の順に追加する",
-#     "指定の群の列を、FEATURE_GROUPSの順に追加する",
+#     "指定の群の列を、FEATURE_GROUPSの順に追加する。macroは確定済みの最新の日足から作る",
 #     "足りない値がある行を除く"
 #   ],
 #   "引数": {
 #     "series": "予測する銘柄の1分足", "step_min": "予測の時刻の間隔(分)。UTCの境目にそろえる",
 #     "others": "同じ取得元の他の銘柄の名前と1分足。予測する銘柄は入れない",
 #     "groups": "足す群の名前。空なら版2と同じ列",
-#     "rule": "取引日の規則。取得元からrule_ofで決める。既定はFXと暗号資産"
+#     "rule": "取引日の規則。取得元からrule_ofで決める。既定はFXと暗号資産",
+#     "macro": "外部市場の日足。シンボルから系列への表。群にmacroがある場合に必要"
 #   },
 #   "戻り値": {"features": "特徴。条件を満たす時刻がなければ0行"},
 #   "補足": [
 #     "必要な足は、予測の時刻で終わるまとまりの全部の分と、直近61分の全部の分です",
 #     "加えて、全部の分がそろうまとまりが、直前の51本分の時間に34本以上必要です",
-#     "平滑化する指標は区間より前の足の影響も受けるので、予測の時はHISTORY_MS分を読み込みます"
+#     "平滑化する指標は区間より前の足の影響も受けるので、予測の時はHISTORY_MS分を読み込みます",
+#     "macroの列は、予測の時刻より後に確定する日足を使いません"
 #   ]
 # }
 def build_features(
@@ -147,10 +168,12 @@ def build_features(
     others: dict[str, Series],
     groups: Iterable[str] = (),
     rule: SessionRule = FX_CRYPTO_RULE,
+    macro: Mapping[str, DailySeries] | None = None,
 ) -> Features:
     symbols = sorted(others)
     chosen = _chosen_groups(groups)
-    names = feature_names(symbols, chosen)
+    daily = [macro[symbol] for symbol in sorted(macro or {})]
+    names = feature_names(symbols, chosen, (item.spec for item in daily))
     bars = resample(series, step_min)
     index = _rows(series, bars, step_min)
     matrix = np.empty((len(index), len(names)), dtype=np.float32)
@@ -173,7 +196,11 @@ def build_features(
         for symbol in symbols:
             matrix[:, next(columns)] = _change_until(others[symbol], ts_ms, _CROSS_MINUTES)
         for group in chosen:
-            for column in _GROUP_BUILDERS[group](series, index, ts_ms, rule):
+            if group == "macro":
+                built = (column for item in daily for column in macro_columns(item, ts_ms))
+            else:
+                built = _GROUP_BUILDERS[group](series, index, ts_ms, rule)
+            for column in built:
                 matrix[:, next(columns)] = column
     # 他の銘柄の足がない行や、極端な値で有限にならない行は作らない
     complete = np.isfinite(matrix).all(axis=1)

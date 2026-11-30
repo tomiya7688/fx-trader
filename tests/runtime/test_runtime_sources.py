@@ -120,11 +120,26 @@ def test_targets_come_from_the_saved_versions(tmp_path):
 def test_the_registry_predictor_passes_the_version_and_time(store, tmp_path, monkeypatch):
     seen = []
 
-    def fake(store_arg, root, version, now_ms):
+    def fake(store_arg, root, version, now_ms, macro_store=None):
         seen.append((store_arg, root, version, now_ms))
+        assert macro_store is None
         return "prediction"
 
     monkeypatch.setattr(sources, "predict_latest", fake)
     predict = sources.predict_from_registry(store, tmp_path)
     assert predict(target(), START) == "prediction"
     assert seen == [(store, tmp_path, target().version, START)]
+
+
+def test_the_registry_predictor_passes_the_macro_store(store, tmp_path, monkeypatch):
+    seen = []
+
+    def fake(store_arg, root, version, now_ms, macro_store=None):
+        seen.append(macro_store)
+        return "prediction"
+
+    monkeypatch.setattr(sources, "predict_latest", fake)
+    marker = object()
+    predict = sources.predict_from_registry(store, tmp_path, marker)
+    assert predict(target(), START) == "prediction"
+    assert seen == [marker]

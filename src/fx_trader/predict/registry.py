@@ -20,6 +20,7 @@ import numpy as np
 import sklearn
 
 from fx_trader.equities import YAHOO_SOURCE, trading_venue
+from fx_trader.macro import MacroSpec, spec_from_dict
 from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Costs
@@ -32,6 +33,7 @@ from fx_trader.predict.features import (
     feature_names,
     subset,
 )
+from fx_trader.predict.macro import LEAD_MS, DailySeries, load_macro
 from fx_trader.predict.models import (
     SEQUENCE_METHOD,
     ModelBundle,
@@ -314,6 +316,7 @@ def _check_signals(arrays: Mapping[str, np.ndarray]) -> None:
 #     "版を読み込む",
 #     "版の入力の取得元と銘柄から、指定の時刻までに終わった足を気配の足の優先で読み込む",
 #     "最新の足が古ければ終わる",
+#     "群macroの版は、版に保存した系列の日足を読み、確定済みの日足だけで列を作る",
 #     "足の終わり以前の最新の予測の時刻の特徴を作る。時間幅の窓の外の時刻は除く",
 #     "模型の確率と値幅を、版の設定の下限で予測にまとめる。tcnは足の値の窓も入力にする",
 #     "予測で使う最後の足の終値とスプレッド、版の手数料とすべりから費用を求める",
@@ -321,13 +324,14 @@ def _check_signals(arrays: Mapping[str, np.ndarray]) -> None:
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "version": "版の名前",
-#     "now_ms": "現在のUTCエポックミリ秒", "exchanges": "取引所の表。株式の版に必要"
+#     "now_ms": "現在のUTCエポックミリ秒", "exchanges": "取引所の表。株式の版に必要",
+#     "macro_store": "外部市場の日足の保存先。Noneは価格の保存先。群macroの版に使う"
 #   },
 #   "戻り値": {
 #     "prediction": "予測。足がないか古い、時刻の行がない、窓の外、履歴が足りない場合はNone"
 #   },
 #   "エラー": {
-#     "ValueError": "版の名前が不正、仮定のスプレッドが足りない",
+#     "ValueError": "版の名前が不正、仮定のスプレッドが足りない、版の系列の日足がない",
 #     "FileNotFoundError": "版がない",
 #     "ModelMismatch": "版が今のコードと合わない"
 #   },
@@ -342,6 +346,7 @@ def predict_latest(
     version: str,
     now_ms: int,
     exchanges: Mapping[str, Exchange] | None = None,
+    macro_store: Store | None = None,
 ) -> Prediction | None:
     models, meta = load_model(root, version)
     inputs = meta["input"]
@@ -374,8 +379,19 @@ def predict_latest(
     if now_ms - last_end_ms > _STALE_MS:
         return None
     others = {name: load(symbol) for name, symbol in inputs["others"].items()}
+    macro = version_macro(
+        meta,
+        macro_store if macro_store is not None else store,
+        now_ms - HISTORY_MS - LEAD_MS,
+        now_ms,
+    )
     features = build_features(
-        series, step_min=meta["step_min"], others=others, groups=_feature_groups(meta), rule=rule
+        series,
+        step_min=meta["step_min"],
+        others=others,
+        groups=_feature_groups(meta),
+        rule=rule,
+        macro=macro,
     )
     # 学習と同じく、予想する時刻の行だけを使う
     features = subset(features, rule.prediction_window(features.ts_ms, meta["horizon_min"]))
@@ -419,6 +435,39 @@ def predict_latest(
         cost=float(cost),
         entry=int(entry[0]),
     )
+
+
+# {
+#   "責務": {"macro_specs": "版の情報から、特徴に使った外部市場の系列を取り出す"},
+#   "処理": ["群の項目がない版や、macroのない版は、系列なしとして扱う", "各系列を検査して作る"],
+#   "引数": {"meta": "読み込み済みの版の情報"},
+#   "戻り値": {"specs": "系列の設定の一覧(保存した順)"},
+#   "エラー": {"ValueError": "系列の項目が不正"}
+# }
+def macro_specs(meta: dict) -> list[MacroSpec]:
+    saved = meta.get("macro", [])
+    if not isinstance(saved, list):
+        raise ValueError("macro は一覧にします")
+    return [spec_from_dict(item) for item in saved]
+
+
+# {
+#   "責務": {"version_macro": "版に保存した系列の日足を、学習と同じ読み方で読み込む"},
+#   "処理": ["群にmacroがなければ読まない", "版の系列を、指定の期間でload_macroに渡す"],
+#   "引数": {
+#     "meta": "版の情報", "store": "日足の保存先", "start_ms": "読む足の開始の下限",
+#     "end_ms": "読む足の開始の上限(含まない)"
+#   },
+#   "戻り値": {"macro": "日足の系列の表。群にmacroがなければNone"},
+#   "エラー": {"ValueError": "系列の項目が不正、日足がない系列がある"},
+#   "補足": ["今の設定ではなく、版に保存した系列を使います。学習と予測で同じ列にするためです"]
+# }
+def version_macro(
+    meta: dict, store: Store, start_ms: int, end_ms: int
+) -> dict[str, DailySeries] | None:
+    if "macro" not in _feature_groups(meta):
+        return None
+    return load_macro(store, macro_specs(meta), start_ms, end_ms)
 
 
 # {
@@ -473,7 +522,7 @@ def _check_meta(meta: dict) -> None:
 #     "版の形式の番号が同じか調べる",
 #     "ライブラリの版が同じか調べる。tcnの版はPyTorchの版も調べる",
 #     "特徴の計算方法の版番号が同じか調べる",
-#     "今のコードが他の銘柄から作る特徴の名前と、一覧が同じか調べる",
+#     "今のコードが他の銘柄と外部市場の系列から作る特徴の名前と、一覧が同じか調べる",
 #     "建てる判定の方式があり、今のコードが知る方式か調べる"
 #   ],
 #   "引数": {"meta": "読み込んだ情報", "version": "エラーに表示する版の名前"},
@@ -510,7 +559,7 @@ def _check_compatible(meta: object, version: str) -> None:
     if not isinstance(groups, list) or not all(isinstance(name, str) for name in groups):
         raise ModelMismatch(f"特徴の群の一覧が不正です: {version}")
     try:
-        names = list(feature_names(others, groups))
+        names = list(feature_names(others, groups, macro_specs(meta)))
     except ValueError as error:
         raise ModelMismatch(f"特徴の群が不正です: {version}: {error}") from error
     if meta.get("features") != names:
