@@ -86,6 +86,11 @@ fx_traderは、FXと暗号資産の自動売買を目標にするアプリです
 | [仮想取引の運用と判断材料](plans/2026-11-29-operations.md) | 自動起動、記録中の約定の足、費用の直し、分析、週1回の学習し直しと入れ替えの作業とテスト | 実施中（作業1から3は実装済み） |
 | [公開手法の予想役](plans/2026-11-30-external-experts-open-source.md) | 公開手法の調査と選定、合図と予想役、測定の道具、コマンド `external-experts`、実データの測定 | 実施中 |
 
+## 作業の進め方
+
+- [クラウドとローカルの同期](workflow/cloud-local-sync.md): 作業開始時の同期、作業の宣言、衝突の直し方、データの受け渡し。
+- [作業の宣言](workflow/ACTIVE_WORK.md): 両側が今触っている領域。
+
 ## 判断記録
 
 - [ADR一覧](decisions/README.md)
