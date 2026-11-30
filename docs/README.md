@@ -70,7 +70,7 @@ fx_traderは、FXと暗号資産の自動売買を目標にするアプリです
 | [データ生成用の戦略](plans/2026-11-29-generated-strategies.md) | 戦略の合図、乱数の分布、記録、場面ごとの表、予想役、コマンド `strategies` | 実施中 |
 | [過学習の防止](plans/2026-11-30-overfitting-guard.md) | 試行数の補正、乱数基準の必須化、安定性、ラベルのシャッフル検定、`[guard]` 設定の作業とテスト | 実施中 |
 | [診断コマンド](plans/2026-11-30-diagnose.md) | 診断の段階（ic、decile、scene、adaptive）、手法の登録、未来を使わない前向きの流れ、試した数の記録、コマンド `diagnose` | 実施中 |
-| [diagnoseの新手法](plans/2026-11-30-diagnose-new-methods.md) | 5つの新手法（calm_reversal、reversal_tail、pooled_ridge、ridge_lags、ridge_crypto）の登録、Frameの列、テスト、実データの評価 | 実施中 |
+| [diagnoseの新手法](plans/2026-11-30-diagnose-new-methods.md) | 5つの新手法（calm_reversal、reversal_tail、pooled_ridge、ridge_lags、ridge_crypto）の登録、Frameの列、テスト、実データの評価 | 完了 |
 | [適応的な重み付けの強化](plans/2026-11-30-adaptive-weighting.md) | 階層的な縮め、内側の前向き検証、見送りの状態、持ち越し費用、`compare-adaptive`、台帳の見送りの割合の作業とテスト | 実施中 |
 | [生成戦略の仮想口座への結線](plans/2026-11-29-generated-accounts.md) | 設定の戦略名から戦略を作るファクトリ、口座の識別子での記録の分離、実口座へ流さない安全、仮想運用の成績表(`strategies --from-ledger`)、通常のモードへの非干渉 | 完了 |
 | [口座と注文、予算とリスク](plans/2026-11-29-accounts-and-risk.md) | 仮想口座、注文の状態、逆指値と決済の手順、配分と数量の作業、判断の記録、テスト | 実施中 |
