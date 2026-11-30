@@ -762,6 +762,7 @@ def _train(context: Context, args: argparse.Namespace) -> int:
                 progress=partial(print, flush=True),
                 feature_groups=args.feature_groups,
                 data_config=context.config,
+                shuffle_runs=args.shuffle_runs,
             )
         except ResultNotSaved as error:
             return _show_unsaved(error, error.records)
@@ -774,6 +775,14 @@ def _train(context: Context, args: argparse.Namespace) -> int:
             f"勝ちの日 {'なし' if ratio is None else f'{ratio:.1%}'}、"
             f"採用 {'する' if record['adopted'] else 'しない'}、版: {record['version']}"
         )
+        failed_names = [
+            name
+            for name, passed in results["criteria"].items()
+            if name != "adopted" and passed is False
+        ]
+        if failed_names:
+            guard = results["guard"]
+            print(f"  満たさない基準: {', '.join(failed_names)}(試行数 {guard['trial_count']})")
     failed = [record for record in records if record["status"] != "ok"]
     for record in failed:
         # 途中で除いた手法の失敗は、手法の名前を持つ
@@ -864,6 +873,15 @@ def _compare(context: Context, args: argparse.Namespace) -> int:
             if drawn:
                 mark = "超えた" if drawn["beats"] else "超えない"
                 print(f"  {label}: 乱数の上位5%({drawn['runs']}回) {show(drawn['p95'])} {mark}")
+        guard = pair.get("guard")
+        if guard:
+            verdict = "超えた" if guard["difference_exceeds"] else "超えない"
+            print(
+                f"  試行数 {guard['trial_count']}の補正(水準 {guard['level']:.4f}): "
+                f"差 {show(guard['difference'])} が乱数の差の点 "
+                f"{show(guard['difference_threshold'])} を{verdict}、"
+                f"後は補正した乱数を{'超えた' if guard['after_beats_random'] else '超えない'}"
+            )
     return 0
 
 
@@ -1333,6 +1351,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=_feature_groups,
         default=None,
         help="特徴に足す群。カンマ区切りかnone。省略時は設定の値",
+    )
+    train.add_argument(
+        "--shuffle-runs",
+        type=int,
+        default=None,
+        help="ラベルのシャッフル検定の回数。0で行わない。省略時は設定の値(既定は0)。重い",
     )
     train.set_defaults(run=_train)
     compare = commands.add_parser("compare", help="前と後の版を同じ検証の期間で比べる")

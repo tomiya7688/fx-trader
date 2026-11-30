@@ -33,7 +33,7 @@
 ## 残した範囲
 
 - (済) `run-virtual` への結線。[生成戦略の仮想口座への結線](2026-11-29-generated-accounts.md)で実装しました。
-- `train` と `final-check` の採用判定への `beats_random` の組み込み。`compare` と `meets_criteria` の引数までです。
+- (済) `train` と `final-check` の採用判定への乱数基準の組み込み。[過学習の防止](2026-11-30-overfitting-guard.md)で実装しました。
 - 夏時間を考えた欧州と米国の開始。日本時間の固定時刻の近似です。
 
 ## 実データでの確認

@@ -112,3 +112,21 @@ yahoo_us = { "*" = 1 }  # 米国株は1株から
 fx = 3
 crypto_margin = 2
 crypto_spot = 1
+
+# 過学習の関門。試行数の補正、乱数基準、安定性、ラベルのシャッフル検定。根拠は docs/features/overfitting-guard.md
+# 省略した値は既定。緩める向きの値は読み込みで断る。関門を外す設定はない
+[guard]
+alpha = 0.05  # 偶然に採用してよい確率。試行数Nの補正で 1-alpha/N の水準にする(0.05以下)
+correction = "bonferroni"  # 補正の方法。bonferroni か deflated(偶然の最大の期待値を引く)
+random_runs = 300  # 乱数売買の回数の下限。Nが大きい時は N/alpha まで増やす
+random_runs_max = 2000  # 乱数売買の回数の上限
+random_seed = 0
+segments = 6  # 検証の日を等分する区間の数
+min_positive_segment_share = 0.5  # 費用後の損益がプラスの区間の割合。これより大きいこと
+max_top_day_share = 0.6  # 上位の日の合計が損益の合計に占める割合の上限
+top_day_fraction = 0.1  # 上位とみなす日の割合
+max_segment_loss_ratio = 1.0  # 最悪の区間の損失の大きさは、損益の合計のこの倍率以内
+shuffle_runs = 0  # ラベルのシャッフル検定の回数。0は無効(重い)。引数 --shuffle-runs でも指定できる
+shuffle_block_min = 1440  # 並べ替えるブロックの長さ(分)。時間幅より短い時は時間幅
+shuffle_level = 1.0  # 本物の成績が超える、シャッフルの分布の割合。1.0は全部
+shuffle_seed = 0

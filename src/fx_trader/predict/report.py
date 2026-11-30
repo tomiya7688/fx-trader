@@ -1391,6 +1391,42 @@ _DAILY_COLUMNS: tuple[_Column, ...] = (
         "基準3: 損益の合計が多数決より上",
         _value(_passed, "results", "criteria", "beats_baseline"),
     ),
+    ("関門: 試行数", _value(_count, "results", "guard", "trial_count")),
+    (
+        "関門1: 試行数で補正した下限が0より上",
+        _value(_passed, "results", "criteria", "interval_low_corrected"),
+    ),
+    ("関門1の値: 補正した下限", _value(_rate, "results", "guard", "values", "corrected_lower")),
+    (
+        "関門2: 乱数売買の補正した上位を超えた",
+        _value(_passed, "results", "criteria", "beats_random"),
+    ),
+    (
+        "関門2の値: 乱数の補正した点",
+        _value(_rate, "results", "guard", "values", "random_threshold"),
+    ),
+    (
+        "関門3: プラスの区間が過半数",
+        _value(_passed, "results", "criteria", "positive_segments"),
+    ),
+    (
+        "関門3の値: プラスの区間の割合",
+        _value(_share, "results", "guard", "values", "positive_segment_share"),
+    ),
+    ("関門3: 最悪の区間の損失が範囲内", _value(_passed, "results", "criteria", "segment_loss")),
+    ("関門3の値: 最悪の区間", _value(_rate, "results", "guard", "values", "worst_segment")),
+    (
+        "関門3: 上位の日への偏りが範囲内",
+        _value(_passed, "results", "criteria", "no_concentration"),
+    ),
+    (
+        "関門3の値: 上位の日の割合",
+        _value(_share, "results", "guard", "values", "top_day_share"),
+    ),
+    (
+        "関門4: シャッフル検定を超えた",
+        _value(_passed, "results", "criteria", "beats_shuffle"),
+    ),
 )
 _PORTFOLIO_COLUMNS: tuple[_Column, ...] = (
     ("版の数", _value(_count, "versions")),

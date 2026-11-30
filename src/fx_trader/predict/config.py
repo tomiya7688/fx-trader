@@ -71,6 +71,41 @@ class PortfolioConfig:
 
 
 # {
+#   "責務": {"GuardConfig": "過学習の関門の設定値を保持する。厳しくする向きにだけ動かせる"},
+#   "フィールド": {
+#     "alpha": "偶然に採用してよい確率(0.05以下)",
+#     "correction": "試行数の補正の方法。bonferroniかdeflated",
+#     "random_runs": "乱数売買の回数の下限", "random_runs_max": "試行数に合わせて増やす回数の上限",
+#     "random_seed": "乱数の種",
+#     "segments": "検証の日を等分する区間の数",
+#     "min_positive_segment_share": "プラスの区間の割合の下限(これより大きい)",
+#     "max_top_day_share": "上位の日の合計が損益の合計に占める割合の上限",
+#     "top_day_fraction": "上位とみなす日の割合",
+#     "max_segment_loss_ratio": "最悪の区間の損失の、合計の利益に対する倍率の上限",
+#     "shuffle_runs": "ラベルのシャッフル検定の回数。0は無効",
+#     "shuffle_block_min": "並べ替えるブロックの長さ(分)の下限。時間幅より短い時は時間幅",
+#     "shuffle_level": "本物の成績が超える、シャッフルの分布の割合", "shuffle_seed": "乱数の種"
+#   }
+# }
+@dataclass(frozen=True)
+class GuardConfig:
+    alpha: float = 0.05
+    correction: str = "bonferroni"
+    random_runs: int = 300
+    random_runs_max: int = 2000
+    random_seed: int = 0
+    segments: int = 6
+    min_positive_segment_share: float = 0.5
+    max_top_day_share: float = 0.6
+    top_day_fraction: float = 0.1
+    max_segment_loss_ratio: float = 1.0
+    shuffle_runs: int = 0
+    shuffle_block_min: int = 1440
+    shuffle_level: float = 1.0
+    shuffle_seed: int = 0
+
+
+# {
 #   "責務": {"PredictConfig": "予測と過去データでの検証の設定値を保持する"},
 #   "フィールド": {
 #     "horizons": "予想の時間幅(分)。1から1200と、当日の終わりまでを表す1440",
@@ -90,7 +125,8 @@ class PortfolioConfig:
 #     "portfolio": "組み合わせの選択と口座の模擬の設定",
 #     "feature_groups": "特徴に足す群の名前。空なら基本の列だけ。省略すると空",
 #     "fx_conversion_rates": "取引先ごとの、片道の為替費用の割合。手数料に足す。省略すると空",
-#     "sessions": "株式の取引先ごとの、建てない時間帯と全決済の設定。省略すると空"
+#     "sessions": "株式の取引先ごとの、建てない時間帯と全決済の設定。省略すると空",
+#     "guard": "過学習の関門の設定。省略すると既定"
 #   }
 # }
 @dataclass(frozen=True)
@@ -117,6 +153,7 @@ class PredictConfig:
     source_step_minutes: dict[str, dict[int, int]] = field(default_factory=dict)
     assumed_spread_rates: dict[str, float] = field(default_factory=dict)
     min_units: int = 3
+    guard: GuardConfig = field(default_factory=GuardConfig)
 
 
 # {
@@ -153,6 +190,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("source_step_minutes", {})
     raw.setdefault("assumed_spread_rates", {})
     raw.setdefault("min_units", 3)
+    raw.setdefault("guard", {})
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -213,8 +251,54 @@ def load_predict_config(path: Path) -> PredictConfig:
     _positive_int("min_units", raw["min_units"])
     raw["groups"] = _groups(raw["groups"])
     raw["portfolio"] = _portfolio(raw["portfolio"])
+    raw["guard"] = guard_config(raw["guard"])
     raw["feature_groups"] = _feature_groups(raw["feature_groups"])
     return PredictConfig(**raw)
+
+
+# {
+#   "責務": {"guard_config": "[guard]の表を検査して、GuardConfigにする"},
+#   "処理": ["知らない項目を断る", "型と範囲を検査する。緩める向きの値は断る"],
+#   "引数": {"value": "TOMLの表。保存した試行の設定の表でもよい"},
+#   "戻り値": {"guard": "検査済みの設定"},
+#   "エラー": {"ConfigError": "表でない、知らない項目、型や範囲の違反"}
+# }
+def guard_config(value: object) -> GuardConfig:
+    if not isinstance(value, Mapping):
+        raise ConfigError("guard は表にします")
+    names = {item.name for item in fields(GuardConfig)}
+    if set(value) - names:
+        raise ConfigError(f"guard に知らない項目があります: {sorted(set(value) - names)}")
+    defaults = GuardConfig()
+    raw = {name: value.get(name, getattr(defaults, name)) for name in names}
+    for name in ("alpha", "min_positive_segment_share", "max_top_day_share"):
+        raw[name] = _finite(f"guard.{name}", raw[name])
+    for name in ("top_day_fraction", "max_segment_loss_ratio", "shuffle_level"):
+        raw[name] = _finite(f"guard.{name}", raw[name])
+    if not 0 < raw["alpha"] <= 0.05:
+        raise ConfigError("guard.alpha は0より大きく0.05以下にします")
+    if raw["correction"] not in ("bonferroni", "deflated"):
+        raise ConfigError("guard.correction は bonferroni か deflated にします")
+    for name in ("random_runs", "random_runs_max", "segments", "shuffle_block_min"):
+        _positive_int(f"guard.{name}", raw[name])
+    for name in ("random_seed", "shuffle_seed", "shuffle_runs"):
+        if type(raw[name]) is not int or raw[name] < 0:
+            raise ConfigError(f"guard.{name} は0以上の整数にします")
+    if raw["random_runs"] < 100 or raw["random_runs_max"] < raw["random_runs"]:
+        raise ConfigError("guard.random_runs は100以上で、random_runs_max以下にします")
+    if raw["segments"] < 2:
+        raise ConfigError("guard.segments は2以上にします")
+    if not 0.5 <= raw["min_positive_segment_share"] < 1:
+        raise ConfigError("guard.min_positive_segment_share は0.5以上1未満にします")
+    if not 0 < raw["max_top_day_share"] <= 1:
+        raise ConfigError("guard.max_top_day_share は0より大きく1以下にします")
+    if not 0 < raw["top_day_fraction"] <= 0.5:
+        raise ConfigError("guard.top_day_fraction は0より大きく0.5以下にします")
+    if raw["max_segment_loss_ratio"] < 0:
+        raise ConfigError("guard.max_segment_loss_ratio は0以上にします")
+    if not 0.5 <= raw["shuffle_level"] <= 1:
+        raise ConfigError("guard.shuffle_level は0.5以上1以下にします")
+    return GuardConfig(**raw)
 
 
 # {

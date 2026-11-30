@@ -31,9 +31,22 @@ from fx_trader.equities import (
 from fx_trader.market_hours import Exchange, is_open
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Costs, Trade, simulate
-from fx_trader.predict.config import PredictConfig, periods_for, rate_of
+from fx_trader.predict.config import GuardConfig, PredictConfig, guard_config, periods_for, rate_of
 from fx_trader.predict.decision import DECISIONS, decide, entry_cost, method_expected_value
 from fx_trader.predict.features import HISTORY_MS, Features, build_features, subset
+from fx_trader.predict.guard import (
+    apply_random,
+    apply_shuffle,
+    assess_guard,
+    count_trials,
+    guard_passes,
+    merge_criteria,
+    random_baseline,
+    random_runs_for,
+    shuffle_block_rows,
+    shuffle_change,
+    trial_key,
+)
 from fx_trader.predict.indicators import atr
 from fx_trader.predict.labels import Labels, make_labels
 from fx_trader.predict.metrics import (
@@ -62,7 +75,7 @@ from fx_trader.predict.models import (
     combine,
     range_confidence,
 )
-from fx_trader.predict.registry import load_model, save_model, save_signals
+from fx_trader.predict.registry import load_meta, load_model, save_model, save_signals
 from fx_trader.predict.sequence import (
     SequenceInput,
     build_bars,
@@ -263,7 +276,8 @@ def stop_widths(series: Series, basis_min: int, multiple: float) -> np.ndarray:
 #     "methods": "METHODSのうち学習する手法の並び", "now_ms": "現在のUTCエポックミリ秒",
 #     "progress": "進み具合の文を受け取る関数",
 #     "feature_groups": "特徴に足す群。Noneなら設定の値",
-#     "data_config": "データ側の設定。株式の取引所と、品質の基準に使う。Noneなら品質を判定しない"
+#     "data_config": "データ側の設定。株式の取引所と、品質の基準に使う。Noneなら品質を判定しない",
+#     "shuffle_runs": "ラベルのシャッフル検定の回数。Noneなら設定の値。0は行わない"
 #   },
 #   "戻り値": {
 #     "records": "記録した試行の内容の一覧。成功は手法と方式の順、失敗は1件。除いた手法の失敗は末尾"
@@ -290,6 +304,7 @@ def train(
     progress: Callable[[str], None] = print,
     feature_groups: Sequence[str] | None = None,
     data_config: Config | None = None,
+    shuffle_runs: int | None = None,
 ) -> list[dict[str, Any]]:
     started = time.monotonic()
     methods = list(methods)
@@ -298,6 +313,9 @@ def train(
     if feature_groups is not None:
         # 引数で群を指定した場合は、設定の値より優先する。試行の設定にも指定の値を残す
         config = replace(config, feature_groups=tuple(feature_groups))
+    if shuffle_runs is not None:
+        # 引数でシャッフル検定の回数を指定した場合は、設定の値より優先する。試行の設定にも残す
+        config = replace(config, guard=replace(config.guard, shuffle_runs=shuffle_runs))
     shared: dict[str, Any] = {
         "kind": "train",
         "status": "ok",
@@ -394,6 +412,21 @@ def final_check(
             store, Path(root), version, now_ms, fx_holidays, exchanges
         )
         results = _score(evaluation)
+        meta = load_meta(Path(root), version)
+        # 検証の期間の記録がない古い版は、全部の期間の試行を数える
+        period = meta.get("test_period") or {"start_ms": 0, "end_ms": 2**62}
+        _guarded(
+            results,
+            evaluation,
+            guard_config((record["config"] or {}).get("guard", {})),
+            count_trials(
+                store.trials(),
+                symbol=record["symbol"],
+                horizon_min=record["horizon_min"],
+                period=(int(period["start_ms"]), int(period["end_ms"])),
+            ),
+            float(record["config"]["atr_multiple"]),
+        )
         record["results"] = results
         record["criteria"] = results["criteria"]
         record = _plain(record)
@@ -633,6 +666,8 @@ def _run_training(
     if not folds:
         raise ValueError("検証に使える分割がありません。境目より前の期間が足りません")
     test_ms = config.test_days * _DAY_MS
+    # 学習できて検証の予測を残した分割。シャッフル検定も同じ分割で行う
+    used_folds = []
     parts: dict[str, list[_Predicted]] = {method: [] for method in methods}
     # 続けて学習する手法。tcnが失敗した場合は除く
     active = list(methods)
@@ -693,6 +728,7 @@ def _run_training(
             record["folds_skipped"] += 1
             progress(f"{stage} を飛ばしました: {error}")
             continue
+        used_folds.append(fold)
         # 次の分割の学習の前に、この分割の模型を手放す
         del bundles, bundle
         for method, part in fold_parts.items():
@@ -738,6 +774,19 @@ def _run_training(
         rule=rule,
     )
     outcomes = []
+    # 同じ市場と時間幅で、検証の期間が重なって試した設定の数。今回の組も数える
+    shared_record = {"source": source, "config": _plain(record["config"])}
+    trial_count = count_trials(
+        store.trials(),
+        symbol=symbol,
+        horizon_min=horizon_min,
+        period=(periods["test_first_ms"], periods["test_last_ms"]),
+        extra=[
+            trial_key(shared_record | {"method": method, "decision": decision})
+            for method in active
+            for decision in DECISIONS
+        ],
+    )
     # 版と一緒に保存する合図。市場の値は全部の組で共有する。試行の記録には入れない
     market = _market_signals(evaluation, config.atr_multiple)
     signals: dict[tuple[str, str], dict[str, np.ndarray]] = {}
@@ -745,6 +794,7 @@ def _run_training(
         for decision in DECISIONS:
             paired = replace(evaluation, predicted=predictions[method], decision=decision)
             results = _score(paired)
+            _guarded(results, paired, config.guard, trial_count, config.atr_multiple)
             signals[method, decision] = market | _method_signals(paired)
             outcomes.append(
                 {
@@ -754,6 +804,19 @@ def _run_training(
                     "adopted": results["criteria"]["adopted"],
                 }
             )
+    if config.guard.shuffle_runs > 0:
+        progress("ラベルのシャッフル検定")
+        _shuffled(
+            outcomes,
+            evaluation,
+            config,
+            _ShuffleInputs(
+                features, labels, used_folds, valid, valid_ts, bars, holdout_ms, embargo_ms, test_ms
+            ),
+            [method for method in active if method in predictions],
+            step_min,
+            rows,
+        )
     del evaluation, paired, predictions
 
     progress("最終の模型を学習")
@@ -1692,6 +1755,183 @@ def _score(data: _Evaluation) -> dict[str, Any]:
             "unlabelled_trades": len(unlabelled_pnl),
             "unlabelled_total_pnl_rate": float(sum(unlabelled_pnl)),
         },
+    }
+
+
+# {
+#   "責務": {"_ShuffleInputs": "シャッフル検定で学習と予測をやり直すための入力を保持する"},
+#   "フィールド": {
+#     "features": "特徴", "labels": "本物の正解", "folds": "学習できた分割",
+#     "valid": "正解がある行の番号", "valid_ts": "その行の予測の時刻",
+#     "bars": "足ごとの値の行列", "holdout_ms": "最終確認の境目",
+#     "embargo_ms": "区間の間の空き", "test_ms": "検証の長さ"
+#   }
+# }
+@dataclass(frozen=True, eq=False)
+class _ShuffleInputs:
+    features: Features
+    labels: Labels
+    folds: list
+    valid: np.ndarray
+    valid_ts: np.ndarray
+    bars: np.ndarray | None
+    holdout_ms: int
+    embargo_ms: int
+    test_ms: int
+
+
+# {
+#   "責務": {"_guarded": "成績に、過学習の関門の基準を足して、採用を決め直す"},
+#   "処理": [
+#     "日ごとの損益から、試行数の補正と安定性の基準を調べる",
+#     "既存の基準と関門の基準を満たす場合だけ、取引数を合わせた乱数売買の分布で調べる",
+#     "成績にguardを加え、基準を足して採用を決め直す"
+#   ],
+#   "引数": {
+#     "results": "_scoreの結果。書き換える", "data": "評価区間", "guard": "関門の設定",
+#     "trial_count": "試行数", "atr_multiple": "損切りの倍率"
+#   },
+#   "戻り値": [],
+#   "副作用": {"results": "guardを加え、criteriaを置き換える"},
+#   "補足": ["乱数売買の候補がない時は、乱数基準を満たさないとし、理由をvaluesに残します"]
+# }
+def _guarded(
+    results: dict[str, Any],
+    data: _Evaluation,
+    guard: GuardConfig,
+    trial_count: int,
+    atr_multiple: float,
+) -> None:
+    daily = [pnl for _, pnl in results["daily"]["daily"]]
+    outcome = assess_guard(daily, trial_count, guard)
+    if results["criteria"]["adopted"] and guard_passes(outcome) and len(data.ts_ms):
+        try:
+            dist = random_baseline(
+                data.segment,
+                horizon_min=data.horizon_min,
+                atr_multiple=atr_multiple,
+                costs=data.costs,
+                step_min=data.step_min,
+                rule=data.rule,
+                trade_count=results["trades"]["count"],
+                window=(int(data.ts_ms[0]), int(data.ts_ms[-1])),
+                runs=random_runs_for(trial_count, guard),
+                seed=guard.random_seed,
+            )
+        except ValueError as error:
+            outcome["values"]["random_error"] = str(error)
+        else:
+            apply_random(outcome, results["daily"]["mean"], dist)
+    results["guard"] = outcome
+    results["criteria"] = merge_criteria(results["criteria"], outcome)
+
+
+# {
+#   "責務": {"_shuffled": "他の基準を満たした手法の組に、ラベルのシャッフル検定の基準を足す"},
+#   "処理": [
+#     "採用の基準を満たす組がある手法だけ、シャッフルした正解で学習と検証をやり直す",
+#     "本物の日の平均損益と比べ、基準を足して採用を決め直す"
+#   ],
+#   "引数": {
+#     "outcomes": "手法と方式の組ごとの結果。書き換える", "evaluation": "本物の評価区間",
+#     "config": "予測の設定", "inputs": "やり直しの入力", "methods": "対象の手法",
+#     "step_min": "予測の間隔(分)", "rows": "評価の行の番号"
+#   },
+#   "戻り値": [],
+#   "副作用": {"outcomes": "結果のcriteriaとguardとadoptedを置き換える"}
+# }
+def _shuffled(
+    outcomes: list[dict[str, Any]],
+    evaluation: _Evaluation,
+    config: PredictConfig,
+    inputs: _ShuffleInputs,
+    methods: Sequence[str],
+    step_min: int,
+    rows: np.ndarray,
+) -> None:
+    guard = config.guard
+    passed = {item["method"] for item in outcomes if item["results"]["criteria"]["adopted"]}
+    chosen = [method for method in methods if method in passed]
+    if not chosen:
+        return
+    block = shuffle_block_rows(evaluation.horizon_min, step_min, guard)
+    null: dict[tuple[str, str], list[float]] = {
+        (method, decision): [] for method in chosen for decision in DECISIONS
+    }
+    for run in range(guard.shuffle_runs):
+        rng = np.random.default_rng([guard.shuffle_seed, run])
+        labels = replace(
+            inputs.labels,
+            change=shuffle_change(inputs.labels.change, inputs.labels.valid, block, rng),
+        )
+        try:
+            predicted = _shuffled_predictions(labels, config, inputs, chosen)
+        except NotEnoughData:
+            continue
+        # 分割の行が本物と違う回は、同じ価格で採点できないので使わない
+        if any(not np.array_equal(part.rows, rows) for part in predicted.values()):
+            continue
+        for method, part in predicted.items():
+            for decision in DECISIONS:
+                scored = _score(replace(evaluation, predicted=part, decision=decision))
+                null[method, decision].append(scored["daily"]["mean"])
+    for item in outcomes:
+        results = item["results"]
+        if item["method"] not in chosen or not results["criteria"]["adopted"]:
+            continue
+        apply_shuffle(
+            results["guard"],
+            results["daily"]["mean"],
+            null[item["method"], item["decision"]],
+            guard,
+        )
+        results["criteria"] = merge_criteria(results["criteria"], results["guard"])
+        item["adopted"] = results["criteria"]["adopted"]
+
+
+# {
+#   "責務": {"_shuffled_predictions": "シャッフルした正解で学習し、検証の行の予測をつなぐ"},
+#   "処理": [
+#     "分割ごとに、学習の行の正解だけをシャッフルしたものにして学習する",
+#     "本物と同じ検証の行を予測し、手法ごとにつなぐ"
+#   ],
+#   "引数": {
+#     "labels": "シャッフルした正解", "config": "予測の設定", "inputs": "やり直しの入力",
+#     "methods": "学習する手法"
+#   },
+#   "戻り値": {"predicted": "手法ごとの、つないだ予測"},
+#   "エラー": {"NotEnoughData": "学習か補正に上と下の両方がない"}
+# }
+def _shuffled_predictions(
+    labels: Labels, config: PredictConfig, inputs: _ShuffleInputs, methods: Sequence[str]
+) -> dict[str, _Predicted]:
+    features, parts = inputs.features, {method: [] for method in methods}
+    for fold in inputs.folds:
+        end = _period_end(int(inputs.valid_ts[fold.test[0]]), inputs.holdout_ms, inputs.test_ms)
+        bounds = (end - inputs.test_ms, min(end, inputs.holdout_ms - inputs.embargo_ms))
+        test_rows = np.arange(*np.searchsorted(features.ts_ms, bounds))
+        bundles = _fit(
+            features,
+            labels,
+            methods,
+            inputs.valid[fold.train],
+            inputs.valid[fold.calibrate],
+            inputs.bars,
+        )
+        for method, bundle in bundles.items():
+            device = bundle.direction.model.device if method == SEQUENCE_METHOD else "cpu"
+            parts[method].append(
+                _predict(bundle, features, test_rows, config.threshold, inputs.bars, device)
+            )
+        del bundles
+    return {
+        method: _Predicted(
+            *(
+                np.concatenate([getattr(part, field.name) for part in method_parts])
+                for field in fields(_Predicted)
+            )
+        )
+        for method, method_parts in parts.items()
     }
 
 

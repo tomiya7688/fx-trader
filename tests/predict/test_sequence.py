@@ -749,7 +749,15 @@ def test_failed_tcn_keeps_other_methods(
     assert (saved[-1]["method"], saved[-1]["reason"]) == ("tcn", failed["reason"])
     # 他の手法は、最初の分割からの結果を保つ。失敗した分割の結果も残る
     for record, expected in zip(records[:3], alone, strict=True):
-        assert record["results"] == expected["results"]
+        # 関門は試行数に依るので、試行数が増えた2回目は同じ値にならない。それ以外は同じ
+        for key in expected["results"].keys() - {"guard", "criteria"}:
+            assert record["results"][key] == expected["results"][key]
+        base = ("interval_low_positive", "win_days", "beats_baseline")
+        for key in base:
+            assert record["results"]["criteria"][key] == expected["results"]["criteria"][key]
+        assert (
+            record["results"]["guard"]["trial_count"] >= expected["results"]["guard"]["trial_count"]
+        )
         assert record["folds_skipped"] == 0
     # 残った手法の版には、検証の全部の行の合図がある
     for record in records[:3]:

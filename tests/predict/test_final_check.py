@@ -195,8 +195,14 @@ def test_final_check_scores_only_holdout_and_records_once(trained, monkeypatch):
         "interval_low_positive",
         "win_days",
         "beats_baseline",
+        "interval_low_corrected",
+        "beats_random",
+        "positive_segments",
+        "segment_loss",
+        "no_concentration",
         "adopted",
     }
+    assert results["guard"]["trial_count"] == 3
     assert "beats_baseline" not in record
     assert results["daily"]["days"] >= 2
     assert results["daily"]["total"] == pytest.approx(results["trades"]["total_pnl_rate"])

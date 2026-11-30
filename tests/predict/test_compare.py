@@ -210,3 +210,40 @@ def test_compare_adds_random_baseline(setup):
     # 同じ種なら同じ結果
     again = compare_versions(store, root, CONFIG, ["old"], ["new"], random_runs=12, seed=1)
     assert again["pairs"][0]["before"]["random"] == drawn
+
+
+def test_compare_checks_the_difference_against_random_and_trial_count(setup):
+    store, root, arrays = setup
+    config = {"atr_multiple": 2.0}
+    save_version(root, "old", arrays, at(0, 0), at(3, 23), config=config)
+    save_version(root, "new", arrays, at(1, 0), at(3, 23), config=config)
+    alone = compare_versions(store, root, CONFIG, ["old"], ["new"], random_runs=12, seed=1)
+    guard = alone["pairs"][0]["guard"]
+    assert guard["trial_count"] == 1
+    assert guard["level"] == pytest.approx(0.95)
+    assert guard["difference_exceeds"] is (guard["difference"] > guard["difference_threshold"])
+    # 乱数の差の分布は、結果に残さない
+    assert "null_difference" not in alone["pairs"][0]["after"]["random"]
+    # 同じ銘柄と時間幅で、検証の期間が重なる別の設定を試すと、水準が厳しくなる
+    for number in range(9):
+        store.save_trial(
+            {
+                "kind": "train",
+                "status": "ok",
+                "symbol": "USD_JPY",
+                "horizon_min": 15,
+                "source": "fxcm",
+                "method": "lgbm",
+                "decision": "direction",
+                "results": {},
+                "config": {"edge_margin": 1.0 + number},
+                "periods": {"test_first_ms": at(0, 0), "test_last_ms": at(3, 23)},
+            }
+        )
+    many = compare_versions(store, root, CONFIG, ["old"], ["new"], random_runs=12, seed=1)
+    strict = many["pairs"][0]["guard"]
+    assert strict["trial_count"] == 9
+    assert strict["level"] == pytest.approx(1 - 0.05 / 9)
+    assert strict["difference_threshold"] >= guard["difference_threshold"]
+    plain = compare_versions(store, root, CONFIG, ["old"], ["new"])
+    assert "guard" not in plain["pairs"][0]

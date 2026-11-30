@@ -1063,7 +1063,18 @@ def check_decision_results(record):
     assert daily["total"] == pytest.approx(results["trades"]["total_pnl_rate"])
     assert sum(value for _, value in daily["daily"]) == pytest.approx(daily["total"])
     criteria = results["criteria"]
-    assert set(criteria) == {"interval_low_positive", "win_days", "beats_baseline", "adopted"}
+    assert set(criteria) == {
+        "interval_low_positive",
+        "win_days",
+        "beats_baseline",
+        "interval_low_corrected",
+        "beats_random",
+        "positive_segments",
+        "segment_loss",
+        "no_concentration",
+        "adopted",
+    }
+    assert results["guard"]["trial_count"] >= 1
     assert record["adopted"] is criteria["adopted"]
     assert criteria["beats_baseline"] is (
         results["trades"]["total_pnl_rate"] > results["baseline"]["total_pnl_rate"]

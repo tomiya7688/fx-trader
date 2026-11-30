@@ -17,6 +17,7 @@ from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Costs, simulate
 from fx_trader.predict.config import PredictConfig, rate_of
+from fx_trader.predict.guard import corrected_level, count_trials
 from fx_trader.predict.metrics import daily_performance
 from fx_trader.predict.registry import load_meta, load_signals
 from fx_trader.predict.series import load_equity_series, load_series, spread_from_table
@@ -50,7 +51,8 @@ _LEAD_MS = 60 * MINUTE_MS
 #   },
 #   "戻り値": {
 #     "result": "pairsに組ごとの項目、前と後の成績、重なりの期間、差を持つ表。countは組の数。",
-#     "random": "random_runsが正なら、前と後の成績にrandom(上位5%の点、順位、超えたか)を持つ"
+#     "random": "random_runsが正なら、前と後の成績にrandom(上位5%の点、順位、超えたか)を持つ",
+#     "guard": "random_runsが正なら、組にguard(試行数、水準、差が乱数と補正を超えたか)"
 #   },
 #   "エラー": {"ValueError": "組が合わない、重なりがない、合図か価格がない、手数料の設定がない"}
 # }
@@ -75,25 +77,35 @@ def compare_versions(
         end_ms = min(old["end_ms"], new["end_ms"])
         if start_ms > end_ms:
             raise ValueError(f"検証の期間の重なりがありません: {key}")
+        names = dict(zip(_KEYS, key, strict=True))
+        # 同じ市場と時間幅で、この期間に試した設定の数。補正した水準で乱数と比べる
+        trial_count = count_trials(
+            store.trials(),
+            symbol=names["symbol"],
+            horizon_min=names["horizon_min"],
+            period=(start_ms, end_ms),
+        )
+        level = corrected_level(trial_count, config.guard.alpha)
         before_result = _perform(
-            store, root, config, old, start_ms, end_ms, exchanges, random_runs, seed
+            store, root, config, old, start_ms, end_ms, exchanges, random_runs, seed, level
         )
         after_result = _perform(
-            store, root, config, new, start_ms, end_ms, exchanges, random_runs, seed
+            store, root, config, new, start_ms, end_ms, exchanges, random_runs, seed, level
         )
-        names = dict(zip(_KEYS, key, strict=True))
         diff = _difference(before_result["mean"], after_result["mean"])
-        pairs.append(
-            names
-            | {
-                "before_version": old["version"],
-                "after_version": new["version"],
-                "period": {"start_ms": start_ms, "end_ms": end_ms},
-                "before": before_result,
-                "after": after_result,
-                "difference": diff,
-            }
-        )
+        pair = names | {
+            "before_version": old["version"],
+            "after_version": new["version"],
+            "period": {"start_ms": start_ms, "end_ms": end_ms},
+            "before": before_result,
+            "after": after_result,
+            "difference": diff,
+        }
+        if random_runs > 0:
+            pair["guard"] = _guard_difference(
+                trial_count, level, diff, after_result["random"], before_result["random"]
+            )
+        pairs.append(pair)
     return {"count": len(pairs), "pairs": pairs}
 
 
@@ -176,7 +188,7 @@ def _index(root: Path, versions: Sequence[str], label: str) -> dict[tuple, dict[
 #   "引数": {
 #     "store": "価格の保存先", "root": "模型の保存先", "config": "予測の設定",
 #     "item": "_indexの値", "start_ms": "期間の最初の予測の時刻", "end_ms": "最後の予測の時刻",
-#     "exchanges": "取引所の表。株式の版に必要"
+#     "exchanges": "取引所の表。株式の版に必要", "level": "試行数で補正した水準"
 #   },
 #   "戻り値": {
 #     "performance": "meanは1日の平均損益、win_day_ratio、trades、worst、daysを持つ表"
@@ -193,6 +205,7 @@ def _perform(
     exchanges: Mapping[str, Exchange] | None = None,
     random_runs: int = 0,
     seed: int = 0,
+    level: float = DEFAULT_LEVEL,
 ) -> dict[str, Any]:
     meta, version = item["meta"], item["version"]
     arrays = load_signals(root, version)
@@ -271,8 +284,47 @@ def _perform(
             "p95": dist.quantile(DEFAULT_LEVEL),
             "rank": dist.rank(result["mean"]),
             "beats": beats_random(result["mean"], dist),
+            "level": level,
+            "threshold": dist.quantile(level),
+            "beats_corrected": beats_random(result["mean"], dist, level),
+            # 乱数の2回の差の分布。前後の差が、乱数だけで出る差を超えたかの基準
+            "null_difference": [float(v) for v in np.sort(dist.mean - np.roll(dist.mean, 1))],
         }
     return performance
+
+
+# {
+#   "責務": {"_guard_difference": "前後の差が、乱数と試行数の補正を超えたかを調べる"},
+#   "処理": [
+#     "乱数の隣り合う2回の平均の差の分布から、補正した水準の点を求める",
+#     "後の成績が補正した乱数の点を超えたか、差がその点を超えたかを調べる",
+#     "乱数の差の分布は、記録を小さくするため結果から除く"
+#   ],
+#   "引数": {
+#     "trial_count": "試行数", "level": "補正した水準", "difference": "後の平均 - 前の平均",
+#     "after": "後のrandom", "before": "前のrandom。差の分布は後のものを使う"
+#   },
+#   "戻り値": {"guard": "試行数、水準、乱数の差の点、差が超えたか、後が補正した乱数を超えたか"},
+#   "副作用": {"after": "null_differenceを除く", "before": "null_differenceを除く"}
+# }
+def _guard_difference(
+    trial_count: int,
+    level: float,
+    difference: float | None,
+    after: dict[str, Any],
+    before: dict[str, Any],
+) -> dict[str, Any]:
+    null = after.pop("null_difference")
+    before.pop("null_difference", None)
+    threshold = float(np.quantile(null, level))
+    return {
+        "trial_count": trial_count,
+        "level": level,
+        "difference": difference,
+        "difference_threshold": threshold,
+        "difference_exceeds": difference is not None and bool(difference > threshold),
+        "after_beats_random": after["beats_corrected"],
+    }
 
 
 # {
