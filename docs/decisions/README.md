@@ -13,4 +13,4 @@
 | [ADR-0001](0001-structure.md) | Pythonの1つのアプリにする | 承認 |
 | [ADR-0002](0002-brokers.md) | 接続先の業者 | 承認 |
 | [ADR-0003](0003-virtual-account.md) | 仮想口座をソフト内に作る | 承認 |
-| [ADR-0004](0004-status-screen.md) | 状態の画面はPySide6で作る | 提案 |
+| [ADR-0004](0004-status-screen.md) | 状態の画面はPySide6で作る | 採用 |

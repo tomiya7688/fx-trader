@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 現在の状態をパソコンの画面で確認し、すぐに停止できるようにします。
-- 状態: 提案
+- 状態: 実装済み(PySide6。UI Automationの実機確認は未了)
 - 最終確認日: 2026-11-29
 - 親ページ: [設計書の目次](../README.md)
 - 関連機能・ADR: [運用モード](modes.md)、[ADR-0004](../decisions/0004-status-screen.md)
@@ -60,6 +60,14 @@
 - Windows UI Automationで、状態と操作を読み取れるようにします。
 - 標準の部品を使い、名前と変わらない識別子（AutomationId）を付けます。識別子の公開の方法は実装時に確認します。
 - キーボードだけで全部の操作ができるようにします。
+
+## 実装
+
+- `fx-trader status`(`serve`)がPySide6の画面を開きます(`status/gui.py`)。1秒ごとに記録と状態を読み直します。
+- 部品にはobjectNameとaccessibleNameを付けます。Windows UI AutomationのAutomationIdとNameとして読めます(実機の確認は未了)。
+- 確認が必要な操作は、確認の画面で「キャンセル」を既定にします。承認は、対象を選んでから判定の内容を出します。
+- `fx-trader status web` は、同じ表示と操作をブラウザで開く補助です(127.0.0.1のみ)。
+- 入れ方: `uv pip install --python .venv/bin/python ".[gui]"`。Linuxの試験には libegl1 などが要ります。試験は `QT_QPA_PLATFORM=offscreen` で動きます。
 
 ## 失敗時・運用
 

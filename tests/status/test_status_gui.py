@@ -1,0 +1,100 @@
+# {
+#   "責務": {"test_status_gui": "PySide6の状態の画面を、画面なし(offscreen)で試す"},
+#   "補足": ["PySide6が入っていない環境では、このファイルを飛ばします"]
+# }
+import os
+
+import pytest
+from status_data import NOW, fill_ledger, sample_snapshot
+
+pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget  # noqa: E402
+
+from fx_trader.status.gui import StatusWindow, overall_lines, view_tables  # noqa: E402
+from fx_trader.status.store import StatusStore  # noqa: E402
+from fx_trader.status.view import load_view  # noqa: E402
+from fx_trader.storage import Store  # noqa: E402
+
+
+# {
+#   "責務": {"window": "見本のデータで窓を作る"},
+#   "処理": ["記録と状態を保存し、確認は常に実行する、対象は先頭を選ぶ関数を渡す"],
+#   "引数": {"tmp_path": "一時フォルダ", "alive": "取引の処理が動いているか", "run": "確認の結果"},
+#   "戻り値": {"window": "(窓, 記録のファイル, 状態のファイル)"}
+# }
+def window(tmp_path, alive=True, run=True):
+    QApplication.instance() or QApplication([])
+    ledger_path = tmp_path / "ledger.sqlite3"
+    status_path = tmp_path / "status.sqlite3"
+    with Store(ledger_path) as ledger:
+        fill_ledger(ledger)
+    with StatusStore(status_path) as status:
+        status.publish(sample_snapshot(), NOW - 1000 if alive else NOW - 60_000)
+    win = StatusWindow(
+        ledger_path,
+        status_path,
+        now_ms=lambda: NOW,
+        confirm=lambda *_: run,
+        pick_scope=lambda scopes: scopes[0],
+    )
+    return win, ledger_path, status_path
+
+
+def test_tables_and_lines_follow_the_view(tmp_path):
+    _, ledger_path, status_path = window(tmp_path)
+    view = load_view(ledger_path, status_path, NOW)
+    tables = view_tables(view)
+    assert set(tables) == {"accounts", "positions", "symbols", "alerts", "requests"}
+    assert len(tables["accounts"][1]) == len(view.panels)
+    assert overall_lines(view)["status-trader"] == "動作中"
+
+
+def test_widgets_carry_automation_names(tmp_path):
+    win, *_ = window(tmp_path)
+    for kind in ("emergency_stop", "close_all", "approve"):
+        button = win.findChild(QPushButton, f"op-{kind}")
+        assert button is not None and button.accessibleName()
+    assert win.findChild(QLabel, "status-overall-mode").accessibleName() == "モード"
+    table = win.findChild(QTableWidget, "table-accounts")
+    assert table.rowCount() >= 1 and table.accessibleName()
+
+
+def test_emergency_stop_needs_no_confirmation(tmp_path):
+    win, ledger_path, status_path = window(tmp_path, run=False)
+    message = win.run_operation("emergency_stop")
+    assert message and "受け付け" in message
+    with StatusStore(status_path) as status:
+        assert any(r.kind == "emergency_stop" for r in status.requests())
+
+
+def test_declined_confirmation_creates_no_request(tmp_path):
+    win, _, status_path = window(tmp_path, run=False)
+    assert win.run_operation("close_all") is None
+    with StatusStore(status_path) as status:
+        assert not any(r.kind == "close_all" for r in status.requests())
+
+
+def test_confirmed_operation_creates_a_request(tmp_path):
+    win, _, status_path = window(tmp_path, run=True)
+    assert win.run_operation("close_all")
+    with StatusStore(status_path) as status:
+        assert any(r.kind == "close_all" for r in status.requests())
+
+
+def test_trader_down_creates_no_request_and_says_so(tmp_path):
+    win, _, status_path = window(tmp_path, alive=False)
+    message = win.run_operation("close_all")
+    assert "停止中" in message
+    with StatusStore(status_path) as status:
+        assert not any(r.kind == "close_all" for r in status.requests())
+    assert "停止中" in win.findChild(QLabel, "status-trader").text()
+
+
+def test_unreadable_database_shows_no_last_display(tmp_path):
+    win, ledger_path, _ = window(tmp_path)
+    ledger_path.unlink()
+    win.refresh()
+    assert "読めません" in win.findChild(QLabel, "status-trader").text()
+    assert win.findChild(QTableWidget, "table-accounts").rowCount() == 0

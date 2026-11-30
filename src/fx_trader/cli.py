@@ -1884,7 +1884,11 @@ def _ledger_report(context: Context, args: argparse.Namespace) -> int:
 
 # {
 #   "責務": {"_status": "状態の画面を開くか、コマンドで緊急停止する"},
-#   "処理": ["stopなら、画面と同じ仕組みで緊急停止を依頼する", "他は127.0.0.1だけで画面を配る"],
+#   "処理": [
+#     "stopなら、画面と同じ仕組みで緊急停止を依頼する",
+#     "serveはPySide6の画面を開く(設計書の方式)",
+#     "webは127.0.0.1だけでHTMLの画面を配る(補助)"
+#   ],
 #   "引数": {"context": "実行の情報", "args": "引数"},
 #   "戻り値": {"code": "0は成功、1は受け付けられなかった"}
 # }
@@ -1894,6 +1898,10 @@ def _status(context: Context, args: argparse.Namespace) -> int:
     status_path = context.data_dir / "status.sqlite3"
     if args.action == "stop":
         return run_stop(context.config.db_path, status_path, context.now_ms())
+    if args.action == "serve":
+        from fx_trader.status.gui import run_gui
+
+        return run_gui(context.config.db_path, status_path)
     serve(StatusApp(context.config.db_path, status_path, context.now_ms), args.port)
     return 0
 
@@ -2244,8 +2252,8 @@ def build_parser() -> argparse.ArgumentParser:
     )
     orchestrate.set_defaults(run=_orchestrate)
     status = commands.add_parser("status", help="状態の画面を開く。stopは緊急停止する")
-    status.add_argument("action", nargs="?", choices=["serve", "stop"], default="serve")
-    status.add_argument("--port", type=int, default=8765, help="画面のポート(127.0.0.1のみ)")
+    status.add_argument("action", nargs="?", choices=["serve", "web", "stop"], default="serve")
+    status.add_argument("--port", type=int, default=8765, help="webの画面のポート(127.0.0.1のみ)")
     status.set_defaults(run=_status)
     virtual = commands.add_parser("run-virtual", help="採用した版で仮想口座の運用を続ける")
     virtual.add_argument(
