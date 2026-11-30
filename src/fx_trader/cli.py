@@ -1164,6 +1164,42 @@ def _strategies(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_external_experts": "公開手法の予想役を過去データで測り、結果を表示する"},
+#   "処理": ["最終確認の境目より前の足で測る。--recordの時だけ試した数を保存する"],
+#   "引数": {"context": "実行の情報", "args": "取得元、銘柄、時間幅、日数、回数を含む引数"},
+#   "戻り値": {"code": "成功は0、測れなければ1"},
+#   "エラー": {"ConfigError": "予測の設定が読めないか不正"}
+# }
+def _external_experts(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.external.command import run_externals
+    from fx_trader.external.evaluate import render
+    from fx_trader.predict.config import load_predict_config
+
+    config = load_predict_config(args.predict_config)
+    with Store(context.config.db_path) as store:
+        try:
+            result = run_externals(
+                store,
+                config,
+                source=args.source,
+                symbol=args.symbol,
+                horizon_min=args.horizon,
+                days=args.days,
+                runs=args.runs,
+                names=args.names,
+                record=args.record,
+                now_ms=context.now_ms(),
+                exchanges=build_exchanges(context.config),
+                progress=print,
+            )
+        except ValueError as error:
+            print(f"測れません: {error}", file=sys.stderr)
+            return 1
+    print(render(result))
+    return 0
+
+
+# {
 #   "責務": {"_report": "予測の試行のレポートを出力する"},
 #   "処理": ["全部の試行をHTMLにして場所を表示する"],
 #   "引数": {"context": "実行の情報", "args": "引数"},
@@ -1419,6 +1455,19 @@ def build_parser() -> argparse.ArgumentParser:
         "--from-ledger", action="store_true", help="仮想運用の口座別の成績表を並べて出す"
     )
     strategies.set_defaults(run=_strategies)
+    external = commands.add_parser(
+        "external-experts", help="公開手法の予想役を過去データで測る(IC、乱数基準、関門)"
+    )
+    external.add_argument("--source", required=True, help="取得元")
+    external.add_argument("--symbol", required=True, help="銘柄")
+    external.add_argument("--horizon", type=int, default=60, help="時間幅(分)")
+    external.add_argument("--days", type=int, default=730, help="測る日数")
+    external.add_argument("--runs", type=int, default=None, help="乱数売買の回数。省略は設定から")
+    external.add_argument(
+        "--names", type=_names, default=(), help="予想役。カンマ区切り。省略は全部"
+    )
+    external.add_argument("--record", action="store_true", help="試した数を保存する")
+    external.set_defaults(run=_external_experts)
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)
     ledger = commands.add_parser(
