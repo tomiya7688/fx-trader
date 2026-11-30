@@ -89,6 +89,8 @@ holdout_days = 5
 [assumed_spread_rates]
 yahoo_jp = 0.0003
 yahoo_us = 0.0002
+# GMOコインの取引所の気配の実測(2026-11-30): BTCは約0.00001%、ETHは約0.0026%。足に気配の記録がない過去データ用に、保守的に1bpを仮置きする
+gmo_crypto = 0.0001
 
 # 組み合わせの選択と口座の模擬。根拠は docs/features/portfolio-selection.md と docs/features/risk-and-allocation.md
 [portfolio]

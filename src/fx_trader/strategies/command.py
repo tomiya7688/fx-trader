@@ -25,6 +25,7 @@ from fx_trader.predict.config import PredictConfig, rate_of
 from fx_trader.predict.evaluate import _assumed_price_type, input_for, stop_widths
 from fx_trader.predict.series import (
     Series,
+    fill_flat_minutes,
     load_equity_series,
     load_series,
     spread_from_table,
@@ -54,6 +55,8 @@ _DAY_MS = 86_400_000
 _LEAD_DAYS = 45
 # 格子の統計の、時間幅と損切りの倍率と、組ごとの回数の上限
 _GRID_HORIZONS = (15, 60, 240)
+# 取引のない分を直前の終値で埋める、抜けの最大の分(暗号資産の約定の足)
+_CRYPTO_FILL_MAX_MIN = 30
 _GRID_MULTIPLES = (1.0, 2.0, 3.0)
 _GRID_RUNS = 20
 # 乱数売買の取引を ledger に残す回の数
@@ -408,6 +411,11 @@ def _load(
     venue, name = source, symbol
     if assumed != "trade":
         venue, name, _ = input_for(source, symbol, ())
+    elif (rate := config.assumed_spread_rates.get(trading_venue(source, symbol))) is not None:
+        # 気配の記録がない約定の足(クラウドの暗号資産)は、設定の割合のスプレッドで読み、
+        # 取引のない短い分は直前の終値で埋める
+        series = load_equity_series(store, source, symbol, start_ms, end_ms, rate)
+        return fill_flat_minutes(series, _CRYPTO_FILL_MAX_MIN)
     table, _ = training_spread_table(store, venue, name, holdout_ms)
     return load_series(
         store, source, symbol, start_ms, end_ms, spread_from_table(table, f"{venue} {name}")
