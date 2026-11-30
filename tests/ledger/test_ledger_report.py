@@ -128,3 +128,11 @@ def test_report_can_be_limited_to_one_account_id(tmp_path):
     ) as file:
         rows = list(csv.reader(file))
     assert rows[0][-1] == "口座の識別子" and [row[-1] for row in rows[1:]] == ["trend-01"]
+
+
+def test_report_shows_the_abstain_share(tmp_path):
+    with filled_store(tmp_path / "fx.sqlite3") as store:
+        pairs = judged_set()
+        save(store, [Decision(pairs[1][0].key, "virtual", T0, False, "見送り: 基準未達")])
+        text = render_ledger_report(store, NOW)
+    assert "見送りの割合" in text and "50.0%" in text and "見送り: 基準未達" in text

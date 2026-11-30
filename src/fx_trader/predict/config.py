@@ -222,6 +222,34 @@ class GuardConfig:
 
 
 # {
+#   "責務": {"AdaptiveConfig": "適応的な重み付けの設定値を保持する。根拠は adaptive-weighting.md"},
+#   "フィールド": {
+#     "hl_days": "半減期の候補(日)", "z": "信頼下限の倍率の候補", "n0": "0へ縮める件数の候補",
+#     "select_half_life_days": "候補の成績を薄める半減期(日)",
+#     "select_z": "候補の成績の下限に使う倍率の下限。実行時は試した数で補正した値と大きい方を使う",
+#     "select_min_rows": "候補を比べるのに必要な確定した行の重み",
+#     "min_weight": "手法を使うのに必要な確定した重み", "warmup_days": "建て始めるまでの日数",
+#     "margin_carry_rate": "証拠金取引の持ち越し費用の、1日あたりの割合(未確認の仮置き)",
+#     "margin_carry_hour_jst": "持ち越し費用の区切りの日本時間の時",
+#     "margin_carry_venues": "持ち越し費用を引く取引先。FXと株式は入れない"
+#   }
+# }
+@dataclass(frozen=True)
+class AdaptiveConfig:
+    hl_days: tuple[float, ...] = (20.0, 60.0, 180.0)
+    z: tuple[float, ...] = (0.0, 1.0, 2.0)
+    n0: tuple[float, ...] = (30.0, 100.0, 300.0)
+    select_half_life_days: float = 120.0
+    select_z: float = 2.0
+    select_min_rows: float = 30.0
+    min_weight: float = 5.0
+    warmup_days: int = 180
+    margin_carry_rate: float = 0.0004
+    margin_carry_hour_jst: int = 6
+    margin_carry_venues: tuple[str, ...] = ("gmo_crypto", "bitflyer")
+
+
+# {
 #   "責務": {"PredictConfig": "予測と過去データでの検証の設定値を保持する"},
 #   "フィールド": {
 #     "horizons": "予想の時間幅(分)。1から1200、当日の終わりまでを表す1440、1日後の11440",
@@ -244,7 +272,8 @@ class GuardConfig:
 #     "orchestration": "予想役の合算の設定",
 #     "fx_conversion_rates": "取引先ごとの、片道の為替費用の割合。手数料に足す。省略すると空",
 #     "sessions": "株式の取引先ごとの、建てない時間帯と全決済の設定。省略すると空",
-#     "guard": "過学習の関門の設定。省略すると既定"
+#     "guard": "過学習の関門の設定。省略すると既定",
+#     "adaptive": "適応的な重み付けの設定。省略すると既定"
 #   }
 # }
 @dataclass(frozen=True)
@@ -274,6 +303,7 @@ class PredictConfig:
     assumed_spread_rates: dict[str, float] = field(default_factory=dict)
     min_units: int = 3
     guard: GuardConfig = field(default_factory=GuardConfig)
+    adaptive: AdaptiveConfig = field(default_factory=AdaptiveConfig)
 
 
 # {
@@ -310,6 +340,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("assumed_spread_rates", {})
     raw.setdefault("min_units", 3)
     raw.setdefault("guard", {})
+    raw.setdefault("adaptive", {})
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -376,6 +407,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw["feature_groups"] = _feature_groups(raw["feature_groups"])
     raw["portfolio"] = _portfolio(raw["portfolio"])
     raw["guard"] = guard_config(raw["guard"])
+    raw["adaptive"] = adaptive_config(raw["adaptive"])
     raw["orchestration"] = _orchestration(raw["orchestration"])
     return PredictConfig(**raw)
 
@@ -423,6 +455,47 @@ def guard_config(value: object) -> GuardConfig:
     if not 0.5 <= raw["shuffle_level"] <= 1:
         raise ConfigError("guard.shuffle_level は0.5以上1以下にします")
     return GuardConfig(**raw)
+
+
+# {
+#   "責務": {"adaptive_config": "[adaptive]の表を検査して、AdaptiveConfigにする"},
+#   "処理": ["知らない項目を断る", "候補の一覧、倍率、日数、割合の範囲を検査する"],
+#   "引数": {"value": "TOMLの表"},
+#   "戻り値": {"adaptive": "検査済みの設定"},
+#   "エラー": {"ConfigError": "表でない、知らない項目、型や範囲の違反"}
+# }
+def adaptive_config(value: object) -> AdaptiveConfig:
+    if not isinstance(value, Mapping):
+        raise ConfigError("adaptive は表にします")
+    names = {item.name for item in fields(AdaptiveConfig)}
+    if set(value) - names:
+        raise ConfigError(f"adaptive に知らない項目があります: {sorted(set(value) - names)}")
+    defaults = AdaptiveConfig()
+    raw = {name: value.get(name, getattr(defaults, name)) for name in names}
+    for name in ("hl_days", "z", "n0"):
+        items = raw[name]
+        if not isinstance(items, list | tuple) or not items:
+            raise ConfigError(f"adaptive.{name} は空でない一覧にします")
+        raw[name] = tuple(_finite(f"adaptive.{name}", item) for item in items)
+    if min(raw["hl_days"]) < 1 or min(raw["n0"]) <= 0 or min(raw["z"]) < 0:
+        raise ConfigError("adaptive の半減期は1以上、n0は正、zは0以上にします")
+    for name in ("select_half_life_days", "select_z", "select_min_rows", "min_weight"):
+        raw[name] = _finite(f"adaptive.{name}", raw[name])
+    if raw["select_half_life_days"] < 1 or raw["select_z"] < 0 or raw["min_weight"] <= 0:
+        raise ConfigError("adaptive.select_half_life_days は1以上、select_z は0以上にします")
+    raw["margin_carry_rate"] = _finite("adaptive.margin_carry_rate", raw["margin_carry_rate"])
+    if not 0 <= raw["margin_carry_rate"] <= 0.01:
+        raise ConfigError("adaptive.margin_carry_rate は0以上0.01以下にします")
+    hour = raw["margin_carry_hour_jst"]
+    if type(hour) is not int or not 0 <= hour <= 23:
+        raise ConfigError("adaptive.margin_carry_hour_jst は0から23の整数にします")
+    if type(raw["warmup_days"]) is not int or raw["warmup_days"] < 0:
+        raise ConfigError("adaptive.warmup_days は0以上の整数にします")
+    venues = raw["margin_carry_venues"]
+    if not isinstance(venues, list | tuple) or not all(isinstance(v, str) for v in venues):
+        raise ConfigError("adaptive.margin_carry_venues は文字の一覧にします")
+    raw["margin_carry_venues"] = tuple(venues)
+    return AdaptiveConfig(**raw)
 
 
 # {
