@@ -18,11 +18,7 @@ def test_fred_csv():
 #   "引数": {}, "戻り値": []
 # }
 def test_ecb_fx_drops_broken_rows():
-    text = (
-        "Date,USD,JPY,GBP\n"
-        "2010-02-14,2,1,2\n"
-        "2024-01-05,1.0946,158.1,N/A\n"
-    )
+    text = "Date,USD,JPY,GBP\n2010-02-14,2,1,2\n2024-01-05,1.0946,158.1,N/A\n"
     rows = ed.parse_ecb_fx_csv(text, ("USD", "JPY", "GBP"))
     assert rows == [("EURUSD", "2024-01-05", 1.0946), ("EURJPY", "2024-01-05", 158.1)]
 
@@ -49,7 +45,10 @@ def test_cot_rows():
             "lev_money_positions_long": "30000",
             "lev_money_positions_short": "90000",
         },
-        {"cftc_contract_market_code": "999999", "report_date_as_yyyy_mm_dd": "2026-11-17T00:00:00.000"},
+        {
+            "cftc_contract_market_code": "999999",
+            "report_date_as_yyyy_mm_dd": "2026-11-17T00:00:00.000",
+        },
     ]
     rows = ed.parse_cot_rows(records)
     assert len(rows) == 1
@@ -63,7 +62,9 @@ def test_cot_rows():
 #   "引数": {}, "戻り値": []
 # }
 def test_fng_and_candles():
-    payload = {"data": [{"value": "19", "timestamp": "1795996800"}, {"value": "x", "timestamp": "1"}]}
+    payload = {
+        "data": [{"value": "19", "timestamp": "1795996800"}, {"value": "x", "timestamp": "1"}]
+    }
     assert ed.parse_fng(payload) == [("2026-11-30", 19.0)]
     candles = [[1795996800, 1.0, 3.0, 2.0, 2.5, 10.0]]
     assert ed.parse_coinbase_candles(candles, "BTC-USD") == [
