@@ -11,8 +11,10 @@
 # }
 import logging
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import nullcontext
 from pathlib import Path
 
+from fx_trader.macro import macro_store
 from fx_trader.modes.config import ModesConfig
 from fx_trader.predict.config import PredictConfig
 from fx_trader.predict.sessions import rule_of
@@ -50,6 +52,7 @@ _BUSY_TIMEOUT_S = 30
 #     "predict_config": "予測の設定", "modes_config": "運用モードの設定",
 #     "fx_holidays": "FXの休日(MM-DD)", "tick_s": "運転の間隔(秒)",
 #     "accounts": "仮想口座の設定の一覧。Noneは識別子mainの1口座",
+#     "macro_db_path": "外部市場の日足の保存先。群macroの版に使う。Noneは価格の保存先から読む",
 #     "strategies": "口座の識別子から外部の戦略への辞書。方針externalの口座に必要。",
 #     "strategies(続き)": "設定に戦略の名前がある口座は、渡さなくても設定から作る。渡した戦略が優先"
 #   },
@@ -73,16 +76,18 @@ def run_virtual(
     tick_s: float = 1.0,
     accounts: Sequence[AccountSpec] | None = None,
     strategies: Mapping[str, ExternalStrategy] | None = None,
+    macro_db_path: Path | None = None,
 ) -> int:
     targets = targets_from_versions(models_root, versions)
     with (
         Store(db_path, busy_timeout_s=_BUSY_TIMEOUT_S) as ledger,
         StatusStore(status_path, busy_timeout_s=_BUSY_TIMEOUT_S) as status,
+        macro_store(macro_db_path) if macro_db_path is not None else nullcontext() as macro,
     ):
         feed = store_quote_feed(ledger)
         providers = Providers(
             fetch_quotes=feed,
-            predict=predict_from_registry(ledger, models_root),
+            predict=predict_from_registry(ledger, models_root, macro),
             spread_limit=spread_limit_from_quotes(feed),
             atr=atr_from_store(ledger),
             rate=jpy_only,

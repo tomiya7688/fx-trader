@@ -230,7 +230,7 @@ def test_round_trip(trained, store, root):
     version = save_model(root, bundle, meta, now_ms=to_ms(datetime(2026, 11, 27, tzinfo=UTC)))
     assert version == "USD_JPY_15m_20261127T000000000Z"
     loaded, loaded_meta = load_model(root, version)
-    added = {"versions": VERSIONS, "feature_version": 3, "model_format": 2}
+    added = {"versions": VERSIONS, "feature_version": 4, "model_format": 2}
     assert loaded_meta == meta | added
     # 呼ぶ側の辞書は変えない
     assert not added.keys() & meta.keys()
@@ -664,7 +664,7 @@ def test_spread_table_round_trip(store):
 def test_missing_feature_version(trained, root):
     bundle, features = trained
     version = save_model(root, bundle, make_meta(features, feature_version=1))
-    assert load_model(root, version)[1]["feature_version"] == FEATURE_VERSION == 3
+    assert load_model(root, version)[1]["feature_version"] == FEATURE_VERSION == 4
     path = root / version / "meta.json"
     meta = json.loads(path.read_text(encoding="utf-8"))
     del meta["feature_version"]

@@ -22,6 +22,9 @@ BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 # 足の長さごとの、取得する範囲と足の長さ(ミリ秒)
 RANGES = {"1m": "5d", "5m": "60d", "1d": "5y"}
 INTERVAL_MS = {"1m": MINUTE_MS, "5m": 5 * MINUTE_MS, "1d": 86_400_000}
+# 外部市場の日足を取る範囲。range=maxは日足の指定でも月足や四半期の足で返るため、
+# 日足のまま返る最長の20年にする
+MACRO_RANGE = "20y"
 # 429の後に待つ秒数。使い切っても429なら取得を止める
 THROTTLE_WAITS_S = (60.0, 120.0, 240.0)
 # 市場の取引時間に入っていなければならない足の割合の下限
@@ -67,6 +70,7 @@ def source_for(interval: str) -> str:
 #   "処理": [
 #     "エラー、シンボル、粒度、タイムゾーン、時刻の差を確かめる",
 #     "時刻を分の境界のUTCにして、足の長さの短い系列は取引時間に入っているか確かめる",
+#     "日足の分の境界でない時刻(取引中の現在の足)は、飛ばして数える",
 #     "価格を4桁に丸め、空の足は飛ばし、矛盾する足は飛ばして数える"
 #   ],
 #   "引数": {
@@ -100,12 +104,13 @@ def parse_chart(
         not isinstance(values, list) or len(values) != len(stamps) for values in columns.values()
     ):
         raise SourceError("時刻と価格の長さが合いません")
-    starts = [_start_ms(stamp) for stamp in stamps]
+    # 日足の末尾は、取引中の現在の足のことがあり、時刻が現在の時刻になる。足が終わるまで使わない
+    starts = [_start_ms(stamp, lenient=interval == "1d") for stamp in stamps]
     # 昼休みなどの時刻は、値のない行として含まれる。時刻の基準は値のある足で確かめる
     traded = [
         start
         for index, start in enumerate(starts)
-        if all(columns[name][index] is not None for name in _FIELDS)
+        if start is not None and all(columns[name][index] is not None for name in _FIELDS)
     ]
     if exchange is not None and traded:
         _check_time_basis(meta, traded, interval, exchange)
@@ -114,6 +119,9 @@ def parse_chart(
     for index, start_ms in enumerate(starts):
         prices = [columns[name][index] for name in _FIELDS]
         if any(price is None for price in prices):
+            continue
+        if start_ms is None:
+            skipped += 1
             continue
         volume = columns["volume"][index]
         try:
@@ -161,14 +169,16 @@ def _result(payload: object, symbol: str) -> dict:
 # {
 #   "責務": {"_start_ms": "エポック秒を、分の境界のUTCエポックミリ秒にする"},
 #   "処理": ["整数か調べる", "ミリ秒にして分の境界か調べる"],
-#   "引数": {"stamp": "エポック秒"},
-#   "戻り値": {"ms": "エポックミリ秒"},
-#   "エラー": {"SourceError": "整数でない、分の境界でない"}
+#   "引数": {"stamp": "エポック秒", "lenient": "Trueなら、分の境界でない時刻はNoneにする"},
+#   "戻り値": {"ms": "エポックミリ秒。lenientで分の境界でなければNone"},
+#   "エラー": {"SourceError": "整数でない、分の境界でない(lenientでない場合)"}
 # }
-def _start_ms(stamp: object) -> int:
+def _start_ms(stamp: object, *, lenient: bool = False) -> int | None:
     if type(stamp) is not int:
         raise SourceError(f"時刻が整数ではありません: {stamp!r}")
     if stamp * 1000 % MINUTE_MS:
+        if lenient:
+            return None
         raise SourceError(f"時刻が分の境界ではありません: {stamp}")
     return stamp * 1000
 
@@ -205,7 +215,7 @@ def _check_time_basis(meta: dict, starts: list[int], interval: str, exchange: Ex
 #   "処理": ["範囲と足の長さを指定して取得する", "429は専用の失敗、404は拒否にして足にする"],
 #   "引数": {
 #     "symbol": "シンボル", "interval": "足の長さ", "get": "取得関数。名乗る名前と間隔を含む",
-#     "exchange": "時刻の基準を確かめる取引所"
+#     "exchange": "時刻の基準を確かめる取引所", "range_": "取得する範囲。省略はRANGESの値"
 #   },
 #   "戻り値": {"chart": "足と飛ばした件数"},
 #   "エラー": {
@@ -214,9 +224,14 @@ def _check_time_basis(meta: dict, starts: list[int], interval: str, exchange: Ex
 #   }
 # }
 def fetch_chart(
-    symbol: str, interval: str = "1m", *, get: Getter, exchange: Exchange | None = None
+    symbol: str,
+    interval: str = "1m",
+    *,
+    get: Getter,
+    exchange: Exchange | None = None,
+    range_: str | None = None,
 ) -> Chart:
-    params = {"interval": interval, "range": RANGES[interval]}
+    params = {"interval": interval, "range": range_ or RANGES[interval]}
     try:
         payload = get(BASE_URL + symbol, params)
     except RateLimitedError as error:

@@ -28,6 +28,7 @@ from fx_trader.equities import (
     exchange_name,
     trading_venue,
 )
+from fx_trader.macro import spec_to_dict
 from fx_trader.market_hours import Exchange, is_open
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Costs, Trade, simulate
@@ -49,6 +50,7 @@ from fx_trader.predict.guard import (
 )
 from fx_trader.predict.indicators import atr
 from fx_trader.predict.labels import Labels, make_labels
+from fx_trader.predict.macro import LEAD_MS, describe_macro, load_macro
 from fx_trader.predict.metrics import (
     accuracy,
     bootstrap_interval,
@@ -75,7 +77,13 @@ from fx_trader.predict.models import (
     combine,
     range_confidence,
 )
-from fx_trader.predict.registry import load_meta, load_model, save_model, save_signals
+from fx_trader.predict.registry import (
+    load_meta,
+    load_model,
+    save_model,
+    save_signals,
+    version_macro,
+)
 from fx_trader.predict.sequence import (
     SequenceInput,
     build_bars,
@@ -276,8 +284,10 @@ def stop_widths(series: Series, basis_min: int, multiple: float) -> np.ndarray:
 #     "methods": "METHODSのうち学習する手法の並び", "now_ms": "現在のUTCエポックミリ秒",
 #     "progress": "進み具合の文を受け取る関数",
 #     "feature_groups": "特徴に足す群。Noneなら設定の値",
-#     "data_config": "データ側の設定。株式の取引所と、品質の基準に使う。Noneなら品質を判定しない",
-#     "shuffle_runs": "ラベルのシャッフル検定の回数。Noneなら設定の値。0は行わない"
+#     "data_config": "データ側の設定。株式の取引所と、品質の基準と、外部市場の系列に使う。",
+#     "data_config(続き)": "Noneなら品質を判定せず、群macroは使えない",
+#     "shuffle_runs": "ラベルのシャッフル検定の回数。Noneなら設定の値。0は行わない",
+#     "macro_store": "外部市場の日足の保存先。Noneは価格の保存先"
 #   },
 #   "戻り値": {
 #     "records": "記録した試行の内容の一覧。成功は手法と方式の順、失敗は1件。除いた手法の失敗は末尾"
@@ -305,6 +315,7 @@ def train(
     feature_groups: Sequence[str] | None = None,
     data_config: Config | None = None,
     shuffle_runs: int | None = None,
+    macro_store: Store | None = None,
 ) -> list[dict[str, Any]]:
     started = time.monotonic()
     methods = list(methods)
@@ -343,6 +354,7 @@ def train(
             versions,
             dropped,
             data_config,
+            macro_store,
         )
     except BaseException as error:
         failure = error
@@ -387,7 +399,8 @@ def train(
 #   "引数": {
 #     "store": "価格と試行の保存先", "root": "模型の保存先", "version": "確認する版",
 #     "now_ms": "現在のUTCエポックミリ秒", "fx_holidays": "FXの休日(MM-DD)",
-#     "exchanges": "取引所の名前から取引所への表。株式の版に必要"
+#     "exchanges": "取引所の名前から取引所への表。株式の版に必要",
+#     "macro_store": "外部市場の日足の保存先。Noneは価格の保存先。群macroの版に使う"
 #   },
 #   "戻り値": {"record": "記録した試行の内容"},
 #   "副作用": {"データベース": "使った版と期間と、試行を1件保存する。版のファイルは変えない"},
@@ -405,11 +418,12 @@ def final_check(
     now_ms: int,
     fx_holidays: Sequence[str],
     exchanges: Mapping[str, Exchange] | None = None,
+    macro_store: Store | None = None,
 ) -> dict[str, Any]:
     # 期間を使う前に失敗できることは、成績の計算と記録の形への変換まで、ここで全部実行する
     try:
         record, evaluation = _prepare_check(
-            store, Path(root), version, now_ms, fx_holidays, exchanges
+            store, Path(root), version, now_ms, fx_holidays, exchanges, macro_store
         )
         results = _score(evaluation)
         meta = load_meta(Path(root), version)
@@ -508,6 +522,7 @@ def _run_training(
     versions: list[str],
     dropped: dict[str, str],
     data_config: Config | None = None,
+    macro_store: Store | None = None,
 ) -> list[dict[str, Any]]:
     symbol, source = record["symbol"], record["source"]
     exchanges = build_exchanges(data_config) if data_config is not None else {}
@@ -635,9 +650,24 @@ def _run_training(
         venue_table = venue_spread_table(store, venue, venue_symbol, holdout_ms)
         record["venue_cost_missing_hours"] = [hour for hour in range(24) if hour not in venue_table]
 
+    macro = None
+    record["macro"] = []
+    if "macro" in config.feature_groups:
+        specs = list(data_config.macro.values()) if data_config is not None else []
+        if not specs:
+            raise ValueError("特徴の群macroには、設定のmacroの外部市場の系列が必要です")
+        progress("読み込み: 外部市場の日足")
+        macro = load_macro(macro_store if macro_store is not None else store, specs, 0, end_ms)
+        record["macro"] = describe_macro(macro)
+
     progress("特徴を作成")
     features = build_features(
-        series, step_min=step_min, others=others, groups=config.feature_groups, rule=rule
+        series,
+        step_min=step_min,
+        others=others,
+        groups=config.feature_groups,
+        rule=rule,
+        macro=macro,
     )
     # 予想する時刻の行だけを、学習、検証、合図に使う
     features = subset(features, rule.prediction_window(features.ts_ms, horizon_min))
@@ -858,6 +888,7 @@ def _run_training(
         },
         "features": record["features"],
         "feature_groups": list(config.feature_groups),
+        "macro": [spec_to_dict(item.spec) for item in (macro or {}).values()],
         "config": record["config"],
         "input": record["input"] | {"spread_tables": tables},
         "holdout_start": holdout_ms,
@@ -984,6 +1015,7 @@ def _prepare_check(
     now_ms: int,
     fx_holidays: Sequence[str],
     exchanges: Mapping[str, Exchange] | None = None,
+    macro_store: Store | None = None,
 ) -> tuple[dict[str, Any], _Evaluation]:
     bundle, meta = load_model(root, version)
     config, inputs = meta["config"], meta["input"]
@@ -1009,12 +1041,19 @@ def _prepare_check(
 
     series = load(symbol)
     others = {name: load(other) for name, other in inputs["others"].items()}
+    macro = version_macro(
+        meta,
+        macro_store if macro_store is not None else store,
+        start_ms - LEAD_MS,
+        end_ms,
+    )
     features = build_features(
         series,
         step_min=meta["step_min"],
         others=others,
         groups=meta.get("feature_groups", []),
         rule=rule,
+        macro=macro,
     )
     features = subset(features, rule.prediction_window(features.ts_ms, horizon_min))
     sequential = bundle.direction.kind == SEQUENCE_METHOD

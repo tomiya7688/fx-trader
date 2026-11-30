@@ -42,6 +42,7 @@ from fx_trader.http import (
     limited_get,
 )
 from fx_trader.locks import AlreadyRunning, single_instance
+from fx_trader.macro import macro_store
 from fx_trader.probe import run_probe, sample_saver
 from fx_trader.reconcile import next_reconcile_ms, reconcile
 from fx_trader.recorder import (
@@ -547,6 +548,7 @@ def _backfill(context: Context, args: argparse.Namespace) -> int:
 #   "責務": {"_backfill_yahoo": "Yahoo Financeの株式とETFの足を取り込む"},
 #   "処理": [
 #     "排他ロックを取る", "1分足は足の保存先、補助の5分足と日足は別の保存先を開く",
+#     "日足は、銘柄の省略時に外部市場の系列(設定のmacro)も取る。取引所の確認なし、range=20y",
 #     "銘柄ごとに取得して保存する。429は60、120、240秒待ち、続けば次の銘柄へ進まず止める",
 #     "他の失敗は、理由を表示して次の銘柄へ進む"
 #   ],
@@ -556,8 +558,11 @@ def _backfill(context: Context, args: argparse.Namespace) -> int:
 # }
 def _backfill_yahoo(context: Context, args: argparse.Namespace) -> int:
     config = context.config
-    symbols = args.symbol or all_symbols(config)
-    unknown = sorted(set(symbols) - set(all_symbols(config)))
+    # 外部市場の系列は日足だけで、長い期間(range=20y)を取る
+    macro = config.macro if args.interval == "1d" else {}
+    known = [*all_symbols(config), *macro]
+    symbols = args.symbol or known
+    unknown = sorted(set(symbols) - set(known))
     if unknown:
         print(f"設定にない銘柄です: {', '.join(unknown)}", file=sys.stderr)
         return 1
@@ -572,9 +577,15 @@ def _backfill_yahoo(context: Context, args: argparse.Namespace) -> int:
     #   "戻り値": {"chart": "足と飛ばした件数"}
     # }
     def fetch(symbol: str, interval: str) -> yahoo.Chart:
-        exchange = exchanges[exchange_name(symbol)]
+        exchange = None if symbol in macro else exchanges[exchange_name(symbol)]
         return yahoo.fetch_with_backoff(
-            lambda: yahoo.fetch_chart(symbol, interval, get=context.yahoo_get, exchange=exchange),
+            lambda: yahoo.fetch_chart(
+                symbol,
+                interval,
+                get=context.yahoo_get,
+                exchange=exchange,
+                range_=yahoo.MACRO_RANGE if symbol in macro else None,
+            ),
             sleep=context.sleep,
         )
 
@@ -748,7 +759,10 @@ def _train(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.evaluate import ResultNotSaved, train
 
     config = load_predict_config(args.predict_config)
-    with Store(context.config.db_path) as store:
+    with (
+        Store(context.config.db_path) as store,
+        macro_store(context.config.yahoo_aux_db_path) as macro,
+    ):
         try:
             records = train(
                 store,
@@ -763,6 +777,7 @@ def _train(context: Context, args: argparse.Namespace) -> int:
                 feature_groups=args.feature_groups,
                 data_config=context.config,
                 shuffle_runs=args.shuffle_runs,
+                macro_store=macro,
             )
         except ResultNotSaved as error:
             return _show_unsaved(error, error.records)
@@ -939,7 +954,10 @@ def _final_check(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.evaluate import FinalCheckRejected, ResultNotSaved, final_check
     from fx_trader.predict.trials import HoldoutUsed
 
-    with Store(context.config.db_path) as store:
+    with (
+        Store(context.config.db_path) as store,
+        macro_store(context.config.yahoo_aux_db_path) as macro,
+    ):
         try:
             record = final_check(
                 store,
@@ -948,6 +966,7 @@ def _final_check(context: Context, args: argparse.Namespace) -> int:
                 now_ms=context.now_ms(),
                 fx_holidays=context.config.fx_holidays,
                 exchanges=build_exchanges(context.config),
+                macro_store=macro,
             )
         except ResultNotSaved as error:
             return _show_unsaved(error, error.records)
@@ -971,7 +990,10 @@ def _final_check(context: Context, args: argparse.Namespace) -> int:
 def _predict(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.registry import ModelMismatch, predict_latest
 
-    with Store(context.config.db_path) as store:
+    with (
+        Store(context.config.db_path) as store,
+        macro_store(context.config.yahoo_aux_db_path) as macro,
+    ):
         try:
             prediction = predict_latest(
                 store,
@@ -979,6 +1001,7 @@ def _predict(context: Context, args: argparse.Namespace) -> int:
                 args.version,
                 context.now_ms(),
                 build_exchanges(context.config),
+                macro_store=macro,
             )
         except (ModelMismatch, ValueError, KeyError, OSError) as error:
             print(f"予測できません: {type(error).__name__}: {error}", file=sys.stderr)
@@ -1062,7 +1085,10 @@ def _orchestrate(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.orchestrate import run_orchestration
 
     config = load_predict_config(args.predict_config)
-    with Store(context.config.db_path) as store:
+    with (
+        Store(context.config.db_path) as store,
+        macro_store(context.config.yahoo_aux_db_path) as macro,
+    ):
         records = run_orchestration(
             store,
             context.data_dir / "models",
@@ -1073,6 +1099,7 @@ def _orchestrate(context: Context, args: argparse.Namespace) -> int:
             progress=print,
             exchanges=build_exchanges(context.config),
             strategies=args.strategies,
+            macro_store=macro,
         )
     if not records:
         print("合算できる版がありません。先に学習します", file=sys.stderr)
@@ -1286,6 +1313,7 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
             modes_config=load_modes_config(args.modes_config),
             fx_holidays=context.config.fx_holidays,
             accounts=accounts,
+            macro_db_path=context.config.yahoo_aux_db_path,
         )
 
 
