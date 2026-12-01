@@ -658,11 +658,11 @@ def pooled_expected(Xs, pnls, acts, refit_days=21, min_rows=60, halflife=60.0, k
         y0 = float(np.average(y[b], weights=w[b]))
         isoz = _isotonic(zb, z[b], w[b])
         isop = _isotonic(pb, y[b].astype(float), w[b])
-        zf, lf = fit(np.ones(len(z), dtype=bool))
+        full = fit(np.ones(len(z), dtype=bool))
         rows = [(j, t) for j in js for t in range(r, end)]
         jj = np.array([x[0] for x in rows])
         tt = np.array([x[1] for x in rows])
-        zn, ln = zf(np.stack([Xs[j][t] for j, t in rows]))
+        zn, ln = full(np.stack([Xs[j][t] for j, t in rows]))
         pn = 1 / (1 + np.exp(-ln))
         ze = z0 + lam * (isoz(zn) - z0)
         pe = y0 + lam * (isop(pn) - y0)
