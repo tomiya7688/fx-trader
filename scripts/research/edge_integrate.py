@@ -3,6 +3,7 @@
 #   EDGE_DIR に edge_streams_all.csv がある前提。結果は EDGE_DIR/integrate_report.json と標準出力
 import csv
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -29,8 +30,8 @@ def merge_csv(paths, keep, out):
 
 # {"責務": {"integrate": "統合コマンドを実行して、統合・等配分の日勝率などをJSONで受け取る"}, "引数": {"csv": "流れのCSV", "config": "設定のtoml"}, "戻り値": {"res": "JSONの辞書"}}
 def integrate(csv_path, config):
-    cmd = [sys.executable, "-m", "fx_trader", "--config", str(config), "integrate", "--streams", str(csv_path), "--json"]
-    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env={"PYTHONPATH": str(ROOT / "src"), "PATH": "/usr/bin:/bin:/usr/local/bin"})
+    cmd = [str(ROOT / ".venv/bin/python"), "-m", "fx_trader", "--config", str(config), "integrate", "--streams", str(csv_path), "--json"]
+    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
     if r.returncode != 0:
         raise RuntimeError(r.stderr[-500:])
     return json.loads(r.stdout)

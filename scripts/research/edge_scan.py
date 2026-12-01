@@ -525,7 +525,8 @@ def main():
         kind = s.name.split(":")[2]
         stt = stats(s.pnl_bp)
         report.setdefault("stream_stats", {})[s.name] = stt
-        if kind == "wf" and stt["mean"] > 0 and stt["t"] > 2:
+        # 指数の寄りは取引できない(古い構成株価で計算される)ので、指数の家族(equity)は選別から外す
+        if kind == "wf" and stt["mean"] > 0 and stt["t"] > 2 and fam_name != "equity":
             streams_sel.append(s)
     save_streams(streams_all, out / "edge_streams_all.csv")
     save_streams(streams_sel, out / "edge_streams_sel.csv")

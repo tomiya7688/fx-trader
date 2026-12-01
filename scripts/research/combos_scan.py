@@ -14,6 +14,11 @@ H = int(Z["H"]); B = 300000
 COST = 2.0 if KIND == "cr" else 1.0
 F = {n: X[:, i] for i, n in enumerate(names)}
 val = np.isfinite(Z["gbm"])
+if KIND == "fx":  # 為替は行が多いので、8行おき(40分おき)に間引く。出来高の特徴は無い
+    keep = np.arange(len(Y)) % 8 == 0
+    X, Y, T, S = X[keep], Y[keep], T[keep], S[keep]
+    Z = {k: (Z[k][keep] if k in ("logit", "gbm") else Z[k]) for k in Z.files}
+    F = {n: X[:, i] for i, n in enumerate(names)}; val = np.isfinite(Z["gbm"])
 N = len(Y); t_start = T[val].min()
 pre = (T < t_start) & ~val
 # 遅れ付きの先リターン(0,1,3本)。行の時刻から(遅れ)本あとに入り、H本後に出る
@@ -45,7 +50,7 @@ for k in (1, 3, 6, 12, 36, 72, 288):
 sig["rev_dev"] = -F["dev288"]; sig["mom_dev"] = F["dev288"]
 sig["rev_pos"] = -(F["pos288"] - .5); sig["mom_pos"] = F["pos288"] - .5
 sig["semi_up"] = F["semi"]; sig["semi_rev"] = -F["semi"]
-sig["vol_up"] = F["sgn_vol"]; sig["vol_rev"] = -F["sgn_vol"]
+if "sgn_vol" in F: sig["vol_up"] = F["sgn_vol"]; sig["vol_rev"] = -F["sgn_vol"]
 for k in (1, 3, 12, 72):
     sig[f"lead_m{k}"] = F[f"m_z{k}"]; sig[f"fade_m{k}"] = -F[f"m_z{k}"]
 nonml = list(sig)
@@ -61,8 +66,8 @@ def q(x, p, m=pre): return np.quantile(x[m & np.isfinite(x)], p)
 hr = ((T // 3600000) + 9) % 24
 cond = {
     "vol_hi": F["rv12_288"] > q(F["rv12_288"], .67), "vol_lo": F["rv12_288"] < q(F["rv12_288"], .33),
-    "relvol_hi": F["relvol"] > q(F["relvol"], .67), "relvol_lo": F["relvol"] < q(F["relvol"], .33),
-    "range_hi": F["range12"] > q(F["range12"], .67), "range_lo": F["range12"] < q(F["range12"], .33),
+    **({"relvol_hi": F["relvol"] > q(F["relvol"], .67), "relvol_lo": F["relvol"] < q(F["relvol"], .33),
+        "range_hi": F["range12"] > q(F["range12"], .67), "range_lo": F["range12"] < q(F["range12"], .33)} if "relvol" in F else {}),
     "trend_hi": np.abs(F["z288"]) > q(np.abs(F["z288"]), .67), "trend_lo": np.abs(F["z288"]) < q(np.abs(F["z288"]), .33),
     "jump_hi": F["jump"] > q(F["jump"], .67), "up288": F["z288"] > 0, "dn288": F["z288"] < 0,
     "jst00_06": hr < 6, "jst06_12": (hr >= 6) & (hr < 12), "jst12_18": (hr >= 12) & (hr < 18), "jst18_24": hr >= 18,

@@ -98,6 +98,8 @@ def run_fx():
         fx = load_fx(s)
         # 仲値(00:55 UTC)の前にドル(円安)が上がり、後に戻る
         out[f"S09_prefix_long_{s}"] = fx_mod.fix_trades(fx, 23 * 60 + 30 - 1440 + 1440, 24 * 60 + 55, 1)  # 前日23:30UTC→当日00:55
+        out[f"S09g_gotobi_long_{s}"] = fx_mod.fix_trades(fx, 1410, 1495, 1, gotobi=True, shift=1)
+        out[f"S09n_nongotobi_long_{s}"] = fx_mod.fix_trades(fx, 1410, 1495, 1, gotobi=False, shift=1)
         out[f"S09_postfix_short_{s}"] = fx_mod.fix_trades(fx, 55 + 1, 55 + 60, -1)
         if s == "USD_JPY":
             for k, e in ev.items():

@@ -25,14 +25,21 @@ def _px(s: pd.Series, t: np.ndarray) -> np.ndarray:
 
 # {
 #   "責務": {"fix_trades": "[S09]毎営業日、入りの時刻(UTC分)から出の時刻まで、買いか売りを建てる。買いはask、売りはbidで入り、反対で出る"},
-#   "引数": {"fx": "bid、ask列のDataFrame", "in_min": "入りのUTC0時からの分", "out_min": "出の分(翌日にまたがる時は1440を足す)", "side": "+1買い、-1売り"},
+#   "引数": {"gotobi": "Trueなら五十日(日本時間の日付が5の倍数、または土日の翌5の倍数の前の金曜)だけ、Falseならそれ以外、Noneなら全日", "shift": "出の日本時間の日付が、入りの日の何日後か", "fx": "bid、ask列のDataFrame", "in_min": "入りのUTC0時からの分", "out_min": "出の分(翌日にまたがる時は1440を足す)", "side": "+1買い、-1売り"},
 #   "戻り値": {"trades": "Trades"}
 # }
-def fix_trades(fx: pd.DataFrame, in_min: int, out_min: int, side: int) -> Trades:
+def fix_trades(
+    fx: pd.DataFrame, in_min: int, out_min: int, side: int, gotobi: bool | None = None, shift: int = 0
+) -> Trades:
     day0 = (fx.index[0] // 86_400_000) * 86_400_000
     days = np.arange(day0, fx.index[-1], 86_400_000)
     dow = ((days // 86_400_000) + 3) % 7  # 0=月
     days = days[dow < 5]
+    if gotobi is not None:
+        jst_day = pd.to_datetime(days + shift * 86_400_000, unit="ms").day.to_numpy()
+        is_g = (jst_day % 5 == 0) | ((dow[dow < 5] == 4) & ((jst_day + 1) % 5 == 0))
+        is_g = is_g | ((dow[dow < 5] == 4) & ((jst_day + 2) % 5 == 0))
+        days = days[is_g == gotobi]
     t_in = days + in_min * MIN
     t_out = days + out_min * MIN
     if side > 0:

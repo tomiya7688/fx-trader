@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"combos": "単独では弱い手法・指標を、合意・条件付き・確率の合成・メタラベル・直列・反対の誤り・銘柄間で組み合わせる再利用部品と、その評価"},
 #   "補足": [
@@ -175,7 +176,9 @@ def meta_direction(direction: np.ndarray, p_hit, thr: float) -> np.ndarray:
 #   "補足": ["範囲外の日は両端の日に寄せます(範囲外の行の損益は0にして渡す前提)"]
 # }
 def daily_sum(pnl, ts_ms, first_day: int, n_days: int):
-    day = ((np.asarray(ts_ms, dtype=np.int64) + 2 * 3_600_000) // _DAY_MS - first_day).clip(0, n_days - 1)
+    day = ((np.asarray(ts_ms, dtype=np.int64) + 2 * 3_600_000) // _DAY_MS - first_day).clip(
+        0, n_days - 1
+    )
     p = np.asarray(pnl, dtype=float)
     return np.bincount(day, p, n_days), np.bincount(day, (p != 0).astype(float), n_days)
 
@@ -190,10 +193,24 @@ def day_stats(daily, count) -> dict[str, float]:
     x = np.asarray(daily, dtype=float)[np.asarray(count) > 0]
     n = len(x)
     if n < 2:
-        return {"days": n, "win": float("nan"), "sharpe": float("nan"), "worst": float("nan"), "mean": float("nan"), "t": float("nan")}
+        return {
+            "days": n,
+            "win": float("nan"),
+            "sharpe": float("nan"),
+            "worst": float("nan"),
+            "mean": float("nan"),
+            "t": float("nan"),
+        }
     sd = x.std(ddof=1)
     sh = x.mean() / sd if sd > 0 else float("nan")
-    return {"days": n, "win": float((x > 0).mean()), "sharpe": float(sh), "worst": float(x.min()), "mean": float(x.mean()), "t": float(sh * sqrt(n)) if sd > 0 else float("nan")}
+    return {
+        "days": n,
+        "win": float((x > 0).mean()),
+        "sharpe": float(sh),
+        "worst": float(x.min()),
+        "mean": float(x.mean()),
+        "t": float(sh * sqrt(n)) if sd > 0 else float("nan"),
+    }
 
 
 # {
@@ -214,7 +231,9 @@ def bonferroni_p(t: float, trials: int) -> float:
 #   "引数": {"daily": "候補×日の損益", "count": "候補×日の建てた行数", "period": "日ごとの期間の番号(昇順)", "min_days": "選ぶ条件の稼働日数", "warm": "最初に見送る期間の数"},
 #   "戻り値": {"(pnl, cnt, picks)": "日ごとの損益と建てた行数(見送りの期間は0)、期間ごとに選んだ候補の番号(無ければ-1)"}
 # }
-def walk_forward_pick(daily: np.ndarray, count: np.ndarray, period: np.ndarray, min_days: int = 20, warm: int = 2):
+def walk_forward_pick(
+    daily: np.ndarray, count: np.ndarray, period: np.ndarray, min_days: int = 20, warm: int = 2
+):
     k, n = daily.shape
     out = np.zeros(n)
     cnt = np.zeros(n)

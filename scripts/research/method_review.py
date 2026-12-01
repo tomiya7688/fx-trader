@@ -66,7 +66,7 @@ def add_new(rows):
 #   "戻り値": ["X", "Y(1本遅れのh本先の対数リターン)", "T", "S", "Z", "列名"]
 # }
 def stack1(rows, h, base_cols):
-    X, Y, T, S, Z, Y0 = [], [], [], [], [], []
+    X, Y, T, S, Z, Y0, SG = [], [], [], [], [], [], []
     names = list(rows[0][2].columns)
     for s, hh, Fs, ts, fw, sig in rows:
         idx = np.arange(300, len(fw) - h - 2, STEP)
@@ -76,10 +76,11 @@ def stack1(rows, h, base_cols):
         y = fw[idx + 1]
         Y.append(y)
         Y0.append(fw[idx])
+        SG.append(sig[idx])
         T.append(ts[idx])
         S += [s] * len(idx)
         Z.append(np.clip(y / (sig[idx] * np.sqrt(h)), -5, 5))
-    return np.vstack(X), np.concatenate(Y), np.concatenate(T), np.array(S), np.concatenate(Z), names, np.concatenate(Y0)
+    return np.vstack(X), np.concatenate(Y), np.concatenate(T), np.array(S), np.concatenate(Z), names, np.concatenate(Y0), np.concatenate(SG)
 
 
 # {
@@ -94,7 +95,10 @@ def prepare(kind, h, fs):
     if "new" in fs:
         rows = add_new(rows)
     base_cols = [c for c in rows[0][2].columns if not c.startswith(B.EXT_RE[:0]) and not __import__("re").match(B.EXT_RE, c) and c not in NEW_COLS]
-    X, Y, T, S, Z, names, Y0 = stack1(rows, h, base_cols)
+    X, Y, T, S, Z, names, Y0, SG = stack1(rows, h, base_cols)
+    if "vol" in fs:
+        # 1本あたりの変動の水準(対数)。値幅の期待値(費用との比)に効く
+        X = np.hstack([X, np.log(SG * 1e4)[:, None]]); names = names + ["lsig"]
     if "mac" in fs:
         M, mn = mac_feats(T, S, kind)
         X = np.hstack([X, M]); names = names + mn
@@ -172,6 +176,10 @@ def mac_feats(T, S, kind):
     return np.nan_to_num(M, nan=0.0), names
 
 
+# 実行中の銘柄種別の費用(bp)。mainが設定する
+COST_NOW = [2.0]
+
+
 # {
 #   "責務": {"Ctx": "1つの検証期間で、各手法に渡す学習・検証のデータと標準化済みの特徴"},
 #   "フィールド": {"Xs": "標準化(±6で切る)した学習の特徴", "Xts": "標準化した検証の特徴", "Ztr": "変動で割った目標", "yb": "上がったか", "n_in": "内側の前80%の行数", "gap": "内側の隙間"}
@@ -187,6 +195,7 @@ class Ctx:
         self.Xts = np.clip((Xte - mu) / sd, -6, 6)
         self.yb = (Ytr > 0).astype(int)
         self.cache = {}
+        self.cost = None
 
     def col(self, X, name):
         return X[:, self.names.index(name)]
@@ -424,11 +433,26 @@ def m_logit_qt_platt(c):
     return cal.predict_proba(lg(full.predict_proba(b)[:, 1]))[:, 1] - 0.5
 
 
+def m_ev(c):
+    # 期待値で順位をつける: (2p-1) × 予想される値幅(bp)。値幅は log(|先のリターン|bp+1) のRidge
+    a, b = _qt_data(c)
+    p = LogisticRegression(C=0.05, max_iter=300).fit(a, c.yb).predict_proba(b)[:, 1]
+    mag = Ridge(alpha=1000.0).fit(c.Xs, np.log(np.abs(c.Ytr) * 1e4 + 1.0)).predict(c.Xts)
+    return (2 * p - 1) * np.exp(mag)
+
+
+def m_ev_net(c):
+    # 期待値から費用を引いた値の符号つきの大きさ。費用を超えない行は0(建てない)
+    cost = COST_NOW[0]
+    v = m_ev(c)
+    return np.sign(v) * np.maximum(np.abs(v) - cost, 0.0)
+
+
 METHODS = {
     "reversal": (m_reversal, False), "logit": (m_logit, True), "ridge": (m_ridge, False),
     "ridge_y": (m_ridge_y, False), "ridge_t": (m_ridge_t, False), "enet": (m_enet, False), "logit_qt": (m_logit_qt, True),
     "logit_platt": (m_logit_platt, True), "logit_iso": (m_logit_iso, True), "et": (m_et, True),
-    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False), "ridge_sign": (m_ridge_sign, False), "ridge_rank": (m_ridge_rank, False), "ridge_w": (m_ridge_w, False), "ridge_sign_qt": (m_ridge_sign_qt, False), "logit_qt_c": (m_logit_qt_c, True), "logit_qt_platt": (m_logit_qt_platt, True),
+    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False), "ridge_sign": (m_ridge_sign, False), "ridge_rank": (m_ridge_rank, False), "ridge_w": (m_ridge_w, False), "ridge_sign_qt": (m_ridge_sign_qt, False), "logit_qt_c": (m_logit_qt_c, True), "ev": (m_ev, False), "ev_net": (m_ev_net, False), "logit_qt_platt": (m_logit_qt_platt, True),
 }
 
 
@@ -572,6 +596,7 @@ def main():
     tag = a.tag or a.fs
     path = f"{OUT}mr_{a.kind}_{a.h}_{tag}.npz"
     cost = COST[a.kind]
+    COST_NOW[0] = cost
     methods = a.methods.split(",")
     if a.mode == "run":
         t0 = time.time()
