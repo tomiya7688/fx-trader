@@ -66,7 +66,7 @@ def add_new(rows):
 #   "戻り値": ["X", "Y(1本遅れのh本先の対数リターン)", "T", "S", "Z", "列名"]
 # }
 def stack1(rows, h, base_cols):
-    X, Y, T, S, Z = [], [], [], [], []
+    X, Y, T, S, Z, Y0 = [], [], [], [], [], []
     names = list(rows[0][2].columns)
     for s, hh, Fs, ts, fw, sig in rows:
         idx = np.arange(300, len(fw) - h - 2, STEP)
@@ -75,10 +75,11 @@ def stack1(rows, h, base_cols):
         X.append(Fs.iloc[idx].fillna(0.0).values)
         y = fw[idx + 1]
         Y.append(y)
+        Y0.append(fw[idx])
         T.append(ts[idx])
         S += [s] * len(idx)
         Z.append(np.clip(y / (sig[idx] * np.sqrt(h)), -5, 5))
-    return np.vstack(X), np.concatenate(Y), np.concatenate(T), np.array(S), np.concatenate(Z), names
+    return np.vstack(X), np.concatenate(Y), np.concatenate(T), np.array(S), np.concatenate(Z), names, np.concatenate(Y0)
 
 
 # {
@@ -128,6 +129,17 @@ def m_logit(c):
 
 def m_ridge(c):
     return Ridge(alpha=0.03 * len(c.Ztr)).fit(c.Xs, c.Ztr).predict(c.Xts)
+
+
+def m_ridge_t(c):
+    # 内側の後ろ20%のAUCで、縮めの強さを選ぶ(行数に比例させた固定値より弱い縮めが選ばれるかを見る)
+    a = max(c.n_in - c.gap, 100)
+    best = None
+    for al in (10, 100, 1000, 10000, 100000):
+        auc = roc_auc_score(c.yb[c.n_in:], Ridge(alpha=al).fit(c.Xs[:a], c.Ztr[:a]).predict(c.Xs[c.n_in:]))
+        if best is None or auc > best[0]:
+            best = (auc, al)
+    return Ridge(alpha=best[1]).fit(c.Xs, c.Ztr).predict(c.Xts)
 
 
 def m_ridge_y(c):
@@ -202,7 +214,7 @@ def m_ens_lin(c):
 
 METHODS = {
     "reversal": (m_reversal, False), "logit": (m_logit, True), "ridge": (m_ridge, False),
-    "ridge_y": (m_ridge_y, False), "enet": (m_enet, False), "logit_qt": (m_logit_qt, True),
+    "ridge_y": (m_ridge_y, False), "ridge_t": (m_ridge_t, False), "enet": (m_enet, False), "logit_qt": (m_logit_qt, True),
     "logit_platt": (m_logit_platt, True), "logit_iso": (m_logit_iso, True), "et": (m_et, True),
     "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False),
 }
@@ -275,7 +287,7 @@ def daily_stats(pnl, T):
 #   "引数": {"s": "スコア", "Y": "1本遅れの先の対数リターン", "T": "時刻", "cost": "費用bp", "prob": "確率型か"},
 #   "戻り値": {"r": "指標の辞書"}
 # }
-def evaluate(s, Y, T, cost, prob):
+def evaluate(s, Y, T, cost, prob, Y0=None):
     ok = np.isfinite(s)
     p, y, t = s[ok], Y[ok], T[ok]
     yb = (y > 0).astype(int)
@@ -299,6 +311,9 @@ def evaluate(s, Y, T, cost, prob):
         r["pred_top10"] = float((np.abs(p[hi_c]) + 0.5).mean())
         r["act_top10"] = float((gross_all[hi_c] > 0).mean())
     dec = np.minimum((pd.Series(p).rank(pct=True).values * 10).astype(int), 9)
+    if Y0 is not None:
+        m = conf >= np.quantile(conf, 0.9)
+        r["net0_10"] = float((np.sign(p[m]) * Y0[ok][m] * 1e4 - cost).mean())
     r["decile_rho"] = float(spearmanr(range(10), [yb[dec == k].mean() for k in range(10)])[0])
     for sh in (0.2, 0.1):
         m = trailing_trades(conf, t, sh)
@@ -318,7 +333,7 @@ def fmt(name, r, prob):
     s = f"{name:11s} AUC{a['auc']:.4f} 正解{a['acc']:.4f} |"
     for sh in (0.5, 0.2, 0.1, 0.05, 0.02):
         s += f" {int(sh*100):2d}%:{a[sh]['acc']:.3f}/{a[sh]['net']:+5.1f}"
-    s += f" | rho{a['decile_rho']:+.2f}"
+    s += f" | 遅れ0の10%:{a.get('net0_10', float('nan')):+5.1f} rho{a['decile_rho']:+.2f}"
     if prob:
         s += f" 傾き{a['slope']:.2f} ECE{a['ece']:.4f} 上10%予測{a['pred_top10']:.3f}実{a['act_top10']:.3f}"
     for sh in (0.2, 0.1):
@@ -343,11 +358,11 @@ def main():
     methods = a.methods.split(",")
     if a.mode == "run":
         t0 = time.time()
-        X, Y, T, S, Z, names = prepare(a.kind, a.h, a.fs)
+        X, Y, T, S, Z, names, Y0 = prepare(a.kind, a.h, a.fs)
         print(f"{a.kind} h={a.h} fs={a.fs} 行{len(Y)} 特徴{len(names)} ({time.time()-t0:.0f}s)", flush=True)
         P = walk(X, Y, Z, T, names, a.h, methods, cap=a.cap)
         old = dict(np.load(path)) if os.path.exists(path) else {}
-        old.update({"Y": Y, "T": T, "S": S}); old.update({f"s_{m}": v for m, v in P.items()})
+        old.update({"Y": Y, "T": T, "S": S, "Y0": Y0}); old.update({f"s_{m}": v for m, v in P.items()})
         np.savez(path, **old)
         print(f"保存 {path} ({time.time()-t0:.0f}s)")
     z = np.load(path)
@@ -355,7 +370,7 @@ def main():
     for k in z.files:
         if k.startswith("s_") and (a.mode == "report" and (a.methods == "reversal,logit,ridge" or k[2:] in methods) or a.mode == "run" and k[2:] in methods):
             m = k[2:]
-            print(fmt(m, evaluate(z[k], z["Y"], z["T"], cost, METHODS[m][1] if m in METHODS else False), METHODS[m][1] if m in METHODS else False))
+            print(fmt(m, evaluate(z[k], z["Y"], z["T"], cost, METHODS[m][1] if m in METHODS else False, z["Y0"]), METHODS[m][1] if m in METHODS else False))
 
 
 if __name__ == "__main__":
