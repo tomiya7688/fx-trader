@@ -1,0 +1,39 @@
+# 統合の方式の比較: 全部の流れ(60%級の流れ群+先行遅行)を、重みの方式ごとに統合し、日勝率を比べる
+# 使い方: python integrate_methods.py 先行遅行の取引CSV 手数料bp(往復) 遅れ 流れCSV...
+import sys
+
+import numpy as np
+import pandas as pd
+
+from fx_trader.integration.combiner import Policy, run_combiner
+from fx_trader.integration.metrics import daily_metrics, format_row
+from fx_trader.integration.streams import (
+    build_book, load_streams, streams_from_trades, with_vol_regime,
+)  # fmt: skip
+
+trades_csv, fee, lag, *csvs = sys.argv[1], float(sys.argv[2]), int(sys.argv[3]), *sys.argv[4:]
+streams = []
+seen = set()
+for c in csvs:
+    for st in load_streams(c):
+        if st.name not in seen:
+            seen.add(st.name)
+            streams.append(st)
+df = pd.read_csv(trades_csv)
+df = df[df.lag == lag]
+ll = []
+for sym, g in df.groupby("sym"):
+    ll.append(streams_from_trades(f"ll:{sym}:{lag}s", "leadlag", (g.ts_s * 1000).astype(np.int64), g.pnl_bp - fee))
+t0 = min(int(s.days[0]) for s in ll)
+others = [s for s in streams if s.days[-1] >= t0]
+print(f"他の流れ{len(others)}本 先行遅行{len(ll)}本 手数料{fee}bp 遅れ{lag}s 開始日{t0}")
+for label, sset in (("60%級の流れだけ", others), ("先行遅行だけ", ll), ("全部", others + ll)):
+    book = with_vol_regime(build_book(sset))
+    keep = book.days >= t0
+    for method in ("select", "ewma", "hedge", "mv", "ctx"):
+        pol = Policy(method=method, lookback_days=90, warmup_days=30, min_sharpe=0.05,
+                     max_weight=0.6, group_cap=0.8, abstain_lookback=10)  # fmt: skip
+        res = run_combiner(book, pol)
+        a = res.active & keep
+        m = daily_metrics(res.pnl[keep], a[keep])
+        print(format_row(f"{label}/{method}", m))

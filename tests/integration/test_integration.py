@@ -114,3 +114,20 @@ def test_days_without_trades_of_selected_streams_are_not_active():
     s = Stream("a", "g", np.arange(100, 191), pnl, trades)
     res = run_combiner(build_book([s]), Policy(warmup_days=30, min_sharpe=-9, abstain_floor_bp=-9))
     assert not res.active[60] and res.active[59] and res.active[61]
+
+
+def test_adaptive_methods_downweight_bad_stream_and_do_not_use_future():
+    from fx_trader.integration.streams import with_vol_regime
+
+    rng = np.random.default_rng(7)
+    good, bad = rng.normal(2, 1, 300), rng.normal(0.0, 1, 300)
+    book = with_vol_regime(build_book([_stream("good", good, "a"), _stream("bad", bad, "b")]))
+    for method in ("ewma", "hedge", "mv", "ctx"):
+        pol = Policy(method=method, min_sharpe=-9, max_weight=1.0, group_cap=1.0, warmup_days=60)
+        res = run_combiner(book, pol)
+        assert res.weights[100:, 0].mean() > res.weights[100:, 1].mean(), method
+        g2 = good.copy()
+        g2[-1] = -1e6
+        b2 = with_vol_regime(build_book([_stream("good", g2, "a"), _stream("bad", bad, "b")]))
+        r2 = run_combiner(b2, pol)
+        assert np.allclose(res.weights[:-1], r2.weights[:-1]), method

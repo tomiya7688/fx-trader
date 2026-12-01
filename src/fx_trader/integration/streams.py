@@ -49,7 +49,7 @@ class Stream:
 #   "責務": {"StreamBook": "流れを同じ日付の表にそろえたもの"},
 #   "フィールド": {
 #     "days": "全期間の日の番号(連続)", "names": "流れの名前", "groups": "仲間の名前",
-#     "pnl": "日×流れの損益。取引の無い日は0", "active": "日×流れ。取引があった日がTrue"
+#     "pnl": "日×流れの損益。取引の無い日は0", "active": "日×流れ。取引があった日がTrue", "context": "日ごとの場面の番号(任意)。重みの方式ctxが使う"
 #   }
 # }
 @dataclass(frozen=True)
@@ -59,6 +59,7 @@ class StreamBook:
     groups: tuple[str, ...]
     pnl: np.ndarray
     active: np.ndarray
+    context: np.ndarray | None = None
 
 
 # {
@@ -135,5 +136,31 @@ def load_streams(path: Path) -> list[Stream]:
     for name, (group, items) in rows.items():
         items.sort()
         a = np.array(items, dtype=float)
-        out.append(Stream(name, group, a[:, 0].astype(np.int64), a[:, 1], a[:, 2].astype(np.int64)))
+        days, inv = np.unique(a[:, 0].astype(np.int64), return_inverse=True)
+        pnl, trades = np.bincount(inv, a[:, 1]), np.bincount(inv, a[:, 2]).astype(np.int64)
+        out.append(Stream(name, group, days, pnl, trades))
     return out
+
+
+# {
+#   "責務": {"with_vol_regime": "全流れの等配分の日損益の、直前window日の標準偏差を3分位に分けた場面を付けた表を返す(その日より前だけを使う)"},
+#   "引数": {"book": "StreamBook", "window": "日数", "history": "3分位の境目を求める過去の日数"},
+#   "戻り値": {"book": "contextを付けたStreamBook"}
+# }
+def with_vol_regime(book: StreamBook, window: int = 20, history: int = 250) -> StreamBook:
+    from dataclasses import replace
+
+    n_act = np.maximum(book.active.sum(1), 1)
+    eq = book.pnl.sum(1) / n_act
+    vol = np.full(len(eq), np.nan)
+    for t in range(window, len(eq)):
+        vol[t] = eq[t - window : t].std()
+    ctx = np.zeros(len(eq), dtype=int)
+    for t in range(len(eq)):
+        past = vol[max(0, t - history) : t]
+        past = past[np.isfinite(past)]
+        if len(past) < 30 or not np.isfinite(vol[t]):
+            continue
+        q1, q2 = np.quantile(past, [1 / 3, 2 / 3])
+        ctx[t] = 0 if vol[t] <= q1 else (1 if vol[t] <= q2 else 2)
+    return replace(book, context=ctx)

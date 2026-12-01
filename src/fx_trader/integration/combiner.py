@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from fx_trader.integration.streams import StreamBook
+from fx_trader.integration.weighting import raw_scores
 
 
 # {
@@ -24,7 +25,7 @@ from fx_trader.integration.streams import StreamBook
 #     "min_sharpe": "選ぶのに必要な日のシャープ", "max_weight": "1流れの重みの上限(合計1に対して)",
 #     "group_cap": "同じ仲間の重みの合計の上限", "vol_target_bp": "合算の日の標準偏差の目標(bp)。Noneは使わない",
 #     "max_leverage": "目標に合わせる時の倍率の上限", "abstain_lookback": "評価モードの判定の日数",
-#     "abstain_floor_bp": "評価モードに入る、直近の平均の上限(これ以下で見送り)", "warmup_days": "最初に見送る日数"
+#     "abstain_floor_bp": "評価モードに入る、直近の平均の上限(これ以下で見送り)", "warmup_days": "最初に見送る日数", "method": "重みの方式(select/ewma/hedge/mv/ctx。weighting.py)", "halflife_days": "成績の半減期", "eta": "hedgeの学習率", "shrink_k": "平均を0へ縮める有効日数", "ctx_k": "場面別の成績を全体へ縮める日数", "mv_shrink": "共分散を対角へ縮める割合"
 #   }
 # }
 @dataclass(frozen=True)
@@ -39,6 +40,12 @@ class Policy:
     abstain_lookback: int = 20
     abstain_floor_bp: float = 0.0
     warmup_days: int = 30
+    method: str = "select"
+    halflife_days: float = 60.0
+    eta: float = 2.0
+    shrink_k: float = 20.0
+    ctx_k: float = 20.0
+    mv_shrink: float = 0.5
 
     # {
     #   "責務": {"validate": "値の範囲を確かめる"},
@@ -100,20 +107,14 @@ def _cap_weights(w: np.ndarray, groups: tuple[str, ...], policy: Policy) -> np.n
 #   "戻り値": {"w": "重み(選ばれなければ全部0)"}
 # }
 def weights_for_day(book: StreamBook, t: int, policy: Policy) -> np.ndarray:
-    n = book.pnl.shape[1]
     lo = max(0, t - policy.lookback_days)
     x = book.pnl[lo:t]
     act = book.active[lo:t]
-    cnt = act.sum(0)
-    w = np.zeros(n)
-    for j in range(n):
-        if cnt[j] < policy.min_active:
-            continue
-        v = x[act[:, j], j]
-        sd = v.std()
-        if sd <= 1e-9 or v.mean() / sd < policy.min_sharpe:
-            continue
-        w[j] = 1.0 / sd
+    ctx = book.context
+    w = raw_scores(
+        policy.method, x, act, policy,
+        None if ctx is None else ctx[lo:t], None if ctx is None else ctx[t],
+    )  # fmt: skip
     if w.sum() <= 0:
         return w
     w = _cap_weights(w / w.sum(), book.groups, policy)
