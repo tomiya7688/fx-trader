@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from fx_trader.analysis.inference_overfit import dsr, hac_tstat
 from fx_trader.engine.retests import wilson_lower
 from fx_trader.flows import capital
 from fx_trader.integration.combiner import Policy, run_combiner, run_meta
@@ -73,8 +74,19 @@ def _stats(day: np.ndarray, pnl: np.ndarray, active: np.ndarray, capital_jpy: fl
     if m["days"] == 0:
         return {"days": 0}
     won = int((pnl[active] > 0).sum())
-    yen = capital.yen_summary(day, np.where(active, pnl, 0.0), capital_jpy, 1.0)
+    realized = np.where(active, pnl, 0.0)
+    yen = capital.yen_summary(day, realized, capital_jpy, 1.0)
+    spread = realized.std(ddof=1)
     return {
+        "all_days_sharpe": float(realized.mean() / spread) if spread > 0 else 0.0,
+        "t_hac": hac_tstat(realized)["t"],
+        "skew": float(((realized - realized.mean()) ** 3).mean() / spread**3)
+        if spread > 0
+        else 0.0,
+        "kurt": float(((realized - realized.mean()) ** 4).mean() / spread**4)
+        if spread > 0
+        else 3.0,
+        "score_days": int(days),
         "total_jpy": yen["total_jpy"],
         "worst_day_jpy": yen["worst_day_jpy"],
         "max_drawdown_jpy": yen["max_drawdown_jpy"],
@@ -155,6 +167,30 @@ def main() -> None:
         result["sets"][name] = cell
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
+    # 試した全部の腕の中で一番良いものが、試した数を考えても正かを調べます
+    arms = [
+        (f"{name}/{label}/{method}", row)
+        for name, cell in result["sets"].items()
+        for label in ("raw", "scaled")
+        for method, row in cell[label].items()
+        if row["days"]
+    ]
+    sharpes = np.array([row["all_days_sharpe"] for _, row in arms])
+    best, row = max(arms, key=lambda a: a[1]["all_days_sharpe"])
+    result["best"] = {
+        "arm": best,
+        "trials": len(arms),
+        "dsr": dsr(
+            row["all_days_sharpe"],
+            len(arms),
+            float(sharpes.var(ddof=1)),
+            row["score_days"],
+            row["skew"],
+            row["kurt"],
+        ),
+    }
+    print("best", result["best"], flush=True)
+    args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 if __name__ == "__main__":
