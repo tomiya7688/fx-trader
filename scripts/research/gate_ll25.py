@@ -159,6 +159,32 @@ def trailing_topk(book, k, policy):
 
 
 # {
+#   "責務": {"modulate": "場面なしの基準の重みに、場面(較正済みの期待損益の、その流れの平均からの差)で大小をつける。基準が選んだ流れの中で、強い場面は大きく、弱い場面は小さく、確率が低ければ見送る"},
+#   "処理": ["z = 較正済み期待損益÷標準偏差。その流れの、予測のあった日の過去の平均m_jを引き、全体の標準偏差で割る", "倍率 = exp(kappa×差)を0.25〜4に切る。行ごとに、基準の重みの合計を保つ", "較正済みの勝つ確率がmin_p未満の流れは0"],
+#   "引数": {"W": "日×流れの基準の重み", "E": "較正済み期待損益", "P": "較正済み勝つ確率", "sd": "標準偏差", "kappa": "強さ", "min_p": "見送る確率", "start": "この日の位置から"},
+#   "戻り値": {"Wm": "場面つきの重み"}
+# }
+def modulate(W, E, P, sd, kappa=1.0, min_p=0.0, start=0):
+    z = E / np.maximum(sd, 1e-6)
+    t_n, n = W.shape
+    Wm = W.copy()
+    zz = np.nan_to_num(z)
+    ok = np.isfinite(z)
+    c1 = np.cumsum(np.where(ok, zz, 0.0), axis=0)
+    cn = np.cumsum(ok.astype(float), axis=0)
+    spread = float(np.nanstd(z)) + 1e-9
+    for t in range(start, t_n):
+        mj = np.where(cn[t - 1] > 0, c1[t - 1] / np.maximum(cn[t - 1], 1), 0.0) if t > 0 else np.zeros(n)
+        f = np.where(ok[t], np.exp(np.clip(kappa * (zz[t] - mj) / spread, -1.4, 1.4)), 1.0)
+        row = W[t] * f
+        row = np.where(ok[t] & (np.nan_to_num(P[t], nan=1.0) < min_p), 0.0, row)
+        if row.sum() > 0 and W[t].sum() > 0:
+            row = row * (W[t].sum() / row.sum())
+        Wm[t] = row
+    return Wm
+
+
+# {
 #   "責務": {"main": "ll25の流れで、場面つき・較正済みの期待損益重みを、場面なしと同じ日で比べ、較正の十分位表を出す"},
 #   "引数": {"argv": "[流れCSV, 出力JSON]"}
 # }
@@ -214,11 +240,27 @@ def main(argv):
         "top1": static_result(book, trailing_topk(book, 1, pol), pol),
         "top5": static_result(book, trailing_topk(book, 5, pol), pol),
     }
+    from fx_trader.integration.combiner import weight_matrix
+
+    mods = {}
+    for b in ("select", "ewma", "multi"):
+        Wb = weight_matrix(book, replace(pol, method=b))
+        mods[f"{b}_ctx"] = modulate(Wb, ex["E"], ex["P"], ex["sd"], 1.0, 0.0, first)
+        mods[f"{b}_ctx_p40"] = modulate(Wb, ex["E"], ex["P"], ex["sd"], 1.0, 0.40, first)
+        arms[f"{b}_base"] = static_result(book, Wb, pol_eval)
+        arms[f"{b}_ctx"] = static_result(book, mods[f"{b}_ctx"], pol_eval)
+        arms[f"{b}_ctx_p40"] = static_result(book, mods[f"{b}_ctx_p40"], pol_eval)
+    W5 = trailing_topk(book, 5, pol)
+    arms["top5_ctx"] = static_result(book, modulate(W5, ex["E"], ex["P"], ex["sd"], 1.0, 0.0, first), pol_eval)
+    arms["top5_ctx_p40"] = static_result(book, modulate(W5, ex["E"], ex["P"], ex["sd"], 1.0, 0.40, first), pol_eval)
     n = book.pnl.shape[1]
     Wq = np.where(book.active[:, :].any(1)[:, None], 1.0 / n, 0.0) * np.ones((len(days), n))
     arms["equal_all"] = static_result(book, Wq, pol)
     arms["meta+ctxpred_eta3"] = meta_with(book, pol, ("select", "ewma", "multi"), {"ctxpred": W_ctx}, 3.0)[0]
     arms["meta+ctxpred_eta20"] = meta_with(book, pol, ("select", "ewma", "multi"), {"ctxpred": W_ctx}, 20.0)[0]
+    ext = {k: v for k, v in mods.items() if k.endswith("_ctx")}
+    arms["meta_ctxarms_eta3"] = meta_with(book, pol, ("select", "ewma", "multi"), ext, 3.0)[0]
+    arms["meta_ctxarms_eta20"] = meta_with(book, pol, ("select", "ewma", "multi"), ext, 20.0)[0]
     arms["meta3_noctx"] = run_meta(book, pol, methods=("select", "ewma", "multi"), eta=3.0)[0]
     arms["meta20_noctx"] = run_meta(book, pol, methods=("select", "ewma", "multi"), eta=20.0)[0]
     res["compare_oos_days"] = {k: row_of(r, keep) for k, r in arms.items()}

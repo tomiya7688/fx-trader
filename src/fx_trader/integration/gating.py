@@ -614,6 +614,8 @@ def pooled_expected(Xs, pnls, acts, refit_days=21, min_rows=60, halflife=60.0, k
     sd = np.maximum(sd, 1e-6)
     out = {k_: np.full((n, m), np.nan) for k_ in ("E", "P", "E_raw", "P_raw")}
     oos = np.zeros((n, m), dtype=bool)
+    zraw = np.zeros((n, m))
+    lraw = np.zeros((n, m))
     cum = np.cumsum(acts, axis=0)
     ready = (cum >= min_rows).sum(1)
     st = np.where(ready >= 5)[0]
@@ -651,21 +653,45 @@ def pooled_expected(Xs, pnls, acts, refit_days=21, min_rows=60, halflife=60.0, k
             )
 
         zb, lb = fit(a)(X[b])
-        pb = 1 / (1 + np.exp(-lb))
-        nb = int(b.sum())
+        # 較正の標本: 過去の再学習の窓での、本番と同じ手順の予測(未来を使わない)と実現。少なければ内側の後30%の予測も足す
+        hm = np.zeros((n, m), dtype=bool)
+        hm[:r] = oos[:r] & acts[:r] & (sd[:r] > 1e-5)
+        ht, hj = np.where(hm)
+        cz = [zraw[ht, hj]]
+        cr = [np.clip(pnls[ht, hj] / sd[ht, hj], -5, 5)]
+        cl = [lraw[ht, hj]]
+        cy = [(pnls[ht, hj] > 0).astype(float)]
+        cw = [decay_weights((r - 1) - ht, halflife)]
+        if len(ht) < 800:
+            cz.append(zb)
+            cr.append(z[b])
+            cl.append(lb)
+            cy.append(y[b].astype(float))
+            cw.append(w[b])
+        cz, cr, cl, cy, cw = (np.concatenate(v) for v in (cz, cr, cl, cy, cw))
+        nb = len(cz)
         lam = nb / (nb + k)
-        z0 = float(np.average(z[b], weights=w[b]))
-        y0 = float(np.average(y[b], weights=w[b]))
-        isoz = _isotonic(zb, z[b], w[b])
-        isop = _isotonic(pb, y[b].astype(float), w[b])
+        z0 = float(np.average(cr, weights=cw))
+        y0 = float(np.average(cy, weights=cw))
+        mz = float(np.average(cz, weights=cw))
+        vz = float(np.average((cz - mz) ** 2, weights=cw)) + 1e-12
+        beta = float(np.clip(np.average((cz - mz) * (cr - z0), weights=cw) / vz, 0.0, 1.0))
+        if cy.min() != cy.max() and nb >= 100:
+            cal = LogisticRegression(C=1.0, max_iter=200).fit(cl[:, None], cy, sample_weight=cw)
+            slope = max(float(cal.coef_[0, 0]), 0.0)
+            c0 = float(cal.intercept_[0])
+        else:
+            slope, c0 = 0.0, float(np.log(max(y0, 1e-3) / max(1 - y0, 1e-3)))
         full = fit(np.ones(len(z), dtype=bool))
         rows = [(j, t) for j in js for t in range(r, end)]
         jj = np.array([x[0] for x in rows])
         tt = np.array([x[1] for x in rows])
         zn, ln = full(np.stack([Xs[j][t] for j, t in rows]))
         pn = 1 / (1 + np.exp(-ln))
-        ze = z0 + lam * (isoz(zn) - z0)
-        pe = y0 + lam * (isop(pn) - y0)
+        ze = z0 + lam * beta * (zn - mz)
+        pe = 1 / (1 + np.exp(-(c0 + lam * slope * ln)))
+        zraw[tt, jj] = zn
+        lraw[tt, jj] = ln
         out["E_raw"][tt, jj] = zn * sd[tt, jj]
         out["P_raw"][tt, jj] = pn
         out["E"][tt, jj] = ze * sd[tt, jj]
