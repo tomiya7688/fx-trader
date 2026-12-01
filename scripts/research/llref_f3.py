@@ -12,7 +12,7 @@ df, bn, gb, gs = load_signals(F)
 bn, gb, gs = bn, gb, gs
 catch = df["dir"].values * (df.pw_bp.values - df.g_move.values)
 rows = []
-for L in (0.0, 0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0):
+for L in (0.0, 0.5, 1.0, 1.5, 2.0, 3.0):
     lag_s = 1.0 + L
     for name, kw in (("基準", {}), ("凍結", {"mask": catch >= 2, "target": 4, "revert": 2})):
         t = simulate(df, bn, gb, gs, lag=lag_s, hold=30, step=0.5, bn_causal=True, **kw)

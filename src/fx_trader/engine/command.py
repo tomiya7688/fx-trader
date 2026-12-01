@@ -36,11 +36,13 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(args) -> int:
     from threadpoolctl import threadpool_limits
 
-    # 計算機は他の処理と共有で負荷が高い。BLASのスレッドが奪い合うと数十倍遅くなるので、1スレッドに固定する
-    threadpool_limits(limits=1)
     from fx_trader.engine import interact as I
     from fx_trader.engine import report, runner
     from fx_trader.engine import screen as S
+
+    # 計算機は他の処理と共有で負荷が高い。BLAS・OpenMPのスレッドが奪い合うと数十倍遅くなるので、
+    # sklearnなどを読み込んだ後で、全部のスレッド数を1に固定する(読み込み前だとOpenMPに効かない)
+    threadpool_limits(limits=1)
 
     paths = runner.default_paths()
     store = Path(args.store) if args.store else None

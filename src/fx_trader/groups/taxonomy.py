@@ -133,7 +133,10 @@ class Taxonomy:
             out.append(p)
         return out[::-1]
 
-    # 地理の層・深さ・属性から、軸を自動で作る
+    # {
+    #   "責務": {"_add_geo_axes": "地理の木の層の名前・深さから、軸(geo_<層>、geo_d<深さ>)を自動で作る"},
+    #   "副作用": "self.axes に軸を足す"
+    # }
     def _add_geo_axes(self) -> None:
         levels = sorted({v["level"] for v in self.nodes.values()} - {"world"})
         maxd = max((len(self.path(n)) - 1 for n in self.nodes), default=0)
@@ -190,7 +193,10 @@ class Taxonomy:
             return self._geo_groups(key, info)
         return self.assets[key]["g"].get(axis, ())
 
-    # 木の節点から、層・深さ・属性の群を引く
+    # {
+    #   "責務": {"_geo_groups": "資産の場所の節点から、層・深さ・属性(祖先から継承)の群を引く"},
+    #   "引数": {"key": "分類のキー", "info": "AxisInfo"}, "戻り値": {"groups": "群のタプル。場所が無ければ空"}
+    # }
     def _geo_groups(self, key: str, info: AxisInfo) -> tuple[str, ...]:
         node = self.places.get(key)
         if node is None:
@@ -284,13 +290,13 @@ class Taxonomy:
         return {d for a in self.assets.values() for d in a["data"]}
 
 
+_CACHE: dict[str, Taxonomy] = {}
+
+
 # {
 #   "責務": {"load_default": "既定の分類を読む(同じプロセスでは1回だけ)"},
 #   "戻り値": {"taxonomy": "Taxonomy"}
 # }
-_CACHE: dict[str, Taxonomy] = {}
-
-
 def load_default() -> Taxonomy:
     if "d" not in _CACHE:
         _CACHE["d"] = Taxonomy.load()

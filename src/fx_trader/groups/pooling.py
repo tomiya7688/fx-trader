@@ -31,6 +31,10 @@ def meta_at(meta, t: int):
     return {**meta, "axes": axes}
 
 
+# {
+#   "責務": {"_known": "群の値が確定しているか(None・空文字・整数の0は未確定)を返す"},
+#   "引数": {"v": "群の値"}, "戻り値": {"known": "真偽"}
+# }
 def _known(v) -> bool:
     return v is not None and not (isinstance(v, (int, np.integer)) and v == 0) and v != ""
 

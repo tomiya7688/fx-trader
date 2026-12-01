@@ -28,7 +28,7 @@ from fx_trader.groups.taxonomy import load_default  # noqa: E402
 warnings.filterwarnings("ignore")
 TAX = load_default()
 B = 300_000
-STEP = 24 if sys.argv[1] == "cr" else 48
+STEP = 24 if sys.argv[1] == "cr" else 96
 RETRAIN_DAYS = 182
 HS = [12, 48, 288]
 KIND = sys.argv[1]

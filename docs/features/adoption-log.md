@@ -24,7 +24,7 @@
 | 統合の重みを固定の上限で決めていた（利用者の指摘） | `integration/` の方式（ewma・hedge・mv・ctx・multi）、商品別の予算の自動配分、方式を統合が選ぶ `run_meta` | 方式の違いで日勝率は変わっていない（60%級の流れ）。先行遅行を含む比較は計算中 | 入れた。効果は測定中 |
 
 | 合図の強さが大きいほど1回の損益が大きい（ll8、z≥8で+7.95bp、手数料0） | 取引にzを記録（`scripts/research/ll6.py`）。建てる閾値は未結線 | レバレッジ取引でも日勝率は66〜74%（手数料0）。80%に届かない | 測定のみ |
-| 先行遅行（レバレッジ取引）の出口・絞り込み・大きさを、92日・3銘柄の実約定で測定（Binanceの戻り2bpで早く出る: 日勝率72.9→87.1%、最悪の日-351→-160bp。追随残量・利確・戻り・z比例の組み合わせを週ごとに選び直す逐次で86.0%、下限74.7%）。同時建玉の上限・実効スプレッド・変動での絞り込みは日勝率を上げない | `strategies/leadlag_engine.py` の `EngineSettings`（`revert_bp`・`target_bp`・`stop_bp`・`min_catch_bp`・`min_z`・`max_spread_bp`・`size_by_z`）と `ConcurrencyGuard`。既定は全部オフ | 研究の経路計算と、判断部品の1日の再生（BTC 2025-07-15）が同じ向き。運用への結線は未実施。詳細は[先行遅行の改善](leadlag-refinement.md) | 部品のみ（前向きの確認待ち） |
+| 先行遅行（レバレッジ取引）の出口・絞り込み・大きさを、92日・3銘柄の実約定で測定（Binanceの戻り2bpで早く出る: 日勝率72.9→87.1%、最悪の日-351→-160bp。追随残量・利確・戻り・z比例の組み合わせを週ごとに選び直す逐次で86.0%、下限74.7%）。同時建玉の上限・実効スプレッド・変動での絞り込みは日勝率を上げない | `strategies/leadlag_engine.py` の `EngineSettings`（`revert_bp`・`target_bp`・`stop_bp`・`min_catch_bp`・`min_z`・`max_spread_bp`・`size_by_z`）と `ConcurrencyGuard`。既定は全部オフ | 研究の経路計算と、判断部品の1日の再生（BTC 2025-07-15）が同じ向き。運用への結線は未実施。詳細は[先行遅行の改善](leadlag-refinement.md) | 部品のみ（前向きの確認待ち。追試で、追加の遅延0.5秒・入りの1bp不利・10万円で優位が消えると判明。節8） |
 
 ### 場面・銘柄の広がり・今日勝つ確率（2026-12-01、詳細は[銘柄の広がりと市場の場面](breadth-and-regime.md)）
 
@@ -33,6 +33,16 @@
 | 市場の場面（BTCの荒さ・ドル円の荒さ・指標日・前後・曜日）を日ごとの整数にそろえる必要（P14/P20/P23） | `integration/market_context.py`（`event_flags`・`rough_context`・`combine_context`・`align`）。テスト `tests/integration/test_market_context.py` | 統合器の `ctx`・`hier` へ複数の場面を渡せる。先行遅行（現物・手数料4bp）の日勝率は 場面なし80.9%（hier）→ btc3×指標3で81.7%（hier）、btc3の ctx で82.6%。いずれも95%区間の中で、有意な差ではない | 部品を入れた。統合器の既定へは未結線 |
 | 『今日勝つ確率』をStudent-tで出し、等温/Plattで較正し、低い日を見送る（P21） | `integration/day_prob.py`（`raw_day_prob`・`walk_forward_calibrate`・`calibration_metrics`・`skip_effect`）。テスト `tests/integration/test_day_prob.py` | 較正でECEは0.13〜0.17から0.07〜0.11へ。Brierは定数の基準（常に平均の率）に届かない。q>=0.7で見送ると日勝率80→82〜85%（建てる日は6割に減る）。レバレッジ取引の先行遅行は予測に技能なし（傾きが負） | 部品を入れた。効果は小さく、既定には入れない |
 | 先行遅行のBinance以外の先行元・他銘柄への広がり（P24） | `scripts/research/ll9.py`、`ll9_report.py` | 銘柄の表は設計書のとおり | 測定のみ |
+
+### 資産のグループ分け（2026-12-01、詳細は[資産のグループ分け](asset-groups.md)）
+
+| 分析結果（数値） | 入れた先 | 効果（測った値） | 状態 |
+| --- | --- | --- | --- |
+| 資産を複数の軸に重ねて所属させる分類（通貨16・暗号資産45・株ほか26の87資産、軸37、地理の木は深さ6） | `config/groups/*.toml`、`groups/taxonomy.py`（`normalize`・`groups_of`・`membership`・`confidence`）。テスト `tests/groups/test_taxonomy.py` | 取引先の銘柄表の79銘柄名を46の分類キーへ全部引き当て（未分類0） | 入れた（統合・予測の既定には未結線） |
+| 値動きで求める動的な群（相関クラスタ・ベータ帯・変動帯・先行/追随・トレンド型/往復型・危険回避時の動き・出来高帯）。第t行は第t行より前の窓だけ | `groups/dynamic.py`（`dynamic_labels`・`hayashi_yoshida`）。テスト `test_dynamic.py`（未来を使わないことを確認） | 次の窓での群内−群間の相関は、動的クラスタが通貨0.29（静的の最大0.23）・円クロス0.145（地域と同等）・暗号資産0.106（静的は全て≦0.06） | 入れた |
+| 群特徴（群の平均・強弱・散らばり・順位・残差・先頭と遅れ） | `groups/features.py`（`group_features`・`to_columns`・`group_context`）。テスト `test_features.py` | 予測への追加は、暗号資産・円クロスとも、ずらした対照（placebo）と区別できない（正解率・AUC・費用後・日勝率）。測定の詳細は設計書 | 入れた（予測の既定には入れない） |
+| pool の任意の階層（軸のリストと順序、入れ子と兄弟、動的な軸） | `integration/weighting.py`（`_pool_scores` に5行）、`integration/combiner.py`（`_meta_at` 10行）、`groups/pooling.py`。テスト `test_pooling.py` | 従来の指定（商品群←{手法,銘柄}）と同じ結果（テストで一致）。既存の統合のテストは全部通る | 入れた（既定は従来のまま） |
+| 季節性（祝日・春節・サマータイム・季節の窓・過去の同じ季節の平均で正規化） | `groups/seasonality.py`。テスト `test_seasonality.py`（未来を使わないことを確認） | 検定50件のうち補正後(q<0.1)も残るのは CAD の暖房期の荒さ（+5.2bp/日、21年中t=3.6）の1件 | 入れた（予測の既定には入れない） |
 
 ### 金額の感度（2026-12-01、予算・割合・倍率・上限・ケリー）
 

@@ -53,7 +53,7 @@ def run_one(tag, xb, xr, ts, fwd, out: Path, first, stride):
 if __name__ == "__main__":
     kind, data, outd = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
     outd.mkdir(parents=True, exist_ok=True)
-    stride = {"1h": 2, "4h": 4, "1d": 12}
+    stride = {"1h": 3, "4h": 6, "1d": 18}
     if kind == "fx":
         t0, logp, n = load_fx(data)
         rows = hour_rows(t0, n)
@@ -104,4 +104,4 @@ if __name__ == "__main__":
                 for hn, h in HORIZONS.items()
             }
             first = int(np.datetime64("2023-06-01", "ms").astype(np.int64))
-            run_one(c, xb, xr, ts, fwd, outd, first, {"1h": 1, "4h": 2, "1d": 6})
+            run_one(c, xb, xr, ts, fwd, outd, first, {"1h": 2, "4h": 3, "1d": 9})

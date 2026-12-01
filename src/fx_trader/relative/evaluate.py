@@ -31,6 +31,29 @@ def quarter_ids(ts_ms) -> np.ndarray:
 
 
 # {
+#   "責務": {"_newton_logit": "重みつきL2ロジスティック回帰をニュートン法で解く(切片は罰しない。sklearnのC=1/lamと同じ目的関数)"},
+#   "引数": {"x": "(n,F)標準化済み", "y": "(n,)0/1", "w": "(n,)標本の重み", "lam": "L2の強さ", "iters": "反復の上限"},
+#   "戻り値": {"beta": "(F+1,)先頭が切片"}
+# }
+def _newton_logit(x, y, w, lam, iters=12):
+    n, f = x.shape
+    xa = np.hstack([np.ones((n, 1)), x]).astype(np.float64)
+    beta = np.zeros(f + 1)
+    pen = np.full(f + 1, lam)
+    pen[0] = 0.0
+    for _ in range(iters):
+        z = xa @ beta
+        p = 1.0 / (1.0 + np.exp(-np.clip(z, -30, 30)))
+        g = xa.T @ (w * (p - y)) + pen * beta
+        h = (xa * (w * p * (1 - p) + 1e-9)[:, None]).T @ xa + np.diag(pen + 1e-6)
+        step = np.linalg.solve(h, g)
+        beta -= step
+        if np.abs(step).max() < 1e-4:
+            break
+    return beta
+
+
+# {
 #   "責務": {"walk_forward_logit": "四半期ごとに再学習し、次の四半期を予測する歩進(未来を使わない)。学習は、四半期の開始より前で、ラベルの先読み期間(embargo)を除いた行だけ"},
 #   "引数": {"x": "(N,F)特徴", "y": "(N,)0/1", "ts_ms": "(N,)決定時刻(昇順)", "horizon_ms": "ラベルの先読み期間", "half_life_days": "重みの半減期(日)。Noneで均等", "c": "L2の強さの逆数", "min_train": "学習の最小行数", "first_ts_ms": "予測を始める時刻(これより前の四半期は予測しない)", "train_stride": "学習の行を間引く間隔(重なるラベルの冗長を減らして速くする)"},
 #   "戻り値": {"p": "(N,)歩進の上昇確率。予測できない行はnan"}
@@ -46,8 +69,6 @@ def walk_forward_logit(
     first_ts_ms=None,
     train_stride=1,
 ):
-    from sklearn.linear_model import LogisticRegression
-
     x = np.asarray(x, dtype=float)
     y = np.asarray(y)
     ts_ms = np.asarray(ts_ms, dtype=np.int64)
@@ -67,9 +88,9 @@ def walk_forward_logit(
         mu, sd = x[tr].mean(0), x[tr].std(0) + 1e-12
         age = (t0 - ts_ms[tr]) / 86_400_000.0
         w = decay_weights(age, half_life_days)
-        m = LogisticRegression(C=c, max_iter=200)
-        m.fit(np.clip((x[tr] - mu) / sd, -6, 6), y[tr], sample_weight=w)
-        p[te] = m.predict_proba(np.clip((x[te] - mu) / sd, -6, 6))[:, 1]
+        beta = _newton_logit(np.clip((x[tr] - mu) / sd, -6, 6), y[tr].astype(float), w, 1.0 / c)
+        z = np.clip((x[te] - mu) / sd, -6, 6) @ beta[1:] + beta[0]
+        p[te] = 1.0 / (1.0 + np.exp(-z))
     return p
 
 

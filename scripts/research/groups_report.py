@@ -29,11 +29,15 @@ def sec_similarity():
     s = pd.DataFrame(d["static"])
     out = []
     for p, g in s.groupby("panel"):
-        g = g.sort_values("z", ascending=False)
+        g = g[g.n >= 4].copy()
+        # geo_d<深さ> は、同じ群分けの層の名前の軸と同じ値になるので、重複を除く
+        g["key"] = g.w.round(6).astype(str) + "|" + g.b.round(6).astype(str)
+        g["dup"] = g.axis.str.match(r"geo_d\d")
+        g = g.sort_values(["dup", "z"], ascending=[True, False]).drop_duplicates("key").sort_values("z", ascending=False)
         t = pd.DataFrame({"軸": g.axis, "資産数": g.n, "群数": g.groups, "群内相関": g.w.map(f), "群間相関": g.b.map(f), "差": g["diff"].map(f),
                           "比": g.ratio.map(lambda x: f(x, 2)), "シルエット": g.sil.map(f), "z": g.z.map(lambda x: f(x, 1)), "p": g.p.map(f),
                           "前半差": g.diff_h1.map(f), "後半差": g.diff_h2.map(f), "直近差": g.diff_recent.map(f), "群の1期前→自分": g.grp_lag_corr.map(f)})  # fmt: skip
-        out.append(f"#### {p}\n\n" + md(t.head(12)))
+        out.append(f"#### {p}\n\n" + md(t.head(9)))
     dy = pd.DataFrame(d["dynamic"])
     for p, g in dy.groupby("panel"):
         g = g.sort_values("diff", ascending=False)
@@ -65,6 +69,26 @@ def sec_pred(kind):
     return df
 
 
+def sec_pred_summary(kind):
+    """変種ごとに、基準との差を (時間幅×モデル) の全セルで平均し、改善したセルの数を数える"""
+    r = json.load(open(D / f"pred_{kind}.json"))
+    cells = {}
+    for k, m in r.items():
+        v, mod, h = k.split("|")
+        cells.setdefault((mod, h), {})[v] = m
+    variants = [v for v in next(iter(cells.values())) if v != "base"]
+    rows = []
+    keys = [("acc", "正解率", 1), ("auc", "AUC", 1), ("ece", "ECE", -1), ("c20_acc", "上位20%正解率", 1), ("c20_net", "費用後bp", 1), ("c20_daywin", "日勝率", 1), ("c20_daysharpe", "日シャープ", 1), ("c20_r365_net", "直近365日の費用後bp", 1)]
+    for v in variants:
+        row = {"変種": v, "列の増分": next(iter(cells.values()))[v]["ncols"] - next(iter(cells.values()))["base"]["ncols"]}
+        for key, name, sign in keys:
+            d = [c[v][key] - c["base"][key] for c in cells.values() if c[v].get(key) is not None and c["base"].get(key) is not None]
+            better = sum(1 for x in d if x * sign > 0)
+            row[f"Δ{name}"] = f"{sum(d) / len(d):+.4f} ({better}/{len(d)})"
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def sec_integrate(name):
     r = json.load(open(D / name))
     rows = []
@@ -90,7 +114,7 @@ def sec_integrate(name):
 def sec_season():
     d = json.load(open(D / "season.json"))
     e = pd.DataFrame(d["effects"]).sort_values("p")
-    t = pd.DataFrame({"種別": e.kind, "資産": e.asset, "特徴": e.feature, "対象": e.family.map({"ret": "収益(bp/日)", "abs": "荒さ(|収益|bp)"}), "効果": e.effect.map(lambda x: f(x, 2)), "t(年)": e.t.map(lambda x: f(x, 2)), "年数": e.years, "p": e.p.map(f), "q(BH)": e.q.map(f), "前半": e.h1.map(lambda x: f(x, 2)), "後半": e.h2.map(lambda x: f(x, 2)), "直近5年": e.r5.map(lambda x: f(x, 2))})  # fmt: skip
+    t = pd.DataFrame({"種別": e.kind, "資産": e.asset, "特徴": e.feature, "対象": e.family.map({"ret": "収益(bp/日)", "abs": "荒さ(絶対収益bp)"}), "効果": e.effect.map(lambda x: f(x, 2)), "t(年)": e.t.map(lambda x: f(x, 2)), "年数": e.years, "p": e.p.map(f), "q(BH)": e.q.map(f), "前半": e.h1.map(lambda x: f(x, 2)), "後半": e.h2.map(lambda x: f(x, 2)), "直近5年": e.r5.map(lambda x: f(x, 2))})  # fmt: skip
     rr = pd.DataFrame(d["rough_reg"])
     rr = rr[rr.asset != "1321.T"]
     t2 = pd.DataFrame({"資産": rr.asset, "標本": rr.n, "季節の係数": rr.coef_seasonal.map(f), "直近荒さの係数": rr.coef_trailing.map(f), "t(年でまとめ)": rr.t_cluster_year.map(lambda x: f(x, 2)), "前半": rr.coef_h1.map(f), "後半": rr.coef_h2.map(f), "直近5年": rr.coef_r5y.map(f)})  # fmt: skip
@@ -115,6 +139,12 @@ if __name__ == "__main__":
             print(sec_similarity())
         elif sec == "geo":
             print(sec_geo())
+        elif sec in ("pred_sum_cr", "pred_sum_fx"):
+            print(md(sec_pred_summary(sec[9:])))
+        elif sec in ("pred_gbm_cr", "pred_gbm_fx"):
+            df = sec_pred(sec[9:])
+            df = df[df["モデル"] == "gbm"].drop(columns=["モデル"])
+            print(md(df))
         elif sec in ("pred_cr", "pred_fx"):
             print(md(sec_pred(sec[5:])))
         elif sec.startswith("integrate"):

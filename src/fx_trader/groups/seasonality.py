@@ -56,10 +56,18 @@ def day_of(ts_ms, offset_h: float = 0.0) -> np.ndarray:
     )
 
 
+# {
+#   "責務": {"_ord": "日付を、1970-01-01からの日数にする"},
+#   "引数": {"d": "date"}, "戻り値": {"n": "日数"}
+# }
 def _ord(d: dt.date) -> int:
     return (d - _EPOCH).days
 
 
+# {
+#   "責務": {"_date": "1970-01-01からの日数を、日付にする"},
+#   "引数": {"n": "日数"}, "戻り値": {"d": "date"}
+# }
 def _date(n: int) -> dt.date:
     return _EPOCH + dt.timedelta(days=int(n))
 
@@ -82,12 +90,20 @@ def easter(year: int) -> dt.date:
     return dt.date(year, month, day)
 
 
+# {
+#   "責務": {"_nth_weekday": "ある月の第n回目の指定の曜日の日付を返す(月=0〜日=6)"},
+#   "引数": {"year": "西暦", "month": "月", "weekday": "曜日", "n": "何回目か"}, "戻り値": {"d": "date"}
+# }
 def _nth_weekday(year: int, month: int, weekday: int, n: int) -> dt.date:
     d = dt.date(year, month, 1)
     d += dt.timedelta(days=(weekday - d.weekday()) % 7)
     return d + dt.timedelta(days=7 * (n - 1))
 
 
+# {
+#   "責務": {"_last_weekday": "ある月の最後の指定の曜日の日付を返す"},
+#   "引数": {"year": "西暦", "month": "月", "weekday": "曜日"}, "戻り値": {"d": "date"}
+# }
 def _last_weekday(year: int, month: int, weekday: int) -> dt.date:
     d = dt.date(year + (month == 12), month % 12 + 1, 1) - dt.timedelta(days=1)
     return d - dt.timedelta(days=(d.weekday() - weekday) % 7)

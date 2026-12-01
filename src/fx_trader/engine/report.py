@@ -13,6 +13,13 @@ START, END = "<!-- engine:auto:start -->", "<!-- engine:auto:end -->"
 
 
 # {
+#   "責務": {"_c": "表のセルに入れる文字列から、表を壊す縦線をエスケープする"}, "引数": {"s": "文字列"}, "戻り値": {"s": "エスケープ後"}
+# }
+def _c(s) -> str:
+    return str(s).replace("|", "\\|")
+
+
+# {
 #   "責務": {"_fmt": "数値を短く表示する"}, "引数": {"v": "値"}, "戻り値": {"s": "文字列"}
 # }
 def _fmt(v, nd=3):
@@ -81,35 +88,35 @@ def write_findings(store, path: Path, meta: dict, limit: int = 40):
     for i, r in enumerate(top, 1):
         fl = r["flags"]
         mk = lambda b: "○" if b else "×"  # noqa: E731
-        L.append(f"| {i} | {r['target']} | {r['feature']} | {r['score']:.0f} | {r['agreement']} | {_fmt(r['r_spearman'])} | {_fmt(r['r_first'])} | {_fmt(r['r_second'])} | {_fmt(r['r_recent'])} | {_fmt(r['r_decay'])} | {mk(fl['halves'])} | {mk(fl['recent'])} | {mk(fl['decay'])} | {mk(fl['bonferroni'])} |")
+        L.append(f"| {i} | {_c(r['target'])} | {_c(r['feature'])} | {r['score']:.0f} | {r['agreement']} | {_fmt(r['r_spearman'])} | {_fmt(r['r_first'])} | {_fmt(r['r_second'])} | {_fmt(r['r_recent'])} | {_fmt(r['r_decay'])} | {mk(fl['halves'])} | {mk(fl['recent'])} | {mk(fl['decay'])} | {mk(fl['bonferroni'])} |")
     if not top:
         L.append("| - | （条件を満たす関連はありません） | | | | | | | | | | | | |")
     L.append("\n## 自明な関連（変動の持続。参考）\n")
     L.append("| 目的変数 | 特徴 | 点 | 一致/11 | ρ全 |\n| --- | --- | --- | --- | --- |")
     for r in triv[:8]:
-        L.append(f"| {r['target']} | {r['feature']} | {r['score']:.0f} | {r['agreement']} | {_fmt(r['r_spearman'])} |")
+        L.append(f"| {_c(r['target'])} | {_c(r['feature'])} | {r['score']:.0f} | {r['agreement']} | {_fmt(r['r_spearman'])} |")
     L.append("\n## 非線形・相互作用\n")
     L.append("積は、片方ずつの効果を除いた偏相関（BHで補正）。joint_topは『両方が上位3分位の日』の平均の差のt値。\n")
     L.append("| 種類 | 目的変数 | 特徴A | 特徴B | 統計量 | q | 前半 | 後半 |\n| --- | --- | --- | --- | --- | --- | --- | --- |")
     q = store.con.execute("select target, kind, a, b, stat, p, q, detail from interactions where kind in ('product','joint_top') and q is not null order by q limit 15").fetchall()
     for t, kind, a, b, stat, p, qq, det in q:
         d = json.loads(det)
-        L.append(f"| {kind} | {t} | {a} | {b} | {_fmt(stat)} | {qq:.3g} | {_fmt(d.get('r_first'))} | {_fmt(d.get('r_second'))} |")
+        L.append(f"| {kind} | {_c(t)} | {_c(a)} | {_c(b)} | {_fmt(stat)} | {qq:.3g} | {_fmt(d.get('r_first'))} | {_fmt(d.get('r_second'))} |")
     L.append("\n### 浅い木のルール（前70%で作り、後30%で確認）\n")
     L.append("| 目的変数 | 条件 | 前の平均 | 後の平均 | 後の件数 | 同符号 |\n| --- | --- | --- | --- | --- | --- |")
     for t, a, stat, det in store.con.execute("select target, a, stat, detail from interactions where kind='rule' order by abs(stat) desc limit 12"):
         d = json.loads(det)
-        L.append(f"| {t} | {a} | {_fmt(d['mean_train'], 5)} | {_fmt(d['mean_test'], 5)} | {d['n_test']} | {'○' if d['same_sign'] else '×'} |")
+        L.append(f"| {_c(t)} | {_c(a)} | {_fmt(d['mean_train'], 5)} | {_fmt(d['mean_test'], 5)} | {d['n_test']} | {'○' if d['same_sign'] else '×'} |")
     L.append("\n### GBMの相互作用（Friedman H。大きいほど強い）\n")
     L.append("| 目的変数 | 特徴A | 特徴B | H |\n| --- | --- | --- | --- |")
     for t, a, b, stat in store.con.execute("select target, a, b, stat from interactions where kind='gbm_h' order by stat desc limit 10"):
-        L.append(f"| {t} | {a} | {b} | {_fmt(stat)} |")
+        L.append(f"| {_c(t)} | {_c(a)} | {_c(b)} | {_fmt(stat)} |")
     L.append("\n## 資産間の影響の向き（近似）\n")
     L.append("グレンジャー=前日までのaの動きがbの動きを説明（BH補正済み）。pc_v=PCの近似でv字構造から決めた向き。lingam=非ガウス性で決めた向き。向きの図は仮説で、介入の証拠ではない。\n")
     L.append("| 種類 | 原因側 | 結果側 | 統計量 | 直近でも有意 |\n| --- | --- | --- | --- | --- |")
     for s, d_, kind, stat, det in store.con.execute("select src, dst, kind, stat, detail from causal_edges order by case kind when 'granger' then 0 else 1 end, stat desc limit 40"):
         dd = json.loads(det)
-        L.append(f"| {kind} | {s} | {d_} | {_fmt(stat)} | {('○' if dd.get('recent_same') else '×') if kind == 'granger' else '-'} |")
+        L.append(f"| {kind} | {_c(s)} | {_c(d_)} | {_fmt(stat)} | {('○' if dd.get('recent_same') else '×') if kind == 'granger' else '-'} |")
     path.write_text("\n".join(L) + "\n", encoding="utf-8")
     return top
 
@@ -132,7 +139,7 @@ def write_proposals(top, path: Path, n: int = 6):
          "| 番号 | 案 | 仮説 | 検証 | 状態 |", "| --- | --- | --- | --- | --- |"]
     for i, r in enumerate(rows, 1):
         sign = "正" if r["r_spearman"] > 0 else "負"
-        B.append(f"| E{i} | {r['feature']} を、{r['target']} の予測・場面の特徴に渡す | 翌日の {r['target']} と{sign}の関連（ρ={r['r_spearman']:.3f}、手法一致{r['agreement']}/11、前半{r['r_first']:.3f}・後半{r['r_second']:.3f}・直近{r['r_recent']:.3f}） | `engine validate` の未来を使わない逐次で、before→after（正解率・自信別・較正・費用後・日勝率・日シャープ・最悪の日・直近）を測る | 探索で発見（未検証。[発見の表](engine-findings.md)） |")
+        B.append(f"| E{i} | {_c(r['feature'])} を、{_c(r['target'])} の予測・場面の特徴に渡す | 翌日の {_c(r['target'])} と{sign}の関連（ρ={r['r_spearman']:.3f}、手法一致{r['agreement']}/11、前半{r['r_first']:.3f}・後半{r['r_second']:.3f}・直近{r['r_recent']:.3f}） | `engine validate` の未来を使わない逐次で、before→after（正解率・自信別・較正・費用後・日勝率・日シャープ・最悪の日・直近）を測る | 探索で発見（未検証。[発見の表](engine-findings.md)） |")
     if not rows:
         B.append("| - | （今回の実行で、条件を満たす発見はありません） | | | |")
     B += ["", END]
