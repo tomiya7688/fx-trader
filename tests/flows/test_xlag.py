@@ -146,7 +146,7 @@ def test_zero_latency_matches_one_second_delay():
 
 
 # {
-#   "責務": {"test_latency_takes_the_first_later_trade": "合図が分かる時刻から遅れた後の約定で建てる"},
+#   "責務": {"test_latency_takes_the_first_later_trade": "分かる時刻の後の約定で建てる"},
 #   "引数": {},
 #   "戻り値": []
 # }
