@@ -186,6 +186,7 @@ class Ctx:
         self.Xs = np.clip((Xtr - mu) / sd, -6, 6)
         self.Xts = np.clip((Xte - mu) / sd, -6, 6)
         self.yb = (Ytr > 0).astype(int)
+        self.cache = {}
 
     def col(self, X, name):
         return X[:, self.names.index(name)]
@@ -217,8 +218,15 @@ def m_reversal(c):
 #   "引数": {"c": "Ctx"},
 #   "戻り値": {"value": "上がる確率-0.5"}
 # }
+def _full_logit(c):
+    # 全学習データのロジット(同じ検証期間の中で使い回す)
+    if "full" not in c.cache:
+        c.cache["full"] = _logit_fit(c.Xs, c.yb).predict_proba(c.Xts)[:, 1] - 0.5
+    return c.cache["full"]
+
+
 def m_logit(c):
-    return _logit_fit(c.Xs, c.yb).predict_proba(c.Xts)[:, 1] - 0.5
+    return _full_logit(c)
 
 
 # {
@@ -282,9 +290,11 @@ def m_logit_qt(c):
 #   "戻り値": {"value": "模型・後ろの予測確率・後ろの結果"}
 # }
 def _inner(c):
-    a = max(c.n_in - c.gap, 100)
-    m = _logit_fit(c.Xs[:a], c.yb[:a])
-    return m, m.predict_proba(c.Xs[c.n_in:])[:, 1], c.yb[c.n_in:]
+    if "inner" not in c.cache:
+        a = max(c.n_in - c.gap, 100)
+        m = _logit_fit(c.Xs[:a], c.yb[:a])
+        c.cache["inner"] = (m, m.predict_proba(c.Xs[c.n_in:])[:, 1], c.yb[c.n_in:])
+    return c.cache["inner"]
 
 
 # {
@@ -349,14 +359,13 @@ def _aux(c, X, s):
 # }
 def m_meta(c):
     # 一段目=ロジット。後ろ20%で「一段目の向きが当たったか」を二段目で学ぶ。最終の自信=二段目の当たる確率
-    a = max(c.n_in - c.gap, 100)
-    m1 = _logit_fit(c.Xs[:a], c.yb[:a])
-    sh = m1.predict_proba(c.Xs[c.n_in:])[:, 1] - 0.5
+    _, ph, _ = _inner(c)
+    sh = ph - 0.5
     right = ((sh > 0) == (c.yb[c.n_in:] == 1)).astype(int)
     A = _aux(c, c.Xs[c.n_in:], sh)
     mu, sd = A.mean(0), A.std(0) + 1e-9
     m2 = LogisticRegression(C=0.1, max_iter=300).fit((A - mu) / sd, right)
-    st = _logit_fit(c.Xs, c.yb).predict_proba(c.Xts)[:, 1] - 0.5
+    st = _full_logit(c)
     pc = m2.predict_proba((_aux(c, c.Xts, st) - mu) / sd)[:, 1]
     return np.sign(st) * pc
 
@@ -367,7 +376,7 @@ def m_meta(c):
 #   "戻り値": {"value": "スコア"}
 # }
 def m_ens_lin(c):
-    parts = [m_logit(c), m_ridge(c), m_enet(c)]
+    parts = [_full_logit(c), m_ridge(c), m_enet(c)]
     return np.mean([p / (p.std() + 1e-12) for p in parts], axis=0)
 
 
