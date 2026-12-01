@@ -9,3 +9,4 @@
 - 記録と取り込みの操作: [データ収集の操作](docs/features/data-collection.md#操作)
 - 仮想取引の操作: [仮想取引の操作](docs/features/virtual-trading.md#操作)
 - レビュー手順: [REVIEW_OPERATIONS.md](../REVIEW_OPERATIONS.md)
+- 手法を作る・測る前: [研究の基準](docs/features/research-standards.md)（手順は [quant-research](.claude/skills/quant-research/SKILL.md)）
