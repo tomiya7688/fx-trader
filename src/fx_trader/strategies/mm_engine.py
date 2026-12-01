@@ -104,7 +104,10 @@ class MMEngine:
         self._ls = 0.0
         self._pull_b = -1e18
         self._pull_a = -1e18
-        self._cur = {1: (0.0, 0.0, -1e18), -1: (0.0, 0.0, -1e18)}  # 向きごとの(価格, 数量, 出した時刻)
+        self._cur = {
+            1: (0.0, 0.0, -1e18),
+            -1: (0.0, 0.0, -1e18),
+        }  # 向きごとの(価格, 数量, 出した時刻)
         self._last_inv = 0.0
         self._inv_since = -1.0
         self.n_requote = 0

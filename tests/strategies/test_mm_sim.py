@@ -59,7 +59,9 @@ def test_latency_blocks_fills_before_effective():
     fast = _run(t, px, sz, sd, latency_s=0.2)
     slow = _run(t, px, sz, sd, latency_s=3.0)  # 全体が8秒。3秒は指値が反映されない
     assert len(slow.fills) < len(fast.fills)
-    assert slow.fills[:, 0].min() >= 14  # 判断が1秒後・反映が3秒後なので、最初の約定は約4秒(行20)付近以降
+    assert (
+        slow.fills[:, 0].min() >= 14
+    )  # 判断が1秒後・反映が3秒後なので、最初の約定は約4秒(行20)付近以降
 
 
 def test_inventory_cap_stops_buying():
@@ -151,12 +153,16 @@ def test_engine_matches_simulator_quotes_and_tracker_matches_batch():
     # 秒iの終値は、秒i+1に最初の約定が来た時に確定する。最後に確定した秒は2998
     assert abs(tr.z - batch[2998]) < 1e-9
 
-    p = MMParams(delta_bp=3.0, skew_bp=1.0, inv_max=3.0, tox_thr=2.0, tox_pull_s=10.0, requote_bp=0.0)
+    p = MMParams(
+        delta_bp=3.0, skew_bp=1.0, inv_max=3.0, tox_thr=2.0, tox_pull_s=10.0, requote_bp=0.0
+    )
     eng = MMEngine(p, tick=1.0, lot=1.0)
     eng.on_gmo(10010.0, 1)
     eng.on_gmo(9990.0, -1)
     acts = eng.decide(T0 + 10)
-    ref, bpx, bq, apx, aq, _, _ = quote_at(10010.0, 9990.0, 1.0, 0.0, 0.0, T0 + 10, -1e18, -1e18, p.to_array(), 1.0)
+    ref, bpx, bq, apx, aq, _, _ = quote_at(
+        10010.0, 9990.0, 1.0, 0.0, 0.0, T0 + 10, -1e18, -1e18, p.to_array(), 1.0
+    )
     placed = {a.side: a.price for a in acts if a.kind == "place"}
     assert placed == {1: bpx, -1: apx}
     eng.on_own_fill(1, 1.0)

@@ -67,7 +67,10 @@ class MMPaper:
     #   "引数": {"bids": "[(価格, 数量)]", "asks": "[(価格, 数量)]"}
     # }
     def on_book(self, ts: float, bids, asks) -> None:
-        self.depth = {1: {float(p): float(q) for p, q in bids}, -1: {float(p): float(q) for p, q in asks}}
+        self.depth = {
+            1: {float(p): float(q) for p, q in bids},
+            -1: {float(p): float(q) for p, q in asks},
+        }
         if bids and asks:
             self.best = (max(self.depth[1]), min(self.depth[-1]))
 
@@ -82,7 +85,11 @@ class MMPaper:
                 continue
             beyond = price < o.price if o.side > 0 else price > o.price
             same = price == o.price
-            fq = {"strict": min(o.qty, size) if beyond else 0.0, "queue": 0.0, "touch": min(o.qty, size) if (beyond or same) else 0.0}
+            fq = {
+                "strict": min(o.qty, size) if beyond else 0.0,
+                "queue": 0.0,
+                "touch": min(o.qty, size) if (beyond or same) else 0.0,
+            }
             if beyond:
                 fq["queue"] = min(o.qty, size)
                 o.queue = 0.0
@@ -101,7 +108,16 @@ class MMPaper:
             if fq["queue"] > 0:  # 在庫に反映するのはqueueモデルだけ
                 o.qty -= fq["queue"]
                 self.engine.on_own_fill(o.side, fq["queue"])
-                self._log({"ts": ts, "ev": "fill", "side": o.side, "price": o.price, "qty": fq["queue"], "models": {m: fq[m] for m in MODELS}})
+                self._log(
+                    {
+                        "ts": ts,
+                        "ev": "fill",
+                        "side": o.side,
+                        "price": o.price,
+                        "qty": fq["queue"],
+                        "models": {m: fq[m] for m in MODELS},
+                    }
+                )
 
     # {
     #   "責務": {"step": "判断を呼び、有効になる時刻が来た注文を板に置く(placeは待ち行列の位置を記録、cancelは外す)。周期(step_s)で呼ぶ"},
@@ -123,8 +139,20 @@ class MMPaper:
                 bb, ba = self.best
                 ahead = self.depth.get(a.side, {}).get(a.price, 0.0)
                 inside = (a.side > 0 and a.price > bb > 0) or (a.side < 0 and 0 < a.price < ba)
-                self.orders[a.side] = VirtualOrder(a.side, a.price, a.qty, 0.0 if inside else ahead, eff)
-                self._log({"ts": eff, "ev": "place", "side": a.side, "price": a.price, "qty": a.qty, "queue_ahead": 0.0 if inside else ahead, "best": [bb, ba]})
+                self.orders[a.side] = VirtualOrder(
+                    a.side, a.price, a.qty, 0.0 if inside else ahead, eff
+                )
+                self._log(
+                    {
+                        "ts": eff,
+                        "ev": "place",
+                        "side": a.side,
+                        "price": a.price,
+                        "qty": a.qty,
+                        "queue_ahead": 0.0 if inside else ahead,
+                        "best": [bb, ba],
+                    }
+                )
         self.pending = keep
         return acts
 
@@ -133,4 +161,89 @@ class MMPaper:
     #   "戻り値": "dict"
     # }
     def summary(self) -> dict:
-        return {"fills": {m: len(self.fills[m]) for m in MODELS}, "qty": {m: sum(f[3] for f in self.fills[m]) for m in MODELS}, "inv": self.engine.inv}
+        return {
+            "fills": {m: len(self.fills[m]) for m in MODELS},
+            "qty": {m: sum(f[3] for f in self.fills[m]) for m in MODELS},
+            "inv": self.engine.inv,
+        }
+
+
+# {
+#   "責務": {"parse_gmo_book": "GMOの公開配信の板(orderbooks)の通知を、買い・売りの(価格, 数量)の一覧にする"},
+#   "引数": {"message": "JSON文字列"},
+#   "戻り値": "(買いの一覧, 売りの一覧)。板でなければNone"
+# }
+def parse_gmo_book(message: str):
+    try:
+        d = json.loads(message)
+    except ValueError:
+        return None
+    if not isinstance(d, dict) or d.get("channel") != "orderbooks" or "bids" not in d:
+        return None
+    return (
+        [(float(x["price"]), float(x["size"])) for x in d["bids"]],
+        [(float(x["price"]), float(x["size"])) for x in d["asks"]],
+    )
+
+
+# {
+#   "責務": {"run_live": "公開配信(GMOの約定・板、Binanceの約定)に接続して、duration_s秒だけ仮想の板貼りを続ける(注文は送らない)"},
+#   "引数": {"symbol": "GMOの現物の銘柄(例 BTC)", "binance_symbol": "例 BTCUSDT", "duration_s": "続ける秒数", "paper": "MMPaper", "step_s": "判断の間隔(秒)", "now_ms": "現在時刻の関数"},
+#   "戻り値": "paper",
+#   "エラー": {"ImportError": "websocketsが無い"},
+#   "補足": ["クラウドでは接続できないことがあり、接続の失敗は呼ぶ側へ出す(握りつぶさない)。GMOの購読は1秒に1回までなので、約定と板の購読の間に1秒空ける"]
+# }
+async def run_live(symbol, binance_symbol, duration_s, paper, step_s=0.5, now_ms=None):
+    import asyncio
+    import time
+
+    import websockets
+
+    from fx_trader.runtime.leadlag_paper import parse_gmo_trade
+    from fx_trader.sources.binance_stream import parse_binance_message
+
+    now = now_ms or (lambda: int(time.time() * 1000))
+    end = now() + duration_s * 1000
+
+    async def binance():
+        url = f"wss://stream.binance.com:9443/ws/{binance_symbol.lower()}@aggTrade"
+        async with websockets.connect(url) as ws:
+            while now() < end:
+                msg = await asyncio.wait_for(ws.recv(), timeout=30)
+                for tick in parse_binance_message(msg, now()):
+                    paper.on_binance(
+                        (tick.ts_ms if tick.ts_ms is not None else tick.recv_ms) / 1000.0,
+                        tick.price,
+                    )
+
+    async def gmo():
+        async with websockets.connect(GMO_WS_URL) as ws:
+            await ws.send(
+                json.dumps({"command": "subscribe", "channel": "trades", "symbol": symbol})
+            )
+            await asyncio.sleep(1.1)
+            await ws.send(
+                json.dumps({"command": "subscribe", "channel": "orderbooks", "symbol": symbol})
+            )
+            while now() < end:
+                msg = await asyncio.wait_for(ws.recv(), timeout=30)
+                book = parse_gmo_book(msg)
+                if book is not None:
+                    paper.on_book(now() / 1000.0, *book)
+                    continue
+                tick = parse_gmo_trade(msg, now())
+                if tick is not None and tick.side in ("BUY", "SELL"):
+                    paper.on_trade(
+                        (tick.ts_ms if tick.ts_ms is not None else tick.recv_ms) / 1000.0,
+                        tick.price,
+                        tick.size,
+                        1 if tick.side == "BUY" else -1,
+                    )
+
+    async def stepper():
+        while now() < end:
+            paper.step(now() / 1000.0)
+            await asyncio.sleep(step_s)
+
+    await asyncio.gather(binance(), gmo(), stepper())
+    return paper

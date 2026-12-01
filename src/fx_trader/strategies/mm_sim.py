@@ -142,7 +142,9 @@ def quote_at(lbv, lsv, lot, iv, z, g, pull_b, pull_a, p, tick):
     if aq < 0.01 * lot or g < pull_a:
         apx = 0.0
         aq = 0.0
-    if min_sp > 0 and (lbv - lsv) / ref * 1e4 < min_sp:  # スプレッドが狭い時は、取り分が薄いので出さない
+    if (
+        min_sp > 0 and (lbv - lsv) / ref * 1e4 < min_sp
+    ):  # スプレッドが狭い時は、取り分が薄いので出さない
         bpx = 0.0
         bq = 0.0
         apx = 0.0
@@ -174,7 +176,6 @@ def _run(t, px, sz, sd, lb, ls, lot_q, tox_z, tox_t0, p, tick):
     inv = 0.0
     # 判断の状態
     g = t[0] + 1.0  # 最初の判断の時刻
-    k = 0
     cur_bpx = 0.0  # 今の意図の買い価格(0=引いている)
     cur_apx = 0.0
     b_gen = 0
@@ -225,12 +226,19 @@ def _run(t, px, sz, sd, lb, ls, lot_q, tox_z, tox_t0, p, tick):
                 if tthr > 0 or tshift > 0 or tunw > 0:
                     if s >= 0 and s < len(tox_z):
                         z = tox_z[s]
-                ref, bpx, bq, apx, aq, pull_b, pull_a = quote_at(lb[kp], ls[kp], lot, iv, z, g, pull_b, pull_a, p, tick)
+                ref, bpx, bq, apx, aq, pull_b, pull_a = quote_at(
+                    lb[kp], ls[kp], lot, iv, z, g, pull_b, pull_a, p, tick
+                )
                 filled = iv != last_inv_dec
                 last_inv_dec = iv
                 # 出し直しの判定(価格が近ければ今の指値を残す)
                 if bpx > 0:
-                    if cur_bpx <= 0 or abs(bpx - cur_bpx) / ref * 1e4 >= req_bp or filled or (ttl > 0 and g - b_t >= ttl):
+                    if (
+                        cur_bpx <= 0
+                        or abs(bpx - cur_bpx) / ref * 1e4 >= req_bp
+                        or filled
+                        or (ttl > 0 and g - b_t >= ttl)
+                    ):
                         cur_bpx = bpx
                         b_gen += 1
                         b_t = g
@@ -242,7 +250,12 @@ def _run(t, px, sz, sd, lb, ls, lot_q, tox_z, tox_t0, p, tick):
                         n_ca += 1
                     cur_bpx = 0.0
                 if apx > 0:
-                    if cur_apx <= 0 or abs(apx - cur_apx) / ref * 1e4 >= req_bp or filled or (ttl > 0 and g - a_t >= ttl):
+                    if (
+                        cur_apx <= 0
+                        or abs(apx - cur_apx) / ref * 1e4 >= req_bp
+                        or filled
+                        or (ttl > 0 and g - a_t >= ttl)
+                    ):
                         cur_apx = apx
                         a_gen += 1
                         a_t = g
@@ -407,10 +420,22 @@ def run_mm(t_s, price, size, side, lot_q, tox_z, tox_t0, tick, params: MMParams)
     lb, ls = last_prices(px, sd)
     z = np.zeros(1) if tox_z is None else np.ascontiguousarray(tox_z, dtype=np.float64)
     cash, inv, fills, n_re, n_ca, n_tk = _run(
-        t, px, sz, sd, lb, ls, np.ascontiguousarray(lot_q, dtype=np.float64), z, int(tox_t0), params.to_array(), float(tick)
+        t,
+        px,
+        sz,
+        sd,
+        lb,
+        ls,
+        np.ascontiguousarray(lot_q, dtype=np.float64),
+        z,
+        int(tox_t0),
+        params.to_array(),
+        float(tick),
     )
     ref = np.where((lb > 0) & (ls > 0), 0.5 * (lb + ls), np.where(lb > 0, lb, ls))
-    return MMResult(cash, inv, ref, fills, {"requote": int(n_re), "cancel": int(n_ca), "taker": int(n_tk)})
+    return MMResult(
+        cash, inv, ref, fills, {"requote": int(n_re), "cancel": int(n_ca), "taker": int(n_tk)}
+    )
 
 
 # {
@@ -444,7 +469,13 @@ def daily_result(res: MMResult, ts_ms, capital_jpy: float) -> dict:
     if len(res.fills):
         fd = np.searchsorted(ud, day[res.fills[:, 0].astype(int)])
         nf = np.bincount(fd, minlength=len(ud)).astype(float)
-    return {"days": ud, "pnl_jpy": pnl, "pnl_bp": pnl / capital_jpy * 1e4, "fills": nf, "inv_end": res.inv[last]}
+    return {
+        "days": ud,
+        "pnl_jpy": pnl,
+        "pnl_bp": pnl / capital_jpy * 1e4,
+        "fills": nf,
+        "inv_end": res.inv[last],
+    }
 
 
 # {

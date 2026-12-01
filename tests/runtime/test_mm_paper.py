@@ -41,7 +41,20 @@ def test_same_price_consumes_queue_before_fill():
     paper.depth[1][bid.price] = 2.0  # 自分の価格に、前の待ち2
     bid.queue = 2.0
     paper.on_trade(T0 + 1.7, bid.price, 1.0, -1)
-    assert paper.summary()["fills"] == {"strict": 0, "queue": 0, "touch": 1}  # 待ちが残る間はtouchだけ
+    assert paper.summary()["fills"] == {
+        "strict": 0,
+        "queue": 0,
+        "touch": 1,
+    }  # 待ちが残る間はtouchだけ
     paper.on_trade(T0 + 1.8, bid.price, 1.5, -1)
     assert paper.summary()["fills"]["queue"] == 1  # 待ちを消した残り0.5
     assert abs(paper.engine.inv - 0.5) < 1e-9
+
+
+def test_parse_gmo_book():
+    from fx_trader.runtime.mm_paper import parse_gmo_book
+
+    msg = '{"channel":"orderbooks","symbol":"BTC","asks":[{"price":"10010","size":"0.5"}],"bids":[{"price":"9990","size":"0.2"}],"timestamp":"2025-01-01T00:00:00.000Z"}'
+    assert parse_gmo_book(msg) == ([(9990.0, 0.2)], [(10010.0, 0.5)])
+    assert parse_gmo_book('{"channel":"trades"}') is None
+    assert parse_gmo_book("x") is None

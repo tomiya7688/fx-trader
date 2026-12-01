@@ -63,17 +63,52 @@ def explore(syms, period=A, tag="A3"):
     done = set()
     if os.path.exists(path):
         old = pd.read_csv(path)
-        done = {(r.sym, r.delta_bp, r.skew_bp, r.tox_thr if r.tox_thr == r.tox_thr else 0.0, r.tox_pull_s if r.tox_pull_s == r.tox_pull_s else 0.0, getattr(r, 'min_spread_bp', 0.0) if getattr(r, 'min_spread_bp', 0.0) == getattr(r, 'min_spread_bp', 0.0) else 0.0, getattr(r, 'tox_shift', 0.0) if getattr(r, 'tox_shift', 0.0) == getattr(r, 'tox_shift', 0.0) else 0.0) for r in old.itertuples()}
+        done = {
+            (
+                r.sym,
+                r.delta_bp,
+                r.skew_bp,
+                r.tox_thr if r.tox_thr == r.tox_thr else 0.0,
+                r.tox_pull_s if r.tox_pull_s == r.tox_pull_s else 0.0,
+                getattr(r, "min_spread_bp", 0.0)
+                if getattr(r, "min_spread_bp", 0.0) == getattr(r, "min_spread_bp", 0.0)
+                else 0.0,
+                getattr(r, "tox_shift", 0.0)
+                if getattr(r, "tox_shift", 0.0) == getattr(r, "tox_shift", 0.0)
+                else 0.0,
+            )
+            for r in old.itertuples()
+        }
     for sym in syms:
         for kw in grid():
-            key = (sym, kw["delta_bp"], kw["skew_bp"], kw.get("tox_thr", 0.0), kw.get("tox_pull_s", 0.0), kw.get("min_spread_bp", 0.0), kw.get("tox_shift", 0.0))
+            key = (
+                sym,
+                kw["delta_bp"],
+                kw["skew_bp"],
+                kw.get("tox_thr", 0.0),
+                kw.get("tox_pull_s", 0.0),
+                kw.get("min_spread_bp", 0.0),
+                kw.get("tox_shift", 0.0),
+            )
             if key in done:
                 continue
             r = evaluate(sym, *period, base_params(sym, **kw), use_bn=True)
             s = summarize(r["daily"])
-            s.update(sym=sym, **kw, mo1=r["markout"][1], mo10=r["markout"][10], mo60=r["markout"][60], **{f"n_{k}": v for k, v in r["counts"].items()})
+            s.update(
+                sym=sym,
+                **kw,
+                mo1=r["markout"][1],
+                mo10=r["markout"][10],
+                mo60=r["markout"][60],
+                **{f"n_{k}": v for k, v in r["counts"].items()},
+            )
             pd.DataFrame([s]).to_csv(path, mode="a", header=not os.path.exists(path), index=False)
-            print(sym, kw, f"win={s['win']} mean={s['mean_bp']:.1f} fills={s['fills_day']:.0f}", flush=True)
+            print(
+                sym,
+                kw,
+                f"win={s['win']} mean={s['mean_bp']:.1f} fills={s['fills_day']:.0f}",
+                flush=True,
+            )
 
 
 FULL = ("2025-01-01", "2025-11-30")
@@ -132,7 +167,16 @@ def full_run(sym, cfgs, tag="main", period=FULL):
         d = r["daily"].copy()
         d.insert(0, "cfg", key)
         d.to_csv(dpath, mode="a", header=not os.path.exists(dpath), index=False, compression="gzip")
-        row = {"cfg": key, "sym": sym, "mo1": r["markout"][1], "mo10": r["markout"][10], "mo60": r["markout"][60], "n_fills": r["n_fills"], "inv_abs_lots": r["inv_abs_mean"], **{f"n_{k}": v for k, v in r["counts"].items()}}
+        row = {
+            "cfg": key,
+            "sym": sym,
+            "mo1": r["markout"][1],
+            "mo10": r["markout"][10],
+            "mo60": r["markout"][60],
+            "n_fills": r["n_fills"],
+            "inv_abs_lots": r["inv_abs_mean"],
+            **{f"n_{k}": v for k, v in r["counts"].items()},
+        }
         pd.DataFrame([row]).to_csv(cpath, mode="a", header=not os.path.exists(cpath), index=False)
         print(sym, key, flush=True)
 

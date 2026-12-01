@@ -48,7 +48,9 @@ def load_gmo(sym, d0="2025-01-01", d1="2025-11-30"):
         if f.exists():
             z = np.load(f)
             parts.append((z["t_ms"], z["price"], z["size"], z["side"]))
-    out = {k: np.concatenate([p[i] for p in parts]) for i, k in enumerate(["ts_ms", "px", "sz", "sd"])}
+    out = {
+        k: np.concatenate([p[i] for p in parts]) for i, k in enumerate(["ts_ms", "px", "sz", "sd"])
+    }
     _CACHE[key] = out
     return out
 
@@ -88,7 +90,9 @@ def load_bn(sym, d0="2024-12-31", d1="2025-12-01"):
 def period_slice(ts_ms, d0, d1):
     def edge(d):  # 取引日dの開始 = 前日のUTC22:00
         x = dt.date.fromisoformat(d) - dt.timedelta(days=1)
-        return int(dt.datetime(x.year, x.month, x.day, 22, tzinfo=dt.timezone.utc).timestamp() * 1000)
+        return int(
+            dt.datetime(x.year, x.month, x.day, 22, tzinfo=dt.timezone.utc).timestamp() * 1000
+        )
 
     lo = int(np.searchsorted(ts_ms, edge(d0)))
     hi = int(np.searchsorted(ts_ms, edge(d1) + 86_400_000))
@@ -128,7 +132,15 @@ def evaluate(sym, d0, d1, params: MMParams, lot_jpy=30000.0, use_bn=True):
     cap = params.inv_max * lot_jpy
     d = daily_result(res, ts, cap)
     mo = markouts(res, t, (1, 10, 60))
-    daily = pd.DataFrame({"day": d["days"], "pnl_bp": d["pnl_bp"], "pnl_jpy": d["pnl_jpy"], "fills": d["fills"], "inv_end": d["inv_end"]})
+    daily = pd.DataFrame(
+        {
+            "day": d["days"],
+            "pnl_bp": d["pnl_bp"],
+            "pnl_jpy": d["pnl_jpy"],
+            "fills": d["fills"],
+            "inv_end": d["inv_end"],
+        }
+    )
     daily["active"] = daily["fills"] > 0
     return {
         "daily": daily,

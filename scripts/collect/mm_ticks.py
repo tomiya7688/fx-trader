@@ -51,7 +51,9 @@ def parse_gmo(raw: bytes) -> dict:
 #   "戻り値": "dict(t0: 開始のUTC秒, close: 1秒ごとの終値float32。欠けた秒は直前の値で埋める)"
 # }
 def parse_bn(raw: bytes, name: str) -> dict:
-    df = pd.read_csv(io.BytesIO(zipfile.ZipFile(io.BytesIO(raw)).read(name)), header=None, usecols=[0, 4])
+    df = pd.read_csv(
+        io.BytesIO(zipfile.ZipFile(io.BytesIO(raw)).read(name)), header=None, usecols=[0, 4]
+    )
     t = df[0].astype(np.int64).values
     t = np.where(t > 10**14, t // 1000, t) // 1000  # マイクロ秒の日はミリ秒に直してから秒へ
     c = df[4].astype(float).values
@@ -68,7 +70,11 @@ def parse_bn(raw: bytes, name: str) -> dict:
 #   "副作用": {"保存": "data/mm/ 以下にnpzを書く", "標準出力": "進行を出す"}
 # }
 def main() -> None:
-    src, start, end = sys.argv[1], dt.date.fromisoformat(sys.argv[2]), dt.date.fromisoformat(sys.argv[3])
+    src, start, end = (
+        sys.argv[1],
+        dt.date.fromisoformat(sys.argv[2]),
+        dt.date.fromisoformat(sys.argv[3]),
+    )
     work = Path(os.environ.get("MM_WORK", "/tmp/mm_work")) / src
     work.mkdir(parents=True, exist_ok=True)
     for sym in sys.argv[4:]:
@@ -81,11 +87,17 @@ def main() -> None:
                 p = work / f"{sym}_{d}.tmp"
                 try:
                     if src == "gmo":
-                        ok = fetch(f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz", p)
+                        ok = fetch(
+                            f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz",
+                            p,
+                        )
                         res = parse_gmo(p.read_bytes()) if ok else None
                     else:
                         s = f"{sym}USDT"
-                        ok = fetch(f"https://data.binance.vision/data/spot/daily/klines/{s}/1s/{s}-1s-{d}.zip", p)
+                        ok = fetch(
+                            f"https://data.binance.vision/data/spot/daily/klines/{s}/1s/{s}-1s-{d}.zip",
+                            p,
+                        )
                         res = parse_bn(p.read_bytes(), f"{s}-1s-{d}.csv") if ok else None
                     if res is not None:
                         np.savez_compressed(f, **res)
