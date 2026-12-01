@@ -41,7 +41,7 @@ DAY_S = _hist.DAY_S
 def _collect(data: Path, db: Path, base: dict, extra: dict) -> dict:
     first, last = (dt.date.fromisoformat(base[k]) for k in ("start", "end"))
     months = _hist._months(first, last)
-    farthest = max(extra["null"]["shift_days"]) * DAY_S
+    farthest = max(extra["null"]["shift_days"], default=0) * DAY_S
     usd_t, usd_c = _hist._usdjpy(
         db, base["usdjpy_source"], months[0][0] - farthest, months[-1][1] + _hist.TAIL_S
     )
