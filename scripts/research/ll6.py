@@ -14,6 +14,8 @@ import pandas as pd
 START, END, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 WORK = sys.argv[4] if len(sys.argv) > 4 else "/tmp/ll6w"
 SYMS = ["BTC", "ETH", "SOL"]
+# GMO側の銘柄の接尾辞。空なら取引所(現物)、"_JPY"ならレバレッジ取引(証拠金)の約定を使う
+SUFFIX = os.environ.get("LL_GMO_SUFFIX", "")
 os.makedirs(WORK, exist_ok=True)
 W, THR, HOLD, LAGS, TRAIL = 10, 3.0, 30, (1, 3), 3600
 
@@ -31,7 +33,7 @@ def tsec(x):
 
 def load(sym, d):
     gp, bp = f"{WORK}/g_{sym}_{d}.csv.gz", f"{WORK}/b_{sym}_{d}.zip"
-    if not fetch(f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz", gp):
+    if not fetch(f"https://api.coin.z.com/data/trades/{sym}{SUFFIX}/{d:%Y/%m}/{d:%Y%m%d}_{sym}{SUFFIX}.csv.gz", gp):
         return None
     if not fetch(f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip", bp):
         return None

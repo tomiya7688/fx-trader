@@ -363,10 +363,10 @@ def fam_equity(delay=1, us=False):
         gap = (o - pc) / pc * 1e4
         add(f"eq[{nm}] 日中 寄りのギャップに追随", np.sign(gap) * tg["日中(寄→引)"], np.abs(gap))
         if inst == "^N225":
-            us = np.full(len(days), np.nan)
-            us[1:] = ((C["^GSPC"] - prevc["^GSPC"]) / prevc["^GSPC"] * 1e4)[:-1]
-            add("eq[日経] 日中 米株の前夜の動きに追随", np.sign(us) * tg["日中(寄→引)"], np.abs(us))
-            add("eq[日経] 日中 米株の前夜と寄りのギャップが同向の時に追随", np.where(np.sign(us) == np.sign(gap), np.sign(us) * tg["日中(寄→引)"], np.nan), np.abs(us))
+            usr = np.full(len(days), np.nan)
+            usr[1:] = ((C["^GSPC"] - prevc["^GSPC"]) / prevc["^GSPC"] * 1e4)[:-1]
+            add("eq[日経] 日中 米株の前夜の動きに追随", np.sign(usr) * tg["日中(寄→引)"], np.abs(usr))
+            add("eq[日経] 日中 米株の前夜と寄りのギャップが同向の時に追随", np.where(np.sign(usr) == np.sign(gap), np.sign(usr) * tg["日中(寄→引)"], np.nan), np.abs(usr))
         else:
             jp = ((C["^N225"] - prevc["^N225"]) / prevc["^N225"] * 1e4)
             add(f"eq[{nm}] 日中 同日の日経の動きに追随", np.sign(jp) * tg["日中(寄→引)"], np.abs(jp))

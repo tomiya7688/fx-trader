@@ -171,10 +171,11 @@ def meta_direction(direction: np.ndarray, p_hit, thr: float) -> np.ndarray:
 # {
 #   "責務": {"daily_sum": "行ごとの損益を、取引日ごとに合計する"},
 #   "引数": {"pnl": "行ごとの損益", "ts_ms": "行の損益の確定時刻(UTCミリ秒)", "first_day": "日の番号の起点", "n_days": "日数"},
-#   "戻り値": {"(sum, count)": "日ごとの合計と、建てた行数(損益が0でない行)"}
+#   "戻り値": {"(sum, count)": "日ごとの合計と、建てた行数(損益が0でない行)"},
+#   "補足": ["範囲外の日は両端の日に寄せます(範囲外の行の損益は0にして渡す前提)"]
 # }
 def daily_sum(pnl, ts_ms, first_day: int, n_days: int):
-    day = (np.asarray(ts_ms, dtype=np.int64) + 2 * 3_600_000) // _DAY_MS - first_day
+    day = ((np.asarray(ts_ms, dtype=np.int64) + 2 * 3_600_000) // _DAY_MS - first_day).clip(0, n_days - 1)
     p = np.asarray(pnl, dtype=float)
     return np.bincount(day, p, n_days), np.bincount(day, (p != 0).astype(float), n_days)
 

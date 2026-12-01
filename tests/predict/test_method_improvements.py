@@ -89,3 +89,26 @@ def test_cross_rank_orders_symbols():
     assert ranks.loc[0].tolist() == [0.0, 0.5, 1.0]
     assert ranks.loc[1].tolist() == [1.0, 0.5, 0.0]
     assert xf.cross_rank(pd.DataFrame({"a": [1.0]})).iloc[0, 0] == 0.5
+
+
+def test_tuned_ridge_prefers_weak_shrink_for_strong_signal():
+    from fx_trader.predict.linear import fit_tuned_ridge, select_alpha, standardized_mean
+
+    rng = np.random.default_rng(5)
+    x = rng.normal(size=(6000, 8))
+    z = x[:, 0] * 0.5 + rng.normal(size=6000)
+    up = (z > 0).astype(int)
+    assert select_alpha(x, z, up, gap=10) <= 1_000.0
+    model = fit_tuned_ridge(x, z, up, gap=10)
+    assert model.coef_[0] > 0.3
+    both = standardized_mean([x[:, 0], 5 * x[:, 0]])
+    assert np.allclose(both, x[:, 0] / x[:, 0].std())
+
+
+def test_tuned_ridge_shrinks_hard_on_noise():
+    from fx_trader.predict.linear import select_alpha
+
+    rng = np.random.default_rng(6)
+    x = rng.normal(size=(4000, 30))
+    z = rng.normal(size=4000)
+    assert select_alpha(x, z, (z > 0).astype(int), gap=5) >= 10.0
