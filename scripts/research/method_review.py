@@ -451,11 +451,19 @@ def m_ev_net(c):
     return np.sign(v) * np.maximum(np.abs(v) - cost, 0.0)
 
 
+def m_ev_et(c):
+    # 期待値の順位: ExtraTreesの上がる確率 × 予想される値幅(Ridge)。向きの模型だけを木の組に替える
+    m = ExtraTreesClassifier(n_estimators=100, min_samples_leaf=400, max_features=0.33, n_jobs=2, random_state=0)
+    p = m.fit(c.Xtr, c.yb).predict_proba(c.Xte)[:, 1]
+    mag = Ridge(alpha=0.03 * len(c.Ytr)).fit(c.Xs, np.log(np.abs(c.Ytr) * 1e4 + 1.0)).predict(c.Xts)
+    return (2 * p - 1) * np.exp(mag)
+
+
 METHODS = {
     "reversal": (m_reversal, False), "logit": (m_logit, True), "ridge": (m_ridge, False),
     "ridge_y": (m_ridge_y, False), "ridge_t": (m_ridge_t, False), "enet": (m_enet, False), "logit_qt": (m_logit_qt, True),
     "logit_platt": (m_logit_platt, True), "logit_iso": (m_logit_iso, True), "et": (m_et, True),
-    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False), "ridge_sign": (m_ridge_sign, False), "ridge_rank": (m_ridge_rank, False), "ridge_w": (m_ridge_w, False), "ridge_sign_qt": (m_ridge_sign_qt, False), "logit_qt_c": (m_logit_qt_c, True), "ev": (m_ev, False), "ev_net": (m_ev_net, False), "logit_qt_platt": (m_logit_qt_platt, True),
+    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False), "ridge_sign": (m_ridge_sign, False), "ridge_rank": (m_ridge_rank, False), "ridge_w": (m_ridge_w, False), "ridge_sign_qt": (m_ridge_sign_qt, False), "logit_qt_c": (m_logit_qt_c, True), "ev": (m_ev, False), "ev_et": (m_ev_et, False), "ev_net": (m_ev_net, False), "logit_qt_platt": (m_logit_qt_platt, True),
 }
 
 
