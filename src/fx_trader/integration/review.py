@@ -21,18 +21,27 @@ from fx_trader.integration.attribution import (
     selection_skill,
     stream_attribution,
 )
-from fx_trader.integration.combiner import CombinerResult
+from fx_trader.integration.combiner import CombinerResult, Policy
+from fx_trader.integration.expected_profit_eval import expected_profit_review
 from fx_trader.integration.metrics import daily_metrics, extended_metrics, recent_windows
 from fx_trader.integration.streams import StreamBook
 
 
 # {
-#   "責務": {"review_run": "統合の結果を、全部の角度で分析した記録にする"},
-#   "引数": {"book": "表", "res": "CombinerResult", "policy_key": "方針の鍵", "now_ms": "記録の時刻(UTCミリ秒)"},
-#   "戻り値": {"record": "JSONにできる辞書"}
+#   "責務": {"review_run": "統合の結果を、全部の角度で分析した記録にする(期待損益の較正・決定の良し悪し・円の損益も毎回出す)"},
+#   "引数": {
+#     "book": "表(pnlは、費用が入っていれば費用後)", "res": "CombinerResult", "policy_key": "方針の鍵", "now_ms": "記録の時刻(UTCミリ秒)",
+#     "policy": "期待損益の予測に使うPolicy(半減期・縮め)。省略は既定", "yen_cfg": "円の評価の設定(budget/frac/lev/cap)。省略は既定"
+#   },
+#   "戻り値": {"record": "JSONにできる辞書。expected_profit に期待損益の較正を入れる"}
 # }
 def review_run(
-    book: StreamBook, res: CombinerResult, policy_key: str, now_ms: int
+    book: StreamBook,
+    res: CombinerResult,
+    policy_key: str,
+    now_ms: int,
+    policy: Policy | None = None,
+    yen_cfg: dict | None = None,
 ) -> dict[str, Any]:
     act = res.active
     attr = stream_attribution(book, res)
@@ -49,6 +58,7 @@ def review_run(
         "selection_skill": selection_skill(book, res),
         "reliability_calibration": reliability_calibration(book),
         "loss_day_autopsy": loss_day_autopsy(book, res, top=10),
+        "expected_profit": expected_profit_review(book, res, policy or Policy(), yen_cfg),
         "n_streams": int(len(book.names)),
         "n_active_days": int(act.sum()),
     }
@@ -105,8 +115,61 @@ def format_review(record: dict[str, Any]) -> list[str]:
             "[信頼度の較正] 推定→実現(十分位): "
             + " ".join(f"{c['est_mean']:+.2f}→{c['realized_mean']:+.2f}" for c in cal[::3])
         )
+    out.extend(format_expected_profit(record.get("expected_profit") or {}))
     for r in record.get("loss_day_autopsy", [])[:3]:
         out.append(
             f"[負けの日] 日{r['day']} {r['total_bp']:+.0f}bp 主因{r['worst_stream']}({r['its_bp']:+.0f}bp 重み{r['its_weight']:.2f}) 場面{r['context']}"
         )
+    return out
+
+
+# {
+#   "責務": {"format_expected_profit": "期待損益の較正・決定の良し悪し・円の損益を、短い日本語の行にする"},
+#   "引数": {"ep": "record['expected_profit']"},
+#   "戻り値": {"lines": "行の一覧。稼働日が足りなければ空"}
+# }
+def format_expected_profit(ep: dict[str, Any]) -> list[str]:
+    out = []
+    pc, sc = ep.get("portfolio_calibration") or {}, ep.get("stream_calibration") or {}
+    if pc.get("slope") is not None:
+        out.append(
+            f"[期待損益の較正・統合(日)] 傾き{pc['slope']:.2f}(1が較正済み) 順位相関{pc['spearman']:+.2f} "
+            f"偏り(実現-予測){pc['bias']:+.1f}bp 90%区間の被覆{pc['interval90_coverage'] * 100:.0f}% 下限が負の日{pc['lower_negative_days']}"
+        )
+        out.append(
+            "  十分位(予測→実現bp): "
+            + " ".join(
+                f"{d['pred_mean']:+.0f}→{d['real_mean']:+.0f}"
+                for d in pc["deciles"][:: max(1, len(pc["deciles"]) // 5)]
+            )
+        )
+    if sc.get("slope") is not None:
+        out.append(
+            f"[期待損益の較正・流れ×日] 傾き{sc['slope']:.2f} 順位相関{sc['spearman']:+.2f} 偏り{sc['bias']:+.1f}bp 符号の的中{(sc['sign_hit'] or 0) * 100:.0f}% 被覆{sc['interval90_coverage'] * 100:.0f}%"
+        )
+    dq = ep.get("decision_quality") or {}
+    if dq:
+        sk, tk, ab, al = dq["skip"], dq["taken"], dq["abstain_days"], dq["allocation"]
+        if sk.get("n"):
+            out.append(
+                f"[決定の良し悪し] 見送り{sk['n']}件 実現平均{sk['mean_bp']:+.1f}bp 負だった割合{sk['share_negative'] * 100:.0f}%"
+                f"(建てた分の平均{tk.get('mean_bp', 0):+.1f}bp) 評価モードの見送り{ab['n']}日"
+            )
+        if al.get("mean_tv") is not None:
+            eff = al.get("mean_efficiency")
+            out.append(
+                f"[配分] 事後の最適比との距離{al['mean_tv']:.2f} シャープ効率{'-' if eff is None else f'{eff:.2f}'} 後悔(事後の最良の単体との差){al['total_regret_vs_best_single_bp']:+.0f}bp"
+            )
+    y = (ep.get("yen") or {}).get("全期間")
+    if y:
+        out.append(
+            f"[層の円の損益 予算{ep['yen_cfg']['budget']:,.0f}円] 合計{y['total_yen']:+,.0f} 日勝率{y['win_all'] * 100:.1f}%(下限{y['win_all_wilson_low'] * 100:.0f}%、稼働日だけ{y['win_active'] * 100:.0f}%) "
+            f"最悪{y['worst_yen']:+,.0f} DD{y['maxdd_yen']:,.0f} 最小注文で見送り{ep.get('min_order_skipped', 0)}件"
+        )
+        for k in ("直近365日", "直近180日", "直近90日"):
+            w = ep["yen"].get(k)
+            if w:
+                out.append(
+                    f"  {k}: 合計{w['total_yen']:+,.0f}円 日勝率{w['win_all'] * 100:.1f}%(下限{w['win_all_wilson_low'] * 100:.0f}%)"
+                )
     return out
