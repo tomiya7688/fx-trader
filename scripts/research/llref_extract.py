@@ -1,5 +1,6 @@
 # 先行遅行の特徴・経路の抽出: 日ごとにGMOとBinanceの約定を取り、合図ごとの特徴と、合図後の価格の経路をnpzに保存する
-# 合図は ll6.py と同じ(窓10秒・変動の3倍)。合図は10秒以上あけて全部記録し、保有・遅れ・重なりの選択は分析側で行う
+# 合図は ll6.py と同じ(窓10秒・変動の3倍)。合図の秒を全部記録し(約定が無くて見送った合図の次の秒の再挑戦も再現するため)、保有・遅れ・重なりの選択は分析側で行う
+# 価格は、合図の直前のGMOの約定価格(g_px)からの対数の差(bp)で持つ(単精度でも誤差を小さくするため)
 # 使い方: LL_GMO_SUFFIX=_JPY python llref_extract.py 開始日 終了日 出力フォルダ [作業フォルダ]
 import datetime as dt
 import io
@@ -17,7 +18,7 @@ SYMS = os.environ.get("LL_SYMS", "BTC,ETH,SOL").split(",")
 SUFFIX = os.environ.get("LL_GMO_SUFFIX", "")
 os.makedirs(WORK, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
-W, THR, TRAIL, GAP, K = 10, 3.0, 3600, 10, 76  # 経路は合図から0..75秒
+W, THR, TRAIL, GAP, K = 10, 3.0, 3600, 1, 76  # 経路は合図から0..75秒
 
 
 # {
@@ -129,6 +130,11 @@ def extract(gt, gp, gs, bt, bpx, bq, bmk):
         ls = ps_[isl - 1] if isl > 0 else np.nan
         gmo_prev = gp[max(np.searchsorted(gt, T - W, side="right") - 1, 0)]
         gmo_move = np.log(gmo_last / gmo_prev) * 1e4 if a > 0 else np.nan
+        ref = np.log(gmo_last) if a > 0 else np.nan
+        pbk = (np.log(pbk) - ref) * 1e4
+        psk = (np.log(psk) - ref) * 1e4
+        lb = (np.log(lb) - ref) * 1e4
+        ls = (np.log(ls) - ref) * 1e4
         rows.append({
             "ts": T, "dir": d, "z": abs(pw[i]) / sd[i], "pw_bp": pw[i] * 1e4, "sd_bp": sd[i] * 1e4,
             "vsurge": v10[i] / vbase[i] if vbase[i] > 0 else np.nan,
@@ -137,11 +143,11 @@ def extract(gt, gp, gs, bt, bpx, bq, bmk):
             "g_gap": gap, "g_n10": a - a10, "g_n60": a - a60, "g_esp": esp, "g_rng": rng,
             "g_move": gmo_move, "g_px": gmo_last, "g_lb": lb, "g_ls": ls,
         })
-        bn_path.append(bpath); gb_path.append(pbk); gs_path.append(psk)
+        bn_path.append(bpath); gb_path.append(pbk.astype(np.float32)); gs_path.append(psk.astype(np.float32))
         last = i
     if not rows:
         return [], None
-    return rows, (np.array(bn_path, np.float32), np.array(gb_path), np.array(gs_path))
+    return rows, (np.array(bn_path, np.float32), np.array(gb_path, np.float32), np.array(gs_path, np.float32))
 
 
 d = dt.date.fromisoformat(START)

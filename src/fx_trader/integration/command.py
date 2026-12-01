@@ -18,6 +18,7 @@ from fx_trader.integration.metrics import (
     required_sharpe,
 )
 from fx_trader.integration.review import format_review, review_run, save_review
+from fx_trader.integration.sizing import daily_yen_summary
 from fx_trader.integration.streams import build_book, load_streams, with_vol_regime
 from fx_trader.predict.guard import count_family_trials, required_z, win_day_summary
 from fx_trader.storage import Store
@@ -87,6 +88,15 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         help="分析の記録の追記先(JSON行)。省略は保存しない(表示は常にする)",
     )
     parser.add_argument("--json", action="store_true", help="JSONで出す")
+    parser.add_argument(
+        "--budget", type=float, default=None, help="日の予算(円)。指定すると統合の円の損益も出す"
+    )
+    parser.add_argument("--frac", type=float, default=0.1, help="--budget時の1回の割合")
+    parser.add_argument("--leverage", type=float, default=2.0, help="--budget時の倍率")
+    parser.add_argument(
+        "--loss-cap", type=float, default=0.05, help="--budget時の日の損失上限(予算に対する割合)"
+    )
+    parser.add_argument("--kelly", type=float, default=0.25, help="--budget時のケリーの分数")
 
 
 # {
@@ -126,6 +136,16 @@ def run(args: argparse.Namespace) -> int:
     if args.review_out:
         save_review(record, args.review_out)
     out["required_sharpe_80"] = required_sharpe(0.8)
+    if args.budget is not None:
+        out["yen"] = daily_yen_summary(
+            res.pnl,
+            res.active & warm,
+            args.budget,
+            args.frac,
+            args.leverage,
+            args.loss_cap,
+            args.kelly,
+        )
     # 判定の正本は guard.win_day_summary(取引のない日も分母に入れる)。試した数で補正したzを使う
     z, trials = 1.645, None
     if args.db is not None:
@@ -157,6 +177,14 @@ def run(args: argparse.Namespace) -> int:
             + " ".join(
                 f"{k}={v:.2f}" if isinstance(v, float) else f"{k}={v}" for k, v in ex.items()
             )
+        )
+    if "yen" in out:
+        y = out["yen"]
+        print(
+            f"  [円の損益 予算{args.budget:,.0f}円] 合計{y['total']:+,.0f} 日平均{y['mean_day']:+,.0f} "
+            f"日勝率{y['win'] * 100:.0f}%(下限{y['win_low'] * 100:.0f}%) シャープ{y['sharpe']:+.2f} "
+            f"最悪{y['worst']:+,.0f} DD{y['maxdd']:,.0f} 破産{y['ruin'] * 100:.0f}% "
+            f"前半{y['first_half']:+,.0f} 後半{y['second_half']:+,.0f} 直近{y['recent']:+,.0f}"
         )
     for line in format_review(record):
         print(line)

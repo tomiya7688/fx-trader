@@ -33,9 +33,8 @@ from fx_trader.config import Config
 from fx_trader.equities import VENUE_EXCHANGE, YAHOO_SOURCE, trading_venue
 from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
-from fx_trader.predict import evaluate
+from fx_trader.predict import criteria, evaluate
 from fx_trader.predict.backtest import Costs, InstrumentCarry, Trade
-from fx_trader.predict import criteria
 from fx_trader.predict.config import (
     OVER_MAX_CANDIDATES,
     POSITION_MODES,

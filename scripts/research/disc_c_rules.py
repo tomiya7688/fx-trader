@@ -14,7 +14,9 @@ halves = (ds.ts_ms < mid, ds.ts_ms >= mid)
 COST = 2.0
 cands = []
 ntests = 0
-for key in ((12, 1), (48, 1)):
+import sys
+KEYS = {"12": (12, 1), "48": (48, 1)}
+for key in [KEYS[a] for a in sys.argv[1:]]:
     y = winsor(ds.y[key])
     valid = np.isfinite(y)
     y0 = np.nan_to_num(y)

@@ -40,11 +40,12 @@ def day_index(ts):
 #   "責務": {"simulate": "合図の一覧から、遅れ・保有・出口規則を指定して、取引を再現する(銘柄ごとに重なりを避ける)"},
 #   "引数": {"df": "特徴", "bn/gb/gs": "経路", "lag": "入りの遅れ(秒)", "hold": "保有(秒)",
 #            "mask": "建てる合図の真偽(既定は全部)", "target": "利益確定(bp、None=無し)",
-#            "revert": "Binanceの戻り幅(bp)で出る(None=無し)", "stop": "損切り(bp、None=無し)"},
+#            "revert": "Binanceの戻り幅(bp)で出る(None=無し)", "stop": "損切り(bp、None=無し)",
+#            "strict": "True=ll6と同じ(出の約定が5秒以内に無い取引は捨てる)。False=最初の逆向きの約定まで待つ(必ず出る)"},
 #   "戻り値": "取引のDataFrame(df の行番号 i, sym, ts, day, dir, pnl, exit_k)",
 #   "補足": "入りは同じ向きの最初の約定(k=lag)、出は逆向きの最初の約定。値は経路の秒の格子で判断する"
 # }
-def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None, stop=None, cooldown=5):
+def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None, stop=None, cooldown=5, strict=False):
     n = len(df)
     mask = np.ones(n, bool) if mask is None else np.asarray(mask)
     d = df["dir"].values.astype(int)
@@ -62,16 +63,22 @@ def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None
         if np.isnan(ent):
             continue
         opp = gs[i] if d[i] > 0 else gb[i]
-        ks = np.arange(lag + 1, min(lag + hold, K - 1) + 1)
+        same = gb[i] if d[i] > 0 else gs[i]
+        kf = lag  # 入りの約定の実際の秒(同じ約定が続く間は同じ値)。保有は約定の時刻から数える
+        while kf + 1 < K and same[kf + 1] == ent:
+            kf += 1
+        if kf + hold >= K:
+            continue
+        ks = np.arange(kf + 1, kf + hold + 1)
         px = opp[ks]
-        pnl_path = np.log(px / ent) * d[i] * 1e4
+        pnl_path = (px - ent) * d[i]
         stop_k = None
         m = d[i] * bn[i, ks]
         cond = np.zeros(len(ks), bool)
         if target is not None:
             cond |= pnl_path >= target
         if revert is not None:
-            pk = np.maximum.accumulate(np.maximum(d[i] * bn[i, lag:ks[-1] + 1], 0))[1:]
+            pk = np.maximum.accumulate(np.maximum(d[i] * bn[i, kf:ks[-1] + 1], 0))[1:]
             cond |= (pk - m) >= revert
         if stop is not None:
             cond |= pnl_path <= -stop
@@ -80,13 +87,15 @@ def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None
         k_exit = ks[j[0]] if len(j) else ks[-1]
         pe = opp[k_exit]
         if np.isnan(pe):
+            if strict:
+                continue  # ll6と同じ: 規定の時刻から5秒以内に逆向きの約定が無ければ見送る(最初の合図から再挑戦)
             # 規定の秒で逆向きの約定が無い時は、保有満了後の最初の有効な値を探す
             later = opp[k_exit:]
             v = later[~np.isnan(later)]
             if len(v) == 0:
                 continue
             pe = v[0]
-        out.append((i, s, ts[i], d[i], np.log(pe / ent) * d[i] * 1e4, k_exit))
+        out.append((i, s, ts[i], d[i], (pe - ent) * d[i], k_exit))
         last[s] = ts[i]
     t = pd.DataFrame(out, columns=["i", "sym", "ts", "dir", "pnl", "exit_k"])
     t["day"] = day_index(t.ts.values)
@@ -156,3 +165,22 @@ def show(rows):
             d[c] = np.nan
     pd.set_option("display.width", 250, "display.max_columns", 30)
     print(d[cols].round(3).to_string(index=False))
+
+
+# {
+#   "責務": {"limit_concurrency": "同じ向きの同時建玉(銘柄をまたぐ)の上限を超える取引を見送る(提案P22)"},
+#   "引数": {"t": "simulateの出力(ts=合図の秒, exit_k=出の秒)", "limit": "同じ向きの同時建玉の上限"},
+#   "戻り値": "上限を満たす取引だけのDataFrame"
+# }
+def limit_concurrency(t, limit):
+    t = t.sort_values("ts")
+    open_ = []  # (出の時刻, 向き)
+    keep = []
+    for r in t.itertuples():
+        open_ = [(e, d) for e, d in open_ if e > r.ts + 1]
+        if sum(1 for e, d in open_ if d == r.dir) >= limit:
+            keep.append(False)
+            continue
+        open_.append((r.ts + r.exit_k, r.dir))
+        keep.append(True)
+    return t[np.array(keep)]

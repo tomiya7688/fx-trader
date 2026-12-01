@@ -25,6 +25,14 @@
 
 | 合図の強さが大きいほど1回の損益が大きい（ll8、z≥8で+7.95bp、手数料0） | 取引にzを記録（`scripts/research/ll6.py`）。建てる閾値は未結線 | レバレッジ取引でも日勝率は66〜74%（手数料0）。80%に届かない | 測定のみ |
 
+### 場面・銘柄の広がり・今日勝つ確率（2026-12-01、詳細は[銘柄の広がりと市場の場面](breadth-and-regime.md)）
+
+| 分析結果（数値） | 入れた先 | 効果（測った値） | 状態 |
+| --- | --- | --- | --- |
+| 市場の場面（BTCの荒さ・ドル円の荒さ・指標日・前後・曜日）を日ごとの整数にそろえる必要（P14/P20/P23） | `integration/market_context.py`（`event_flags`・`rough_context`・`combine_context`・`align`）。テスト `tests/integration/test_market_context.py` | 統合器の `ctx`・`hier` へ複数の場面を渡せる。先行遅行（現物・手数料4bp）の日勝率は 場面なし80.9%（hier）→ btc3×指標3で81.7%（hier）、btc3の ctx で82.6%。いずれも95%区間の中で、有意な差ではない | 部品を入れた。統合器の既定へは未結線 |
+| 『今日勝つ確率』をStudent-tで出し、等温/Plattで較正し、低い日を見送る（P21） | `integration/day_prob.py`（`raw_day_prob`・`walk_forward_calibrate`・`calibration_metrics`・`skip_effect`）。テスト `tests/integration/test_day_prob.py` | 較正でECEは0.13〜0.17から0.07〜0.11へ。Brierは定数の基準（常に平均の率）に届かない。q>=0.7で見送ると日勝率80→82〜85%（建てる日は6割に減る）。レバレッジ取引の先行遅行は予測に技能なし（傾きが負） | 部品を入れた。効果は小さく、既定には入れない |
+| 先行遅行のBinance以外の先行元・他銘柄への広がり（P24） | `scripts/research/ll9.py`、`ll9_report.py` | 銘柄の表は設計書のとおり | 測定のみ |
+
 ## 分析結果で、まだソフトに入れていないもの
 
 | 分析結果 | 入れていない理由・次の作業 |

@@ -35,7 +35,7 @@ def test_default_values():
         "yahoo_us": 0.00495,
     }
     assert config.train_days == 365
-    assert config.calibrate_days == 30
+    assert config.calibrate_days == 90
     assert config.test_days == 30
     assert config.holdout_days == 90
     assert config.adopt_win_day_ratio == 0.8
