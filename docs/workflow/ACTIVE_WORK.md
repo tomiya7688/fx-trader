@@ -25,4 +25,5 @@
 | 手元の修正と結合した枝の `main` への反映 | 2026-12-01 | 手元の修正と費用の訂正を含みます。以後は `origin/main` を取り込んでください |
 | クラウドの追加分の取り込み（状態の画面、外部データ、二重の実装の統合） | 2026-12-01 | `sources/binance_vision.py` と `sources/external_data.py` はWindowsで読み込めるよう直し、`scripts/research` は整形しました。以後は `origin/main` を取り込んでください。Windowsにない部品（`fcntl`、時差のデータ）は使わないでください |
 | クラウドの2本の枝の取り込みと `main` への反映 | 2026-12-01 | `origin/main` を取り込んでください。確率の補正は platt（既定）、isotonic、sigmoid にまとめました。ランダムフォレストは、LightGBMがあれば速い版が既定です。`ruff format` と `ruff check` を通してからpushしてください（今は指摘が残っています） |
+| 研究の基準、全部の流れの束ね直し、main の再取り込み | 2026-12-01 | クラウドへの依頼: numba を任意の依存に足してください（今は手元で該当テストを飛ばしています）。`literature_26plus` の 1306.T に2026-04-01の-235%があります。分割の扱いを直してください |
 | diagnoseの新手法（`predict/diagnose_extra.py` ほか） | 2026-11-30 | 5手法を追加。実データの評価は合格なし（docs/features/diagnose-methods.md） |
