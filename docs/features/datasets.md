@@ -19,6 +19,15 @@
 | 名前 | 内容 | 出所 | 期間・頻度 | 取得方法 | 置き場所（ローカル） |
 | --- | --- | --- | --- | --- | --- |
 | TICKS-1S | 約定の1秒集計(Binance現物・先物の最後の価格と売買別数量、GMOの売買別の最初・最後の価格と数量)。先行遅行などの分析を、毎回の取り直し無しで回すための一括収集 | 上の GMO-TRADES、BINANCE-AGGTRADES を集計 | 2025-01〜(順次拡張)、1秒 | `scripts/collect/bulk_ticks.py`(再開できる。manifestに完了日を記録) | `data/ticks1s/{出所}_{銘柄}/{年-月}.npz` |
+| NEWC-BYBIT | Bybit先物(BTC・ETH・XRP・SOL・DOGE USDT)の約定を1秒ごとの最初・最後の価格と買い売り数量・件数に集計(第2弾) | `public.bybit.com/trading/{銘柄}/` の日別約定 | 2025通年、1秒(疎) | `scripts/collect/newc_ticks.py bybit` | `data/newC/bybit_{銘柄}/{年-月}.npz` |
+| NEWC-OKX | OKX永久先物(BTC・ETH USDT-SWAP)の約定の1秒集計(第2弾) | `www.okx.com/cdn/okex/traderecords/trades/daily/` | 2025通年(UTC+8日区切り)、1秒 | `newc_ticks.py okx` | `data/newC/okx_{銘柄}/{年-月}.npz` |
+| NEWC-BITBANK | 国内bitbankの約定(BTC・ETH・XRP・SOL・DOGE/円)の1秒集計(第2弾) | `public.bitbank.cc/{pair}/transactions/{日}` | 2025通年(BTCは2026-04まで)、1秒 | `newc_ticks.py bitbank` | `data/newC/bitbank_{pair}/{年-月}.npz` |
+| NEWC-DERIBIT | Deribit DVOL(BTC・ETH、1時間足)、永久先物の資金調達と1時間足 | Deribit公開API | 2021-03〜2026-12、1時間 | `scripts/collect/newc_small.py deribit` | `data/newC/small/deribit_*.csv.gz` |
+| NEWC-BINANCE-PREMIUM | Binance先物の資金調達率・プレミアム指数・マーク価格(1時間、5銘柄) | `data.binance.vision` futures um monthly | 2022-06〜2026-10 | `newc_small.py binance` | `data/newC/small/binance_*.csv.gz` |
+| NEWC-US-VENUES | Coinbase(BTC・ETH)・Bitstamp(BTC・ETH・XRP)の1時間足 | 各社の公開API | 2022-06〜 | `newc_small.py coinbase bitstamp` | `data/newC/small/coinbase_*`, `bitstamp_*` |
+| NEWC-LLAMA | ステーブル(USDT・USDC・DAI)の日足価格、USDT・USDC供給、全体TVL、DEX出来高 | DefiLlama公開API | 2022-06〜、日 | `newc_small.py llama` | `data/newC/small/llama_*.csv.gz` |
+| NEWC-MACRO | 米財務省の利回り曲線とTGA残高、ECBの為替(米ドル・円・ポンド) | 米財務省 home.treasury.gov / fiscaldata、ECB data-api | 2022〜、日 | `newc_small.py macro` | `data/newC/small/ust_*`, `ecb_*` |
+| NEWC-OKX-RECENT | OKXの資金調達履歴(直近約3か月)と建玉・出来高(直近181日) | OKX公開API | 直近のみ | `newc_small.py okx` | `data/newC/small/okx_*.csv.gz` |
 | FXCM-1M | 円クロス6本＋NZD/JPYの1分足（bid/ask） | FXCMの公開ヒストリカル | 2012〜2026、1分 | `python -m fx_trader backfill-fxcm` | `data/fx_trader.sqlite3` |
 | GMO-FX | GMO外貨の足 | GMOの公開API | 直近、1分 | `python -m fx_trader backfill`、記録 | `data/fx_trader.sqlite3` |
 | GMO-CRYPTO | GMOコインの足（BTC・ETH・XRP・SOL・DOGE・LTC） | GMOコインの公開API | 2021〜2026、1分〜 | `python -m fx_trader backfill` | `data/fx_trader.sqlite3` |
@@ -43,5 +52,6 @@
 
 ## 使えなかった・取れなかったもの
 
+- 第2弾の確認(2026-12-01、プロキシ経由): Binance公開データのbookTicker・清算(liquidationSnapshot)は404（公開が無い）、Bybit API(403、地域制限)、BitMEX API・S3(403)、FRED(接続が切られる)、Kraken OHLC(直近720本のみ。約定の取得は時間がかかり見送り)、OKXの清算・ロング比のcdn(404)、bitFlyer・Coincheckの約定は直近のみ(bitFlyerは500件ずつ前へ遡る方式で、2025年へは約1万回の呼出しが要り見送り)、日銀の統計はHTMLのみで未解析。CoinGeckoは接続できたが過去365日までで未使用。
 - FRED（接続が拒否される）、Dukascopy・Yahooの日中足（429）、GMOの公開レート（403）、Binanceの清算（公開が停止）、Bybit API（403）、mempool.spaceの履歴（現在値のみ）、板・気配の履歴（取引先の記録が必要）。
 - ジパングコイン（ZPG）・DAIなどの円建て・金連動は、[商品トークン](commodity-tokens.md)の調査で確認中。

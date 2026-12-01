@@ -38,6 +38,10 @@ SMALL = NEWC / "small"
 Y0 = int(pd.Timestamp("2025-01-01", tz="UTC").timestamp())
 Y1 = int(pd.Timestamp("2025-12-01", tz="UTC").timestamp())
 CHUNK = 122 * 86400
+R2 = os.environ.get("NEWC_R2") == "1"  # 第2ラウンド: 閾値と保有を大きくした追加の格子(第1ラウンドの結果を見て事後に足したもの)
+R2S = "r2" if R2 else ""
+XL_TH, XL_HOLD = ((12.0, 16.0), (300, 900)) if R2 else ((4.0, 8.0), (30, 120, 300))
+FL_TH, FL_HOLD = ((0.95,), (300, 900)) if R2 else ((0.85,), (60, 300))
 # 資産 -> (GMOの銘柄, 片道手数料bp, Bybit, OKX, bitbank)
 ASSETS = {
     "BTC": ("BTC_JPY", 0.0, "BTCUSDT", "BTC-USDT-SWAP", "btc_jpy"),
@@ -180,11 +184,11 @@ def fam_xl(gmo, src, usd, fee_rt, tag, grp, t0, rows):
             dev = (xf - rolling_mean(xf, L)) * 1e4
             dev[:L] = 0.0
             dev = np.where(ok, dev, 0.0)
-            for th in (4.0, 8.0):
+            for th in XL_TH:
                 idx, dr = _events(dev, th)
-                for hold in (30, 120, 300):
+                for hold in XL_HOLD:
                     ent, pnl = sided_trades(idx, dr, gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 1, 10)
-                    _emit(rows, f"xl_{tag}{vn}_L{L}_th{th:g}_h{hold}", grp, t0, ent, pnl, fee_rt)
+                    _emit(rows, f"xl{R2S}_{tag}{vn}_L{L}_th{th:g}_h{hold}", grp, t0, ent, pnl, fee_rt)
 
 
 # {
@@ -196,12 +200,12 @@ def fam_flow(gmo, flow, fee_rt, tag, grp, t0, rows):
         b, s, nn = rolling_sum(flow["buy_qty"], w), rolling_sum(flow["sell_qty"], w), rolling_sum(flow["n"], w)
         imb = np.where(b + s > 0, (b - s) / np.maximum(b + s, 1e-12), 0.0)
         imb = np.where(nn >= (40 if w == 60 else 150), imb, 0.0)
-        for th in (0.85,):
+        for th in FL_TH:
             idx, dr = _events(imb, th)
             for mode, sg in (("trend", 1.0), ("contra", -1.0)):
-                for hold in (60, 300):
+                for hold in FL_HOLD:
                     ent, pnl = sided_trades(idx, dr * sg, gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 1, 10)
-                    _emit(rows, f"flow_{tag}_w{w}_{mode}_h{hold}", grp, t0, ent, pnl, fee_rt)
+                    _emit(rows, f"flow{R2S}_{tag}_w{w}_{mode}_h{hold}", grp, t0, ent, pnl, fee_rt)
 
 
 # {
@@ -233,7 +237,7 @@ def main() -> None:
     fams = sys.argv[1:] or ["xl", "flow", "rev"]
     rows: dict[str, list] = {f: [] for f in fams}
     only = os.environ.get("NEWC_ASSETS")
-    tmp = NEWC / "tmp"
+    tmp = NEWC / ("tmp2" if R2 else "tmp")
     tmp.mkdir(exist_ok=True)
     for a, (gs, fee, by, ok, bb) in ASSETS.items():
         if only and a not in only.split(","):
@@ -275,7 +279,7 @@ def main() -> None:
         df = pd.concat(rs, ignore_index=True)
         df = df.groupby(["day", "stream", "group"], as_index=False).agg(pnl_bp=("pnl_bp", "sum"), trades=("trades", "sum"))
         df["pnl_bp"] = df["pnl_bp"].round(4)
-        df.to_csv(OUT / f"newC_{f}.csv.gz", index=False)
+        df.to_csv(OUT / f"newC_{f}{'2' if R2 else ''}.csv.gz", index=False)
         print("保存", f, df["stream"].nunique(), "流れ", len(df), "行", flush=True)
 
 
