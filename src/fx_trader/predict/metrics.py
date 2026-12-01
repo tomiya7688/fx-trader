@@ -350,6 +350,7 @@ def bootstrap_interval(
 #       "longest_losing_streak": "損失の日の最長の連続",
 #       "max_drawdown": "日の損益の累計の、最大の下落",
 #       "traded_day_ratio": "開いた日のうち、取引を決済した日の割合",
+#       "traded_win_day_ratio": "取引を決済した日のうち、勝ちの日の割合。取引がなければNone",
 #       "total": "取引の損益の合計",
 #       "daily": "日の順の[日, 損益]の一覧"
 #     }
@@ -384,6 +385,11 @@ def daily_performance(
         "longest_losing_streak": longest,
         "max_drawdown": max_drawdown(pnl),
         "traded_day_ratio": len(settled) / len(days) if days else None,
+        "traded_win_day_ratio": (
+            _mean(np.array([totals.get(day, 0.0) > 0 for day in sorted(settled)]))
+            if settled
+            else None
+        ),
         "total": float(sum(trade.pnl_rate for trade in trades)),
         "daily": [[day, value] for day, value in zip(days, pnl, strict=True)],
     }
@@ -439,26 +445,37 @@ def weight_comparison(
 #     "performance": "daily_performanceの結果。interval、win_day_ratio、totalを使う",
 #     "baseline_total": "同じ費用の条件の多数決の、損益の合計",
 #     "win_day_ratio": "必要な勝ちの日の割合の下限",
-#     "random_p95": "同じ費用と損切りの乱数売買の、1日の平均損益の上位5%の点。なければ判定しない"
+#     "random_p95": "同じ費用と損切りの乱数売買の、1日の平均損益の上位5%の点。なければ判定しない",
+#     "min_traded_day_ratio": "指定すると勝ちの日を取引した日で数え、取引した日の割合も条件にする"
 #   },
 #   "戻り値": {
 #     "criteria": "キーはinterval_low_positive、win_days、beats_baseline、adopted(いずれも真偽)。",
 #     "random_p95を渡した時は、beats_randomも持ち、adoptedの条件に加える"
 #   },
-#   "補足": ["値がNoneの条件は、満たさないとみなします"]
+#   "補足": [
+#     "値がNoneの条件は、満たさないとみなします",
+#     "取引しない日を負けに数えないのは利用者の決定(2026-12-01)。資金の条件は変えません"
+#   ]
 # }
 def meets_criteria(
     performance: Mapping[str, Any],
     baseline_total: float,
     win_day_ratio: float,
     random_p95: float | None = None,
+    *,
+    min_traded_day_ratio: float | None = None,
 ) -> dict[str, bool]:
     interval, ratio = performance["interval"], performance["win_day_ratio"]
+    if min_traded_day_ratio is not None:
+        ratio = performance.get("traded_win_day_ratio")
     criteria = {
         "interval_low_positive": interval is not None and bool(interval[0] > 0),
         "win_days": ratio is not None and bool(ratio >= win_day_ratio),
         "beats_baseline": bool(performance["total"] > baseline_total),
     }
+    if min_traded_day_ratio is not None:
+        traded = performance.get("traded_day_ratio")
+        criteria["traded_days"] = traded is not None and bool(traded >= min_traded_day_ratio)
     if random_p95 is not None:
         mean = performance["mean"]
         criteria["beats_random"] = mean is not None and bool(mean > random_p95)

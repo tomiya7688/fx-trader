@@ -2534,6 +2534,20 @@ def rounded(value):
 #   "引数": {"result": "口座の模擬の結果"},
 #   "戻り値": {"digest": "SHA256の16進の文"}
 # }
+# {
+#   "責務": {"_without_traded_win": "日ごとの成績から、後で足した取引した日の勝ちの割合を除く"},
+#   "処理": ["辞書なら鍵を除き、一覧なら中の辞書ごとに除く"],
+#   "引数": {"value": "日ごとの成績"},
+#   "戻り値": {"value": "除いた値"}
+# }
+def _without_traded_win(value):
+    if isinstance(value, dict):
+        return {k: _without_traded_win(v) for k, v in value.items() if k != "traded_win_day_ratio"}
+    if isinstance(value, list):
+        return [_without_traded_win(item) for item in value]
+    return value
+
+
 def result_digest(result):
     values = {
         # 重み付けなし(重み1)の結果は、重みの項目が増える前と同じ内容にする
@@ -2546,7 +2560,8 @@ def result_digest(result):
             {k: v for k, v in position.items() if k != "weight" or v != 1.0}
             for position in result.positions
         ],
-        "daily": result.daily,
+        # 取引した日の勝ちの割合(2026-12-01に追加)は、増える前と同じ内容にするため除く
+        "daily": _without_traded_win(result.daily),
         "placed": result.placed_limits,
         "filled": result.filled_limits,
         "skipped": dict(result.skipped),

@@ -12,7 +12,9 @@ from statistics import NormalDist
 from fx_trader.config import ConfigError
 from fx_trader.equities import VENUE_EXCHANGE
 from fx_trader.predict.backtest import Carry, EdgeWeight
+from fx_trader.predict.calibration import DEFAULT_KIND
 from fx_trader.predict.features import ordered_groups
+from fx_trader.predict.models import CALIBRATIONS, MODEL_PROFILES
 from fx_trader.predict.sessions import DAY_HORIZON, EOD_HORIZON
 
 # 分の数で指定する時間幅の上限
@@ -255,6 +257,39 @@ class AdaptiveConfig:
 
 
 # {
+#   "責務": {"CarryConfig": "キャリー(スワップ狙い)の研究の設定値を保持する"},
+#   "フィールド": {
+#     "verified": "スワップの値を業者の公式の資料で確かめたか。確かめるまでfalse",
+#     "leverage": "証拠金に対する建玉の倍率(担保10万円・建玉20万円なら2)",
+#     "margin_yen": "担保の額(円)。円での損益の換算に使う",
+#     "assumed_spread_rate": "記録したスプレッドがない時に使う、価格に対するスプレッドの割合",
+#     "vol_window": "実現ボラの日数",
+#     "vol_lookback": "ボラの上位の水準を作る、過去の日数",
+#     "vol_min_history": "水準を作るのに必要な、過去のボラの数。足りない間は建てない",
+#     "vol_quantile": "ボラの水準の分位(0.8なら上位2割で見送る)",
+#     "trend_window": "トレンドの見張りの移動平均の日数",
+#     "first_half_end": "取得元ごとの、前半の最後の日(YYYY-MM-DD)",
+#     "swap_annual": "銘柄ごとの、買いと売りのスワップの年率(受け取りが正)。未確認"
+#   }
+# }
+@dataclass(frozen=True)
+class CarryConfig:
+    verified: bool = False
+    leverage: float = 2.0
+    margin_yen: float = 100000.0
+    assumed_spread_rate: float = 0.0002
+    vol_window: int = 20
+    vol_lookback: int = 252
+    vol_min_history: int = 60
+    vol_quantile: float = 0.8
+    trend_window: int = 50
+    first_half_end: dict[str, str] = field(
+        default_factory=lambda: {"fxcm": "2018-12-31", "gmo_fx": "2024-09-30"}
+    )
+    swap_annual: dict[str, dict[str, float]] = field(default_factory=dict)
+
+
+# {
 #   "責務": {"PredictConfig": "予測と過去データでの検証の設定値を保持する"},
 #   "フィールド": {
 #     "horizons": "予想の時間幅(分)。1から1200、当日の終わりまでを表す1440、1日後の11440",
@@ -278,7 +313,13 @@ class AdaptiveConfig:
 #     "fx_conversion_rates": "取引先ごとの、片道の為替費用の割合。手数料に足す。省略すると空",
 #     "sessions": "株式の取引先ごとの、建てない時間帯と全決済の設定。省略すると空",
 #     "guard": "過学習の関門の設定。省略すると既定",
-#     "adaptive": "適応的な重み付けの設定。省略すると既定"
+#     "adaptive": "適応的な重み付けの設定。省略すると既定",
+#     "carry": "キャリー(スワップ狙い)の研究の設定。省略すると既定",
+#     "spread_percentile": "仮定と取引先のスプレッドの表で、時ごとに取る百分位。既定90(厳しめ)",
+#     "adopt_min_traded_day_ratio": "勝ちの日を取引した日で数える時の、取引した日の割合の下限",
+#     "model_profile": "模型の設定の組。defaultかregularized(強い正則化)",
+#     "calibration": "確率の補正。platt(既定)、isotonic、sigmoid(素のPlatt)",
+#     "direction_floor_spreads": "向きの学習から除く小さな動きの、スプレッドの倍数。0は従来"
 #   }
 # }
 @dataclass(frozen=True)
@@ -309,6 +350,12 @@ class PredictConfig:
     min_units: int = 3
     guard: GuardConfig = field(default_factory=GuardConfig)
     adaptive: AdaptiveConfig = field(default_factory=AdaptiveConfig)
+    carry: CarryConfig = field(default_factory=CarryConfig)
+    spread_percentile: int = 90
+    adopt_min_traded_day_ratio: float = 0.3
+    model_profile: str = "default"
+    calibration: str = DEFAULT_KIND
+    direction_floor_spreads: float = 0.0
 
 
 # {
@@ -346,6 +393,12 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("min_units", 3)
     raw.setdefault("guard", {})
     raw.setdefault("adaptive", {})
+    raw.setdefault("carry", {})
+    raw.setdefault("spread_percentile", 90)
+    raw.setdefault("adopt_min_traded_day_ratio", 0.3)
+    raw.setdefault("model_profile", "default")
+    raw.setdefault("calibration", DEFAULT_KIND)
+    raw.setdefault("direction_floor_spreads", 0.0)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -410,9 +463,25 @@ def load_predict_config(path: Path) -> PredictConfig:
     _positive_int("min_units", raw["min_units"])
     raw["groups"] = _groups(raw["groups"])
     raw["feature_groups"] = _feature_groups(raw["feature_groups"])
+    _positive_int("spread_percentile", raw["spread_percentile"])
+    traded = _finite("adopt_min_traded_day_ratio", raw["adopt_min_traded_day_ratio"])
+    if not 0 <= traded <= 1:
+        raise ConfigError("adopt_min_traded_day_ratio は0から1にします")
+    raw["adopt_min_traded_day_ratio"] = traded
+    if raw["spread_percentile"] > 100:
+        raise ConfigError("spread_percentile は1から100にします")
+    if raw["model_profile"] not in MODEL_PROFILES:
+        raise ConfigError(f"model_profile は {', '.join(MODEL_PROFILES)} のどれかにします")
+    floor = _finite("direction_floor_spreads", raw["direction_floor_spreads"])
+    if floor < 0:
+        raise ConfigError("direction_floor_spreads は0以上にします")
+    raw["direction_floor_spreads"] = floor
+    if raw["calibration"] not in CALIBRATIONS:
+        raise ConfigError(f"calibration は {', '.join(CALIBRATIONS)} のどれかにします")
     raw["portfolio"] = _portfolio(raw["portfolio"])
     raw["guard"] = guard_config(raw["guard"])
     raw["adaptive"] = adaptive_config(raw["adaptive"])
+    raw["carry"] = carry_config(raw["carry"])
     raw["orchestration"] = _orchestration(raw["orchestration"])
     return PredictConfig(**raw)
 
@@ -501,6 +570,63 @@ def adaptive_config(value: object) -> AdaptiveConfig:
         raise ConfigError("adaptive.margin_carry_venues は文字の一覧にします")
     raw["margin_carry_venues"] = tuple(venues)
     return AdaptiveConfig(**raw)
+
+
+# {
+#   "責務": {"carry_config": "[carry]の表を検査して、CarryConfigにする"},
+#   "処理": [
+#     "知らない項目を断る",
+#     "倍率、日数、分位、日付、スワップの年率の型と範囲を検査する"
+#   ],
+#   "引数": {"value": "TOMLの表"},
+#   "戻り値": {"carry": "検査済みの設定"},
+#   "エラー": {"ConfigError": "表でない、知らない項目、型や範囲の違反"}
+# }
+def carry_config(value: object) -> CarryConfig:
+    if not isinstance(value, Mapping):
+        raise ConfigError("carry は表にします")
+    names = {item.name for item in fields(CarryConfig)}
+    if set(value) - names:
+        raise ConfigError(f"carry に知らない項目があります: {sorted(set(value) - names)}")
+    defaults = CarryConfig()
+    raw = {name: value.get(name, getattr(defaults, name)) for name in names}
+    if type(raw["verified"]) is not bool:
+        raise ConfigError("carry.verified は true か false にします")
+    for name in ("leverage", "margin_yen", "assumed_spread_rate", "vol_quantile"):
+        raw[name] = _finite(f"carry.{name}", raw[name])
+    if not 0 < raw["leverage"] <= 10:
+        raise ConfigError("carry.leverage は0より大きく10以下にします")
+    if raw["margin_yen"] <= 0:
+        raise ConfigError("carry.margin_yen は正にします")
+    if not 0 <= raw["assumed_spread_rate"] < 0.01:
+        raise ConfigError("carry.assumed_spread_rate は0以上0.01未満にします")
+    if not 0.5 <= raw["vol_quantile"] < 1:
+        raise ConfigError("carry.vol_quantile は0.5以上1未満にします")
+    for name in ("vol_window", "vol_lookback", "vol_min_history", "trend_window"):
+        _positive_int(f"carry.{name}", raw[name])
+    if raw["vol_window"] < 2 or raw["vol_min_history"] > raw["vol_lookback"]:
+        raise ConfigError("carry.vol_window は2以上、vol_min_history は vol_lookback 以下にします")
+    ends = raw["first_half_end"]
+    if not isinstance(ends, Mapping):
+        raise ConfigError("carry.first_half_end は表にします")
+    for source, text in ends.items():
+        try:
+            date.fromisoformat(text)
+        except (TypeError, ValueError) as error:
+            raise ConfigError(f"carry.first_half_end.{source} は YYYY-MM-DD にします") from error
+    raw["first_half_end"] = dict(ends)
+    table = raw["swap_annual"]
+    if not isinstance(table, Mapping):
+        raise ConfigError("carry.swap_annual は表にします")
+    swaps: dict[str, dict[str, float]] = {}
+    for pair, row in table.items():
+        if not isinstance(row, Mapping) or set(row) != {"long", "short"}:
+            raise ConfigError(f"carry.swap_annual.{pair} は long と short の表にします")
+        swaps[pair] = {side: _finite("carry.swap_annual", rate) for side, rate in row.items()}
+        if not all(-1 < rate < 1 for rate in swaps[pair].values()):
+            raise ConfigError(f"carry.swap_annual.{pair} は-1より大きく1未満にします")
+    raw["swap_annual"] = swaps
+    return CarryConfig(**raw)
 
 
 # {

@@ -12,7 +12,8 @@ train_days = 365
 calibrate_days = 90
 test_days = 30
 holdout_days = 90  # 最終確認用に残す最後の期間
-adopt_win_day_ratio = 0.8  # 版の採用に必要な勝ちの日の割合の下限。市場が開いた日に対する割合
+adopt_win_day_ratio = 0.8  # 版の採用に必要な勝ちの日の割合の下限。取引した日に対する割合(2026-12-01に利用者が決定)
+adopt_min_traded_day_ratio = 0.3  # 取引した日が、市場が開いた日のこの割合以上であること。取引の少なすぎる版を除く
 # 取引の適格性。予算内で建てられる単位数(日本株は100株、米国株は1株が1単位)の下限。これより少なければ取引の対象から除く
 min_units = 3
 # 特徴に一緒に使う銘柄の組。対象を含む組の残りを「他の銘柄」にする
@@ -239,3 +240,27 @@ warmup_days = 180  # 建て始めるまでの日数
 margin_carry_rate = 0.0004
 margin_carry_hour_jst = 6
 margin_carry_venues = ["gmo_crypto", "bitflyer"]
+
+# キャリー(高金利通貨の買いでスワップを受け取る戦略)の研究。根拠は docs/features/carry-research.md
+# スワップの値は未確認です。業者の公式のページで確かめるまで verified は false のままにします
+[carry]
+verified = false  # 確かめるまでfalse
+leverage = 2.0  # 証拠金に対する建玉の倍率(担保10万円・建玉20万円)
+margin_yen = 100000  # 担保(円)
+assumed_spread_rate = 0.0002  # 記録したスプレッドがない時の、価格に対する割合(未確認の仮置き)
+vol_window = 20  # 実現ボラの日数
+vol_lookback = 252  # ボラの水準を作る、過去の日数
+vol_min_history = 60  # 水準を作るのに必要な過去のボラの数。足りない間は建てない
+vol_quantile = 0.8  # ボラがこの分位を超えたら見送る
+trend_window = 50  # トレンドの見張りの移動平均の日数
+
+# 前半の最後の日。後半は最終確認の境目の前まで(事前に固定)
+[carry.first_half_end]
+fxcm = "2018-12-31"
+gmo_fx = "2024-09-30"
+
+# 銘柄ごとの、買い(long)と売り(short)のスワップの年率。建玉の額に対する割合で、受け取りが正。
+# 未確認のため空にしています。業者の公式のページで確かめた値を、次の形で書くか、
+# コマンドの --swap-annual PAIR=LONG:SHORT で渡します。
+# 例(値は例示で、実際の値ではありません): [carry.swap_annual] / AUD_JPY = { long = 0.0, short = 0.0 }
+[carry.swap_annual]

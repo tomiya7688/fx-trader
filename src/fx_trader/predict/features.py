@@ -56,6 +56,16 @@ FEATURE_GROUPS: dict[str, tuple[str, ...]] = {
     "round": ("round_gap",),
     "session": ("sess_tokyo", "sess_europe", "sess_us", "to_fixing", "gotobi", "month_end"),
     "events": ("nfp_day",),
+    # 日足の流れと値動き。1日以上の時間幅のための群(2026-12-01に追加。指定した版だけが使う)
+    "daily": (
+        "d_ret_1",
+        "d_ret_5",
+        "d_ret_20",
+        "d_vol_5",
+        "d_vol_20",
+        "d_range_20",
+        "d_z_5",
+    ),
     # 外部市場の日足から作る群。列の名前は、設定のmacroの系列で決まる
     "macro": (),
 }
@@ -390,16 +400,100 @@ def _group_columns(
             yield _over_atr(close - level, width, close)
     if "round" in groups:
         yield _over_atr(close - _round_price(close), width, close)
-    if "session" not in groups and "events" not in groups:
-        return
-    # 取引日は、使う最後の足の日。7時ちょうどの行は前の日になる
-    gotobi, month_end, first_friday = calendar_flags(rule.trading_day(series.ts_ms[index]))
-    if "session" in groups:
-        yield from _session_columns(ts_ms)
-        yield gotobi
-        yield month_end
-    if "events" in groups:
-        yield first_friday
+    if "session" in groups or "events" in groups:
+        # 取引日は、使う最後の足の日。7時ちょうどの行は前の日になる
+        gotobi, month_end, first_friday = calendar_flags(rule.trading_day(series.ts_ms[index]))
+        if "session" in groups:
+            yield from _session_columns(ts_ms)
+            yield gotobi
+            yield month_end
+        if "events" in groups:
+            yield first_friday
+    # dailyはFEATURE_GROUPSでeventsの後なので、列もその順にする
+    if "daily" in groups:
+        yield from _daily_columns(series, index, ts_ms, rule)
+
+
+# 日足の群で見る、完了した取引日の数(短い方と長い方)
+_DAILY_SHORT_DAYS = 5
+_DAILY_LONG_DAYS = 20
+
+
+# {
+#   "責務": {"_daily_columns": "完了した取引日の終値と高値と安値から、日足の流れと値動きを作る"},
+#   "処理": [
+#     "1分足を取引日に分け、足がそろう日だけを完了した日として、終値・高値・安値を求める",
+#     "各行で、今の取引日より前の完了した日だけを使う(今の日の途中の値は今の終値だけ)",
+#     "今の終値と1・5・20日前の完了した日の終値の変化率を求める",
+#     "直近5日と20日の日ごとの対数変化の標準偏差を求める",
+#     "直近20日の高値と安値の幅の中の今の位置を、中心0の割合にする",
+#     "5日の変化率を、20日の値動きを5日分に直した値で割る",
+#     "使う最も古い日の始まりが、予測の時に読み込む期間(HISTORY_MS)より前の行はnanにする"
+#   ],
+#   "引数": {
+#     "series": "1分足", "index": "行ごとの最後の足の位置", "ts_ms": "行ごとの予測の時刻",
+#     "rule": "取引日の規則"
+#   },
+#   "戻り値": {"columns": "FEATURE_GROUPSのdailyの順の列"},
+#   "補足": [
+#     "完了した日の値は、その日が終わった後にしか使いません。予測の時刻より後の足は入りません",
+#     "21日分の完了した日が要ります。FXは約30日、暗号資産は21日でHISTORY_MS(40日)に収まります"
+#   ]
+# }
+def _daily_columns(
+    series: Series, index: np.ndarray, ts_ms: np.ndarray, rule: SessionRule = FX_CRYPTO_RULE
+) -> Iterator[np.ndarray]:
+    days = rule.trading_day(series.ts_ms)
+    first = np.flatnonzero(np.concatenate(([True], days[1:] != days[:-1])))
+    counts = np.diff(first, append=len(series.ts_ms))
+    del days
+    complete = np.flatnonzero(counts >= rule.min_day_bars)
+    closes = series.close[(first + counts - 1)[complete]]
+    highs = np.maximum.reduceat(series.high, first)[complete]
+    lows = np.minimum.reduceat(series.low, first)[complete]
+    starts = series.ts_ms[first[complete]]
+    # 各行の今の取引日の番号と、それより前の完了した日の数
+    today = np.searchsorted(first, index, side="right") - 1
+    done = np.searchsorted(complete, today, side="left")
+    need = _DAILY_LONG_DAYS + 1
+    found = done >= need
+    oldest = np.where(found, done - need, 0)
+    found &= starts[oldest] >= ts_ms - HISTORY_MS
+    last = np.where(found, done - 1, 0)
+    close = series.close[index]
+    log_close = np.log(closes)
+    step = np.diff(log_close, prepend=np.nan)
+    # 日ごとの対数変化の累積和で、直近の日数の標準偏差を出す
+    filled = np.where(np.isfinite(step), step, 0.0)
+    c1 = np.concatenate(([0.0], np.cumsum(filled)))
+    c2 = np.concatenate(([0.0], np.cumsum(filled * filled)))
+    for back in (1, _DAILY_SHORT_DAYS, _DAILY_LONG_DAYS):
+        past = closes[np.clip(last - back + 1, 0, None)]
+        yield np.where(found, close / past - 1, np.nan)
+    vols = []
+    for length in (_DAILY_SHORT_DAYS, _DAILY_LONG_DAYS):
+        hi = last + 1
+        lo = hi - length
+        mean = (c1[hi] - c1[np.clip(lo, 0, None)]) / length
+        var = (c2[hi] - c2[np.clip(lo, 0, None)]) / length - mean * mean
+        vol = np.where(found, np.sqrt(np.clip(var, 0.0, None)), np.nan)
+        vols.append(vol)
+        yield vol
+    # 直近20日の高値と安値。累積の最大最小は使えないので、日数の窓で取る
+    window = np.lib.stride_tricks.sliding_window_view
+    if len(highs) >= _DAILY_LONG_DAYS:
+        high20 = np.max(window(highs, _DAILY_LONG_DAYS), axis=1)
+        low20 = np.min(window(lows, _DAILY_LONG_DAYS), axis=1)
+        pos = np.clip(last - _DAILY_LONG_DAYS + 1, 0, len(high20) - 1)
+        top, bottom = high20[pos], low20[pos]
+        width = top - bottom
+        place = np.divide(close - bottom, width, out=np.full(len(index), 0.5), where=width > 0)
+        yield np.where(found, place - 0.5, np.nan)
+    else:
+        yield np.full(len(index), np.nan)
+    ret5 = close / closes[np.clip(last - _DAILY_SHORT_DAYS + 1, 0, None)] - 1
+    scale = vols[1] * np.sqrt(_DAILY_SHORT_DAYS)
+    yield np.where(found & (scale > 0), ret5 / np.where(scale > 0, scale, 1.0), np.nan)
 
 
 # {

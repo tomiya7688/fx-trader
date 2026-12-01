@@ -257,6 +257,7 @@ def test_no_open_days():
         "longest_losing_streak": 0,
         "max_drawdown": 0.0,
         "traded_day_ratio": None,
+        "traded_win_day_ratio": None,
         "total": 0.0,
         "daily": [],
     }
@@ -388,3 +389,28 @@ def test_block_bootstrap_widens_interval_for_autocorrelated_days():
     assert bootstrap_interval([1.0, 2.0], block=5) is not None
     with pytest.raises(ValueError):
         bootstrap_interval(values, block=0)
+
+
+# {
+#   "責務": {"test_traded_day_win_ratio": "勝ちの日を取引した日だけで数え、取引した日の割合も条件にすることを確かめる"},
+#   "処理": [
+#     "10日のうち4日だけ取引し、4日とも勝つ",
+#     "開いた日で数えると40%、取引した日で数えると100%",
+#     "取引した日の割合の下限が0.3なら勝ちの日を満たし、0.5なら取引した日の条件で落ちる",
+#     "下限を渡さなければ従来の数え方"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_traded_day_win_ratio():
+    trades = [trade(day * 1000, 0.01) for day in (0, 2, 4, 6)]
+    performance = daily_performance(trades, day_of, range(10))
+    assert performance["win_day_ratio"] == pytest.approx(0.4)
+    assert performance["traded_win_day_ratio"] == pytest.approx(1.0)
+    assert daily_performance([], day_of, range(3))["traded_win_day_ratio"] is None
+    passed = meets_criteria(performance, -1.0, 0.8, min_traded_day_ratio=0.3)
+    assert passed["win_days"] and passed["traded_days"]
+    failed = meets_criteria(performance, -1.0, 0.8, min_traded_day_ratio=0.5)
+    assert failed["win_days"] and not failed["traded_days"] and not failed["adopted"]
+    old = meets_criteria(performance, -1.0, 0.8)
+    assert not old["win_days"] and "traded_days" not in old
