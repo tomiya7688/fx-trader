@@ -465,11 +465,11 @@ METHODS = {
 #   "引数": {"X,Y,Z,T": "行", "names": "列名", "h": "先の幅", "methods": "手法名", "cap": "学習の最大行数", "q_skip": "学習だけの四半期数"},
 #   "戻り値": {"P": "手法名→スコア(検証外はnan)"}
 # }
-def walk(X, Y, Z, T, names, h, methods, cap=60000, q_skip=6):
-    q = T // (86400000 * 91)
+def walk(X, Y, Z, T, names, h, methods, cap=60000, q_skip=6, qstep=1):
+    q = T // (86400000 * 91 * qstep)
     P = {m: np.full(len(Y), np.nan) for m in methods}
     for fq in np.unique(q):
-        if fq < q.min() + q_skip:
+        if fq < q.min() + q_skip // qstep:
             continue
         te = q == fq
         tr = T < T[te].min() - h * BAR * 2
@@ -595,6 +595,7 @@ def main():
     ap.add_argument("--methods", default="reversal,logit,ridge")
     ap.add_argument("--tag", default="")
     ap.add_argument("--cap", type=int, default=60000)
+    ap.add_argument("--qstep", type=int, default=1, help="1回の検証に含む四半期数(為替は長いので2)")
     a = ap.parse_args()
     tag = a.tag or a.fs
     path = f"{OUT}mr_{a.kind}_{a.h}_{tag}.npz"
@@ -605,7 +606,7 @@ def main():
         t0 = time.time()
         X, Y, T, S, Z, names, Y0 = prepare(a.kind, a.h, a.fs)
         print(f"{a.kind} h={a.h} fs={a.fs} 行{len(Y)} 特徴{len(names)} ({time.time()-t0:.0f}s)", flush=True)
-        P = walk(X, Y, Z, T, names, a.h, methods, cap=a.cap)
+        P = walk(X, Y, Z, T, names, a.h, methods, cap=a.cap, qstep=a.qstep)
         old = dict(np.load(path)) if os.path.exists(path) else {}
         old.update({"Y": Y, "T": T, "S": S, "Y0": Y0}); old.update({f"s_{m}": v for m, v in P.items()})
         np.savez(path, **old)

@@ -20,9 +20,10 @@ Q = np.unique(dq); WARM = 4
 test_q = Q[WARM:]
 Z90 = 1.645
 def wilson_lo(w, n, z=Z90):
-    if n < 1: return 0.0
-    p = w / n; d = 1 + z * z / n
-    return (p + z * z / (2 * n) - z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / d
+    n = np.asarray(n, dtype=float); w = np.asarray(w, dtype=float); nn = np.maximum(n, 1)
+    p = w / nn; d = 1 + z * z / nn
+    r = (p + z * z / (2 * nn) - z * np.sqrt(p * (1 - p) / nn + z * z / (4 * nn * nn))) / d
+    return np.where(n < 1, 0.0, r) if r.ndim else (float(r) if n >= 1 else 0.0)
 def summarize(pnl, act):
     x = pnl[act]
     if len(x) < 5: return dict(days=len(x))

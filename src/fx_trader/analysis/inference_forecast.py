@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"inference_forecast": "予測の評価に使う統計手法の集まり。予測の優劣の検定(Diebold-Mariano、Giacomini-White)、効率性の検定(Mincer-Zarnowitz)、適切なスコア(Brier、対数損失、CRPS)、Murphy図、確率の較正(等温回帰、Platt、Beta)、情報係数と方向の検定を純粋関数で提供する"},
 #   "補足": [
@@ -141,7 +142,9 @@ def brier_decomposition(y, p, bins: int = 10) -> dict:
 # }
 def crps_gaussian(y, mu, sigma):
     z = (np.asarray(y, float) - mu) / sigma
-    return sigma * (z * (2 * stats.norm.cdf(z) - 1) + 2 * stats.norm.pdf(z) - 1 / math.sqrt(math.pi))
+    return sigma * (
+        z * (2 * stats.norm.cdf(z) - 1) + 2 * stats.norm.pdf(z) - 1 / math.sqrt(math.pi)
+    )
 
 
 # {
@@ -196,6 +199,7 @@ def isotonic_calibrate(score, y):
             vals[-2:], wts[-2:], ends[-2:] = [v], [w], [e]
     ends_a, vals_a = np.array(ends), np.array(vals)
 
+    # {"責務": {"fn": "学習した較正の写像を新しい値に適用する"}}
     def fn(x):
         i = np.searchsorted(ends_a, np.asarray(x, float), side="left")
         return vals_a[np.clip(i, 0, len(vals_a) - 1)]
@@ -211,10 +215,12 @@ def isotonic_calibrate(score, y):
 def _fit_logistic(x: np.ndarray, y: np.ndarray) -> np.ndarray:
     xa = np.column_stack([np.ones(len(x)), x])
 
+    # {"責務": {"nll": "最適化の目的関数(負の対数尤度)"}}
     def nll(w):
         z = xa @ w
         return float(np.sum(np.logaddexp(0, z) - y * z))
 
+    # {"責務": {"grad": "最適化の勾配"}}
     def grad(w):
         return xa.T @ (1 / (1 + np.exp(-(xa @ w))) - y)
 
@@ -238,6 +244,7 @@ def platt_scaling(score, y):
 #   "戻り値": {"fn": "元の確率を較正する関数", "coef": "(c, a, b)"}
 # }
 def beta_calibration(p, y):
+    # {"責務": {"feats": "確率を対数の特徴に直す"}}
     def feats(q):
         q = np.clip(np.asarray(q, float), 1e-6, 1 - 1e-6)
         return np.column_stack([np.log(q), -np.log1p(-q)])

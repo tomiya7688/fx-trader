@@ -201,6 +201,12 @@ def test_pipeline_on_synthetic_data(trained):
     assert 0 <= results["brier"] <= 1
     assert 0 <= results["range_coverage"] <= 1
     assert sum(row["count"] for row in results["calibration"]) > 0
+    # 較正の誤差、基準比のブライア、自信の上位の割合ごとの正解率、分位点の損失を出す
+    assert 0 <= results["calibration_error"] <= 0.5
+    assert results["calibration_slope"] is not None
+    assert results["brier_skill"] <= 1
+    assert [row["share"] for row in results["selective_accuracy"]][0] == 1.0
+    assert results["pinball"]["low"] >= 0 and results["pinball"]["high"] >= 0
     trades = results["trades"]
     assert trades["count"] > 0
     assert trades["trading_days"] > 0

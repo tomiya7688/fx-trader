@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 import numpy as np
 import pytest
 from scipy import stats
@@ -79,7 +80,9 @@ def test_calibration_methods_improve_overconfident_probs():
     assert f.log_loss(y[te], pl(np.log(over[te] / (1 - over[te])))) < f.log_loss(y[te], over[te])
     be, _ = f.beta_calibration(over[tr], y[tr])
     assert f.log_loss(y[te], be(over[te])) < f.log_loss(y[te], over[te])
-    assert f.expected_calibration_error(y[te], be(over[te])) < f.expected_calibration_error(y[te], over[te])
+    assert f.expected_calibration_error(y[te], be(over[te])) < f.expected_calibration_error(
+        y[te], over[te]
+    )
     assert base > 0
 
 

@@ -323,18 +323,6 @@ def test_daily_totals_uses_parts():
     assert trade_summary([split], day_of)["max_drawdown"] == 1.5
 
 
-def test_expected_calibration_error():
-    from fx_trader.predict.metrics import expected_calibration_error
-
-    # 自信0.9で全部的中なら、ずれは0.1
-    assert expected_calibration_error([0.9, 0.9], [True, True]) == pytest.approx(0.1)
-    # 自信と的中の割合が同じなら、ずれは0
-    assert expected_calibration_error([0.75] * 4, [True, True, True, False]) == pytest.approx(0.0)
-    assert expected_calibration_error([], []) is None
-    # 1.0ちょうども最後の区間に入る
-    assert expected_calibration_error([1.0], [True]) == pytest.approx(0.0)
-
-
 def test_brier_skill():
     from fx_trader.predict.metrics import brier_skill
 

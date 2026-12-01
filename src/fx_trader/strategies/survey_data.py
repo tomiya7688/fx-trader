@@ -41,7 +41,17 @@ def _read_zip_csv(path: Path):
             raw = z.read(z.namelist()[0])
     except (zipfile.BadZipFile, OSError):
         return None
-    return pd.read_csv(io.BytesIO(raw))
+    df = pd.read_csv(io.BytesIO(raw))
+    if df.columns[0].lstrip("-").isdigit():
+        # 古いファイルはヘッダが無い。列名を位置で付け直す
+        names = {
+            12: ["open_time", "open", "high", "low", "close", "volume", "close_time", "quote_volume", "count", "taker_buy_volume", "taker_buy_quote_volume", "ignore"],
+            3: ["calc_time", "funding_interval_hours", "last_funding_rate"],
+        }.get(df.shape[1])
+        if names is None:
+            return None
+        df = pd.read_csv(io.BytesIO(raw), header=None, names=names)
+    return df
 
 
 # {
@@ -53,13 +63,24 @@ def _read_zip_csv(path: Path):
 def load_perp(sym: str, raw_dir: Path) -> pd.DataFrame:
     cache = work_dir() / f"perp_{sym}.pkl"
     if cache.exists():
-        return pd.read_pickle(cache)
+        cached = pd.read_pickle(cache)
+        if cached["oi"].notna().sum() > 1000:
+            return cached
+        # 建玉などの列が空の古い保存。metricsだけ読み直して足す
+        parts = {"uk": [], "pm": [], "fr": [], "mt": []}
+        for f in sorted(raw_dir.glob(f"mt_{sym}_*.zip")):
+            df = _read_zip_csv(f)
+            if df is not None and len(df):
+                parts["mt"].append(df)
+        return _add_metrics(cached, parts["mt"], cache)
     parts = {"uk": [], "pm": [], "fr": [], "mt": []}
     for f in sorted(raw_dir.glob(f"*_{sym}_*.zip")):
         kind = f.name[:2]
         df = _read_zip_csv(f)
         if df is not None and len(df):
             parts[kind].append(df)
+    for k in ("uk", "pm"):
+        parts[k] = [d.dropna(subset=["open_time"]).astype({"open_time": "int64"}) for d in parts[k]]
     kl = pd.concat(parts["uk"]).drop_duplicates("open_time").set_index("open_time").sort_index()
     out = pd.DataFrame(
         {
@@ -73,11 +94,25 @@ def load_perp(sym: str, raw_dir: Path) -> pd.DataFrame:
     if parts["fr"]:
         fr = pd.concat(parts["fr"]).drop_duplicates("calc_time").set_index("calc_time")
         # 資金調達率は精算の時刻から次の精算まで有効。1分の表へ前方埋めする
+        fr.index = fr.index.astype("int64")
         out["funding"] = fr["last_funding_rate"].reindex(out.index.union(fr.index)).ffill().reindex(out.index)
-    if parts["mt"]:
-        mt = pd.concat(parts["mt"])
-        ts = pd.to_datetime(mt["create_time"], utc=True).astype("int64") // 1_000_000
-        mt = mt.assign(ts=ts).drop_duplicates("ts").set_index("ts").sort_index()
+    out.index = out.index.astype("int64")
+    out.index.name = "ts"
+    return _add_metrics(out, parts["mt"], cache)
+
+
+# {
+#   "責務": {"_add_metrics": "日次のmetrics(建玉、買い売り比)を1分の表へ足して保存する"},
+#   "引数": {"out": "1分の表", "mt_parts": "metricsのDataFrameの一覧", "cache": "保存先"},
+#   "戻り値": {"df": "列を足した表"},
+#   "副作用": {"ファイル": "pickleを書く"}
+# }
+def _add_metrics(out: pd.DataFrame, mt_parts, cache: Path) -> pd.DataFrame:
+    if mt_parts:
+        mt = pd.concat(mt_parts)
+        ts = pd.to_datetime(mt["create_time"], utc=True).astype("datetime64[ms, UTC]").astype("int64")
+        mt = mt.assign(ts=ts.astype("int64")).drop_duplicates("ts").set_index("ts").sort_index()
+        mt.index = mt.index.astype("int64")
         # 5分ごとの値は、その時刻の終わりに確定したものとして、次の1分から使う
         cols = {
             "sum_open_interest": "oi", "sum_open_interest_value": "oi_value",
@@ -87,7 +122,6 @@ def load_perp(sym: str, raw_dir: Path) -> pd.DataFrame:
         for src, dst in cols.items():
             if src in mt:
                 out[dst] = mt[src].reindex(out.index.union(mt.index)).ffill(limit=10).reindex(out.index)
-    out.index.name = "ts"
     out.to_pickle(cache)
     return out
 
