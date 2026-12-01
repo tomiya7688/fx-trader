@@ -255,7 +255,7 @@ def run_meta(
     book: StreamBook,
     policy: Policy,
     methods=("equal", "topk", "select", "ewma", "hedge", "mv", "ctx", "multi", "adaptive", "ep"),
-    eta: float = 10.0,
+    eta: float = 20.0,
     floor: float = 0.05,
 ):
     from dataclasses import replace
