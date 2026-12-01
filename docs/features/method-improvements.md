@@ -115,4 +115,54 @@
 
 - 特徴を増やすと、AUCが下がり、較正の傾きが悪化します（過信が強まる）。24列の基準に、30分おきの行（学習の最大3万行）では、足した特徴が雑音になります。
 - 新特徴の部品（`extra_features.py`）は、未来を使わないことをテストで確認していますが、既定では使いません。別の時間幅（1日先）や、1分足の学習で測り直す価値は残ります。
-- 為替のCOT（建玉の偏り）とマクロ: [fx mac の結果は下の「為替」を参照]
+- 為替（1時間、ロジット）に、COT（建玉の偏り、JPYと各通貨の週ごとのz）とマクロを足しても、AUCは0.5127から0.5108、較正の傾きは0.39から0.30と悪化し、費用後は-0.9bpのままです。不採用です。
+
+## 手法ごとの判定（維持・修正・新設）
+
+「前」「後」は暗号資産の1時間先（特記以外）、上位10%の費用後bpと日勝率。測っていない手法は、理由を書いて「未測定」とします。
+
+| 手法・部品 | 前 | 後 | 判定 | 理由と実装 |
+| --- | --- | --- | --- | --- |
+| `models.py` のロジット（logistic） | AUC 0.5265、-0.2bp、傾き0.68 | `logit_rank`: AUC 0.5278、-0.6bp（上位5%は+1.7bp） | 修正（診断側に `logit_rank` を新設。`models.py` 本体は未変更） | 順位変換で外れ値に強くなる。本番の結線は別作業 |
+| `models.py` の木の組（extra_trees） | [下の表] | [下の表] | [下の表] | |
+| `diagnose_methods.py` のridge系（ridge_few・ridge_all・pooled_ridge等） | AUC 0.5006、-1.2bp | `ridge_sign`: AUC 0.5268、-0.0bp | 修正（目標を向きに。`ridge_sign` を新設） | 目標が先リターンだと裾に引かれる。縮めの選び直し（`predict/linear.py`）は効果なし |
+| 期待値の順位（確率×値幅） | logit_qt: 4時間 -1.0bp | `ev_rank`: 4時間 +4.7bp、1時間 +0.7bp | 新設（`predict/expected_value.py`） | 費用一定のため値幅が大きい局面ほど有利。最大の改善 |
+| 高ボラ選別 | なし: -0.15bp | 変動上位25%: +5.4bp（t=2.1） | 新設（`predict/selection.py` の `trade_mask`） | 閾値は直前30日だけ。為替は効かない |
+| 確率の較正（`predict/calibration.py`） | ECE 0.0057、傾き0.68 | Platt: ECE 0.0034、傾き0.79 | 新設（Plattのみ採用。isotonicは不採用） | 収益は変わらない。確率を使う判断の補助 |
+| メタラベリング（`predict/metalabel.py`、`meta.py` の二段目と同じ考え方） | 上位10% -0.2bp | -1.1bp（上位2%のみ+3.1bp） | 新設・全体では不採用 | 二段目の入力が一段目の自信と重なる |
+| 特徴の追加（`predict/extra_features.py`） | AUC 0.5265 | 0.5263（新特徴）、0.5239（全部） | 新設・不採用 | 雑音になる。部品は未来を使わないテストつき |
+| `macro.py`（外部市場） | 暗号資産 AUC 0.5265、為替 0.5127 | 0.5245、0.5108 | 維持（機能は残す。予測の既定には使わない） | 悪化 |
+| `cot.py`（建玉の偏り、為替） | 為替 AUC 0.5127 | 0.5108（マクロと合算） | 維持（同上） | 週1回で短い時間幅に効かない |
+| `indicators.py`、`strategies/signals.py`（反転の指標） | AUC 0.5221、-0.6bp、日勝率57% | 変更なし | 維持 | 学習なしの反転は、ロジットよりAUCが0.004低いだけ。費用後は負 |
+| `analog.py`（類似場面） | [下の表] | [下の表] | [下の表] | |
+| `sequence.py`（tcn） | 未測定 | - | 維持（未測定） | 1分足とGPUが要る。5分格子の歩進に載せていません |
+| `experts.py`、`strategies/experts.py`・`external.py`（外部の予想役） | 未測定（既存の測定では不採用） | - | 維持（未測定） | 1分足の枠が要る。5分格子では測れません。[外部の予想役](external-experts.md)の既存の比較が最新です |
+| ElasticNet、線形3手法の平均 | AUC 0.5002、0.5103 | - | 不採用 | 目標の問題を引き継ぐ |
+| 複数時間幅の合意（1時間と4時間の向きが一致） | 1時間先のみ AUC 0.5257、上位10% -0.8bp | 合意 AUC 0.5247、上位10% -1.2bp | 不採用 | 費用後は改善せず |
+
+### 木の組（ExtraTrees）と類似場面（k近傍）
+
+[B段の結果]
+
+## 部品とテスト
+
+| 部品 | ファイル | 役割 |
+| --- | --- | --- |
+| 較正 | `src/fx_trader/predict/calibration.py` | Platt・isotonic、ECE、傾き |
+| メタラベリング | `src/fx_trader/predict/metalabel.py` | 向きが当たる確率で自信を置き換える |
+| 期待値 | `src/fx_trader/predict/expected_value.py` | 確率×値幅の順位 |
+| 選別 | `src/fx_trader/predict/selection.py` | 直前の分布だけで決める自信・高ボラの閾値 |
+| 追加の特徴 | `src/fx_trader/predict/extra_features.py` | 分数階差分、値幅の比、歪度、変動の揺れ、銘柄間の順位 |
+| 線形 | `src/fx_trader/predict/linear.py` | 縮めの選択、標準化平均 |
+| 診断の手法 | `src/fx_trader/predict/diagnose_methods.py` | `logit_rank`、`ridge_sign`、`ev_rank`（`IMPROVED_METHODS`） |
+| テスト | `tests/predict/test_method_improvements.py` | 較正の改善、メタ判定、未来を使わない閾値、期待値の順位、手法の登録と学習の行だけの使用 |
+| 研究の実行 | `scripts/research/method_review.py`、`method_streams.py`、`method_bands.py`、`method_combo.py`、`method_table.py` | 歩進の測定、流れのCSV、自信帯と選別、時間幅の合意、表 |
+
+再現: `MR_OUT=フォルダ/ python scripts/research/method_review.py run cr --h 12 --fs vol --methods logit_qt,ev` で歩進のスコアを保存し、`method_table.py cr 12 vol` で表、`method_streams.py フォルダ/ 出力.csv ev --tag vol --vol-share 0.25` で流れを作ります。
+
+## 未解決
+
+- 1分足の `diagnose` での再測定（`logit_rank`・`ridge_sign`・`ev_rank`）。この環境にはGMOの気配の記録がありません。
+- 以前の研究表（上位10%で+10bp）と、この表（-0.2bp）の差の原因（遅れ、行の間引き、ETHの扱い）。
+- evの高ボラ選別の有意性は弱い（t約2。試した数で補正すると有意ではありません）。前向きのペーパー取引で確認します。
+- 日の勝率80%には、まったく足りません（63%、日シャープ0.08）。柱は先行遅行など高頻度の流れです（[流れの統合](stream-integration.md)）。この手法群は補助の位置づけです。
