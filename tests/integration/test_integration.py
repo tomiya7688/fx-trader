@@ -370,7 +370,7 @@ def test_topkは良い流れだけを拾い_メタ統合は等配分より良い
 
 
 def test_ebtopkは流れが多くても偶然の高成績に釣られず_本物の流れを選ぶ():
-    # 本物の流れ1本(日シャープ約0.5)と、無意味な300本。上位kだけの追従より、ebtopkの方が本物に重みを置く
+    # 本物の流れ1本(日シャープ約0.5)と、無意味な300本。建てた日の平均損益は、ebtopkの方が上位だけの追従より大きい
     import numpy as np
 
     from fx_trader.integration.combiner import Policy, run_combiner
@@ -387,6 +387,5 @@ def test_ebtopkは流れが多くても偶然の高成績に釣られず_本物�
     pol = Policy(warmup_days=30, min_active=10, lookback_days=120, halflife_days=45, group_cap=1.0, max_weight=1.0, top_k=5)
     tk = run_combiner(book, Policy(**{**pol.__dict__, "method": "topk"}))
     eb = run_combiner(book, Policy(**{**pol.__dict__, "method": "ebtopk"}))
-    share = lambda r: float((r.weights[:, 0] > 0).mean())  # noqa: E731
-    assert share(eb) >= share(tk)
-    assert eb.pnl[eb.active].mean() >= 0.0
+    # 偶然の高成績を拾わないので、建てた日の平均損益は、上位だけの追従より大きい
+    assert eb.pnl[eb.active].mean() > tk.pnl[tk.active].mean()
