@@ -1,0 +1,74 @@
+# 暗号資産のレバレッジ手数料の時刻の前後。結果を見る前に固定します(docs/features/flow-windows.md、提案P8)
+# 仮説: 6:00(日本時間)をまたぐ建玉に1日0.04%かかるので、直前に閉じて直後に建て直す人がいます。
+#       建玉は買いに偏ると考え、レバレッジの価格は現物に比べて直前に下がり、直後に戻ると予想します。
+version = 1
+registered = "2026-12-01"
+source = "gmo_crypto"
+anchor = "06:00"
+tz = "Asia/Tokyo"
+start = "2021-04-15"
+end = "2026-11-30"
+premium_days = 30               # 上乗せ(現物との差)の基準にする過去の日数
+# 条件つきの版(premium_signed): 入りの6分前の上乗せが正なら売り、負なら買う(建てて閉じる時刻は pre60・pre180 と同じ)
+condition_lag_min = 6
+
+[periods]
+discovery = ["2021-04-15", "2023-12-31"]
+confirm = ["2024-01-01", "2025-06-30"]
+recent = ["2025-07-01", "2026-11-30"]
+
+# cost_bp は往復の費用(スプレッド)。BTC・ETH・XRPは実測、LTC・BCHは実測が無いので仮置き
+[[symbols]]
+name = "BTC"
+leverage = "BTC_JPY"
+spot = "BTC"
+cost_bp = 2.7
+
+[[symbols]]
+name = "ETH"
+leverage = "ETH_JPY"
+spot = "ETH"
+cost_bp = 5.7
+
+[[symbols]]
+name = "XRP"
+leverage = "XRP_JPY"
+spot = "XRP"
+cost_bp = 4.1
+
+[[symbols]]
+name = "LTC"
+leverage = "LTC_JPY"
+spot = "LTC"
+cost_bp = 11.0
+
+[[symbols]]
+name = "BCH"
+leverage = "BCH_JPY"
+spot = "BCH"
+cost_bp = 11.0
+
+# どちらも6:00をまたがないので、レバレッジ手数料はかかりません
+[[rules]]
+name = "pre60"
+entry = -60
+exit = -1
+side = -1
+
+[[rules]]
+name = "post60"
+entry = 1
+exit = 60
+side = 1
+
+[[rules]]
+name = "pre180"
+entry = -180
+exit = -1
+side = -1
+
+[[rules]]
+name = "post180"
+entry = 1
+exit = 180
+side = 1
