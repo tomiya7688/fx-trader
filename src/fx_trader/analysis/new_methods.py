@@ -51,7 +51,13 @@ def daily_stream(ts_ms, ret_bp, cost_bp: float, name: str, group: str) -> pd.Dat
     s = pd.DataFrame({"day": d, "p": np.asarray(ret_bp, dtype=float) - cost_bp})
     g = s.groupby("day")["p"].agg(["sum", "count"]).reset_index()
     return pd.DataFrame(
-        {"day": g["day"], "stream": name, "group": group, "pnl_bp": g["sum"].round(6), "trades": g["count"]}
+        {
+            "day": g["day"],
+            "stream": name,
+            "group": group,
+            "pnl_bp": g["sum"].round(6),
+            "trades": g["count"],
+        }
     )
 
 
@@ -70,12 +76,21 @@ def stream_metrics(days, pnl, span: int | None = None) -> dict:
     sh = pnl.mean() / sd if sd > 0 else 0.0
     wins = int((pnl > 0).sum())
     lo, _ = wilson(wins, n)
-    out = {"n": n, "mean_bp": float(pnl.mean()), "sharpe": float(sh), "win": wins / n, "wilson_lo": float(lo), "t": float(sh * np.sqrt(n))}
+    out = {
+        "n": n,
+        "mean_bp": float(pnl.mean()),
+        "sharpe": float(sh),
+        "win": wins / n,
+        "wilson_lo": float(lo),
+        "t": float(sh * np.sqrt(n)),
+    }
     last = days.max()
     for w in (90, 180, 365):
         m = days > last - w
         x = pnl[m]
-        out[f"sh{w}"] = float(x.mean() / x.std(ddof=1)) if len(x) >= 5 and x.std(ddof=1) > 0 else float("nan")
+        out[f"sh{w}"] = (
+            float(x.mean() / x.std(ddof=1)) if len(x) >= 5 and x.std(ddof=1) > 0 else float("nan")
+        )
     return out
 
 

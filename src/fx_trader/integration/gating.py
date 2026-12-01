@@ -94,7 +94,9 @@ def calendar_features(days) -> np.ndarray:
     dt = d.astype("datetime64[D]")
     month = dt.astype("datetime64[M]")
     dom = (dt - month.astype("datetime64[D]")).astype(int)
-    dim = ((month + np.timedelta64(1, "M")).astype("datetime64[D]") - month.astype("datetime64[D]")).astype(int)
+    dim = (
+        (month + np.timedelta64(1, "M")).astype("datetime64[D]") - month.astype("datetime64[D]")
+    ).astype(int)
     wd = (d + 3) % 7
     mnum = month.astype(int) % 12
     cols = [(wd == k).astype(float) for k in range(6)]
@@ -232,7 +234,11 @@ def _fit_score(kind: str, X, y, pnl, w):
         m.fit((X - mu) / sd, y, sample_weight=w)
         return lambda Z: m.decision_function((Z - mu) / sd)
     m = GradientBoostingClassifier(
-        n_estimators=25, max_depth=2, learning_rate=0.1, subsample=0.8, min_samples_leaf=20,
+        n_estimators=25,
+        max_depth=2,
+        learning_rate=0.1,
+        subsample=0.8,
+        min_samples_leaf=20,
         random_state=0,
     )
     m.fit(X, y, sample_weight=w)
@@ -593,7 +599,9 @@ def _isotonic(x, y, w=None):
 #   "引数": {"Xs": "流れごとの日×特徴(同じ列)", "pnls": "日×流れの損益", "acts": "日×流れの稼働", "refit_days": "再学習の間隔", "min_rows": "最初の再学習に要る日数(流れごとの稼働日の中央値)", "halflife": "学習の重みの半減期(日)", "k": "較正の縮めの有効日数", "alpha": "リッジの強さ"},
 #   "戻り値": {"out": "dict: E(日×流れ。較正後の期待損益bp)、P(較正後の勝つ確率)、E_raw/P_raw(較正前)、oos(日×流れ。予測のある日)、sd(日×流れ。その日より前の標準偏差)"}
 # }
-def pooled_expected(Xs, pnls, acts, refit_days=21, min_rows=60, halflife=60.0, k=300.0, alpha=300.0):
+def pooled_expected(
+    Xs, pnls, acts, refit_days=21, min_rows=60, halflife=60.0, k=300.0, alpha=300.0
+):
     from sklearn.linear_model import LogisticRegression, Ridge
 
     pnls = np.asarray(pnls, dtype=float)
@@ -638,12 +646,15 @@ def pooled_expected(Xs, pnls, acts, refit_days=21, min_rows=60, halflife=60.0, k
         cut = np.quantile(t_all, 0.7)
         a, b = t_all <= cut, t_all > cut
 
-        def fit(msk):  # noqa: B023
+        # 繰り返しの中の値は、定義の時点のものを引数の既定値で固定します
+        def fit(msk, w=w, X=X, z=z, y=y):
             mu = (w[msk, None] * X[msk]).sum(0) / w[msk].sum()
             s = np.sqrt((w[msk, None] * (X[msk] - mu) ** 2).sum(0) / w[msk].sum()) + 1e-9
             rg = Ridge(alpha=alpha).fit((X[msk] - mu) / s, z[msk], sample_weight=w[msk])
             lg = (
-                LogisticRegression(C=0.05, max_iter=200).fit((X[msk] - mu) / s, y[msk], sample_weight=w[msk])
+                LogisticRegression(C=0.05, max_iter=200).fit(
+                    (X[msk] - mu) / s, y[msk], sample_weight=w[msk]
+                )
                 if y[msk].min() != y[msk].max()
                 else None
             )
@@ -716,7 +727,9 @@ def calibration_table(pred, real, bins: int = 10) -> dict:
         return {"table": [], "slope": None, "ece": None, "rho": None}
     order = np.argsort(p, kind="stable")
     parts = np.array_split(order, bins)
-    table = [(i + 1, len(ix), float(p[ix].mean()), float(y[ix].mean())) for i, ix in enumerate(parts)]
+    table = [
+        (i + 1, len(ix), float(p[ix].mean()), float(y[ix].mean())) for i, ix in enumerate(parts)
+    ]
     ece = float(sum(n * abs(a - b) for _, n, a, b in table) / len(p))
     vp = p.var()
     slope = float(np.cov(p, y)[0, 1] / vp) if vp > 1e-12 else None

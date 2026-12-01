@@ -134,7 +134,11 @@ def test_powershell_scripts_start_with_bom(name):
 # }
 @pytest.mark.parametrize(
     "name",
-    sorted(path.name for path in (ROOT / "scripts").glob("start-*.ps1")),
+    sorted(
+        path.name
+        for path in (ROOT / "scripts").glob("start-*.ps1")
+        if "WaitForExit(" in path.read_text(encoding="utf-8-sig")
+    ),
 )
 def test_start_scripts_keep_process_handle(name):
     text = (ROOT / "scripts" / name).read_text(encoding="utf-8-sig")

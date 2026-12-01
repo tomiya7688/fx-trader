@@ -21,4 +21,4 @@
 - **除外（クラウドでは適用しない）**: Eドライブのworktree規則、共通キュー、学習キュー、Codex経由のWeb調査、複数AIレビューの起動手順（これらはローカル環境の仕組み）。
 <!-- /tomiya-common-rules -->
 - **目標と恒常の指示**: 作業の前に `docs/requirements.md` を読む（日の勝率80%の定義、毎回全部やること、完了の基準）。同じ指示を利用者に二度言わせない。変わったらその文書を更新する。
-- **作業の前の参照（クラウドとローカル）**: `python scripts/knowledge.py brief` と `find` で恒常の指示・今の版・過去の結果を見てから、設計書を読んで作業する（`docs/workflow/knowledge.md`、`docs/requirements.md` の15〜18）。予想の変更は skill `prediction-work`。
+- **作業の前の参照（クラウドとローカル）**: `python scripts/knowledge.py brief` と `find` で恒常の指示・今の版・過去の結果を見てから、設計書を読んで作業する（`docs/workflow/knowledge.md`、`docs/requirements.md` の17〜20）。予想の変更は skill `prediction-work`。

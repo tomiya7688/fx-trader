@@ -1,4 +1,3 @@
-import os
 import shutil
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -11,9 +10,6 @@ from threadpoolctl import threadpool_limits
 
 from fx_trader.predict import models
 from fx_trader.storage import Store
-
-# テストはCPUで実行し、GPUを使わない。PyTorchを読み込む前に、子のプロセスも含めて隠す
-os.environ["CUDA_VISIBLE_DEVICES"] = "-1"
 
 # テストの値幅と方向の模型の、木を足す回数
 _TEST_ITERATIONS = 10

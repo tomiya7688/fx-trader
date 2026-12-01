@@ -361,7 +361,9 @@ def test_topkは良い流れだけを拾い_メタ統合は等配分より良い
         days=np.arange(t_n), names=[f"s{i}" for i in range(n)], groups=["g"] * n,
         pnl=pnl, active=np.ones((t_n, n), dtype=bool),
     )  # fmt: skip
-    pol = Policy(warmup_days=30, min_active=10, lookback_days=60, group_cap=1.0, max_weight=1.0, top_k=4)
+    pol = Policy(
+        warmup_days=30, min_active=10, lookback_days=60, group_cap=1.0, max_weight=1.0, top_k=4
+    )
     eq = run_combiner(book, Policy(**{**pol.__dict__, "method": "equal"}))
     tk = run_combiner(book, Policy(**{**pol.__dict__, "method": "topk"}))
     meta, _ = run_meta(book, pol)

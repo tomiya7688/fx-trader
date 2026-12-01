@@ -138,7 +138,11 @@ def market_features(days, data_dir: Path):
             dd = trading_day(np.array([r[0] for r in rows]))
             vv = [float(r[1]) for r in rows]
             last = dict(zip(map(int, dd), vv, strict=True))
-            add(sym.strip("^").lower(), _on_grid(days, list(last), list(last.values())), sym == "^VIX")
+            add(
+                sym.strip("^").lower(),
+                _on_grid(days, list(last), list(last.values())),
+                sym == "^VIX",
+            )
         con.close()
     except Exception:
         missing.append("yahoo")
@@ -271,7 +275,9 @@ def placebo_summary(book: StreamBook, results: dict[int, GateResult], seeds: int
         ("random", lambda j, r, k: random_gate(r.size, r.oos, seed=1000 * k + j)),
     ):
         reps = [agg(lambda j, r, k=k, mk=mk: mk(j, r, k)) for k in range(seeds)]
-        out[name] = {key: float(np.mean([x[key] for x in reps])) for key in ("uplift", "skill", "skill_pos")}
+        out[name] = {
+            key: float(np.mean([x[key] for x in reps])) for key in ("uplift", "skill", "skill_pos")
+        }
         out[name]["skill_sd"] = float(np.std([x["skill"] for x in reps]))
     return out
 
@@ -349,7 +355,9 @@ def book_from(streams, lo_day=None) -> StreamBook:
     b = build_book(streams)
     names = [s.name.removeprefix("g:") for s in streams]
     grp = [s.group for s in streams]
-    return with_meta(b, lambda n: meta_of(names[list(b.names).index(n)], grp[list(b.names).index(n)]))
+    return with_meta(
+        b, lambda n: meta_of(names[list(b.names).index(n)], grp[list(b.names).index(n)])
+    )
 
 
 # {
@@ -423,7 +431,9 @@ def ctxpred_weights(book: StreamBook, E, P, sd, policy: Policy, min_p: float = 0
 #   "引数": {"book": "表", "policy": "方針", "methods": "既存の方式", "extra": "{名前: 日×流れの素の重み}", "eta": "選びの強さ", "floor": "各腕の下限(合計)"},
 #   "戻り値": {"result": "CombinerResult", "lam": "日×腕の重み", "arms": "腕の名前"}
 # }
-def meta_with(book: StreamBook, policy: Policy, methods, extra: dict, eta: float = 3.0, floor: float = 0.05):
+def meta_with(
+    book: StreamBook, policy: Policy, methods, extra: dict, eta: float = 3.0, floor: float = 0.05
+):
     mats = [weight_matrix(book, replace(policy, method=m)) for m in methods] + list(extra.values())
     arms = list(methods) + list(extra)
     virt = np.stack([np.einsum("tn,tn->t", book.pnl, W) for W in mats], axis=1)
@@ -538,7 +548,8 @@ def trade_gate_report(path: Path, lag: int, cfg: GateConfig, fee_bp: float = 0.0
     # 技量: ゲートの採用の平均損益 - ランダム(同じ割合)の期待値(=ゲートなしの平均)
     rows["_meta"]["skill_bp_per_trade"] = (
         rows["gate"]["mean_trade_bp"] - rows["ungated"]["mean_trade_bp"]
-        if rows["gate"]["mean_trade_bp"] is not None else None
+        if rows["gate"]["mean_trade_bp"] is not None
+        else None
     )
     # 採用の標準誤差による検定(採用側の平均 - 全体の平均、置換で)
     if oos.any() and take[oos].any():
@@ -558,7 +569,9 @@ def trade_gate_report(path: Path, lag: int, cfg: GateConfig, fee_bp: float = 0.0
 #   "引数": {"streams": "Streamの一覧", "data_dir": "dataフォルダ", "cfg": "設定"},
 #   "戻り値": {"streams": "ゲートつきの流れ(名前は g: 付き)"}
 # }
-def gate_streams_for_integrate(streams, data_dir: Path | None = None, cfg: GateConfig | None = None):
+def gate_streams_for_integrate(
+    streams, data_dir: Path | None = None, cfg: GateConfig | None = None
+):
     book = build_book(streams)
     results, _, _ = gate_book(book, cfg or GateConfig(), data_dir or ROOT / "data")
     on, _ = gated_streams(book, results)
@@ -583,20 +596,28 @@ def main(argv=None) -> int:
     ap.add_argument("--integrate", default="", help="例 pool,multi,meta,hier")
     ap.add_argument("--trades", action="store_true")
     ap.add_argument("--trades-only", action="store_true")
-    ap.add_argument("--cache", type=Path, default=None, help="ゲートの結果のpickle(あれば再計算しない)")
+    ap.add_argument(
+        "--cache", type=Path, default=None, help="ゲートの結果のpickle(あれば再計算しない)"
+    )
     ap.add_argument("--pooled", action="store_true", help="共有のゲート(G2)")
     ap.add_argument("--portfolio", default="", help="統合後のゲート(G3)の方式。例 multi,pool")
     ap.add_argument("--shifts", type=int, default=300)
     a = ap.parse_args(argv)
     cfg = GateConfig(refit_days=a.refit, soft=a.soft, models=tuple(a.models.split(",")))
     a.out_dir.mkdir(parents=True, exist_ok=True)
-    out: dict = {"tag": a.tag, "cfg": {k: (list(v) if isinstance(v, tuple) else v) for k, v in cfg.__dict__.items()}}
+    out: dict = {
+        "tag": a.tag,
+        "cfg": {k: (list(v) if isinstance(v, tuple) else v) for k, v in cfg.__dict__.items()},
+    }
     t0 = time.time()
     if not a.trades_only:
         streams = load_all_streams(a.streams_dir, a.min_days)
         if a.limit:
             rng = np.random.default_rng(0)
-            streams = [streams[i] for i in sorted(rng.choice(len(streams), min(a.limit, len(streams)), replace=False))]
+            streams = [
+                streams[i]
+                for i in sorted(rng.choice(len(streams), min(a.limit, len(streams)), replace=False))
+            ]
         book = build_book(streams)
         out["n_streams"] = len(streams)
         print(f"流れ {len(streams)}本 日{len(book.days)}", flush=True)
@@ -606,7 +627,9 @@ def main(argv=None) -> int:
             results, names, missing = pickle.loads(a.cache.read_bytes())
         else:
             results, names, missing = (
-                pooled_gate_book(book, cfg, a.data_dir) if a.pooled else gate_book(book, cfg, a.data_dir, log=True)
+                pooled_gate_book(book, cfg, a.data_dir)
+                if a.pooled
+                else gate_book(book, cfg, a.data_dir, log=True)
             )
             if a.cache:
                 import pickle
@@ -658,15 +681,35 @@ def main(argv=None) -> int:
         pb = book_from(streams, d0 - 260)
         for m in a.portfolio.split(","):
             out["portfolio"][m] = portfolio_gate(pb, m, cfg, a.data_dir, pb.days >= d0)
-            print("portfolio", m, json.dumps(out["portfolio"][m], ensure_ascii=False, default=float)[:600], flush=True)
+            print(
+                "portfolio",
+                m,
+                json.dumps(out["portfolio"][m], ensure_ascii=False, default=float)[:600],
+                flush=True,
+            )
     if a.trades or a.trades_only:
         out["trades"] = {}
         for label, path, lag, fee in (
             ("spot_lag1_fee0", ROOT / "results/trades/leadlag_spot_2025-06_10.csv", 1, 0.0),
             ("spot_lag1_fee2", ROOT / "results/trades/leadlag_spot_2025-06_10.csv", 1, 2.0),
-            ("lev_lag1_fee0", ROOT / "results/trades/leadlag_leverage_2025-06_08_strength.csv", 1, 0.0),
-            ("lev_lag1_fee2", ROOT / "results/trades/leadlag_leverage_2025-06_08_strength.csv", 1, 2.0),
-            ("lev_lag3_fee0", ROOT / "results/trades/leadlag_leverage_2025-06_08_strength.csv", 3, 0.0),
+            (
+                "lev_lag1_fee0",
+                ROOT / "results/trades/leadlag_leverage_2025-06_08_strength.csv",
+                1,
+                0.0,
+            ),
+            (
+                "lev_lag1_fee2",
+                ROOT / "results/trades/leadlag_leverage_2025-06_08_strength.csv",
+                1,
+                2.0,
+            ),
+            (
+                "lev_lag3_fee0",
+                ROOT / "results/trades/leadlag_leverage_2025-06_08_strength.csv",
+                3,
+                0.0,
+            ),
         ):
             tcfg = replace(cfg, refit_days=14, halflife=30.0)
             out["trades"][label] = trade_gate_report(path, lag, tcfg, fee)

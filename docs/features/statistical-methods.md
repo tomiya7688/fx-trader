@@ -26,7 +26,7 @@
 | `analysis/leadlag_estimators.py` | 非同期データの先行遅行（Hayashi-Yoshida） |
 | `tests/analysis/test_stat_*.py` | 各手法のテスト（既知の答え、statsmodelsやscikit-learnとの突き合わせ、合成データ） |
 
-依存は `pyproject.toml` の `stats`（scipy、statsmodels、arch、ruptures、pandas）です。ADF・KPSS・共和分・GARCH・Markov-switchingは、公開ライブラリの実装を呼びます。
+依存は `pyproject.toml` の `stats`（scipy、statsmodels、arch、pandas）です。ADF・KPSS・共和分・GARCH・Markov-switchingは、公開ライブラリの実装を呼びます。
 
 ## 手法の一覧（出典と実装）
 
@@ -76,7 +76,7 @@
 | Hawkes（指数核、最尤） | Hawkes 1971、Ogata 1981 | `hawkes_loglik`, `hawkes_fit`（分岐比0.5を復元） |
 | HMM（Baum-Welch、Viterbi） | Rabiner 1989 | `gaussian_hmm`（状態列の一致90%超） |
 | Markov-switching | Hamilton 1989（statsmodels） | `markov_switching` |
-| 変化点: PELT、OLS-CUSUM、Bai-Perron型 | Killick 2012、Ploberger-Krämer 1992、Bai & Perron 1998 | `pelt`（`ruptures` と完全一致）、`ols_cusum`、`bai_perron_mean` |
+| 変化点: PELT、OLS-CUSUM、Bai-Perron型 | Killick 2012、Ploberger-Krämer 1992、Bai & Perron 1998 | `pelt`（全部の区切りを調べる最適な分割と完全一致）、`ols_cusum`、`bai_perron_mean` |
 | Kalman（局所水準） | Durbin & Koopman 2012 | `kalman_local_level` |
 | スペクトル（ピリオドグラム＋Fisher g）、Haarウェーブレット分散 | Fisher 1929 | `periodogram_peak`, `haar_wavelet_variance` |
 | 主成分、通貨の強弱の分解、FastICA | Hyvärinen 1999 | `pca_analysis`, `currency_strength`, `ica_components` |
