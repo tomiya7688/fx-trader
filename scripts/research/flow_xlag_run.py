@@ -80,11 +80,21 @@ def _lead(folder: Path, start: int, count: int) -> tuple[np.ndarray, int]:
 
 
 # {
-#   "責務": {"_follow": "GMOコインの日ごとの約定を、期間でつないで秒の格子にする"},
+#   "責務": {"_follow": "GMOコインの約定を、期間でつないで秒の格子にする"},
 #   "引数": {"folder": "銘柄のフォルダ", "start": "最初の秒", "count": "秒数"},
 #   "戻り値": {"found": "Book。約定が無ければNone"}
 # }
 def _follow(folder: Path, start: int, count: int):
+    trades = _trades(folder, start, count)
+    return None if trades is None else xlag.book(*trades, start, count)
+
+
+# {
+#   "責務": {"_trades": "GMOコインの日ごとの約定を、期間でつないで時刻順に返す"},
+#   "引数": {"folder": "銘柄のフォルダ", "start": "最初の秒", "count": "秒数"},
+#   "戻り値": {"found": "(時刻ミリ秒, 価格, 向き)。ファイルが無ければNone"}
+# }
+def _trades(folder: Path, start: int, count: int):
     parts = []
     # GMOの日のファイルは日本時間6時始まりなので、前後の日も読みます
     for day in _days(start - DAY_S, start + count + DAY_S):
@@ -98,7 +108,7 @@ def _follow(folder: Path, start: int, count: int):
     order = np.argsort(t_ms, kind="stable")
     t_ms, price, side = t_ms[order], price[order], side[order]
     inside = (t_ms >= start * 1000) & (t_ms < (start + count) * 1000)
-    return xlag.book(t_ms[inside], price[inside], side[inside], start, count)
+    return t_ms[inside], price[inside], side[inside]
 
 
 # {

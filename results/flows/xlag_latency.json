@@ -1,0 +1,510 @@
+{
+ "registered": "2026-12-02",
+ "days": 334,
+ "basket": {
+  "lat0_slip0": {
+   "total_bp": 6671.932027347557,
+   "t_hac": 4.86987296884894,
+   "positive_days": 208,
+   "negative_days": 126,
+   "without_best10_bp": 4055.610236865242
+  },
+  "lat200_slip0": {
+   "total_bp": 5128.513377519959,
+   "t_hac": 4.061776531745012,
+   "positive_days": 199,
+   "negative_days": 135,
+   "without_best10_bp": 2561.799867885721
+  },
+  "lat300_slip0": {
+   "total_bp": 4634.82168686924,
+   "t_hac": 3.6778421779009003,
+   "positive_days": 194,
+   "negative_days": 140,
+   "without_best10_bp": 2154.6801117808336
+  },
+  "lat500_slip0": {
+   "total_bp": 3923.307615402664,
+   "t_hac": 3.195120352742123,
+   "positive_days": 187,
+   "negative_days": 147,
+   "without_best10_bp": 1549.4849440037751
+  },
+  "lat800_slip0": {
+   "total_bp": 3197.8686373162755,
+   "t_hac": 2.7576094526992887,
+   "positive_days": 187,
+   "negative_days": 147,
+   "without_best10_bp": 951.3173432123949
+  },
+  "lat1000_slip0": {
+   "total_bp": 2584.5894798340023,
+   "t_hac": 2.2425350849435848,
+   "positive_days": 178,
+   "negative_days": 156,
+   "without_best10_bp": 345.91944248451
+  },
+  "lat2000_slip0": {
+   "total_bp": 2369.3236722961683,
+   "t_hac": 2.0685660261279573,
+   "positive_days": 178,
+   "negative_days": 155,
+   "without_best10_bp": 84.10112476088398
+  },
+  "lat0_slip1": {
+   "total_bp": 4101.6542495697795,
+   "t_hac": 3.4602805404528993,
+   "positive_days": 189,
+   "negative_days": 145,
+   "without_best10_bp": 1789.3294123017672
+  },
+  "lat200_slip1": {
+   "total_bp": 2613.985599742182,
+   "t_hac": 2.32896289443185,
+   "positive_days": 179,
+   "negative_days": 155,
+   "without_best10_bp": 352.2443123301682
+  },
+  "lat300_slip1": {
+   "total_bp": 2145.5994646470176,
+   "t_hac": 1.8999556580145474,
+   "positive_days": 179,
+   "negative_days": 155,
+   "without_best10_bp": -35.09766599694285
+  },
+  "lat500_slip1": {
+   "total_bp": 1480.2520598471085,
+   "t_hac": 1.3244999908973276,
+   "positive_days": 175,
+   "negative_days": 159,
+   "without_best10_bp": -629.0182560543817
+  },
+  "lat800_slip1": {
+   "total_bp": 813.7297484273872,
+   "t_hac": 0.738951494107985,
+   "positive_days": 161,
+   "negative_days": 173,
+   "without_best10_bp": -1186.6826567876042
+  },
+  "lat1000_slip1": {
+   "total_bp": 101.25614650066927,
+   "t_hac": 0.0924696397305648,
+   "positive_days": 157,
+   "negative_days": 177,
+   "without_best10_bp": -1884.833388606673
+  },
+  "lat2000_slip1": {
+   "total_bp": -79.7318832593877,
+   "t_hac": -0.07468420698945821,
+   "positive_days": 147,
+   "negative_days": 186,
+   "without_best10_bp": -2127.1841720143734
+  },
+  "lat0_slip2": {
+   "total_bp": 1531.3764717920021,
+   "t_hac": 1.4205733776216949,
+   "positive_days": 167,
+   "negative_days": 167,
+   "without_best10_bp": -483.9892907502408
+  },
+  "lat200_slip2": {
+   "total_bp": 99.45782196440473,
+   "t_hac": 0.09286000216093314,
+   "positive_days": 163,
+   "negative_days": 171,
+   "without_best10_bp": -1877.9757200044887
+  },
+  "lat300_slip2": {
+   "total_bp": -343.62275757520484,
+   "t_hac": -0.3161326772252927,
+   "positive_days": 156,
+   "negative_days": 178,
+   "without_best10_bp": -2288.6392722256087
+  },
+  "lat500_slip2": {
+   "total_bp": -962.8034957084467,
+   "t_hac": -0.8774485227729566,
+   "positive_days": 148,
+   "negative_days": 186,
+   "without_best10_bp": -2825.9353623146153
+  },
+  "lat800_slip2": {
+   "total_bp": -1570.4091404615015,
+   "t_hac": -1.3845644574772853,
+   "positive_days": 142,
+   "negative_days": 192,
+   "without_best10_bp": -3344.6755301710155
+  },
+  "lat1000_slip2": {
+   "total_bp": -2382.0771868326647,
+   "t_hac": -2.0982759062072835,
+   "positive_days": 135,
+   "negative_days": 199,
+   "without_best10_bp": -4153.640570716177
+  },
+  "lat2000_slip2": {
+   "total_bp": -2528.7874388149435,
+   "t_hac": -2.326674554685866,
+   "positive_days": 127,
+   "negative_days": 206,
+   "without_best10_bp": -4366.868202660155
+  }
+ },
+ "account": {
+  "lat0_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 116908.73324986201
+   },
+   "total_jpy": 116908.73324986188,
+   "worst_day_jpy": -12687.268822658858,
+   "max_drawdown_jpy": 17002.712981856537,
+   "trades": 4855,
+   "t_hac": 3.1274640091369137
+  },
+  "lat200_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 84676.98204474126
+   },
+   "total_jpy": 84676.98204474135,
+   "worst_day_jpy": -13830.098475540279,
+   "max_drawdown_jpy": 21457.977441886113,
+   "trades": 4753,
+   "t_hac": 2.4955214935098575
+  },
+  "lat300_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 75647.92638562582
+   },
+   "total_jpy": 75647.92638562595,
+   "worst_day_jpy": -12094.756865521038,
+   "max_drawdown_jpy": 19461.292056873855,
+   "trades": 4719,
+   "t_hac": 2.184769948458017
+  },
+  "lat500_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 59738.78539915564
+   },
+   "total_jpy": 59738.785399155706,
+   "worst_day_jpy": -11293.680725149645,
+   "max_drawdown_jpy": 17844.901561591032,
+   "trades": 4639,
+   "t_hac": 1.900207041226866
+  },
+  "lat800_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 24980.744456485947
+   },
+   "total_jpy": 24980.74445648597,
+   "worst_day_jpy": -12659.10061651441,
+   "max_drawdown_jpy": 24900.24822879196,
+   "trades": 4509,
+   "t_hac": 0.819621609850349
+  },
+  "lat1000_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 18642.99244131614
+   },
+   "total_jpy": 18642.99244131615,
+   "worst_day_jpy": -9348.421893099092,
+   "max_drawdown_jpy": 22467.868799522817,
+   "trades": 4731,
+   "t_hac": 0.6247999908807256
+  },
+  "lat2000_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 44658.758829996375
+   },
+   "total_jpy": 44658.75882999635,
+   "worst_day_jpy": -6965.5107280527955,
+   "max_drawdown_jpy": 14648.909624784555,
+   "trades": 4693,
+   "t_hac": 1.6488822187845051
+  },
+  "lat0_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 68358.73324986198
+   },
+   "total_jpy": 68358.73324986205,
+   "worst_day_jpy": -14447.268822658862,
+   "max_drawdown_jpy": 23312.71298185654,
+   "trades": 4855,
+   "t_hac": 2.0160666023252207
+  },
+  "lat200_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 37146.98204474127
+   },
+   "total_jpy": 37146.98204474127,
+   "worst_day_jpy": -15580.098475540279,
+   "max_drawdown_jpy": 27717.97744188612,
+   "trades": 4753,
+   "t_hac": 1.1754640423055018
+  },
+  "lat300_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 28457.92638562582
+   },
+   "total_jpy": 28457.92638562581,
+   "worst_day_jpy": -13834.756865521038,
+   "max_drawdown_jpy": 25671.292056873855,
+   "trades": 4719,
+   "t_hac": 0.8931120700839923
+  },
+  "lat500_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 13348.78539915564
+   },
+   "total_jpy": 13348.785399155646,
+   "worst_day_jpy": -13023.680725149645,
+   "max_drawdown_jpy": 25604.920557964328,
+   "trades": 4639,
+   "t_hac": 0.4577147950489822
+  },
+  "lat800_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -20109.25554351405
+   },
+   "total_jpy": -20109.25554351405,
+   "worst_day_jpy": -14389.100616514403,
+   "max_drawdown_jpy": 43102.71186941372,
+   "trades": 4509,
+   "t_hac": -0.6650149160431582
+  },
+  "lat1000_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -28667.00755868387
+   },
+   "total_jpy": -28667.00755868383,
+   "worst_day_jpy": -10405.556095205344,
+   "max_drawdown_jpy": 54177.80651087324,
+   "trades": 4731,
+   "t_hac": -0.97844722676701
+  },
+  "lat2000_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -2271.241170003621
+   },
+   "total_jpy": -2271.2411700036305,
+   "worst_day_jpy": -7595.510728052794,
+   "max_drawdown_jpy": 26637.62637406901,
+   "trades": 4693,
+   "t_hac": -0.09131881231904906
+  },
+  "lat0_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 19808.733249861994
+   },
+   "total_jpy": 19808.733249861998,
+   "worst_day_jpy": -16207.268822658862,
+   "max_drawdown_jpy": 29622.712981856537,
+   "trades": 4855,
+   "t_hac": 0.6273241724604203
+  },
+  "lat200_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -10383.017955258721
+   },
+   "total_jpy": -10383.017955258721,
+   "worst_day_jpy": -17330.09847554028,
+   "max_drawdown_jpy": 36823.07729061477,
+   "trades": 4753,
+   "t_hac": -0.339023145502554
+  },
+  "lat300_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -18732.07361437418
+   },
+   "total_jpy": -18732.073614374174,
+   "worst_day_jpy": -15574.756865521042,
+   "max_drawdown_jpy": 44808.46476465592,
+   "trades": 4719,
+   "t_hac": -0.6166964981614703
+  },
+  "lat500_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -33041.21460084435
+   },
+   "total_jpy": -33041.214600844345,
+   "worst_day_jpy": -14753.680725149645,
+   "max_drawdown_jpy": 51852.202590139066,
+   "trades": 4639,
+   "t_hac": -1.166890807357173
+  },
+  "lat800_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -65199.255543514046
+   },
+   "total_jpy": -65199.25554351398,
+   "worst_day_jpy": -16119.100616514403,
+   "max_drawdown_jpy": 83058.42141206097,
+   "trades": 4509,
+   "t_hac": -2.0771070946573356
+  },
+  "lat1000_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -75977.00755868388
+   },
+   "total_jpy": -75977.00755868392,
+   "worst_day_jpy": -12165.556095205346,
+   "max_drawdown_jpy": 95937.80651087331,
+   "trades": 4731,
+   "t_hac": -2.506505804764074
+  },
+  "lat2000_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -49201.241170003625
+   },
+   "total_jpy": -49201.24117000362,
+   "worst_day_jpy": -8225.510728052794,
+   "max_drawdown_jpy": 65411.89583461358,
+   "trades": 4693,
+   "t_hac": -2.0180604075220914
+  }
+ },
+ "mixture": {
+  "slip0": {
+   "basket": {
+    "total_bp": 4367.085274786788,
+    "t_hac": 3.5600794418578325,
+    "positive_days": 192,
+    "negative_days": 142,
+    "without_best10_bp": 1947.0418201759758
+   },
+   "account": {
+    "capital_jpy": 100000,
+    "notional_jpy": 100000.0,
+    "years": {
+     "2026": 68952.19860284118
+    },
+    "total_jpy": 68952.19860284118,
+    "worst_day_jpy": -11691.820716318034,
+    "max_drawdown_jpy": 19344.2640102301
+   }
+  },
+  "slip1": {
+   "basket": {
+    "total_bp": 1890.7230525645664,
+    "t_hac": 1.7109163380969317,
+    "positive_days": 178,
+    "negative_days": 156,
+    "without_best10_bp": -232.78591322645661
+   },
+   "account": {
+    "capital_jpy": 100000,
+    "notional_jpy": 100000.0,
+    "years": {
+     "2026": 22006.398602841167
+    },
+    "total_jpy": 22006.398602841175,
+    "worst_day_jpy": -13431.320716318036,
+    "max_drawdown_jpy": 25541.8640102301
+   }
+  },
+  "slip2": {
+   "basket": {
+    "total_bp": -585.6391696576563,
+    "t_hac": -0.5449079030628118,
+    "positive_days": 155,
+    "negative_days": 179,
+    "without_best10_bp": -2474.4266465612764
+   },
+   "account": {
+    "capital_jpy": 100000,
+    "notional_jpy": 100000.0,
+    "years": {
+     "2026": -24939.401397158814
+    },
+    "total_jpy": -24939.40139715883,
+    "worst_day_jpy": -15170.820716318032,
+    "max_drawdown_jpy": 47066.279151390794
+   }
+  }
+ },
+ "null": {
+  "shift7_lat0": {
+   "total_bp": -19401.60188192325,
+   "t_hac": -11.75833504534481,
+   "positive_days": 55,
+   "negative_days": 272,
+   "without_best10_bp": -19975.035686735377
+  },
+  "shift7_lat500": {
+   "total_bp": -19029.34513977758,
+   "t_hac": -11.810926848545634,
+   "positive_days": 57,
+   "negative_days": 270,
+   "without_best10_bp": -19610.75906449808
+  },
+  "shift14_lat0": {
+   "total_bp": -15833.095221874686,
+   "t_hac": -11.187792251505364,
+   "positive_days": 61,
+   "negative_days": 259,
+   "without_best10_bp": -16680.13107270594
+  },
+  "shift14_lat500": {
+   "total_bp": -15714.287664256004,
+   "t_hac": -10.92016667631589,
+   "positive_days": 61,
+   "negative_days": 259,
+   "without_best10_bp": -16642.6970118759
+  }
+ },
+ "overfit": {
+  "pbo": {
+   "pbo": 0.06884226884226884,
+   "n_combinations": 12870,
+   "is_oos_slope": -0.41663387087408066,
+   "prob_loss": 0.05648795648795649,
+   "median_oos_of_best": 0.16878958229070629
+  },
+  "best_sharpe_daily": 0.19694602734268923,
+  "best_dsr": 0.3805695015442137,
+  "trials": 396,
+  "basket_sharpe_daily": 0.0722393980816569,
+  "basket_min_days": 514.9597680596626
+ }
+}

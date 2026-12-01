@@ -49,7 +49,9 @@ def is_storage_failure(error: BaseException) -> bool:
 
 # {
 #   "責務": {"wait_until_writable": "保存先のフォルダに書けるようになるまで待つ"},
-#   "処理": ["確認のファイルを作って消す", "失敗したら待って繰り返す"],
+#   "処理": [
+#     "確認のファイルを作る", "書けなければ待って繰り返す", "書けたら消す。消せなくても終える"
+#   ],
 #   "引数": {"directory": "保存先のフォルダ", "sleep": "待つ関数(試験で差し替える)"},
 #   "戻り値": [],
 #   "副作用": {"ファイル": "確認のファイルを一時的に作ります"},
@@ -60,11 +62,16 @@ def wait_until_writable(directory: Path, sleep: Callable[[float], None] = time.s
     while True:
         try:
             probe.write_bytes(b"ok")
-            probe.unlink()
-            return
         except OSError as error:
             log.warning("保存先に書けないため待ちます: %s", error)
-        sleep(_PROBE_WAIT_S)
+            sleep(_PROBE_WAIT_S)
+            continue
+        # 書けたなら待ちは終わり。後片付けの失敗では、書ける保存先を待ち続けない
+        try:
+            probe.unlink()
+        except OSError as error:
+            log.warning("確認のファイルを消せませんでした: %s", error)
+        return
 
 
 # {
@@ -94,6 +101,8 @@ def spawn_replacement(arguments: Sequence[str]) -> None:
             command, creationflags=flags | subprocess.CREATE_BREAKAWAY_FROM_JOB, **options
         )
     except PermissionError:
+        # 親のジョブから切り離せない環境では、親の終了で子が止まることがあります
+        log.warning("ジョブから切り離せないため、同じジョブで新しいプロセスを起こします")
         subprocess.Popen(command, creationflags=flags, **options)
 
 

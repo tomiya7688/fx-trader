@@ -113,3 +113,57 @@ def test_standing_book_uses_only_received_quotes():
     # 10秒より古い気配は使いません
     assert np.isnan(found.buy_first[20])
     assert found.buy_first[31] == 103.0
+
+
+# {
+#   "責務": {"_noisy": "乱歩の先行側と、遅れて追う約定の列を作る"},
+#   "引数": {"seed": "乱数の種"},
+#   "戻り値": ["先行側の価格", "約定(時刻ミリ秒、価格、向き)"]
+# }
+def _noisy(seed: int):
+    rng = np.random.default_rng(seed)
+    lead = 10_000.0 * np.exp(np.cumsum(rng.normal(0, 4e-4, N)))
+    t_ms = np.sort(rng.integers(0, N * 1000, 3 * N))
+    side = rng.choice(np.array([1, -1], dtype=np.int8), t_ms.size)
+    follow = lead[np.maximum(t_ms // 1000 - 3, 0)]
+    return lead, (t_ms, follow * (1 + side * 1e-4), side)
+
+
+# {
+#   "責務": {"test_zero_latency_matches_one_second_delay": "遅れ0は、秒の格子の遅れ1と同じになる"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_zero_latency_matches_one_second_delay():
+    for seed in range(3):
+        lead, trades = _noisy(seed)
+        book = xlag.book(*trades, start_s=0, count=N)
+        grid = xlag.run(lead, book, 60, 6.0, hold=30, delay=1, max_wait=2)
+        fine = xlag.run_ms(lead, book, trades, 0, 60, 6.0, hold=30, latency_ms=0, max_wait=2)
+        assert grid[0].size > 20
+        np.testing.assert_array_equal(fine[0], grid[0])
+        np.testing.assert_allclose(fine[1], grid[1])
+
+
+# {
+#   "責務": {"test_latency_takes_the_first_later_trade": "分かる時刻の後の約定で建てる"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_latency_takes_the_first_later_trade():
+    count = 200
+    lead = np.full(count, 100.0)
+    lead[100:] = 100.2  # 100秒目の中で上がるので、合図は101秒の始まりに分かります
+    seconds = np.arange(count) * 1000
+    t_ms = np.concatenate([seconds + 100, seconds + 600, seconds + 150])
+    price = np.concatenate([np.full(count, 100.0), np.full(count, 100.1), np.full(count, 99.9)])
+    side = np.concatenate([np.ones(2 * count), -np.ones(count)]).astype(np.int8)
+    order = np.argsort(t_ms, kind="stable")
+    trades = (t_ms[order], price[order], side[order])
+    book = xlag.book(*trades, start_s=0, count=count)
+    early = xlag.run_ms(lead, book, trades, 0, 60, 12.0, hold=10, latency_ms=0, max_wait=2)
+    late = xlag.run_ms(lead, book, trades, 0, 60, 12.0, hold=10, latency_ms=300, max_wait=2)
+    assert early[0].tolist() == [101] and late[0].tolist() == [101]
+    # 遅れ0は101.100の買い、遅れ300ミリ秒は101.600の買いです。出は111秒の売りです
+    assert early[1][0] == pytest.approx((99.9 / 100.0 - 1) * 1e4)
+    assert late[1][0] == pytest.approx((99.9 / 100.1 - 1) * 1e4)
