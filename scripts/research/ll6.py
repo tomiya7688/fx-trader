@@ -83,7 +83,7 @@ def trade(g, b):
             m = np.searchsorted(ot, tx)
             if m >= len(ot) or ot[m] - tx > 5:
                 continue
-            rows.append((ot[m], np.log(op[m] / entry) * sig[i] * 1e4))
+            rows.append((ot[m], np.log(op[m] / entry) * sig[i] * 1e4, abs(pw[i]) / sd[i], entry, op[m]))
             last = i
         out[lag] = rows
     return out
@@ -92,7 +92,7 @@ def trade(g, b):
 if os.path.exists(OUT):
     pass
 else:
-    open(OUT, "w").write("sym,lag,ts_s,pnl_bp\n")
+    open(OUT, "w").write("sym,lag,ts_s,pnl_bp,z,entry_px,exit_px\n")
 d = dt.date.fromisoformat(START)
 end = dt.date.fromisoformat(END)
 while d <= end:
@@ -104,7 +104,7 @@ while d <= end:
         res = trade(*r)
         with open(OUT, "a") as f:
             for lag, rows in res.items():
-                for t, p in rows:
-                    f.write(f"{sym},{lag},{t:.0f},{p:.4f}\n")
+                for t, p, z, en, ex in rows:
+                    f.write(f"{sym},{lag},{t:.0f},{p:.4f},{z:.2f},{en},{ex}\n")
         print(d, sym, {k: len(v) for k, v in res.items()}, flush=True)
     d += dt.timedelta(days=1)
