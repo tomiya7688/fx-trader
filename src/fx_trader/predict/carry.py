@@ -10,6 +10,7 @@
 # }
 import math
 from datetime import date
+from typing import Any
 
 import numpy as np
 
@@ -209,29 +210,34 @@ def active_flags(close: np.ndarray, strategy: str, config: CarryConfig) -> np.nd
 #   "引数": {
 #     "days": "日の番号(全銘柄で共通。昇順)", "closes": "銘柄ごとの日の終値",
 #     "spread_rates": "銘柄ごとの、価格に対するスプレッドの割合(日ごと)",
-#     "swaps": "銘柄ごとの(買い, 売り)の年率", "strategy": "戦略の名前", "config": "設定"
+#     "swaps": "銘柄ごとの(買い, 売り)の年率。日ごとの配列の組でもよい(動く金利差)",
+#     "strategy": "戦略の名前", "config": "設定"
 #   },
 #   "戻り値": {
 #     "rows": "日の番号と、証拠金に対する割合の価格・スワップ・費用・露出年数。対象がなければNone"
 #   },
 #   "補足": [
 #     "損益は証拠金に対する割合で、複利にしません(担保は一定)",
-#     "見送った分の建玉は他の銘柄へ配り直しません"
+#     "見送った分の建玉は他の銘柄へ配り直しません",
+#     "スワップが日ごとの配列なら、受け取る側を日ごとに決め、向きが変わる日は2回分の費用を払います"
 #   ]
 # }
 def simulate(
     days: np.ndarray,
     closes: dict[str, np.ndarray],
     spread_rates: dict[str, np.ndarray],
-    swaps: dict[str, tuple[float, float]],
+    swaps: dict[str, tuple[Any, Any]],
     strategy: str,
     config: CarryConfig,
 ) -> dict[str, np.ndarray] | None:
-    sides = {}
+    # 銘柄ごとの、日ごとの向き(買い1、売り-1、見送り0)と受け取る年率
+    sides: dict[str, tuple[np.ndarray, np.ndarray]] = {}
     for pair in sorted(closes):
-        side = carry_side(*swaps[pair]) if pair in swaps else None
-        if side is not None:
-            sides[pair] = side
+        if pair not in swaps:
+            continue
+        sign, rate = _daily_sides(swaps[pair], len(days))
+        if np.any(sign != 0):
+            sides[pair] = (sign, rate)
     start = first_index(config)
     count = len(days) - 1 - start
     if not sides or count <= 0:
@@ -244,18 +250,22 @@ def simulate(
     # 経過日数(翌取引日までのカレンダーの日数)
     elapsed = np.diff(days)[start:].astype(np.float64)
     index = np.arange(start, start + count)
-    for pair, (sign, rate) in sides.items():
+    for pair, (signs, rates) in sides.items():
         close = np.asarray(closes[pair], dtype=np.float64)
         flags = active_flags(close, strategy, config)[start : start + count].astype(np.float64)
+        # 日iの終わりに決める建玉。向きはその日に分かる金利差で決める
+        position = flags * signs[index]
+        held = np.abs(position)
         change = close[index + 1] / close[index] - 1.0
-        price += weight * flags * sign * change
-        swap += weight * flags * rate * elapsed / _SWAP_DAYS
-        exposure += weight * flags * elapsed / _SWAP_DAYS
-        previous = np.concatenate(([0.0], flags[:-1]))
+        price += weight * position * change
+        swap += weight * held * rates[index] * elapsed / _SWAP_DAYS
+        exposure += weight * held * elapsed / _SWAP_DAYS
+        previous = np.concatenate(([0.0], position[:-1]))
         half = np.asarray(spread_rates[pair], dtype=np.float64)[index] / 2
-        cost += weight * np.abs(flags - previous) * half
+        # 向きが逆になる日は、決済と建ての2回分になる
+        cost += weight * np.abs(position - previous) * half
         # 最後に建てていれば、決済の費用を最後の行に足す
-        cost[-1] += weight * flags[-1] * half[-1]
+        cost[-1] += weight * held[-1] * half[-1]
     return {
         "days": days[index + 1],
         "price": price,
@@ -263,6 +273,67 @@ def simulate(
         "cost": cost,
         "exposure": exposure,
     }
+
+
+# {
+#   "責務": {"_daily_sides": "スワップの(買い, 売り)を、日ごとの向きと受け取る年率の配列にする"},
+#   "処理": [
+#     "数なら全部の日に同じ値を並べる",
+#     "日ごとに、買いと売りの大きい方を選ぶ。どちらも0以下の日は見送り(向き0、年率0)"
+#   ],
+#   "引数": {"swap": "(買い, 売り)。数か日ごとの配列", "count": "日の数"},
+#   "戻り値": ["向きの配列(1、-1、0)", "受け取る年率の配列"]
+# }
+def _daily_sides(swap: tuple[Any, Any], count: int) -> tuple[np.ndarray, np.ndarray]:
+    long = np.broadcast_to(np.asarray(swap[0], dtype=np.float64), (count,))
+    short = np.broadcast_to(np.asarray(swap[1], dtype=np.float64), (count,))
+    best = np.maximum(long, short)
+    sign = np.where(best > 0, np.where(long >= short, 1.0, -1.0), 0.0)
+    return sign, np.where(best > 0, best, 0.0)
+
+
+# {
+#   "責務": {"rate_swaps": "通貨ごとの短期金利から、銘柄ごとの日ごとのスワップの年率を近似する"},
+#   "処理": [
+#     "銘柄の名前(A_B)から2つの通貨を取り出す",
+#     "各日に、その日の前の月までに公表された月の値(前の月の値)を使う",
+#     "買いはAの金利−Bの金利−取り分、売りはBの金利−Aの金利−取り分にする"
+#   ],
+#   "引数": {
+#     "days": "日の番号", "rates": "通貨ごとの(月の始めの日の番号の配列, 年率の配列)。年率は割合",
+#     "pairs": "銘柄の名前", "markup": "業者の取り分(年率の割合)。買いと売りの両方から引く"
+#   },
+#   "戻り値": {"swaps": "銘柄ごとの(買いの年率の配列, 売りの年率の配列)"},
+#   "エラー": {"ValueError": "通貨の金利がない、または最初の日より前の値がない"},
+#   "補足": [
+#     "月の値はその月の平均なので、同じ月の日には使いません(先の値を使わないため)",
+#     "実際のスワップは業者が決めます。これは金利差からの近似で、未確認の値です"
+#   ]
+# }
+def rate_swaps(
+    days: np.ndarray,
+    rates: dict[str, tuple[np.ndarray, np.ndarray]],
+    pairs: list[str],
+    markup: float,
+) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    known: dict[str, np.ndarray] = {}
+    for currency, (starts, values) in rates.items():
+        # 月の値は、その翌月の始めの日から使える(同じ月の日には使わない)
+        usable_from = np.asarray(starts, dtype=np.int64)[1:]
+        usable = np.asarray(values, dtype=np.float64)[:-1]
+        position = np.searchsorted(usable_from, days, side="right") - 1
+        if np.any(position < 0):
+            raise ValueError(f"最初の日より前の金利がありません: {currency}")
+        known[currency] = usable[position]
+    swaps = {}
+    for pair in pairs:
+        base, quote = pair.split("_", 1)
+        missing = [name for name in (base, quote) if name not in known]
+        if missing:
+            raise ValueError(f"金利がありません: {missing}")
+        diff = known[base] - known[quote]
+        swaps[pair] = (diff - markup, -diff - markup)
+    return swaps
 
 
 # {
