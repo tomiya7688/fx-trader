@@ -32,6 +32,7 @@ from fx_trader.integration.gating import (
     gate_stats,
     lag_series_features,
     meta_label_gate,
+    pooled_walk_forward,
     own_features,
     random_gate,
     shift_placebo,
@@ -391,6 +392,48 @@ def run_method(book: StreamBook, method: str, keep) -> dict:
 
 
 # {
+#   "責務": {"pooled_gate_book": "全流れで1つのモデルを学ぶ共有のゲートを付ける(改善案G2)"},
+#   "引数": {"book": "表", "cfg": "設定", "data_dir": "dataフォルダ"},
+#   "戻り値": {"results": "{流れの添字: GateResult}", "names": "特徴", "missing": "取れなかった系列"}
+# }
+def pooled_gate_book(book: StreamBook, cfg: GateConfig, data_dir: Path):
+    shared, gm, names, missing = build_feature_blocks(book, data_dir)
+    Xs = []
+    for j in range(book.pnl.shape[1]):
+        o = own_features(book.pnl[:, j], book.active[:, j])
+        sd = o[:, 6] + 1e-9
+        sf = np.column_stack(
+            [o[:, 0] / sd, o[:, 1] / sd, o[:, 2] / sd, o[:, 3], o[:, 4], o[:, 5] / sd,
+             o[:, 7], o[:, 8], o[:, 9], o[:, 10], o[:, 11], gm[:, j] / sd]
+        )  # fmt: skip
+        Xs.append(np.column_stack([sf, shared]))
+    res = pooled_walk_forward(Xs, book.pnl, book.active, cfg)
+    return dict(enumerate(res)), names, missing
+
+
+# {
+#   "責務": {"portfolio_gate": "統合後の日損益の全体に、ゲートを付ける(改善案G3。流れごとでなく、統合の出力が勝てる日だけ建てる)"},
+#   "引数": {"book": "表", "method": "重みの方式", "cfg": "設定", "data_dir": "dataフォルダ", "keep": "評価する日"},
+#   "戻り値": {"rows": "ゲートなし/ゲートありの統合の成績", "stats": "gate_stats", "z_skill": "日をずらしたplaceboのz"}
+# }
+def portfolio_gate(book: StreamBook, method: str, cfg: GateConfig, data_dir: Path, keep0=None):
+    pol = Policy(method=method, lookback_days=250, warmup_days=30, min_sharpe=0.05,
+                 max_weight=0.3, group_cap=0.8, abstain_lookback=20)  # fmt: skip
+    res = run_combiner(book, pol)
+    shared, _, _, _ = build_feature_blocks(book, data_dir)
+    pnl = res.virtual
+    act = res.active
+    X = np.column_stack([own_features(res.pnl, act), shared])
+    g = walk_forward_gate(X, res.pnl, act, replace(cfg, min_rows=150))
+    keep = g.oos & (np.ones(len(pnl), dtype=bool) if keep0 is None else keep0)
+    st = gate_stats(res.pnl, g.size, keep, act)
+    pl = shift_placebo(res.pnl, g.size, keep, 500)
+    on = replace(res, pnl=res.pnl * g.size, active=act & (g.size > 0))
+    return {"off": integration_row(res, keep), "on": integration_row(on, keep), "stats": st,
+            "z_skill": pl["z"], "p_skill": pl["p"], "chosen": g.chosen}  # fmt: skip
+
+
+# {
 #   "責務": {"trade_gate_report": "取引単位のデータ(先行遅行)に、メタラベリングのゲートをかけて測る"},
 #   "処理": ["特徴: 合図の強さz、時間帯、曜日、直前の取引の損益の平均(20・100件)、直前の勝率、取引の間隔、直近1日の取引数", "歩進で学習し、採用した取引だけの1回の損益・日勝率(取引のある日/全日)を、ゲートなし・ランダムと比べる"],
 #   "引数": {"path": "取引CSV(sym,lag,ts_s,pnl_bp[,z])", "lag": "遅れ秒", "cfg": "設定", "fee_bp": "追加の往復手数料"},
@@ -492,6 +535,8 @@ def main(argv=None) -> int:
     ap.add_argument("--trades", action="store_true")
     ap.add_argument("--trades-only", action="store_true")
     ap.add_argument("--cache", type=Path, default=None, help="ゲートの結果のpickle(あれば再計算しない)")
+    ap.add_argument("--pooled", action="store_true", help="共有のゲート(G2)")
+    ap.add_argument("--portfolio", default="", help="統合後のゲート(G3)の方式。例 multi,pool")
     ap.add_argument("--shifts", type=int, default=300)
     a = ap.parse_args(argv)
     cfg = GateConfig(refit_days=a.refit, soft=a.soft, models=tuple(a.models.split(",")))
@@ -511,7 +556,9 @@ def main(argv=None) -> int:
 
             results, names, missing = pickle.loads(a.cache.read_bytes())
         else:
-            results, names, missing = gate_book(book, cfg, a.data_dir, log=True)
+            results, names, missing = (
+                pooled_gate_book(book, cfg, a.data_dir) if a.pooled else gate_book(book, cfg, a.data_dir, log=True)
+            )
             if a.cache:
                 import pickle
 
@@ -556,6 +603,14 @@ def main(argv=None) -> int:
                     r = out["integration"][vname][m]
                     print(f"[{vname}/{m}] 稼働日勝率{r['win_active']} 全日勝率{r['win_all']} "
                           f"シャープ{r['sharpe_all']:.3f} {time.time() - t1:.0f}s", flush=True)  # fmt: skip
+    if a.portfolio:
+        d_on = np.array([s.days[0] for s in on])
+        d0 = int(np.sort(d_on)[min(49, len(d_on) - 1)])
+        out["portfolio"] = {}
+        pb = book_from(streams, d0 - 260)
+        for m in a.portfolio.split(","):
+            out["portfolio"][m] = portfolio_gate(pb, m, cfg, a.data_dir, pb.days >= d0)
+            print("portfolio", m, json.dumps(out["portfolio"][m], ensure_ascii=False, default=float)[:600], flush=True)
     if a.trades or a.trades_only:
         out["trades"] = {}
         for label, path, lag, fee in (

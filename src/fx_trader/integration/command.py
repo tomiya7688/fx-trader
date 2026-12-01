@@ -87,6 +87,11 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="分析の記録の追記先(JSON行)。省略は保存しない(表示は常にする)",
     )
+    parser.add_argument(
+        "--gate",
+        action="store_true",
+        help="各流れに、未来を使わない歩進のゲート(勝てる条件の時だけ建てる)を付けてから統合する",
+    )
     parser.add_argument("--json", action="store_true", help="JSONで出す")
     parser.add_argument(
         "--budget", type=float, default=None, help="日の予算(円)。指定すると統合の円の損益も出す"
@@ -106,6 +111,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 # }
 def run(args: argparse.Namespace) -> int:
     streams = load_streams(args.streams)
+    if args.gate:
+        from fx_trader.integration.gate_factory import gate_streams_for_integrate
+
+        streams = gate_streams_for_integrate(streams)
     book = build_book(streams)
     if args.method in ("ctx", "hier"):
         book = with_vol_regime(book)

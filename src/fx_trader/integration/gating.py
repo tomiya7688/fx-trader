@@ -203,22 +203,22 @@ class GateResult:
 # }
 def _fit_score(kind: str, X, y, pnl, w):
     if kind == "stump":
+        # 全特徴×分位×向きを行列演算でまとめて評価し、開く割合が下限以上で、重みつきの損益の合計が最大の規則を選ぶ
+        qs = np.array([0.2, 0.4, 0.6, 0.8])
+        thr = np.quantile(X, qs, axis=0)
+        pw = (w * pnl) / w.sum()
         best, bs = (0, 0.0, 1.0), -np.inf
-        for f in range(X.shape[1]):
-            col = X[:, f]
-            if np.ptp(col) < 1e-12:
-                continue
-            for q in (0.2, 0.4, 0.6, 0.8):
-                thr = float(np.quantile(col, q))
-                for sg in (1.0, -1.0):
-                    op = sg * (col - thr) >= 0
-                    if op.mean() < 0.2:
-                        continue
-                    s = float((w * pnl * op).sum() / w.sum())
-                    if s > bs:
-                        bs, best = s, (f, thr, sg)
-        f, thr, sg = best
-        return lambda Z: sg * (Z[:, f] - thr)
+        for qi in range(len(qs)):
+            for sg in (1.0, -1.0):
+                op = (sg * (X - thr[qi][None, :]) >= 0).astype(float)
+                sc = pw @ op
+                sc[op.mean(0) < 0.2] = -np.inf
+                sc[np.ptp(X, axis=0) < 1e-12] = -np.inf
+                f = int(np.argmax(sc))
+                if sc[f] > bs:
+                    bs, best = float(sc[f]), (f, float(thr[qi][f]), sg)
+        f, thr_, sg = best
+        return lambda Z: sg * (Z[:, f] - thr_)
     from sklearn.ensemble import GradientBoostingClassifier
     from sklearn.linear_model import LogisticRegression
 
@@ -232,7 +232,7 @@ def _fit_score(kind: str, X, y, pnl, w):
         m.fit((X - mu) / sd, y, sample_weight=w)
         return lambda Z: m.decision_function((Z - mu) / sd)
     m = GradientBoostingClassifier(
-        n_estimators=40, max_depth=2, learning_rate=0.1, subsample=0.8, min_samples_leaf=20,
+        n_estimators=25, max_depth=2, learning_rate=0.1, subsample=0.8, min_samples_leaf=20,
         random_state=0,
     )
     m.fit(X, y, sample_weight=w)
@@ -480,3 +480,87 @@ def meta_label_gate(X, pnl, t_day, cfg: GateConfig = GateConfig(), min_rows: int
             take[i0:i1] = _fit_score(kind, X[:i0], y, pnl[:i0], w)(X[i0:i1]) >= thr
         r_day += cfg.refit_days
     return take, oos, trials
+
+
+# {
+#   "責務": {"pooled_walk_forward": "全流れで1つのモデルを学ぶ共有のゲート(標本が少ない流れは、他の流れの『勝つ条件』を借りる)。特徴は大きさに依らない形にしておく"},
+#   "処理": [
+#     "全流れ共通の再学習の日rごとに、r日より前の全流れの稼働日を積み、新しい日ほど重く、流れごとの行数で重みをそろえて学習する",
+#     "内側の歩進(前70%で学び後30%の日で選ぶ): モデル(logit/gbm)×閉じる割合を、流れごとの上積みzを標準化して平均した値で選ぶ。基準を超えなければ全流れ off",
+#     "閾値は、流れごとの検証の得点の分位で決める(流れごとに開く割合がそろう)"
+#   ],
+#   "引数": {"Xs": "流れごとの日×特徴(同じ列)", "pnls": "日×流れの損益", "acts": "日×流れの稼働", "cfg": "設定", "max_rows": "学習に使う最大の行数(多いと間引く)"},
+#   "戻り値": {"results": "流れごとの GateResult(評価できない流れも含む)"}
+# }
+def pooled_walk_forward(Xs, pnls, acts, cfg: GateConfig = GateConfig(), max_rows: int = 40000):
+    pnls = np.asarray(pnls, dtype=float)
+    acts = np.asarray(acts, dtype=bool)
+    n, m = pnls.shape
+    Xs = [np.nan_to_num(np.asarray(x, dtype=float)) for x in Xs]
+    res = [GateResult(np.zeros(n), np.zeros(n, dtype=bool)) for _ in range(m)]
+    cum = np.cumsum(acts, axis=0)
+    ready = (cum >= cfg.min_rows).sum(1)
+    st = np.where(ready >= 5)[0]
+    if len(st) == 0:
+        return res
+    rng = np.random.default_rng(0)
+    r = int(st[0]) + 1
+    while r < n:
+        end = min(r + cfg.refit_days, n)
+        js = [j for j in range(m) if cum[r - 1, j] >= cfg.min_rows]
+        tt, jj = [], []
+        for j in js:
+            rows = np.where(acts[:r, j])[0]
+            tt.append(rows)
+            jj.append(np.full(len(rows), j))
+        t_all, j_all = np.concatenate(tt), np.concatenate(jj)
+        cnt = np.bincount(j_all, minlength=m)
+        w = decay_weights((r - 1) - t_all, cfg.halflife) / cnt[j_all]
+        w = w / w.mean()
+        keep = np.arange(len(t_all))
+        if len(keep) > max_rows:
+            keep = np.sort(rng.choice(len(keep), max_rows, replace=False))
+        t_all, j_all, w = t_all[keep], j_all[keep], w[keep]
+        X = np.stack([Xs[j][t] for j, t in zip(j_all, t_all, strict=True)])
+        p = pnls[t_all, j_all]
+        y = (p > 0).astype(int)
+        cut = np.quantile(t_all, 1 - cfg.inner_frac)
+        a, b = t_all <= cut, t_all > cut
+        best, bz = ("off",), -np.inf
+        trials = 0
+        if a.sum() > 500 and b.sum() > 200:
+            for kind in [k for k in cfg.models if k != "stump"]:
+                fit = _fit_score(kind, X[a], y[a], p[a], w[a])
+                sb = fit(X[b])
+                for q in cfg.open_qs:
+                    trials += 1
+                    zs, nn = 0.0, 0
+                    for j in js:
+                        mj = j_all[b] == j
+                        if mj.sum() < 15:
+                            continue
+                        thr = np.quantile(sb[mj], q)
+                        zs += _uplift_z(p[b][mj], sb[mj] >= thr)
+                        nn += 1
+                    zbar = zs / max(nn, 1) * np.sqrt(max(nn, 1))
+                    if zbar >= 2.0 and zbar > bz and nn >= 5:
+                        best, bz = (kind, q), zbar
+        for j in js:
+            res[j].trials += trials
+            res[j].chosen.append(best[0])
+        if best[0] == "off":
+            for j in js:
+                res[j].oos[r:end] = True
+                res[j].size[r:end] = 1.0
+        else:
+            kind, q = best
+            fa = _fit_score(kind, X[a], y[a], p[a], w[a])
+            sb = fa(X[b])
+            fit = _fit_score(kind, X, y, p, w)
+            for j in js:
+                mj = j_all[b] == j
+                thr = np.quantile(sb[mj], q) if mj.sum() >= 15 else -np.inf
+                res[j].oos[r:end] = True
+                res[j].size[r:end] = (fit(Xs[j][r:end]) >= thr).astype(float)
+        r = end
+    return res
