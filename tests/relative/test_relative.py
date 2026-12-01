@@ -230,3 +230,29 @@ def test_causal_threshold():
     qid = np.r_[np.zeros(1000), np.ones(1000)].astype(int)
     thr = evaluate.causal_threshold(conf, qid, 0.5)
     assert np.isinf(thr[:1000]).all() and np.allclose(thr[1000:], 0.1)
+
+
+# {"責務": {"test_select_sequential": "選択は直前の四半期の成績だけで決まり、未来を変えても過去の選択が変わらない"}}
+def test_select_sequential():
+    rng = np.random.default_rng(10)
+    n = 9000
+    ts = np.arange(n, dtype=np.int64) * 3_600_000 + 1_500_000_000_000
+    y = (rng.random(n) > 0.5).astype(float)
+    good = np.clip(0.5 + 0.3 * (y - 0.5), 0.01, 0.99)
+    bad = np.full(n, 0.5)
+    ps = {"good": good, "bad": bad}
+    p, ch = evaluate.select_sequential(ps, y, ts, "bad")
+    qs = sorted(ch)
+    assert ch[qs[0]] == "bad" and all(ch[q] == "good" for q in qs[2:])
+    y2 = y.copy()
+    y2[-500:] = 1 - y2[-500:]
+    _, ch2 = evaluate.select_sequential(ps, y2, ts, "bad")
+    assert all(ch[q] == ch2[q] for q in qs[:-1])
+
+
+# {"責務": {"test_merge_daily": "日付が違う流れを、等配分で合成する"}}
+def test_merge_daily():
+    a = (np.array([1, 2]), np.array([10.0, 20.0]), np.array([True, True]))
+    b = (np.array([2, 3]), np.array([-4.0, 6.0]), np.array([True, False]))
+    d, s, act = evaluate.merge_daily([a, b])
+    assert list(d) == [1, 2, 3] and np.allclose(s, [5, 8, 3]) and list(act) == [True, True, False]

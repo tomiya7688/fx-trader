@@ -36,7 +36,15 @@ def quarter_ids(ts_ms) -> np.ndarray:
 #   "戻り値": {"p": "(N,)歩進の上昇確率。予測できない行はnan"}
 # }
 def walk_forward_logit(
-    x, y, ts_ms, horizon_ms, half_life_days=None, c=0.05, min_train=2000, first_ts_ms=None
+    x,
+    y,
+    ts_ms,
+    horizon_ms,
+    half_life_days=None,
+    c=0.05,
+    min_train=2000,
+    first_ts_ms=None,
+    train_stride=1,
 ):
     from sklearn.linear_model import LogisticRegression
 
@@ -229,3 +237,53 @@ def prediction_report(
             "active": fa,
         }
     return rep
+
+
+# {
+#   "責務": {"select_sequential": "半減期の候補ごとの歩進の予測から、直前の四半期の対数損失が最小の候補を、四半期ごとに選んで1本の予測にする(未来を使わない)"},
+#   "引数": {"ps": "候補名→(N,)歩進の確率", "y": "(N,)0/1", "ts_ms": "決定時刻", "default": "最初の四半期に使う候補名"},
+#   "戻り値": {"p": "(N,)選んだ予測", "chosen": "四半期番号→選んだ候補名"}
+# }
+def select_sequential(ps, y, ts_ms, default):
+    y = np.asarray(y, dtype=float)
+    qid = quarter_ids(ts_ms)
+    qs = np.unique(qid)
+    names = list(ps)
+    p = np.full(len(y), np.nan)
+    chosen = {}
+    last_loss = None
+    for q in qs:
+        m = qid == q
+        pick = default
+        if last_loss is not None:
+            avail = {k: v for k, v in last_loss.items() if not math.isnan(v)}
+            if avail:
+                pick = min(avail, key=avail.get)
+        chosen[int(q)] = pick
+        p[m] = ps[pick][m]
+        ok = m & ~np.isnan(y)
+        last_loss = {}
+        for k in names:
+            pk = np.clip(ps[k][ok], 1e-6, 1 - 1e-6)
+            last_loss[k] = (
+                float(-np.mean(y[ok] * np.log(pk) + (1 - y[ok]) * np.log(1 - pk)))
+                if ok.sum() > 50 and not np.isnan(pk).any()
+                else float("nan")
+            )
+    return p, chosen
+
+
+# {
+#   "責務": {"merge_daily": "複数の対象の日損益を、日付をそろえて平均する(等配分の合成の流れ)"},
+#   "引数": {"items": "(days, daily, active)の列"},
+#   "戻り値": {"days": "日", "daily": "平均の日損益", "active": "どれかが取引した日"}
+# }
+def merge_daily(items):
+    alld = np.unique(np.concatenate([i[0] for i in items]))
+    s = np.zeros(len(alld))
+    a = np.zeros(len(alld), dtype=bool)
+    for days, d, act in items:
+        idx = np.searchsorted(alld, days)
+        s[idx] += d
+        a[idx] |= act
+    return alld, s / len(items), a

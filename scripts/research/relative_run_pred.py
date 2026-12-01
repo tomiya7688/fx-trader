@@ -42,7 +42,9 @@ def run_one(tag, xb, xr, ts, fwd, out: Path, first, stride):
         for mname, x in (("B", xb), ("BR", np.concatenate([xb, xr], axis=1))):
             for hl_name, hl in HALF_LIVES.items():
                 t = time.time()
-                p = walk_forward_logit(x, y, ts, hms, hl, c=0.05, first_ts_ms=first, train_stride=stride[hn])
+                p = walk_forward_logit(
+                    x, y, ts, hms, hl, c=0.05, first_ts_ms=first, train_stride=stride[hn]
+                )
                 np.save(out / f"p_{tag}_{hn}_{mname}_{hl_name}.npy", p.astype(np.float32))
                 print(tag, hn, mname, hl_name, f"{time.time() - t:.0f}s", flush=True)
     np.savez_compressed(out / f"meta_{tag}.npz", ts=ts, **{f"fwd_{k}": v for k, v in fwd.items()})
@@ -62,7 +64,14 @@ if __name__ == "__main__":
         for pair in JPY_PAIRS:
             j = PAIRS.index(pair)
             xb, xr, nb, nr = fx_target_features(j, logp, rows, blk, ts)
-            fwd = {hn: np.where(np.isfinite(logp[rows + h, j] - logp[rows, j]), 1e4 * (logp[rows + h, j] - logp[rows, j]), np.nan) for hn, h in HORIZONS.items()}
+            fwd = {
+                hn: np.where(
+                    np.isfinite(logp[rows + h, j] - logp[rows, j]),
+                    1e4 * (logp[rows + h, j] - logp[rows, j]),
+                    np.nan,
+                )
+                for hn, h in HORIZONS.items()
+            }
             if pair == JPY_PAIRS[0]:
                 (outd / "names.txt").write_text(",".join(nb) + "\n" + ",".join(nr))
             first = int(np.datetime64("2016-01-01", "ms").astype(np.int64))
@@ -86,6 +95,13 @@ if __name__ == "__main__":
         for c in GMO_CRYPTO:
             j = CRYPTO.index(c)
             xb, xr, nb, nr = crypto_target_features(j, logp, rows, blk, ts, jpy)
-            fwd = {hn: np.where(np.isfinite(logp[rows + h, j] - logp[rows, j]), 1e4 * (logp[rows + h, j] - logp[rows, j]), np.nan) for hn, h in HORIZONS.items()}
+            fwd = {
+                hn: np.where(
+                    np.isfinite(logp[rows + h, j] - logp[rows, j]),
+                    1e4 * (logp[rows + h, j] - logp[rows, j]),
+                    np.nan,
+                )
+                for hn, h in HORIZONS.items()
+            }
             first = int(np.datetime64("2023-06-01", "ms").astype(np.int64))
             run_one(c, xb, xr, ts, fwd, outd, first, {"1h": 1, "4h": 2, "1d": 6})

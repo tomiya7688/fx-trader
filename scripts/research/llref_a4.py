@@ -152,8 +152,8 @@ gates = {
     "esp<=0.7&catch>=2": ~(df.esp_rk.values > 0.7) & (df.catch.values >= 2),
     "esp<=0.7&z>=4": ~(df.esp_rk.values > 0.7) & (df.z.values >= 4),
 }
-exits = {"保有30": {}, "利確4": {"target": 4}, "戻り1": {"revert": 1}, "利確4+戻り1": {"target": 4, "revert": 1},
-         "利確6+戻り2": {"target": 6, "revert": 2}}
+exits = {"保有30": {}, "利確4": {"target": 4}, "戻り2": {"revert": 2}, "利確4+戻り2": {"target": 4, "revert": 2},
+         "利確6+戻り2": {"target": 6, "revert": 2}, "利確4+戻り2+損切20": {"target": 4, "revert": 2, "stop": 20}}
 sizes = {"等倍": None, "z比例": "z"}
 cands = []
 for (gn, gm), (en, ek), (sn, sk) in itertools.product(gates.items(), exits.items(), sizes.items()):

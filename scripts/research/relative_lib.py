@@ -21,7 +21,22 @@ COST_BP = {
     "USDJPY": 0.8, "EURJPY": 1.0, "GBPJPY": 1.5, "AUDJPY": 1.5, "NZDJPY": 2.0, "CADJPY": 1.7, "CHFJPY": 2.0,
     "EURUSD": 0.8, "GBPUSD": 1.2, "AUDUSD": 1.2, "NZDUSD": 1.8, "USDCAD": 1.5, "USDCHF": 1.5,
 }  # fmt: skip
-CRYPTO = ["BTC", "ETH", "XRP", "SOL", "BNB", "ADA", "DOGE", "AVAX", "LINK", "DOT", "LTC", "TRX", "BCH", "ATOM"]
+CRYPTO = [
+    "BTC",
+    "ETH",
+    "XRP",
+    "SOL",
+    "BNB",
+    "ADA",
+    "DOGE",
+    "AVAX",
+    "LINK",
+    "DOT",
+    "LTC",
+    "TRX",
+    "BCH",
+    "ATOM",
+]
 GMO_CRYPTO = ["BTC", "ETH", "XRP", "SOL", "DOGE", "LTC"]
 T0_FX = 1325376000000  # 2012-01-01 UTC
 T0_CR = 1654041600000  # 2022-06-01 UTC
@@ -93,7 +108,8 @@ def load_crypto(d: Path, db: Path):
         if c in ("BTC", "ETH", "XRP", "SOL"):
             a = np.array(
                 con.execute(
-                    "select ts_ms, close from spot_klines_1m where symbol=? and ts_ms>=? order by ts_ms", (c + "USDT", T0_CR)
+                    "select ts_ms, close from spot_klines_1m where symbol=? and ts_ms>=? order by ts_ms",
+                    (c + "USDT", T0_CR),
                 ).fetchall(),
                 dtype=np.float64,
             )
@@ -124,7 +140,12 @@ def time_feats(ts_ms) -> np.ndarray:
     h = (np.asarray(ts_ms) // 3_600_000) % 24
     dow = ((np.asarray(ts_ms) // 86_400_000) + 4) % 7
     return np.stack(
-        [np.sin(2 * np.pi * h / 24), np.cos(2 * np.pi * h / 24), np.sin(2 * np.pi * dow / 7), np.cos(2 * np.pi * dow / 7)],
+        [
+            np.sin(2 * np.pi * h / 24),
+            np.cos(2 * np.pi * h / 24),
+            np.sin(2 * np.pi * dow / 7),
+            np.cos(2 * np.pi * dow / 7),
+        ],
         axis=1,
     )
 
@@ -168,7 +189,17 @@ def fx_relative_block(logp, rows, hl_hours=(6, 24, 120, 600), tri_hl=48):
     d = np.where(np.isfinite(d), d, np.nan)
     z = triangle.deviation_z(d, tri_hl)
     names = ["".join(CURRENCIES[i][:3] for i in t) for t in tris]
-    return {"change": ch["change"], "rank": ch["rank"], "disp": ch["disp"], "resid": ch["resid"], "decay": dec, "tri_z": z, "tri_dev": d, "tri_names": names, "tris": tris}
+    return {
+        "change": ch["change"],
+        "rank": ch["rank"],
+        "disp": ch["disp"],
+        "resid": ch["resid"],
+        "decay": dec,
+        "tri_z": z,
+        "tri_dev": d,
+        "tri_names": names,
+        "tris": tris,
+    }
 
 
 # {
@@ -180,7 +211,9 @@ def fx_target_features(j, logp, rows, blk, ts):
     base, quote = strength.pair_index(PAIRS)
     bi, qi = int(base[j]), int(quote[j])
     own = [window_ret(logp[:, [j]], rows, w)[:, 0] for w in WINDOWS]
-    xb = np.stack(own + [realized_vol(logp[:, j], rows, 12), realized_vol(logp[:, j], rows, 288)], axis=1)
+    xb = np.stack(
+        own + [realized_vol(logp[:, j], rows, 12), realized_vol(logp[:, j], rows, 288)], axis=1
+    )
     xb = np.concatenate([xb, time_feats(ts)], axis=1)
     nb = [f"own_{n}" for n in WIN_NAMES] + ["rv1h", "rv1d", "hsin", "hcos", "dsin", "dcos"]
     cols, nr = [], []
@@ -217,10 +250,22 @@ def crypto_relative_block(logp, rows):
     hl = logp[rows].astype(np.float64)
     hret = np.diff(hl, axis=0, prepend=np.nan) * 1e4  # 毎時の収益(bp)
     f_mean, _ = cross_section.market_factor(hret, "mean")
-    f_pc, _ = cross_section.market_factor(hret, "pc1", half_life=24 * 60.0, block=24, min_obs=24 * 30)
+    f_pc, _ = cross_section.market_factor(
+        hret, "pc1", half_life=24 * 60.0, block=24, min_obs=24 * 30
+    )
     beta = cross_section.ew_beta(hret, f_mean, 24 * 30.0)
     idio = cross_section.idiosyncratic(hret, f_mean, beta)
-    out = {"mkt": f_mean, "pc1": f_pc, "beta": beta, "hret": hret, "idio": {}, "rank_mom": {}, "rank_rev": {}, "disp": {}, "raw_win": {}}
+    out = {
+        "mkt": f_mean,
+        "pc1": f_pc,
+        "beta": beta,
+        "hret": hret,
+        "idio": {},
+        "rank_mom": {},
+        "rank_rev": {},
+        "disp": {},
+        "raw_win": {},
+    }
     for w in (1, 4, 24, 72, 168):  # 時間
         out["idio"][w] = cross_section.window_sum(idio, w)
         out["rank_mom"][w] = cross_section.xs_scores(idio, w, reversal=False)
@@ -240,15 +285,26 @@ def crypto_target_features(j, logp, rows, blk, ts, jpy=None):
     wins = (1, 3, 12, 48, 288, 864)
     wn = ("5m", "15m", "1h", "4h", "1d", "3d")
     own = [window_ret(logp[:, [j]], rows, w)[:, 0] for w in wins]
-    xb = np.stack(own + [realized_vol(logp[:, j], rows, 12), realized_vol(logp[:, j], rows, 288)], axis=1)
+    xb = np.stack(
+        own + [realized_vol(logp[:, j], rows, 12), realized_vol(logp[:, j], rows, 288)], axis=1
+    )
     xb = np.concatenate([xb, time_feats(ts)], axis=1)
     nb = [f"own_{n}" for n in wn] + ["rv1h", "rv1d", "hsin", "hcos", "dsin", "dcos"]
     cols, nr = [], []
-    mk5 = np.nanmean(np.stack([window_ret(logp[:, [c]], rows, 3)[:, 0] for c in range(logp.shape[1])], axis=1), axis=1)
+    mk5 = np.nanmean(
+        np.stack([window_ret(logp[:, [c]], rows, 3)[:, 0] for c in range(logp.shape[1])], axis=1),
+        axis=1,
+    )
     cols.append(mk5)
     nr.append("mkt_15m")
     for w in (1, 4, 24, 72, 168):
-        cols += [blk["raw_win"][w][:, j], blk["idio"][w][:, j], blk["rank_mom"][w][:, j], blk["disp"][w], np.nanmean(blk["raw_win"][w], axis=1)]
+        cols += [
+            blk["raw_win"][w][:, j],
+            blk["idio"][w][:, j],
+            blk["rank_mom"][w][:, j],
+            blk["disp"][w],
+            np.nanmean(blk["raw_win"][w], axis=1),
+        ]
         nr += [f"raw_{w}h", f"idio_{w}h", f"rank_mom_{w}h", f"disp_{w}h", f"mkt_{w}h"]
     cols.append(blk["beta"][:, j])
     nr.append("beta")
