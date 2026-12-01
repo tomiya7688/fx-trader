@@ -13,6 +13,7 @@ from fx_trader.config import ConfigError
 from fx_trader.equities import VENUE_EXCHANGE
 from fx_trader.predict.backtest import Carry, EdgeWeight
 from fx_trader.predict.features import ordered_groups
+from fx_trader.predict.models import CALIBRATIONS, MODEL_PROFILES
 from fx_trader.predict.sessions import DAY_HORIZON, EOD_HORIZON
 
 # 分の数で指定する時間幅の上限
@@ -311,7 +312,11 @@ class CarryConfig:
 #     "sessions": "株式の取引先ごとの、建てない時間帯と全決済の設定。省略すると空",
 #     "guard": "過学習の関門の設定。省略すると既定",
 #     "adaptive": "適応的な重み付けの設定。省略すると既定",
-#     "carry": "キャリー(スワップ狙い)の研究の設定。省略すると既定"
+#     "carry": "キャリー(スワップ狙い)の研究の設定。省略すると既定",
+#     "spread_percentile": "仮定と取引先のスプレッドの表で、時ごとに取る百分位。既定90(厳しめ)",
+#     "adopt_min_traded_day_ratio": "勝ちの日を取引した日で数える時の、取引した日の割合の下限",
+#     "model_profile": "模型の設定の組。defaultかregularized(強い正則化)",
+#     "calibration": "確率の補正。isotonic(従来)かsigmoid(Platt)"
 #   }
 # }
 @dataclass(frozen=True)
@@ -343,6 +348,10 @@ class PredictConfig:
     guard: GuardConfig = field(default_factory=GuardConfig)
     adaptive: AdaptiveConfig = field(default_factory=AdaptiveConfig)
     carry: CarryConfig = field(default_factory=CarryConfig)
+    spread_percentile: int = 90
+    adopt_min_traded_day_ratio: float = 0.3
+    model_profile: str = "default"
+    calibration: str = "isotonic"
 
 
 # {
@@ -381,6 +390,10 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("guard", {})
     raw.setdefault("adaptive", {})
     raw.setdefault("carry", {})
+    raw.setdefault("spread_percentile", 90)
+    raw.setdefault("adopt_min_traded_day_ratio", 0.3)
+    raw.setdefault("model_profile", "default")
+    raw.setdefault("calibration", "isotonic")
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -445,6 +458,17 @@ def load_predict_config(path: Path) -> PredictConfig:
     _positive_int("min_units", raw["min_units"])
     raw["groups"] = _groups(raw["groups"])
     raw["feature_groups"] = _feature_groups(raw["feature_groups"])
+    _positive_int("spread_percentile", raw["spread_percentile"])
+    traded = _finite("adopt_min_traded_day_ratio", raw["adopt_min_traded_day_ratio"])
+    if not 0 <= traded <= 1:
+        raise ConfigError("adopt_min_traded_day_ratio は0から1にします")
+    raw["adopt_min_traded_day_ratio"] = traded
+    if raw["spread_percentile"] > 100:
+        raise ConfigError("spread_percentile は1から100にします")
+    if raw["model_profile"] not in MODEL_PROFILES:
+        raise ConfigError(f"model_profile は {', '.join(MODEL_PROFILES)} のどれかにします")
+    if raw["calibration"] not in CALIBRATIONS:
+        raise ConfigError(f"calibration は {', '.join(CALIBRATIONS)} のどれかにします")
     raw["portfolio"] = _portfolio(raw["portfolio"])
     raw["guard"] = guard_config(raw["guard"])
     raw["adaptive"] = adaptive_config(raw["adaptive"])

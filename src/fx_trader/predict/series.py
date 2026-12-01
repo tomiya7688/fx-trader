@@ -305,12 +305,15 @@ def spread_profile(store: Store, source: str, symbol: str) -> Callable[[int], fl
 # {
 #   "責務": {"spread_table": "記録した気配から、日本時間の時ごとの仮定スプレッドの表を作る"},
 #   "処理": ["全期間の気配の表を作る", "記録がなければ失敗にする"],
-#   "引数": {"store": "価格の保存先", "source": "気配の取得元", "symbol": "銘柄"},
-#   "戻り値": {"table": "日本時間の時(0から23)と90%の値の対応。記録がある時だけ"},
+#   "引数": {
+#     "store": "価格の保存先", "source": "気配の取得元", "symbol": "銘柄",
+#     "percentile": "時ごとに取る値の百分位(既定90)"
+#   },
+#   "戻り値": {"table": "日本時間の時(0から23)と百分位の値の対応。記録がある時だけ"},
 #   "エラー": {"ValueError": "気配の記録がない"}
 # }
-def spread_table(store: Store, source: str, symbol: str) -> dict[int, float]:
-    table = _quote_table(store, source, symbol, _ALL_END_MS)
+def spread_table(store: Store, source: str, symbol: str, percentile: int = 90) -> dict[int, float]:
+    table = _quote_table(store, source, symbol, _ALL_END_MS, percentile)
     if not table:
         raise ValueError(f"気配の記録がありません: {source} {symbol}")
     return table
@@ -324,22 +327,22 @@ def spread_table(store: Store, source: str, symbol: str) -> dict[int, float]:
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "source": "気配の取得元", "symbol": "銘柄",
-#     "holdout_ms": "最終確認の境目"
+#     "holdout_ms": "最終確認の境目", "percentile": "時ごとに取る値の百分位(既定90)"
 #   },
 #   "戻り値": [
-#     "日本時間の時と90%の値の対応",
+#     "日本時間の時と百分位の値の対応",
 #     "全部の気配で作り直した場合(最終確認の期間の気配を含み得る)はTrue"
 #   ],
 #   "エラー": {"ValueError": "気配の記録がない"},
 #   "補足": ["記録を始めたばかりの取得元は、境目より前の気配がありません"]
 # }
 def training_spread_table(
-    store: Store, source: str, symbol: str, holdout_ms: int
+    store: Store, source: str, symbol: str, holdout_ms: int, percentile: int = 90
 ) -> tuple[dict[int, float], bool]:
-    table = _quote_table(store, source, symbol, holdout_ms)
+    table = _quote_table(store, source, symbol, holdout_ms, percentile)
     if len(table) == 24:
         return table, False
-    return spread_table(store, source, symbol), True
+    return spread_table(store, source, symbol, percentile), True
 
 
 # {
@@ -351,12 +354,14 @@ def training_spread_table(
 #   ],
 #   "引数": {
 #     "store": "価格の保存先", "source": "取引先の取得元", "symbol": "取引先の銘柄",
-#     "end_ms": "最終確認の境目"
+#     "end_ms": "最終確認の境目", "percentile": "時ごとに取る値の百分位(既定90)"
 #   },
-#   "戻り値": {"table": "日本時間の時と90%の値の対応。価格がない時は入らない"}
+#   "戻り値": {"table": "日本時間の時と百分位の値の対応。価格がない時は入らない"}
 # }
-def venue_spread_table(store: Store, source: str, symbol: str, end_ms: int) -> dict[int, float]:
-    table = _quote_table(store, source, symbol, end_ms)
+def venue_spread_table(
+    store: Store, source: str, symbol: str, end_ms: int, percentile: int = 90
+) -> dict[int, float]:
+    table = _quote_table(store, source, symbol, end_ms, percentile)
     # 境目をまたぐ足の終値は境目より後の値なので、境目までに終わる足だけを読む
     bar_end_ms = end_ms - MINUTE_MS + 1
     if _has_both_sides(store, source, symbol, 0, bar_end_ms):
@@ -366,7 +371,7 @@ def venue_spread_table(store: Store, source: str, symbol: str, end_ms: int) -> d
         for hour in range(24):
             found = bars.spread[hours == hour]
             if len(found):
-                table[hour] = _high_value(found)
+                table[hour] = _high_value(found, percentile)
     return table
 
 
@@ -416,30 +421,33 @@ def with_assumed_spread(
 #   "処理": ["気配の差を時ごとに集める", "時ごとの90%の値を求める"],
 #   "引数": {
 #     "store": "価格の保存先", "source": "気配の取得元", "symbol": "銘柄",
-#     "end_ms": "終了(含まない)"
+#     "end_ms": "終了(含まない)", "percentile": "時ごとに取る値の百分位"
 #   },
-#   "戻り値": {"table": "日本時間の時と90%の値の対応。気配がある時だけ"}
+#   "戻り値": {"table": "日本時間の時と百分位の値の対応。気配がある時だけ"}
 # }
-def _quote_table(store: Store, source: str, symbol: str, end_ms: int) -> dict[int, float]:
+def _quote_table(
+    store: Store, source: str, symbol: str, end_ms: int, percentile: int = 90
+) -> dict[int, float]:
     by_hour = [array("d") for _ in range(24)]
     for quote in store.iter_quotes(source, symbol, 0, end_ms):
         by_hour[_jst_hour(quote.ts_ms)].append(float(quote.ask - quote.bid))
     return {
-        hour: _high_value(np.frombuffer(values, dtype=np.float64))
+        hour: _high_value(np.frombuffer(values, dtype=np.float64), percentile)
         for hour, values in enumerate(by_hour)
         if values
     }
 
 
 # {
-#   "責務": {"_high_value": "値の90%の値を、順位による方法で返す"},
+#   "責務": {"_high_value": "値の百分位の値を、順位による方法で返す"},
 #   "処理": ["切り上げた順位の値を取り出す"],
-#   "引数": {"values": "1件以上の値の配列。変えない"},
-#   "戻り値": {"value": "90%の値"}
+#   "引数": {"values": "1件以上の値の配列。変えない", "percentile": "百分位(1から100。既定90)"},
+#   "戻り値": {"value": "百分位の値"},
+#   "補足": ["既定の90は費用を厳しく見る値です。50にすると中央値です"]
 # }
-def _high_value(values: np.ndarray) -> float:
+def _high_value(values: np.ndarray, percentile: int = 90) -> float:
     # statsと同じく、切り上げた順位の値を使う
-    rank = (90 * len(values) + 99) // 100
+    rank = max(1, (percentile * len(values) + 99) // 100)
     return float(np.partition(values, rank - 1)[rank - 1])
 
 

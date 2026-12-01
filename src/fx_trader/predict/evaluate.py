@@ -209,7 +209,8 @@ class _Predicted:
 #     "truth": "行ごとの正解の向き", "change": "行ごとの実際の変化",
 #     "valid": "正解がある行はTrue", "costs": "費用の条件", "horizon_min": "予想の時間幅(分)",
 #     "decision": "建てる判定の方式。DECISIONSのどれか",
-#     "win_day_ratio": "採用に必要な、市場が開いた日のうち勝ちの日の割合の下限",
+#     "win_day_ratio": "採用に必要な、勝ちの日の割合の下限",
+#     "min_traded_day_ratio": "取引した日の割合の下限。指定で勝ちの日を取引した日で数える",
 #     "step_min": "予測の間隔(分)",
 #     "market": "入力の取引先の市場の種類(fxかcrypto)。1日後の時刻の決まりに使う",
 #     "carry": "模擬の売買で引く、銘柄の持ち越しの費用の条件。1日後以外と引かない版はNone",
@@ -236,6 +237,7 @@ class _Evaluation:
     rule: SessionRule = FX_CRYPTO_RULE
     carry: InstrumentCarry | None = None
     carry_verified: bool | None = None
+    min_traded_day_ratio: float | None = None
 
 
 # {
@@ -680,7 +682,9 @@ def _run_training(
     record["venue_cost_missing_hours"] = None
     if venue != source:
         progress(f"読み込み: 取引先の費用 {venue} {venue_symbol}")
-        venue_table = venue_spread_table(store, venue, venue_symbol, holdout_ms)
+        venue_table = venue_spread_table(
+            store, venue, venue_symbol, holdout_ms, config.spread_percentile
+        )
         record["venue_cost_missing_hours"] = [hour for hour in range(24) if hour not in venue_table]
 
     macro = None
@@ -774,6 +778,8 @@ def _run_training(
                 valid[fold.calibrate],
                 bars,
                 partial(drop, stage) if droppable else None,
+                profile=config.model_profile,
+                calibration=config.calibration,
             )
             fp32_retries += _retried_in_fp32(bundles)
             # 全部の手法の予測がそろってから加え、手法ごとに違う行を比べないようにする
@@ -838,6 +844,7 @@ def _run_training(
         horizon_min=horizon_min,
         decision=DECISIONS[0],
         win_day_ratio=config.adopt_win_day_ratio,
+        min_traded_day_ratio=config.adopt_min_traded_day_ratio,
         step_min=step_min,
         rule=rule,
         market=market_name,
@@ -909,6 +916,8 @@ def _run_training(
         calibrate_rows,
         bars,
         partial(drop, "最終の学習") if droppable else None,
+        profile=config.model_profile,
+        calibration=config.calibration,
     )
     fp32_retries += _retried_in_fp32(bundles)
     # 最終の学習で除いた手法は、検証の成績があっても版を保存しない
@@ -1226,6 +1235,8 @@ def _prepare_check(
         horizon_min=horizon_min,
         decision=meta["decision"],
         win_day_ratio=config["adopt_win_day_ratio"],
+        # 以前の版の設定にはないので、従来の数え方(開いた日)になる
+        min_traded_day_ratio=config.get("adopt_min_traded_day_ratio"),
         step_min=meta["step_min"],
         rule=rule,
         market=market,
@@ -1624,6 +1635,9 @@ def _fit(
     calibrate_rows: np.ndarray,
     bars: np.ndarray | None = None,
     failed: Callable[[Exception], None] | None = None,
+    *,
+    profile: str = "default",
+    calibration: str = "isotonic",
 ) -> dict[str, ModelBundle]:
     x = features.matrix[train_rows]
     x_calibrate = features.matrix[calibrate_rows]
@@ -1632,12 +1646,12 @@ def _fit(
     kinds = BASE_METHODS if "ensemble" in methods else [m for m in BASE_METHODS if m in methods]
     directions = {}
     for kind in kinds:
-        direction = DirectionModel(kind)
+        direction = DirectionModel(kind, profile=profile, calibration=calibration)
         direction.fit(x, np.sign(change), x_calibrate, np.sign(change_calibrate))
         directions[kind] = direction
     moves = {}
     for kind in kinds:
-        move = MoveModel(kind)
+        move = MoveModel(kind, profile=profile)
         move.fit(x, change)
         moves[kind] = move
     values = RangeModel()
@@ -1901,7 +1915,12 @@ def _score(data: _Evaluation) -> dict[str, Any]:
         "signals_beyond_cost": int(signal.sum()),
         "mean_cost_rate": float(cost_rate.mean()) if len(cost_rate) else None,
         "daily": daily,
-        "criteria": meets_criteria(daily, baseline["total_pnl_rate"], data.win_day_ratio),
+        "criteria": meets_criteria(
+            daily,
+            baseline["total_pnl_rate"],
+            data.win_day_ratio,
+            min_traded_day_ratio=data.min_traded_day_ratio,
+        ),
         "no_change": {
             "signals": signals,
             "count": unchanged_count,
@@ -2095,6 +2114,8 @@ def _shuffled_predictions(
             inputs.valid[fold.train],
             inputs.valid[fold.calibrate],
             inputs.bars,
+            profile=config.model_profile,
+            calibration=config.calibration,
         )
         for method, bundle in bundles.items():
             device = bundle.direction.model.device if method == SEQUENCE_METHOD else "cpu"
