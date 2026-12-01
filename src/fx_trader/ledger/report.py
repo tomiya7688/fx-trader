@@ -19,11 +19,13 @@ from fx_trader.ledger.analytics import (
     abstain_share,
     account_ids,
     by_account,
+    day_win_summary,
     direction_metrics,
     group_metrics,
     join_outcomes,
     period_pnl,
     pnl_by_symbol_day,
+    trade_day_pnls,
     trade_metrics,
 )
 from fx_trader.ledger.journal import load
@@ -312,7 +314,15 @@ def _account(name: str, trades: Sequence[Trade]) -> str:
     parts.append(
         _table(
             f"{name}: 日の勝率(取引日は日本時間7時区切り。取引のない日は数えません)",
-            ["取引日数", "勝ち", "負け", "引き分け", "日の勝率", "最悪の日の損益", "負けの連続の最大"],
+            [
+                "取引日数",
+                "勝ち",
+                "負け",
+                "引き分け",
+                "日の勝率",
+                "最悪の日の損益",
+                "負けの連続の最大",
+            ],
             [
                 [
                     str(wins["days"]),
