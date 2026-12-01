@@ -1,0 +1,139 @@
+# {
+#   "責務": {
+#     "streams": "手法×銘柄ごとの日の損益(流れ)と、日付をそろえた表(StreamBook)を持つ"
+#   },
+#   "補足": [
+#     "日の番号は、日本時間7:00を境にした取引日の番号(1970-01-01を0とする整数)です",
+#     "損益の単位は、1単位を建てた時の費用後のbpです。取引の無い日は0で、稼働の印(active)がFalseです",
+#     "CSVの列は stream,group,day,pnl_bp,trades です"
+#   ]
+# }
+import csv
+from collections.abc import Sequence
+from dataclasses import dataclass
+from pathlib import Path
+
+import numpy as np
+
+# 取引日の境界(日本時間7:00)を、UTCの+2時間ずらして日に割る時の値
+_DAY_SHIFT_MS = 2 * 3_600_000
+_DAY_MS = 86_400_000
+
+
+# {
+#   "責務": {"trading_day": "UTCミリ秒を、日本時間7:00境の取引日の番号に直す"},
+#   "引数": {"ts_ms": "UTCミリ秒(整数か配列)"},
+#   "戻り値": {"day": "取引日の番号"}
+# }
+def trading_day(ts_ms):
+    return (np.asarray(ts_ms, dtype=np.int64) + _DAY_SHIFT_MS) // _DAY_MS
+
+
+# {
+#   "責務": {"Stream": "1つの手法×銘柄の、取引日ごとの費用後の損益"},
+#   "フィールド": {
+#     "name": "流れの名前", "group": "相関の強い仲間の名前(上限を共有する)",
+#     "days": "取引日の番号(昇順、重複なし)", "pnl_bp": "日ごとの損益(bp)", "trades": "日ごとの取引数"
+#   }
+# }
+@dataclass(frozen=True)
+class Stream:
+    name: str
+    group: str
+    days: np.ndarray
+    pnl_bp: np.ndarray
+    trades: np.ndarray
+
+
+# {
+#   "責務": {"StreamBook": "流れを同じ日付の表にそろえたもの"},
+#   "フィールド": {
+#     "days": "全期間の日の番号(連続)", "names": "流れの名前", "groups": "仲間の名前",
+#     "pnl": "日×流れの損益。取引の無い日は0", "active": "日×流れ。取引があった日がTrue"
+#   }
+# }
+@dataclass(frozen=True)
+class StreamBook:
+    days: np.ndarray
+    names: tuple[str, ...]
+    groups: tuple[str, ...]
+    pnl: np.ndarray
+    active: np.ndarray
+
+
+# {
+#   "責務": {"build_book": "流れの一覧を、日付をそろえた表にする"},
+#   "引数": {"streams": "流れ(1つ以上)"},
+#   "戻り値": {"book": "StreamBook"},
+#   "エラー": {"ValueError": "流れが空、名前の重複、日の重複の時"}
+# }
+def build_book(streams: Sequence[Stream]) -> StreamBook:
+    if not streams:
+        raise ValueError("流れが空です")
+    names = [s.name for s in streams]
+    if len(set(names)) != len(names):
+        raise ValueError("流れの名前が重複しています")
+    first = min(int(s.days[0]) for s in streams if len(s.days))
+    last = max(int(s.days[-1]) for s in streams if len(s.days))
+    days = np.arange(first, last + 1)
+    pnl = np.zeros((len(days), len(streams)))
+    active = np.zeros(pnl.shape, dtype=bool)
+    for j, s in enumerate(streams):
+        if len(np.unique(s.days)) != len(s.days):
+            raise ValueError(f"{s.name}: 日が重複しています")
+        idx = s.days - first
+        pnl[idx, j] = s.pnl_bp
+        active[idx, j] = np.asarray(s.trades) > 0
+    return StreamBook(days, tuple(names), tuple(s.group for s in streams), pnl, active)
+
+
+# {
+#   "責務": {"streams_from_trades": "取引の一覧(時刻と損益)から、日ごとに足した流れを作る"},
+#   "引数": {"name": "名前", "group": "仲間", "ts_ms": "約定の時刻(UTCミリ秒)", "pnl_bp": "取引ごとの費用後の損益(bp)"},
+#   "戻り値": {"stream": "Stream"}
+# }
+def streams_from_trades(name: str, group: str, ts_ms, pnl_bp) -> Stream:
+    day = trading_day(ts_ms)
+    ud, inv = np.unique(day, return_inverse=True)
+    return Stream(
+        name, group, ud, np.bincount(inv, np.asarray(pnl_bp, dtype=float)), np.bincount(inv)
+    )
+
+
+# {
+#   "責務": {"save_streams": "流れをCSVに保存する"},
+#   "引数": {"streams": "流れ", "path": "保存先"},
+#   "副作用": {"ファイル": "CSVを書く"}
+# }
+def save_streams(streams: Sequence[Stream], path: Path) -> None:
+    with Path(path).open("w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["stream", "group", "day", "pnl_bp", "trades"])
+        for s in streams:
+            for d, p, n in zip(s.days, s.pnl_bp, s.trades, strict=True):
+                w.writerow([s.name, s.group, int(d), f"{p:.6f}", int(n)])
+
+
+# {
+#   "責務": {"load_streams": "CSVから流れを読む"},
+#   "引数": {"path": "CSVのパス"},
+#   "戻り値": {"streams": "Streamの一覧(出現順)"},
+#   "エラー": {"ValueError": "列が足りない時"}
+# }
+def load_streams(path: Path) -> list[Stream]:
+    rows: dict[str, tuple[str, list]] = {}
+    with Path(path).open(newline="", encoding="utf-8") as f:
+        reader = csv.DictReader(f)
+        need = {"stream", "group", "day", "pnl_bp", "trades"}
+        if not need <= set(reader.fieldnames or ()):
+            raise ValueError(f"列が足りません: {sorted(need)}")
+        for r in reader:
+            rows.setdefault(r["stream"], (r["group"], []))[1].append(
+                (int(r["day"]), float(r["pnl_bp"]), int(r["trades"]))
+            )
+    out = []
+    for name, (group, items) in rows.items():
+        items.sort()
+        a = np.array(items, dtype=float)
+        out.append(Stream(name, group, a[:, 0].astype(np.int64), a[:, 1], a[:, 2].astype(np.int64)))
+    return out

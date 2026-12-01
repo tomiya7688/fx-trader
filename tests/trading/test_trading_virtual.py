@@ -326,3 +326,32 @@ def test_stale_quote_does_not_move_clock_backward():
     account.on_quote(quote(T0 + MINUTE_MS, 100.0, 100.5))
     account.on_quote(quote(T0, 100.0, 100.5))
     assert account.now_ms == T0 + MINUTE_MS
+
+
+def test_latency_delays_market_fill_to_first_quote_after_delay():
+    # 約定の遅れ2秒: 判断の1秒後の価格では約定せず、2秒後以後の最初の価格で約定する
+    account = VirtualAccount("gmo_fx", 1_000_000.0, VirtualConfig(costs=COSTS, latency_ms=2000))
+    account.on_quote(quote(T0, 100.0, 100.5))
+    buy(account, T0)
+    assert account.on_quote(quote(T0 + 1000, 100.0, 100.5)) == []
+    assert account.list_positions() == ()
+    (fill,) = account.on_quote(quote(T0 + 2500, 101.0, 101.5))
+    # 遅れの後の価格(Ask 101.5)にすべり0.25が乗る。判断の時の価格では約定しない
+    assert fill.price == pytest.approx(101.75)
+
+
+def test_latency_applies_to_close_orders():
+    account = VirtualAccount("gmo_fx", 1_000_000.0, VirtualConfig(costs=COSTS, latency_ms=2000))
+    account.on_quote(quote(T0, 100.0, 100.5))
+    buy(account, T0)
+    account.on_quote(quote(T0 + 2000, 100.0, 100.5))
+    (position,) = account.list_positions()
+    account.close_position(CloseRequest("c1", position.position_id, 100.0, T0 + 2000, "test"))
+    # 決済の成行も遅れを待つ。逆指値は業者側で動くので遅れを足さない(実装の補足に記載)
+    assert account.on_quote(quote(T0 + 3000, 100.0, 100.5)) == []
+    assert len(account.on_quote(quote(T0 + 4000, 100.0, 100.5))) == 1
+
+
+def test_negative_latency_is_rejected():
+    with pytest.raises(ValueError):
+        VirtualConfig(costs=COSTS, latency_ms=-1)

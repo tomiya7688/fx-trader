@@ -1,0 +1,116 @@
+# 統合器のテスト: 未来を使わないこと、評価モード、上限、日の勝率の指標
+import numpy as np
+
+from fx_trader.integration.combiner import Policy, run_combiner
+from fx_trader.integration.metrics import daily_metrics, required_sharpe, wilson
+from fx_trader.integration.stops import apply_daily_stop
+from fx_trader.integration.streams import (
+    Stream,
+    build_book,
+    load_streams,
+    save_streams,
+    streams_from_trades,
+    trading_day,
+)  # fmt: skip
+
+
+def _stream(name, pnl, group="g", start=100):
+    pnl = np.asarray(pnl, dtype=float)
+    d = np.arange(start, start + len(pnl))
+    return Stream(name, group, d, pnl, np.ones(len(pnl), dtype=int))
+
+
+def test_trading_day_boundary_is_7_jst():
+    # 日本時間6:59(UTC 21:59)は前の日、7:00(UTC 22:00)は次の日
+    base = 20000 * 86_400_000
+    assert trading_day(base + 21 * 3_600_000 + 59 * 60_000) + 1 == trading_day(
+        base + 22 * 3_600_000
+    )
+
+
+def test_required_sharpe_80pct():
+    assert abs(required_sharpe(0.8) - 0.8416) < 1e-3
+
+
+def test_wilson_bounds():
+    lo, hi = wilson(80, 100)
+    assert 0.70 < lo < 0.8 < hi < 0.88
+
+
+def test_daily_metrics_ignores_inactive_days():
+    m = daily_metrics([5, -1, 0, 3], [True, True, False, True])
+    assert m["days"] == 3 and m["abstain_days"] == 1
+    assert abs(m["win_rate"] - 2 / 3) < 1e-9 and m["worst_bp"] == -1
+
+
+def test_combiner_does_not_use_future():
+    rng = np.random.default_rng(1)
+    a = rng.normal(1, 1, 200)
+    book = build_book([_stream("a", a)])
+    pol = Policy(warmup_days=30)
+    base = run_combiner(book, pol)
+    # 最後の日の値を変えても、それより前の重みは変わらない
+    a2 = a.copy()
+    a2[-1] = -1e6
+    changed = run_combiner(build_book([_stream("a", a2)]), pol)
+    assert np.array_equal(base.weights[:-1], changed.weights[:-1])
+
+
+def test_selects_only_positive_streams_and_abstains_when_all_bad():
+    rng = np.random.default_rng(2)
+    good = rng.normal(2, 1, 300)
+    bad = rng.normal(-2, 1, 300)
+    book = build_book([_stream("good", good, "g1"), _stream("bad", bad, "g2")])
+    res = run_combiner(book, Policy(max_weight=1.0, group_cap=1.0))
+    assert res.weights[:, 1].max() == 0 and res.weights[:, 0].max() > 0
+    only_bad = build_book([_stream("bad", bad)])
+    r2 = run_combiner(only_bad, Policy())
+    assert not r2.active.any()
+
+
+def test_abstain_mode_stops_after_losses_and_keeps_tracking():
+    noise = np.random.default_rng(3).normal(0, 0.3, 150)
+    up = np.r_[np.full(60, 2.0), np.full(30, -5.0), np.full(60, 2.0)] + noise
+    pol = Policy(warmup_days=30, abstain_lookback=10, min_sharpe=-9)
+    res = run_combiner(build_book([_stream("a", up)]), pol)
+    # 損失期に入って10日後には見送りになり、その間も建てていたらの損益は記録される
+    assert (~res.active[75:88]).any() and res.virtual[75:88].any()
+
+
+def test_caps_limit_group_weight():
+    rng = np.random.default_rng(4)
+    s = [_stream(f"s{i}", rng.normal(1, 1, 200), "same") for i in range(4)]
+    res = run_combiner(build_book(s), Policy(max_weight=1.0, group_cap=0.5))
+    assert res.weights.sum(1).max() <= 0.5 + 1e-9
+
+
+def test_vol_target_scales_weights():
+    rng = np.random.default_rng(5)
+    x = rng.normal(1, 4, 300)
+    book = build_book([_stream("a", x)])
+    res = run_combiner(book, Policy(vol_target_bp=2.0, max_weight=1.0, group_cap=1.0))
+    w = res.weights[res.active, 0]
+    assert w.size and 0.2 < w.mean() < 0.9
+
+
+def test_stop_cuts_trades_after_limit_and_resets_next_day():
+    day = 20000 * 86_400_000
+    ts = np.array([day, day + 1000, day + 2000, day + 86_400_000])
+    keep = apply_daily_stop(ts, [-6, -6, 10, 1], loss_limit_bp=10)
+    assert keep.tolist() == [True, True, False, True]
+
+
+def test_csv_roundtrip(tmp_path):
+    s = streams_from_trades("x", "g", [20000 * 86_400_000, 20000 * 86_400_000 + 5000], [1.5, 2.0])
+    save_streams([s], tmp_path / "s.csv")
+    (back,) = load_streams(tmp_path / "s.csv")
+    assert back.name == "x" and abs(back.pnl_bp[0] - 3.5) < 1e-6 and back.trades[0] == 2
+
+
+def test_days_without_trades_of_selected_streams_are_not_active():
+    pnl = np.r_[np.full(60, 1.0), 0.0, np.full(30, 1.0)] + np.r_[np.arange(91) % 3 * 0.1]
+    pnl[60] = 0.0
+    trades = np.r_[np.ones(60, dtype=int), 0, np.ones(30, dtype=int)]
+    s = Stream("a", "g", np.arange(100, 191), pnl, trades)
+    res = run_combiner(build_book([s]), Policy(warmup_days=30, min_sharpe=-9, abstain_floor_bp=-9))
+    assert not res.active[60] and res.active[59] and res.active[61]

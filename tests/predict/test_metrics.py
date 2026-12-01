@@ -321,3 +321,82 @@ def test_daily_totals_uses_parts():
     assert only["daily"] == [[1, 2.0], [2, -1.5]]
     assert only["traded_day_ratio"] == 0.5
     assert trade_summary([split], day_of)["max_drawdown"] == 1.5
+
+
+def test_expected_calibration_error():
+    from fx_trader.predict.metrics import expected_calibration_error
+
+    # 自信0.9で全部的中なら、ずれは0.1
+    assert expected_calibration_error([0.9, 0.9], [True, True]) == pytest.approx(0.1)
+    # 自信と的中の割合が同じなら、ずれは0
+    assert expected_calibration_error([0.75] * 4, [True, True, True, False]) == pytest.approx(0.0)
+    assert expected_calibration_error([], []) is None
+    # 1.0ちょうども最後の区間に入る
+    assert expected_calibration_error([1.0], [True]) == pytest.approx(0.0)
+
+
+def test_brier_skill():
+    from fx_trader.predict.metrics import brier_skill
+
+    # 上げ率だけで答える基準(0.5)と同じ確率なら0
+    assert brier_skill([0.5] * 4, [1, 1, -1, -1]) == pytest.approx(0.0)
+    # 完全に当たれば1
+    assert brier_skill([1.0, 0.0], [1, -1]) == pytest.approx(1.0)
+    # 変化なしの行だけ、片側だけなら基準が作れない
+    assert brier_skill([0.7], [0]) is None
+    assert brier_skill([0.7, 0.6], [1, 1]) is None
+    # 基準より悪い
+    assert brier_skill([0.0, 1.0], [1, -1]) < 0
+
+
+def test_selective_accuracy_orders_by_confidence():
+    from fx_trader.predict.metrics import selective_accuracy
+
+    table = selective_accuracy(
+        [0.9, 0.8, 0.7, 0.6], [True, True, False, False], shares=(1.0, 0.5, 0.25)
+    )
+    assert [row["count"] for row in table] == [4, 2, 1]
+    assert [row["accuracy"] for row in table] == [0.5, 1.0, 1.0]
+    assert table[1]["min_confidence"] == 0.8
+    assert selective_accuracy([], []) == []
+
+
+def test_pinball_loss():
+    from fx_trader.predict.metrics import pinball_loss
+
+    # 実績が予想より1上なら、分位点×1。下なら(1-分位点)×1
+    assert pinball_loss([0.0], [1.0], 0.9) == pytest.approx(0.9)
+    assert pinball_loss([0.0], [-1.0], 0.9) == pytest.approx(0.1)
+    assert pinball_loss([], [], 0.5) is None
+    with pytest.raises(ValueError):
+        pinball_loss([0.0], [0.0], 1.0)
+
+
+def test_conformal_margin_restores_target_coverage():
+    from fx_trader.predict.metrics import conformal_margin
+
+    generator = np.random.default_rng(0)
+    change = generator.normal(size=2000)
+    # 狭すぎる範囲(約50%しか入らない)を、補正の期間で80%に広げる
+    low, high = np.full(2000, -0.67), np.full(2000, 0.67)
+    margin = conformal_margin(low[:1000], high[:1000], change[:1000], 0.8)
+    assert margin > 0
+    assert coverage(low[1000:] - margin, high[1000:] + margin, change[1000:]) == pytest.approx(
+        0.8, abs=0.05
+    )
+    # 範囲が広すぎる時は負(狭める)
+    assert conformal_margin([-5.0] * 50, [5.0] * 50, change[:50], 0.8) < 0
+    assert conformal_margin([], [], [], 0.8) is None
+
+
+def test_block_bootstrap_widens_interval_for_autocorrelated_days():
+    # 連続して同じ符号の日が続く系列では、ブロックで選ぶと区間が広がる
+    values = ([1.0] * 10 + [-1.0] * 10) * 5
+    narrow = bootstrap_interval(values, seed=1)
+    wide = bootstrap_interval(values, seed=1, block=10)
+    assert wide[1] - wide[0] > narrow[1] - narrow[0]
+    # block=1は従来と同じ結果
+    assert bootstrap_interval(values, seed=1, block=1) == narrow
+    assert bootstrap_interval([1.0, 2.0], block=5) is not None
+    with pytest.raises(ValueError):
+        bootstrap_interval(values, block=0)

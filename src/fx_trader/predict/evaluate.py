@@ -61,11 +61,15 @@ from fx_trader.predict.metrics import (
     accuracy,
     bootstrap_interval,
     brier,
+    brier_skill,
     calibration_table,
     coverage,
     daily_performance,
     daily_totals,
+    expected_calibration_error,
     meets_criteria,
+    pinball_loss,
+    selective_accuracy,
     trade_summary,
     vote_signals,
 )
@@ -1933,7 +1937,16 @@ def _score(data: _Evaluation) -> dict[str, Any]:
         "direction_count": direction_count,
         "accuracy": share,
         "brier": brier(predicted.prob_up[valid], truth[valid]),
+        # 上げ率だけで答える基準より良いか(正なら良い)。基準の0.25との比較より厳しい
+        "brier_skill": brier_skill(predicted.prob_up[valid], truth[valid]),
         "calibration": calibration_table(predicted.confidence[moved], correct),
+        "calibration_error": expected_calibration_error(predicted.confidence[moved], correct),
+        "selective_accuracy": selective_accuracy(predicted.confidence[moved], correct),
+        # 値幅の下側10%と上側90%の予想の、ピンボール損失。範囲の外れ方を測る
+        "pinball": {
+            "low": pinball_loss(predicted.low[valid], data.change[valid], 0.1),
+            "high": pinball_loss(predicted.high[valid], data.change[valid], 0.9),
+        },
         "range_coverage": coverage(predicted.low[valid], predicted.high[valid], data.change[valid]),
         "trades": model,
         "baseline": {"direction_count": vote_count, "accuracy": vote_share} | baseline,

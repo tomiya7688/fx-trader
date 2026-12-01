@@ -104,6 +104,140 @@ def coverage(low: ArrayLike, high: ArrayLike, change: ArrayLike) -> float | None
 
 
 # {
+#   "責務": {"expected_calibration_error": "自信と的中の割合のずれを、件数の重みで平均する"},
+#   "処理": [
+#     "自信を等幅の区間に分ける(最後の区間は上端を含む)",
+#     "区間ごとに、自信の平均と的中の割合の差の大きさを求める",
+#     "区間の件数で重みを付けた平均にする"
+#   ],
+#   "引数": {
+#     "confidence": "行ごとの自信(0.5から1)",
+#     "correct": "行ごとの的中の有無。変化なしの行は入れない", "bins": "区間の数"
+#   },
+#   "戻り値": {"ece": "0以上の値。小さいほど較正されている。行がなければNone"},
+#   "補足": ["0.5未満の自信は、区間の外として数えません"]
+# }
+def expected_calibration_error(
+    confidence: ArrayLike, correct: ArrayLike, bins: int = 10
+) -> float | None:
+    confidence = np.asarray(confidence, dtype=np.float64)
+    correct = np.asarray(correct, dtype=bool)
+    edges = np.linspace(0.5, 1.0, bins + 1)
+    # 区間の番号。1.0ちょうどは最後の区間に入れる
+    position = np.clip(np.searchsorted(edges, confidence, side="right") - 1, 0, bins - 1)
+    counted = confidence >= 0.5
+    total = int(counted.sum())
+    if not total:
+        return None
+    error = 0.0
+    for number in range(bins):
+        inside = counted & (position == number)
+        if inside.any():
+            gap = abs(float(confidence[inside].mean()) - float(correct[inside].mean()))
+            error += gap * int(inside.sum()) / total
+    return error
+
+
+# {
+#   "責務": {"brier_skill": "ブライアスコアが、上げ率だけで答える基準より良いかを返す"},
+#   "処理": [
+#     "変化なしの行を除く", "上げ率を一定の確率で答えた場合のブライアスコアを求める",
+#     "1から(模型÷基準)を引いた値を返す"
+#   ],
+#   "引数": {"prob_up": "上がる見込み(0から1)", "direction": "正解の向き(1、-1、0)"},
+#   "戻り値": {"skill": "正なら基準より良い。0以下は同等以下。基準が0かデータなしならNone"},
+#   "補足": ["上げ率は同じ行から求めるため、基準に有利です。正になれば確かな改善です"]
+# }
+def brier_skill(prob_up: ArrayLike, direction: ArrayLike) -> float | None:
+    prob_up, direction = np.asarray(prob_up, dtype=np.float64), np.asarray(direction)
+    counted = direction != 0
+    if not counted.any():
+        return None
+    up = (direction[counted] > 0).astype(np.float64)
+    base = float(up.mean())
+    reference = base * (1 - base)
+    if not reference > 0:
+        return None
+    return 1.0 - float(((prob_up[counted] - up) ** 2).mean()) / reference
+
+
+# {
+#   "責務": {"selective_accuracy": "自信が高い順に上位の割合だけを採った時の、的中の割合を返す"},
+#   "処理": ["自信の大きい順に並べる", "割合ごとに上位の件数を採り、的中の割合を求める"],
+#   "引数": {
+#     "confidence": "行ごとの自信", "correct": "行ごとの的中の有無。変化なしの行は入れない",
+#     "shares": "採る割合(0から1)"
+#   },
+#   "戻り値": {"table": "割合ごとの{share, count, accuracy, min_confidence}の一覧。行がなければ空"},
+#   "補足": ["自信が同じ行は元の順を保ちます。自信が当てになるなら、割合が小さいほど上がります"]
+# }
+def selective_accuracy(
+    confidence: ArrayLike,
+    correct: ArrayLike,
+    shares: Sequence[float] = (1.0, 0.5, 0.2, 0.1, 0.05, 0.02),
+) -> list[dict[str, Any]]:
+    confidence = np.asarray(confidence, dtype=np.float64)
+    correct = np.asarray(correct, dtype=bool)
+    if not confidence.size:
+        return []
+    order = np.argsort(-confidence, kind="stable")
+    table = []
+    for share in shares:
+        count = max(1, int(np.ceil(confidence.size * share)))
+        chosen = order[:count]
+        table.append(
+            {
+                "share": float(share),
+                "count": count,
+                "accuracy": float(correct[chosen].mean()),
+                "min_confidence": float(confidence[chosen].min()),
+            }
+        )
+    return table
+
+
+# {
+#   "責務": {"pinball_loss": "分位点の予想の誤差(ピンボール損失)の平均を返す"},
+#   "処理": ["実績が予想より上なら分位点×差、下なら(1−分位点)×差で損失を求める", "平均を返す"],
+#   "引数": {"predicted": "分位点の予想", "actual": "実際の値", "quantile": "分位点(0から1の間)"},
+#   "戻り値": {"loss": "0以上の値。小さいほど良い。行がなければNone"},
+#   "エラー": {"ValueError": "分位点が0から1の間にない"}
+# }
+def pinball_loss(predicted: ArrayLike, actual: ArrayLike, quantile: float) -> float | None:
+    if not 0.0 < quantile < 1.0:
+        raise ValueError("分位点は0から1の間にします")
+    gap = np.asarray(actual, dtype=np.float64) - np.asarray(predicted, dtype=np.float64)
+    return _mean(np.maximum(quantile * gap, (quantile - 1.0) * gap))
+
+
+# {
+#   "責務": {"conformal_margin": "値幅の範囲に入る割合を、狙った割合にそろえる広げ幅を求める(CQR)"},
+#   "処理": [
+#     "行ごとに、下側を下回った量と上側を上回った量の大きい方を求める(範囲の中なら負)",
+#     "その分布の上側から、有限の件数に対する補正をした分位点を取る"
+#   ],
+#   "引数": {
+#     "low": "補正の期間の下側の予想", "high": "補正の期間の上側の予想",
+#     "change": "補正の期間の実際の変化", "target": "範囲に入れたい割合(例 0.8)"
+#   },
+#   "戻り値": {"margin": "下側から引き、上側に足す値。負なら範囲を狭める。行がなければNone"},
+#   "補足": [
+#     "補正の期間は学習に使っていない期間にします。交換可能なら、入る割合がtarget以上になります",
+#     "範囲を広げても方向の予想や取引の判定は変わりません。値幅の範囲の信頼性の確認用です"
+#   ]
+# }
+def conformal_margin(
+    low: ArrayLike, high: ArrayLike, change: ArrayLike, target: float = 0.8
+) -> float | None:
+    low, high, change = (np.asarray(item, dtype=np.float64) for item in (low, high, change))
+    if not change.size:
+        return None
+    score = np.maximum(low - change, change - high)
+    level = min(1.0, np.ceil((score.size + 1) * target) / score.size)
+    return float(np.quantile(score, level, method="higher"))
+
+
+# {
 #   "責務": {"booked_days": "取引の損益を入れる日と、日ごとの値を返す"},
 #   "処理": ["日に分けた値があればその値、なければ決済した日に全部にする"],
 #   "引数": {"trade": "取引", "day_of": "UTCのエポックミリ秒から、順に並ぶ日を返す関数"},
@@ -177,23 +311,51 @@ def trade_summary(trades: Sequence[Trade], day_of: Callable[[int], Any]) -> dict
 #   ],
 #   "引数": {
 #     "daily_pnl": "日ごとの損益", "samples": "再抽出の回数", "level": "区間に含める割合",
-#     "seed": "乱数の種。同じ値なら同じ結果"
+#     "seed": "乱数の種。同じ値なら同じ結果",
+#     "block": "連続して選ぶ日数。1なら日ごとに独立(従来どおり)。日の損益に相関がある時に大きくする"
 #   },
-#   "戻り値": {"interval": "(下側, 上側)。日がなければNone"}
+#   "戻り値": {"interval": "(下側, 上側)。日がなければNone"},
+#   "エラー": {"ValueError": "blockが1未満"}
 # }
 def bootstrap_interval(
-    daily_pnl: Sequence[float], *, samples: int = 2000, level: float = 0.9, seed: int = 0
+    daily_pnl: Sequence[float],
+    *,
+    samples: int = 2000,
+    level: float = 0.9,
+    seed: int = 0,
+    block: int = 1,
 ) -> tuple[float, float] | None:
     values = np.asarray(daily_pnl, dtype=np.float64)
     if not len(values):
         return None
+    if block < 1:
+        raise ValueError("ブロックの長さは1以上にします")
+    size = len(values)
+    block = min(block, size)
     generator = np.random.default_rng(seed)
-    # 1回ずつ選び直して、回数と日数の積の大きさの配列を作らない
-    means = np.fromiter(
-        (values[generator.integers(len(values), size=len(values))].mean() for _ in range(samples)),
-        dtype=np.float64,
-        count=samples,
-    )
+    if block == 1:
+        # 1回ずつ選び直して、回数と日数の積の大きさの配列を作らない
+        means = np.fromiter(
+            (values[generator.integers(size, size=size)].mean() for _ in range(samples)),
+            dtype=np.float64,
+            count=samples,
+        )
+    else:
+        # 連続したblock日を、端で折り返さずに選び、日数に足りるまで並べる
+        blocks = -(-size // block)
+        offsets = np.arange(block)
+        means = np.fromiter(
+            (
+                values[
+                    (generator.integers(size - block + 1, size=blocks)[:, None] + offsets).ravel()[
+                        :size
+                    ]
+                ].mean()
+                for _ in range(samples)
+            ),
+            dtype=np.float64,
+            count=samples,
+        )
     tail = (1 - level) / 2
     low, high = np.quantile(means, (tail, 1 - tail))
     return float(low), float(high)

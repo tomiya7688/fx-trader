@@ -624,6 +624,29 @@ class PaperStore:
         )
 
     # {
+    #   "責務": {"day_pnls": "口座の取引日ごとの、日に分けた損益を期間で返す"},
+    #   "処理": [
+    #     "日の記録の確定損益から、決済した建玉の前の日の分を引く",
+    #     "その日の評価と費用の行を足す(日のCSVのday_pnl_yenと同じ式)"
+    #   ],
+    #   "引数": {"account": "口座", "first_day": "最初の取引日", "last_day": "最後の取引日"},
+    #   "戻り値": {"pnls": "取引日の整数から、日の損益(円。Decimal)への対応。日の記録がある日だけ"},
+    #   "補足": ["日の勝率の集計(ledger.analytics.day_win_summary)に渡す値です"]
+    # }
+    def day_pnls(self, account: str, first_day: int, last_day: int) -> dict[int, Decimal]:
+        pnls: dict[int, Decimal] = {}
+        zero = Decimal(0)
+        for row in self.daily(account, first_day, last_day):
+            marks = self.mark_groups(row["day"])
+            pnls[row["day"]] = (
+                row["realized_yen"]
+                - marks.get((account, "earlier"), zero)
+                + marks.get((account, "mark"), zero)
+                + marks.get((account, "carry"), zero)
+            )
+        return pnls
+
+    # {
     #   "責務": {"daily_for_day": "1つの取引日の、全部の口座の記録を返す"},
     #   "処理": ["保存した順に読み出す"],
     #   "引数": {"day": "取引日"},

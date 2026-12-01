@@ -28,6 +28,7 @@ from fx_trader.trading.risk import (
     EntryInput,
     SizeInput,
     allocate,
+    daily_loss_reached,
     decide_entry,
     risk_base,
     size_order,
@@ -199,6 +200,11 @@ def plan_entries(
             results[number] = Plan(item, reason)
         else:
             passed.append((number, item, width, rate))
+    # 当日の確定損失が日の損失の上限に達していたら、新規は建てない(含み損は渡されないので数えない)
+    if passed and daily_loss_reached(risk, context.realized_today):
+        for number, item, _, _ in passed:
+            results[number] = Plan(item, "daily_loss")
+        passed = []
     passed.sort(key=lambda row: (-row[1].prediction.confidence, row[0]))
     taken: set[str] = set()
     chosen = []
