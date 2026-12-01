@@ -192,7 +192,7 @@ if __name__ == "__main__":
         run(jobs, "metrics")
     elif what == "bybit":
         jobs = []
-        d = date(2026, 6, 1)
+        d = date(2026, 11, 1)
         while d <= date(2026, 11, 29):
             jobs.append((f"bybit:BTCUSDT:{d}", job_bybit, ("BTCUSDT", str(d))))
             d += timedelta(days=1)
