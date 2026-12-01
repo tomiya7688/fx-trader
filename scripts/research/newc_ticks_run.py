@@ -233,15 +233,20 @@ def main() -> None:
     fams = sys.argv[1:] or ["xl", "flow", "rev"]
     rows: dict[str, list] = {f: [] for f in fams}
     only = os.environ.get("NEWC_ASSETS")
+    tmp = NEWC / "tmp"
+    tmp.mkdir(exist_ok=True)
     for a, (gs, fee, by, ok, bb) in ASSETS.items():
         if only and a not in only.split(","):
             continue
+        if all((tmp / f"{f}_{a}.pkl").exists() for f in fams):
+            continue  # 資産ごとに保存して再開できる
         gsp = load_sparse(TICKS, f"gmo_{gs}")
         srcs = {}
         for nm, folder in (("bybit", f"bybit_{by}"), ("okx", f"okx_{ok}" if ok else None), ("bitbank", f"bitbank_{bb}")):
             if folder and (NEWC / folder).exists():
                 srcs[nm] = load_sparse(NEWC, folder)
         print(a, "出所", list(srcs), flush=True)
+        part: dict[str, list] = {f: [] for f in fams}
         for t0 in range(Y0, Y1, CHUNK):
             n = min(CHUNK, Y1 - t0)
             gmo = gmo_dense(gsp, t0, n)
@@ -251,14 +256,19 @@ def main() -> None:
                 sd = src_dense(sp, t0, n)
                 fee_rt = fee * 2
                 if "xl" in fams:
-                    fam_xl(gmo, sd, usd if nm != "bitbank" else None, fee_rt, f"{a}_{nm}", f"xl_{nm}_{a}", t0, rows["xl"])
+                    fam_xl(gmo, sd, usd if nm != "bitbank" else None, fee_rt, f"{a}_{nm}", f"xl_{nm}_{a}", t0, part["xl"])
                 if "flow" in fams:
-                    fam_flow(gmo, sd, fee_rt, f"{a}_{nm}", f"flow_{nm}_{a}", t0, rows["flow"])
+                    fam_flow(gmo, sd, fee_rt, f"{a}_{nm}", f"flow_{nm}_{a}", t0, part["flow"])
+                del sd
             if "flow" in fams:
-                fam_flow(gmo, gmo, fee * 2, f"{a}_gmo", f"flow_gmo_{a}", t0, rows["flow"])
+                fam_flow(gmo, gmo, fee * 2, f"{a}_gmo", f"flow_gmo_{a}", t0, part["flow"])
             if "rev" in fams:
-                fam_rev(gmo, quiet, fee * 2, a, f"rev_{a}", t0, rows["rev"])
+                fam_rev(gmo, quiet, fee * 2, a, f"rev_{a}", t0, part["rev"])
             print(a, t0, "done", flush=True)
+        for f in fams:
+            pd.concat(part[f], ignore_index=True).to_pickle(tmp / f"{f}_{a}.pkl") if part[f] else None
+    for f in fams:
+        rows[f] = [pd.read_pickle(p) for p in sorted((tmp).glob(f"{f}_*.pkl"))]
     for f, rs in rows.items():
         if not rs:
             continue
