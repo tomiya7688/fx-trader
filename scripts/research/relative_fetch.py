@@ -76,18 +76,14 @@ def _hd_zip(pair, year, month=None):
 #   "戻り値": {"ts": "UTCミリ秒", "close": "終値"}
 # }
 def _parse_hd(body):
+    import pandas as pd
+
     z = zipfile.ZipFile(io.BytesIO(body))
     name = next(n for n in z.namelist() if n.endswith(".csv"))
-    text = z.read(name).decode("ascii")
-    ts, cl = [], []
-    for line in text.splitlines():
-        p = line.split(";")
-        if len(p) != 6:
-            continue
-        d = datetime.strptime(p[0], "%Y%m%d %H%M%S")
-        ts.append(int(d.replace(tzinfo=timezone.utc).timestamp() * 1000) + 5 * 3_600_000)  # EST(UTC-5)をUTCへ
-        cl.append(float(p[4]))
-    return np.array(ts, dtype=np.int64), np.array(cl, dtype=np.float64)
+    df = pd.read_csv(io.BytesIO(z.read(name)), sep=";", header=None)
+    t = pd.to_datetime(df[0], format="%Y%m%d %H%M%S")
+    ts = t.values.astype("datetime64[ms]").astype(np.int64) + 5 * 3_600_000  # EST(UTC-5)をUTCへ
+    return ts, df[4].to_numpy(dtype=np.float64)
 
 
 # {
