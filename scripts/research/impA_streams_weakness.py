@@ -49,9 +49,17 @@ def main():
     for path in sys.argv[1:]:
         df = pd.read_csv(path)
         print(f"\n## {path} ({df.stream.nunique()}本)")
-        rows = {s: describe(g.groupby("day")["pnl_bp"].sum()) for s, g in df.groupby("stream") if g.day.nunique() >= 30}
+        rows = {
+            s: describe(g.groupby("day")["pnl_bp"].sum())
+            for s, g in df.groupby("stream")
+            if g.day.nunique() >= 30
+        }
         t = pd.DataFrame(rows).T.astype(float)
-        print(t.describe().loc[["mean", "50%", "min", "max"]].to_string(float_format=lambda v: f"{v:.3f}"))
+        print(
+            t.describe()
+            .loc[["mean", "50%", "min", "max"]]
+            .to_string(float_format=lambda v: f"{v:.3f}")
+        )
         if len(t) <= 12:
             print(t.to_string(float_format=lambda v: f"{v:.3f}"))
 

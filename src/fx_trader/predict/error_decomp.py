@@ -132,8 +132,10 @@ def calibration_deciles(score: np.ndarray, y: np.ndarray):
     p = np.clip(score[ok] + 0.5, 1e-4, 1 - 1e-4)
     yb = (y[ok] > 0).astype(float)
     dec = np.minimum((pd.Series(p).rank(pct=True, method="first").values * 10).astype(int), 9)
-    t = pd.DataFrame({"pred": p, "real": yb, "d": dec}).groupby("d").agg(
-        pred=("pred", "mean"), real=("real", "mean"), n=("real", "size")
+    t = (
+        pd.DataFrame({"pred": p, "real": yb, "d": dec})
+        .groupby("d")
+        .agg(pred=("pred", "mean"), real=("real", "mean"), n=("real", "size"))
     )
     slope = float(np.polyfit(t["pred"] - 0.5, t["real"] - 0.5, 1)[0]) if len(t) > 2 else np.nan
     ece = float((np.abs(t["pred"] - t["real"]) * t["n"]).sum() / t["n"].sum())
@@ -151,8 +153,10 @@ def confidence_decile_table(score: np.ndarray, y: np.ndarray, cost_bp: float):
     conf = np.abs(s)
     dec = np.minimum((pd.Series(conf).rank(pct=True, method="first").values * 10).astype(int), 9)
     g = np.sign(s) * yy * 1e4
-    t = pd.DataFrame({"d": dec, "gross": g, "win": (g > 0).astype(float)}).groupby("d").agg(
-        acc=("win", "mean"), gross=("gross", "mean"), n=("win", "size")
+    t = (
+        pd.DataFrame({"d": dec, "gross": g, "win": (g > 0).astype(float)})
+        .groupby("d")
+        .agg(acc=("win", "mean"), gross=("gross", "mean"), n=("win", "size"))
     )
     t["net"] = t["gross"] - cost_bp
     rho = float(spearmanr(t.index, t["acc"])[0])
@@ -165,7 +169,9 @@ def confidence_decile_table(score: np.ndarray, y: np.ndarray, cost_bp: float):
 #   "引数": {"x": "特徴行列", "y": "先のリターン", "t": "時刻ms", "sym": "銘柄", "names": "列名"},
 #   "戻り値": {"table": "特徴を行にした表(ic,t,agree,coef)。|t|の降順"}
 # }
-def feature_contrib(x: np.ndarray, y: np.ndarray, t: np.ndarray, sym: np.ndarray, names) -> pd.DataFrame:
+def feature_contrib(
+    x: np.ndarray, y: np.ndarray, t: np.ndarray, sym: np.ndarray, names
+) -> pd.DataFrame:
     from sklearn.linear_model import LogisticRegression
 
     q = t // (_DAY_MS * 91)
@@ -243,7 +249,15 @@ def window_stats(daily: pd.Series) -> dict:
         d = daily if w is None else daily[daily.index > last - w]
         n = len(d)
         if n < 5:
-            out[name] = dict(days=n, win=np.nan, wilson=np.nan, sharpe=np.nan, mean=np.nan, skew=np.nan, median=np.nan)
+            out[name] = dict(
+                days=n,
+                win=np.nan,
+                wilson=np.nan,
+                sharpe=np.nan,
+                mean=np.nan,
+                skew=np.nan,
+                median=np.nan,
+            )
             continue
         k = int((d > 0).sum())
         p = k / n
@@ -251,6 +265,12 @@ def window_stats(daily: pd.Series) -> dict:
         den = 1 + z * z / n
         lo = (p + z * z / (2 * n) - z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / den
         out[name] = dict(
-            days=n, win=p, wilson=float(lo), sharpe=float(d.mean() / (d.std() + 1e-9)), mean=float(d.mean()), skew=float(d.skew()), median=float(d.median())
+            days=n,
+            win=p,
+            wilson=float(lo),
+            sharpe=float(d.mean() / (d.std() + 1e-9)),
+            mean=float(d.mean()),
+            skew=float(d.skew()),
+            median=float(d.median()),
         )
     return out

@@ -95,7 +95,11 @@ def main():
         res = walk_variants(X, Y, Z, T, H, use)
         res_full = walk_variants(X, Y, Z, T, H, [Variant("full")], full=True)
         res.update(res_full)
-        np.savez(path, **{f"{k}_p": v[0] for k, v in res.items()}, **{f"{k}_ev": v[1] for k, v in res.items()})
+        np.savez(
+            path,
+            **{f"{k}_p": v[0] for k, v in res.items()},
+            **{f"{k}_ev": v[1] for k, v in res.items()},
+        )
         print(f"保存 {path} ({time.time() - t0:.0f}s)")
         return
     z = np.load(path)
@@ -140,7 +144,14 @@ def main():
             conf_t, rho = ED.confidence_decile_table(conf * np.sign(p), Y, cost)
             diff, t, padj = paired_test(daily, base_daily, n_trials)
             daily_of[(nm, sel)] = daily
-            r = dict(版=nm, 選別=sel, 取引=len(df), 正解=df.win.mean(), 総bp=df.gross.mean(), 費用後bp=df.net.mean())
+            r = dict(
+                版=nm,
+                選別=sel,
+                取引=len(df),
+                正解=df.win.mean(),
+                総bp=df.gross.mean(),
+                費用後bp=df.net.mean(),
+            )
             for w in ("全期間", "365", "180", "90"):
                 r[f"勝{w}"] = ws[w]["win"]
                 r[f"下限{w}"] = ws[w]["wilson"]
@@ -150,7 +161,10 @@ def main():
     out = pd.DataFrame(rows)
     pd.set_option("display.width", 300)
     pd.set_option("display.max_columns", 40)
-    print("旧(logit_qt, 選別=p):", {k: {kk: round(vv, 3) for kk, vv in v.items()} for k, v in bws.items()})
+    print(
+        "旧(logit_qt, 選別=p):",
+        {k: {kk: round(vv, 3) for kk, vv in v.items()} for k, v in bws.items()},
+    )
     print(out.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     out.to_csv(f"{a.folder}impA/improve_{a.kind}.csv", index=False)
     # 選別だけの効果: 同じ版で、確率の絶対値(p)から、確率×変動(ev_vol)に替えた差(試した数=版の数)
@@ -159,9 +173,13 @@ def main():
         old_d, new_d = daily_of[(nm, "p")], daily_of[(nm, "ev_vol")]
         diff, t, padj = paired_test(new_d, old_d, len(names))
         days = new_d.index.union(old_d.index)
-        dd = (new_d.reindex(days, fill_value=0.0) - old_d.reindex(days, fill_value=0.0)).sort_index()
+        dd = (
+            new_d.reindex(days, fill_value=0.0) - old_d.reindex(days, fill_value=0.0)
+        ).sort_index()
         h1, h2 = dd.iloc[: len(dd) // 2], dd.iloc[len(dd) // 2 :]
-        print(f"  {nm:16s} 差{diff:+.2f}bp/日 t{t:+.2f} 補正p{padj:.3f} 前半{h1.mean():+.2f} 後半{h2.mean():+.2f}")
+        print(
+            f"  {nm:16s} 差{diff:+.2f}bp/日 t{t:+.2f} 補正p{padj:.3f} 前半{h1.mean():+.2f} 後半{h2.mean():+.2f}"
+        )
 
 
 if __name__ == "__main__":

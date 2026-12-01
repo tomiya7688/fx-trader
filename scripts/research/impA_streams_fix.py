@@ -79,8 +79,14 @@ def main():
     pd.set_option("display.max_columns", 30)
     print(f"## {a.src}: {len(r)}本 (試した数={n_trials}、窓={a.lookback}日)")
     num = r.drop(columns=["流れ"]).astype(float)
-    print(num.describe().loc[["mean", "50%", "min", "max"]].to_string(float_format=lambda v: f"{v:.3f}"))
-    print(f"補正後p<0.05で改善: {(r['補正p'] < 0.05).sum()}本、Sh新>Sh旧: {(r['Sh新'] > r['Sh旧']).sum()}本")
+    print(
+        num.describe()
+        .loc[["mean", "50%", "min", "max"]]
+        .to_string(float_format=lambda v: f"{v:.3f}")
+    )
+    print(
+        f"補正後p<0.05で改善: {(r['補正p'] < 0.05).sum()}本、Sh新>Sh旧: {(r['Sh新'] > r['Sh旧']).sum()}本"
+    )
     if len(r) <= 12:
         print(r.to_string(index=False, float_format=lambda v: f"{v:.3f}"))
     pd.concat(out).to_csv(a.dst, index=False)

@@ -19,6 +19,8 @@ from fx_trader.integration.streams import Stream, build_book, load_streams, with
 D0, D1 = 20089, 20423
 SD = Path("/home/user/fx-trader/results/streams")
 NCAL = D1 - D0 + 1
+# 方式mv(平均分散)は300本で275秒かかり(日ごとの逆行列計算)、約1900本では現実的でないため、メタの候補から外す(全集合で同じにそろえる)
+METHODS = ("equal", "topk", "select", "ewma", "hedge", "ctx", "multi", "adaptive", "ep")
 
 
 # {
@@ -62,7 +64,7 @@ def integrate_set(streams, ctx=None):
     if ctx is not None:
         book = with_context(book, ctx[0], ctx[1])
     pol = Policy(lookback_days=60, min_active=10, warmup_days=20, halflife_days=20)
-    meta = run_meta(book, pol)[0]
+    meta = run_meta(book, pol, methods=METHODS)[0]
     tk5 = run_combiner(book, replace(pol, method="topk", top_k=5))
     tk1 = run_combiner(book, replace(pol, method="topk", top_k=1))
     warm = np.arange(len(book.days)) >= pol.warmup_days

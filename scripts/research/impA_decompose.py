@@ -62,11 +62,18 @@ def main():
     m, f = load(a.folder, a.kind, h)
     Y, T, S, SG = m["Y"], m["T"], m["S"], f["SG"]
     s = m["s_" + a.method]
-    print(f"## {a.kind} 先{h * 5}分 手法={a.method} 費用{cost}bp 上位{a.share:.0%}を取引(1本遅れ、直前30日の閾値)")
+    print(
+        f"## {a.kind} 先{h * 5}分 手法={a.method} 費用{cost}bp 上位{a.share:.0%}を取引(1本遅れ、直前30日の閾値)"
+    )
     df = ED.trade_frame(s, Y, T, S, a.share, cost, h)
-    print(f"取引{len(df)}件 正解率{df.win.mean():.4f} 総損益{df.gross.mean():+.2f}bp 費用後{df.net.mean():+.2f}bp 1件の損益の標準偏差{df.gross.std():.1f}bp")
+    print(
+        f"取引{len(df)}件 正解率{df.win.mean():.4f} 総損益{df.gross.mean():+.2f}bp 費用後{df.net.mean():+.2f}bp 1件の損益の標準偏差{df.gross.std():.1f}bp"
+    )
     daily = df.groupby("day")["net"].sum()
-    print("日の損益の窓別:", {k: {kk: round(vv, 3) for kk, vv in v.items()} for k, v in ED.window_stats(daily).items()})
+    print(
+        "日の損益の窓別:",
+        {k: {kk: round(vv, 3) for kk, vv in v.items()} for k, v in ED.window_stats(daily).items()},
+    )
     show("銘柄別", ED.slice_table(df, "sym"))
     show("日本時間の時刻別", ED.slice_table(df, "hour"))
     show("曜日別(0=月)", ED.slice_table(df, "dow"))
@@ -101,8 +108,17 @@ def main():
     cal, slope, ece = ED.calibration_deciles(s, Y)
     show(f"較正の十分位(予測確率と実現率)。傾き{slope:.2f} ECE{ece:.4f}", cal)
     names = [str(x) for x in f["names"]]
-    show("特徴の寄与(四半期ごとの順位相関IC・符号の一致率・ロジット係数)", ED.feature_contrib(f["X"], Y, T, S, names))
-    meths = [k[2:] for k in m.files if k.startswith("s_") and k[2:] in ("reversal", "logit", "logit_qt", "meta", "ridge_sign_qt", "ridge_w", "ridge_sign", "ev")]
+    show(
+        "特徴の寄与(四半期ごとの順位相関IC・符号の一致率・ロジット係数)",
+        ED.feature_contrib(f["X"], Y, T, S, names),
+    )
+    meths = [
+        k[2:]
+        for k in m.files
+        if k.startswith("s_")
+        and k[2:]
+        in ("reversal", "logit", "logit_qt", "meta", "ridge_sign_qt", "ridge_w", "ridge_sign", "ev")
+    ]
     corr, aw, ind, n = ED.error_overlap({k: m["s_" + k] for k in meths}, Y)
     show(f"手法間の正誤の相関(n={n})。全手法が外す割合{aw:.4f}、独立なら{ind:.4f}", corr)
     print("\n### 取引割合と費用の感度(費用後の平均bp / 日勝率)")
@@ -123,7 +139,9 @@ def main():
             if "s_" + a.method in z.files:
                 d = ED.trade_frame(z["s_" + a.method], z["Y"], z["T"], z["S"], 0.1, cost, hh)
                 dd = d.groupby("day")["net"].sum()
-                print(f"  h={hh * 5}分: n={len(d)} 正解{d.win.mean():.4f} 総{d.gross.mean():+.2f} 費用後{d.net.mean():+.2f} 日勝率{(dd > 0).mean():.3f} 日シャープ{dd.mean() / dd.std():+.3f}")
+                print(
+                    f"  h={hh * 5}分: n={len(d)} 正解{d.win.mean():.4f} 総{d.gross.mean():+.2f} 費用後{d.net.mean():+.2f} 日勝率{(dd > 0).mean():.3f} 日シャープ{dd.mean() / dd.std():+.3f}"
+                )
 
 
 if __name__ == "__main__":

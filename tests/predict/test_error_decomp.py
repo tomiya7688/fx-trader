@@ -84,7 +84,9 @@ def test_error_overlap_detects_identical_models():
     rng = np.random.default_rng(4)
     y = rng.normal(size=5000)
     a = y + rng.normal(size=5000)
-    corr, all_wrong, indep, n = ED.error_overlap({"a": a, "b": a.copy(), "c": rng.normal(size=5000)}, y)
+    corr, all_wrong, indep, n = ED.error_overlap(
+        {"a": a, "b": a.copy(), "c": rng.normal(size=5000)}, y
+    )
     assert n == 5000
     assert corr.loc["a", "b"] > 0.99
     # 同一の模型を含むので、全部が外す割合は独立の仮定より大きい

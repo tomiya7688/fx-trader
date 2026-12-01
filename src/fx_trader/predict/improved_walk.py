@@ -69,7 +69,9 @@ def fit_predict(xtr, ytr, ztr, ttr, xte, t_end, v: Variant):
     a, b = np.clip(qt.transform(xtr), -4, 4), np.clip(qt.transform(xte), -4, 4)
     keep = np.abs(ztr) >= v.min_abs_z if v.min_abs_z > 0 else np.ones(len(ztr), dtype=bool)
     w = sample_weights(ttr, ztr, t_end, v)
-    clf = LogisticRegression(C=0.05, max_iter=300).fit(a[keep], (ytr[keep] > 0).astype(int), sample_weight=w[keep])
+    clf = LogisticRegression(C=0.05, max_iter=300).fit(
+        a[keep], (ytr[keep] > 0).astype(int), sample_weight=w[keep]
+    )
     p = clf.predict_proba(b)[:, 1]
     mu, sd = xtr.mean(0), xtr.std(0) + 1e-9
     rg = Ridge(alpha=1000.0).fit(
