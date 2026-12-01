@@ -564,3 +564,137 @@ def pooled_walk_forward(Xs, pnls, acts, cfg: GateConfig = GateConfig(), max_rows
                 res[j].size[r:end] = (fit(Xs[j][r:end]) >= thr).astype(float)
         r = end
     return res
+
+
+# {
+#   "責務": {"_isotonic": "x(予測)からy(実現)への単調増加の写像を学び、新しいxに当てる関数を返す。標本が少なければ平均を返す"},
+#   "引数": {"x": "予測", "y": "実現", "w": "重み"},
+#   "戻り値": {"f": "xの配列→予測の配列"}
+# }
+def _isotonic(x, y, w=None):
+    from sklearn.isotonic import IsotonicRegression
+
+    if len(x) < 30 or np.ptp(x) < 1e-12:
+        m = float(np.average(y, weights=w)) if len(y) else 0.0
+        return lambda z: np.full(len(z), m)
+    iso = IsotonicRegression(increasing=True, out_of_bounds="clip")
+    iso.fit(x, y, sample_weight=w)
+    return lambda z: iso.predict(z)
+
+
+# {
+#   "責務": {"pooled_expected": "全流れで1つのモデルを学び、各流れ・各日の『勝つ確率』と『期待損益』を、未来を使わず・時間減衰・定期の再学習・較正つきで予測する(場面つきの期待損益)"},
+#   "処理": [
+#     "目標は、損益を、その日より前の直近の標準偏差で割った値z(流れの大きさに依らない)。勝ち=損益>0",
+#     "再学習の日rごとに、r日より前の全流れの稼働日を積み、新しいほど重くして、リッジ回帰(z)とロジスティック(勝ち)を学ぶ",
+#     "較正: 前70%で学んだモデルの後30%への予測を、等温回帰で実現へ写し、有効日数kで全体の平均へ縮める(Platt+縮めの代わり)。最終モデルは全部で学び直し、同じ写像を当てる",
+#     "予測は、r日以降の次のrefit_days日に当てる(その前の日は予測なし)"
+#   ],
+#   "引数": {"Xs": "流れごとの日×特徴(同じ列)", "pnls": "日×流れの損益", "acts": "日×流れの稼働", "refit_days": "再学習の間隔", "min_rows": "最初の再学習に要る日数(流れごとの稼働日の中央値)", "halflife": "学習の重みの半減期(日)", "k": "較正の縮めの有効日数", "alpha": "リッジの強さ"},
+#   "戻り値": {"out": "dict: E(日×流れ。較正後の期待損益bp)、P(較正後の勝つ確率)、E_raw/P_raw(較正前)、oos(日×流れ。予測のある日)、sd(日×流れ。その日より前の標準偏差)"}
+# }
+def pooled_expected(Xs, pnls, acts, refit_days=21, min_rows=60, halflife=60.0, k=300.0, alpha=300.0):
+    from sklearn.linear_model import LogisticRegression, Ridge
+
+    pnls = np.asarray(pnls, dtype=float)
+    acts = np.asarray(acts, dtype=bool)
+    n, m = pnls.shape
+    Xs = [np.nan_to_num(np.asarray(x, dtype=float)) for x in Xs]
+    sd = np.zeros((n, m))
+    for j in range(m):
+        p = np.where(acts[:, j], pnls[:, j], 0.0)
+        c1 = np.concatenate([[0.0], np.cumsum(p)])
+        c2 = np.concatenate([[0.0], np.cumsum(p * p)])
+        ca = np.concatenate([[0.0], np.cumsum(acts[:, j].astype(float))])
+        t = np.arange(n)
+        lo = np.maximum(t - 60, 0)
+        na = np.maximum(ca[t] - ca[lo], 1.0)
+        mu = (c1[t] - c1[lo]) / na
+        sd[:, j] = np.sqrt(np.maximum((c2[t] - c2[lo]) / na - mu * mu, 0.0))
+    sd = np.maximum(sd, 1e-6)
+    out = {k_: np.full((n, m), np.nan) for k_ in ("E", "P", "E_raw", "P_raw")}
+    oos = np.zeros((n, m), dtype=bool)
+    cum = np.cumsum(acts, axis=0)
+    ready = (cum >= min_rows).sum(1)
+    st = np.where(ready >= 5)[0]
+    if len(st) == 0:
+        out.update(oos=oos, sd=sd)
+        return out
+    r = int(st[0]) + 1
+    while r < n:
+        end = min(r + refit_days, n)
+        js = [j for j in range(m) if cum[r - 1, j] >= min_rows]
+        t_all = np.concatenate([np.where(acts[:r, j] & (sd[:r, j] > 1e-5))[0] for j in js])
+        j_all = np.concatenate(
+            [np.full(int((acts[:r, j] & (sd[:r, j] > 1e-5)).sum()), j) for j in js]
+        )
+        X = np.stack([Xs[j][t] for j, t in zip(j_all, t_all, strict=True)])
+        z = np.clip(pnls[t_all, j_all] / sd[t_all, j_all], -5, 5)
+        y = (pnls[t_all, j_all] > 0).astype(int)
+        w = decay_weights((r - 1) - t_all, halflife)
+        w = w / w.mean()
+        cut = np.quantile(t_all, 0.7)
+        a, b = t_all <= cut, t_all > cut
+
+        def fit(msk):
+            mu = (w[msk, None] * X[msk]).sum(0) / w[msk].sum()
+            s = np.sqrt((w[msk, None] * (X[msk] - mu) ** 2).sum(0) / w[msk].sum()) + 1e-9
+            rg = Ridge(alpha=alpha).fit((X[msk] - mu) / s, z[msk], sample_weight=w[msk])
+            lg = (
+                LogisticRegression(C=0.05, max_iter=200).fit((X[msk] - mu) / s, y[msk], sample_weight=w[msk])
+                if y[msk].min() != y[msk].max()
+                else None
+            )
+            return lambda Z: (
+                rg.predict((Z - mu) / s),
+                lg.decision_function((Z - mu) / s) if lg is not None else np.zeros(len(Z)),
+            )
+
+        zb, lb = fit(a)(X[b])
+        pb = 1 / (1 + np.exp(-lb))
+        nb = int(b.sum())
+        lam = nb / (nb + k)
+        z0 = float(np.average(z[b], weights=w[b]))
+        y0 = float(np.average(y[b], weights=w[b]))
+        isoz = _isotonic(zb, z[b], w[b])
+        isop = _isotonic(pb, y[b].astype(float), w[b])
+        zf, lf = fit(np.ones(len(z), dtype=bool))
+        rows = [(j, t) for j in js for t in range(r, end)]
+        jj = np.array([x[0] for x in rows])
+        tt = np.array([x[1] for x in rows])
+        zn, ln = zf(np.stack([Xs[j][t] for j, t in rows]))
+        pn = 1 / (1 + np.exp(-ln))
+        ze = z0 + lam * (isoz(zn) - z0)
+        pe = y0 + lam * (isop(pn) - y0)
+        out["E_raw"][tt, jj] = zn * sd[tt, jj]
+        out["P_raw"][tt, jj] = pn
+        out["E"][tt, jj] = ze * sd[tt, jj]
+        out["P"][tt, jj] = pe
+        oos[tt, jj] = True
+        r = end
+    out.update(oos=oos, sd=sd)
+    return out
+
+
+# {
+#   "責務": {"calibration_table": "予測(勝つ確率か期待損益)の十分位ごとに、予測の平均と実現の平均を並べ、傾き・ECE・順位相関を出す(『自信=結果』の確認)"},
+#   "引数": {"pred": "予測", "real": "実現(勝ちは0/1、期待損益はbp)", "bins": "分位の数"},
+#   "戻り値": {"table": "[(十分位, 件数, 予測の平均, 実現の平均)]", "slope": "実現を予測へ回帰した傾き(1が理想)", "ece": "件数で重みづけた|予測-実現|の平均", "rho": "順位相関"}
+# }
+def calibration_table(pred, real, bins: int = 10) -> dict:
+    p = np.asarray(pred, dtype=float)
+    y = np.asarray(real, dtype=float)
+    ok = np.isfinite(p) & np.isfinite(y)
+    p, y = p[ok], y[ok]
+    if len(p) < bins * 5:
+        return {"table": [], "slope": None, "ece": None, "rho": None}
+    order = np.argsort(p, kind="stable")
+    parts = np.array_split(order, bins)
+    table = [(i + 1, len(ix), float(p[ix].mean()), float(y[ix].mean())) for i, ix in enumerate(parts)]
+    ece = float(sum(n * abs(a - b) for _, n, a, b in table) / len(p))
+    vp = p.var()
+    slope = float(np.cov(p, y)[0, 1] / vp) if vp > 1e-12 else None
+    rp = np.argsort(np.argsort(p)).astype(float)
+    ry = np.argsort(np.argsort(y)).astype(float)
+    rho = float(np.corrcoef(rp, ry)[0, 1])
+    return {"table": table, "slope": slope, "ece": ece, "rho": rho}
