@@ -160,7 +160,7 @@ def trailing_topk(book, k, policy):
 
 # {
 #   "責務": {"modulate": "場面なしの基準の重みに、場面(較正済みの期待損益の、その流れの平均からの差)で大小をつける。基準が選んだ流れの中で、強い場面は大きく、弱い場面は小さく、確率が低ければ見送る"},
-#   "処理": ["z = 較正済み期待損益÷標準偏差。その流れの、予測のあった日の過去の平均m_jを引き、全体の標準偏差で割る", "倍率 = exp(kappa×差)を0.25〜4に切る。行ごとに、基準の重みの合計を保つ", "較正済みの勝つ確率がmin_p未満の流れは0"],
+#   "処理": ["z = 較正済み期待損益÷標準偏差。その流れの、予測のあった日の過去の平均m_jを引き、全体の標準偏差で割る", "倍率 = exp(kappa×差)を0.5〜2に切る。行ごとに、基準の重みの合計を保つ", "較正済みの勝つ確率がmin_p未満の流れは0"],
 #   "引数": {"W": "日×流れの基準の重み", "E": "較正済み期待損益", "P": "較正済み勝つ確率", "sd": "標準偏差", "kappa": "強さ", "min_p": "見送る確率", "start": "この日の位置から"},
 #   "戻り値": {"Wm": "場面つきの重み"}
 # }
@@ -175,7 +175,7 @@ def modulate(W, E, P, sd, kappa=1.0, min_p=0.0, start=0):
     spread = float(np.nanstd(z)) + 1e-9
     for t in range(start, t_n):
         mj = np.where(cn[t - 1] > 0, c1[t - 1] / np.maximum(cn[t - 1], 1), 0.0) if t > 0 else np.zeros(n)
-        f = np.where(ok[t], np.exp(np.clip(kappa * (zz[t] - mj) / spread, -1.4, 1.4)), 1.0)
+        f = np.where(ok[t], np.exp(np.clip(kappa * (zz[t] - mj) / spread, -0.7, 0.7)), 1.0)
         row = W[t] * f
         row = np.where(ok[t] & (np.nan_to_num(P[t], nan=1.0) < min_p), 0.0, row)
         if row.sum() > 0 and W[t].sum() > 0:
@@ -276,6 +276,25 @@ def main(argv):
         }
     for k, v in res["compare_oos_days"].items():
         print(f"{k:20s} 稼働{v['active_days']}/{v['eval_days']} 稼働日勝率{v['win_active']} 全日勝率{v['win_all']:.3f} シャープ(全日){v['sharpe_all']:.3f} 平均{v['mean_bp']:.1f} 最悪{v['worst_bp']:.0f} 直近90/180全日 {v.get('win_all_90')} {v.get('win_all_180')}")
+    # 場面つきと場面なしの差が偶然の範囲か: 同じ日の対の差を、5日ブロックで再抽出(2000回)
+    pairs = [("select_ctx", "select_base"), ("ewma_ctx", "ewma_base"), ("multi_ctx", "multi_base"),
+             ("top5_ctx", "top5"), ("meta_ctxarms_eta20", "meta20_noctx"), ("meta_ctxarms_eta3", "meta3_noctx"),
+             ("ctxpred", "meta_eta20")]  # fmt: skip
+    rng = np.random.default_rng(0)
+    res["paired"] = {}
+    for a_, b_ in pairs:
+        xa, xb = arms[a_].pnl[keep], arms[b_].pnl[keep]
+        n_ = len(xa)
+        starts = rng.integers(0, n_ - 5, (2000, n_ // 5 + 1))
+        idx = (starts[:, :, None] + np.arange(5)).reshape(2000, -1)[:, :n_]
+        dw = ((xa[idx] > 0).mean(1) - (xb[idx] > 0).mean(1))
+        dm = xa[idx].mean(1) - xb[idx].mean(1)
+        res["paired"][f"{a_} - {b_}"] = {
+            "d_win": float((xa > 0).mean() - (xb > 0).mean()), "d_win_ci": [float(np.quantile(dw, .05)), float(np.quantile(dw, .95))],
+            "d_mean": float(xa.mean() - xb.mean()), "d_mean_ci": [float(np.quantile(dm, .05)), float(np.quantile(dm, .95))],
+        }  # fmt: skip
+        v = res["paired"][f"{a_} - {b_}"]
+        print(f"[対] {a_} - {b_}: 全日勝率差{v['d_win']:+.3f} 90%区間{v['d_win_ci'][0]:+.3f}〜{v['d_win_ci'][1]:+.3f} 平均差{v['d_mean']:+.1f}bp 区間{v['d_mean_ci'][0]:+.1f}〜{v['d_mean_ci'][1]:+.1f}")
     outp.parent.mkdir(parents=True, exist_ok=True)
     outp.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
 
