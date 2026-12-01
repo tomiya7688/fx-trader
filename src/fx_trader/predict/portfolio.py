@@ -1978,7 +1978,9 @@ def select(
         report(f"組み合わせの追加: {len(current) + 1}版目を候補{len(remaining)}版から選択")
         trials = []
         for item in remaining:
-            trial = _run_account([*current, item], rates, config, judge, open_days, position_mode=mode)
+            trial = _run_account(
+                [*current, item], rates, config, judge, open_days, position_mode=mode
+            )
             tried += 1
             trials.append((objective(trial.daily, config), trial))
         # 今の組み合わせより目的が良くなる追加だけを残し、複数の指標の集約で1つを選ぶ

@@ -40,6 +40,8 @@ def test_gate():
     x = np.full(30, 1.0) + np.random.default_rng(2).normal(0, 1, 30)
     assert c.passes_gate(x, min_n=20, alpha=0.05, tests=10)
     assert not c.passes_gate(x, min_n=40)
-    assert not c.passes_gate(np.random.default_rng(3).normal(0, 1, 30), min_n=20, alpha=0.01, tests=50)
+    assert not c.passes_gate(
+        np.random.default_rng(3).normal(0, 1, 30), min_n=20, alpha=0.01, tests=50
+    )
     assert c.cost_sensitivity(3.0, 1.0) == 2.0
     assert c.max_abs_correlation([1, 2, 3, 4], [[2, 4, 6, 8]]) > 0.99

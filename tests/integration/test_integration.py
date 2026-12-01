@@ -236,3 +236,33 @@ def test_regime_labels_use_only_past_and_hier_separates_global_and_regime_reliab
     )
     w = run_combiner(book, pol).weights[:, 0]
     assert w[rough & (np.arange(n) > 120)].mean() < w[~rough & (np.arange(n) > 120)].mean()
+
+
+def test_pool_borrows_reliability_from_similar_streams_but_keeps_own_evidence():
+    from fx_trader.integration.streams import with_meta
+
+    rng = np.random.default_rng(13)
+    n = 400
+    days = np.arange(100, 100 + n)
+
+    # 手法Aは全銘柄で強い。手法Bは全銘柄で無い。流れ(A,sol)は、途中から始まって標本が少ない
+    def stream(name, mean, start=0):
+        pnl = rng.normal(mean, 1.0, n - start)
+        return Stream(name, "crypto", days[start:], pnl, np.ones(n - start, dtype=int))
+
+    ss = [stream("A:btc", 0.5), stream("A:eth", 0.5), stream("B:btc", 0.0), stream("B:eth", 0.0),
+          stream("A:sol", 0.5, 360), stream("B:sol", 0.0, 360)]  # fmt: skip
+    book = with_meta(build_book(ss), lambda nm: (nm.split(":")[0], nm.split(":")[1], "crypto"))
+    pol = Policy(
+        method="pool",
+        min_sharpe=-9,
+        max_weight=1.0,
+        group_cap=1.0,
+        warmup_days=60,
+        min_active=10,
+        lookback_days=400,
+    )
+    w = run_combiner(book, pol).weights
+    # 標本の少ない新しい流れでも、手法Aは手法Bより大きな重みを借りる
+    assert w[395:, 4].mean() > w[395:, 5].mean()
+    assert w[395:, 0].mean() > w[395:, 2].mean()

@@ -47,14 +47,16 @@ def _wstats(v: np.ndarray, w: np.ndarray) -> tuple[float, float, float]:
 #   "責務": {"raw_scores": "方式ごとに、流れの重みの素点(0以上)を返す"},
 #   "引数": {
 #     "method": "select/ewma/hedge/mv/ctx/adaptive", "x": "履歴の損益(日×流れ)", "act": "履歴の稼働(日×流れ)",
-#     "policy": "Policy(半減期・縮め・eta等)", "ctx_hist": "履歴の場面(日)。ctx方式のみ", "ctx_now": "今日の場面"
+#     "policy": "Policy(半減期・縮め・eta等)", "meta": "流れごとの手法・銘柄・商品群の名前(方式pool)", "ctx_hist": "履歴の場面(日)。ctx方式のみ", "ctx_now": "今日の場面"
 #   },
 #   "戻り値": {"score": "長さ流れ数の素点"}
 # }
-def raw_scores(method, x, act, policy, ctx_hist=None, ctx_now=None) -> np.ndarray:
+def raw_scores(method, x, act, policy, ctx_hist=None, ctx_now=None, meta=None) -> np.ndarray:
     n = x.shape[1]
     s = np.zeros(n)
     hl = policy.halflife_days
+    if method == "pool":
+        return _pool_scores(x, act, policy, meta)
     if method == "mv":
         return _mv_scores(x, act, policy)
     dw = decay_weights(len(x), hl)
@@ -204,3 +206,81 @@ def _hier_score(col, a, dw, ctx_hist, ctx_now, policy) -> float:
     ne = npp
     m2 *= ne / (ne + k)
     return max(0.0, m2) / s2**2 if s2 > 1e-9 and m2 / s2 >= policy.min_sharpe else 0.0
+
+
+# {
+#   "責務": {"_pool_scores": "手法×銘柄×商品群の階層で、流れの平均と分散を縮めて推定し、ケリー型の素点にする"},
+#   "処理": [
+#     "各流れの、減衰つきの平均・分散・有効日数を求める",
+#     "階層: 全体 ← 商品群 ← {同じ商品群の同じ手法(銘柄をまたぐ)、同じ商品群の同じ銘柄(手法をまたぐ)} ← 流れ",
+#     "上の層の平均は、有効日数で重みを付けた平均。下の層は、自分の有効日数と shrink_k で上の層へ縮める",
+#     "上の層に、自分自身が入ると自分を借りるので、自分を除いて求める(leave-one-out)"
+#   ],
+#   "引数": {"x": "履歴の損益", "act": "稼働", "policy": "方針", "meta": "method/symbol/assetの配列"},
+#   "戻り値": {"score": "素点(0以上)"}
+# }
+def _pool_scores(x, act, policy, meta) -> np.ndarray:
+    n = x.shape[1]
+    if meta is None:
+        raise ValueError("pool方式には、手法・銘柄・商品群の情報(with_meta)が要ります")
+    dw = decay_weights(len(x), policy.halflife_days)
+    m = np.zeros(n)
+    v = np.zeros(n)
+    ne = np.zeros(n)
+    for j in range(n):
+        a = act[:, j]
+        if a.sum() >= 3:
+            mj, sj, nj = _wstats(x[a, j], dw[a])
+            m[j], v[j], ne[j] = mj, sj**2, nj
+    k = policy.shrink_k
+
+    def mean_of(idx, j):
+        idx = [i for i in idx if i != j and ne[i] > 0]
+        if not idx:
+            return None
+        w = ne[idx]
+        return (
+            float((w * m[idx]).sum() / w.sum()),
+            float((w * v[idx]).sum() / w.sum()),
+            float(w.sum()),
+        )
+
+    method, symbol, asset = meta["method"], meta["symbol"], meta["asset"]
+    out = np.zeros(n)
+    allidx = list(range(n))
+    for j in range(n):
+        if ne[j] < policy.min_active * 0.5:
+            continue
+        g = mean_of(allidx, j) or (m[j], v[j], 0.0)
+        a_idx = [i for i in allidx if asset[i] == asset[j]]
+        ga = mean_of(a_idx, j)
+        pa = (
+            g
+            if ga is None
+            else (
+                (ga[2] * ga[0] + k * g[0]) / (ga[2] + k),
+                (ga[2] * ga[1] + k * g[1]) / (ga[2] + k),
+            )
+        )
+        base = pa[:2] if len(pa) == 3 else pa
+        parents = []
+        for key in (method, symbol):
+            idx = [i for i in a_idx if key[i] == key[j]]
+            gm = mean_of(idx, j)
+            if gm is not None:
+                parents.append(
+                    (
+                        (gm[2] * gm[0] + k * base[0]) / (gm[2] + k),
+                        (gm[2] * gm[1] + k * base[1]) / (gm[2] + k),
+                    )
+                )
+        if parents:
+            pm = float(np.mean([p[0] for p in parents]))
+            pv = float(np.mean([p[1] for p in parents]))
+        else:
+            pm, pv = base
+        mm = (ne[j] * m[j] + k * pm) / (ne[j] + k)
+        vv = (ne[j] * v[j] + k * pv) / (ne[j] + k)
+        if vv > 1e-12 and mm > 0 and mm / vv**0.5 >= policy.min_sharpe:
+            out[j] = mm / vv
+    return out
