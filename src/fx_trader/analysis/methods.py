@@ -145,7 +145,7 @@ def greedy_select(P, A, names, rows=None, max_k: int = 10):
 #   "引数": {"tr": "Trades", "min_days": "手法として扱う最小の稼働日数", "max_k": "貪欲の最大本数"},
 #   "戻り値": {"result": "手法が2本未満ならNone。他は names, corr_pnl, corr_error, eff_pnl, eff_error, marginal, greedy, greedy_oos"}
 # }
-def methods_report(tr, min_days: int = 20, max_k: int = 10):
+def methods_report(tr, min_days: int = 60, max_k: int = 10):
     names, days, P, A, E = daily_matrix(tr)
     keep = [j for j in range(len(names)) if A[:, j].sum() >= min_days]
     if len(keep) < 2:

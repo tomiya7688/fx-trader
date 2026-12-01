@@ -155,7 +155,10 @@ def format_trades(r: dict, title: str = "取引の分析") -> list[str]:
             L.append(f"  {fam}: " + " ".join(f"{x['label']}({x['n']}){_f(x['mean'], 1)}" for x in rows))
     e = r["errors"]
     cm, ls, lc = e["confident_misses"], e["loss_streaks"], e["loss_concentration"]
-    L += ["", f"[誤り] 確信ミス({'自信上位10%' if cm['mode'] == 'conf' else '大損5%'}): 選んだ{cm['n_selected']}件中の外れ{cm['n_misses']}件 外れ率{_f(cm['miss_rate'], 1, True)}(全体{_f(cm['base_miss_rate'], 1, True)})"]
+    if cm["mode"] == "conf":
+        L += ["", f"[誤り] 確信ミス(自信上位10%): 選んだ{cm['n_selected']}件中の外れ{cm['n_misses']}件 外れ率{_f(cm['miss_rate'], 1, True)}(全体{_f(cm['base_miss_rate'], 1, True)})"]
+    else:
+        L += ["", f"[誤り] 自信の列が無いので、費用後の大損(下位5%)の{cm['n_misses']}件を確信ミスの代わりに見る"]
     for x in cm["lifts"][:4]:
         L.append(f"  特徴: {x['family']} {x['label']} 確信ミス中{_f(x['share_in_misses'], 1, True)} 全体{_f(x['share_in_all'], 1, True)} lift={_f(x['lift'])}")
     L.append(f"  連敗: 負け率{_f(ls['loss_rate'], 1, True)} 最大{ls['max_streak']}連敗(独立なら約{_f(ls['expected_max_iid'], 1)}) 平均{_f(ls['mean_streak'])} 分布 " + " ".join(f"{k}連:{v}" for k, v in list(ls["streak_count"].items())[:10]))
