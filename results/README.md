@@ -29,6 +29,7 @@
 | `streams/relationships.csv`、`relationships/` | 関係の洗い出し22件の測定（寄り→引け、仲値、精算、ペグ、円建てBTC、ETF乖離など） | `scripts/research/rel_*.py` | YAHOO-DAILY、BINANCE-KLINES、HYPERLIQUID(公開) |
 | `ideas.json`、`ideas_runs.jsonl`、`ideas/`（metrics.csv・fdr.csv） | 再検討の登録簿の機械可読版、試験の実行記録（追記のみ）、全試験の指標表と補正（FDR）表 | `src/fx_trader/engine/registry.py`、`scripts/research/idea_retest_all.py`（登録元は `config/ideas/*.toml`） | BINANCE-AGGTRADES・GMO-TRADES（ticks1s、`scripts/collect/bulk_ticks.py`）、上の流れ（`streams/`） |
 | `streams/mm_streams.csv`、`streams/mm_hedged_streams.csv`、`mm/` | 板貼り（GMO現物5銘柄、2025-01〜11、保守的な約定モデル）の日損益の流れ（主設定P。`mm_hedged` は在庫をGMOレバレッジで反対売買した事後の版）と、探索・感度・診断の結果 | `scripts/research/mm_study.py`・`mm_report.py`・`mm_integrate.py`（約定の取得は `scripts/collect/mm_ticks.py`） | MM-TICKS、TICKS-1S（ヘッジの価格） |
+| `gated/` | ゲートつきの流れ（`gated_streams_main.csv.gz`、評価期間のみ・閉じた日は稼働なし）、補正後の検定・placebo・取引単位・統合の前後比較（`gate_result_main.json`、`main_int_snapshot13.log`、`gate_ablation_*`）、通年の先行遅行の場面つき期待損益（`gate_ll25_sp*.json`） | `src/fx_trader/integration/gate_factory.py`、`scripts/research/gate_ll25.py` | 上の流れ、GMO-TRADES、BINANCE-AGGTRADES(ticks1s) |
 | `review/` | 統合の方式比較の出力 | `scripts/research/integrate_methods.py` | 上の流れ |
 
 ## 再現と更新

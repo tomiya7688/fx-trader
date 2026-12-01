@@ -638,7 +638,7 @@ def pooled_expected(Xs, pnls, acts, refit_days=21, min_rows=60, halflife=60.0, k
         cut = np.quantile(t_all, 0.7)
         a, b = t_all <= cut, t_all > cut
 
-        def fit(msk):
+        def fit(msk):  # noqa: B023
             mu = (w[msk, None] * X[msk]).sum(0) / w[msk].sum()
             s = np.sqrt((w[msk, None] * (X[msk] - mu) ** 2).sum(0) / w[msk].sum()) + 1e-9
             rg = Ridge(alpha=alpha).fit((X[msk] - mu) / s, z[msk], sample_weight=w[msk])

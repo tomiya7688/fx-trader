@@ -275,7 +275,8 @@ def main(argv):
             "worst_bp": float(x.min()) if len(x) else None,
         }
     for k, v in res["compare_oos_days"].items():
-        print(f"{k:20s} 稼働{v['active_days']}/{v['eval_days']} 稼働日勝率{v['win_active']} 全日勝率{v['win_all']:.3f} シャープ(全日){v['sharpe_all']:.3f} 平均{v['mean_bp']:.1f} 最悪{v['worst_bp']:.0f} 直近90/180全日 {v.get('win_all_90')} {v.get('win_all_180')}")
+        g = lambda x, f=".3f": "-" if x is None else format(x, f)  # noqa: E731
+        print(f"{k:20s} 稼働{v['active_days']}/{v['eval_days']} 稼働日勝率{g(v['win_active'])} 全日勝率{g(v['win_all'])} シャープ(全日){g(v['sharpe_all'])} 平均{g(v['mean_bp'], '.1f')} 最悪{g(v['worst_bp'], '.0f')} 直近90/180全日 {g(v.get('win_all_90'))} {g(v.get('win_all_180'))}")
     # 場面つきと場面なしの差が偶然の範囲か: 同じ日の対の差を、5日ブロックで再抽出(2000回)
     pairs = [("select_ctx", "select_base"), ("ewma_ctx", "ewma_base"), ("multi_ctx", "multi_base"),
              ("top5_ctx", "top5"), ("meta_ctxarms_eta20", "meta20_noctx"), ("meta_ctxarms_eta3", "meta3_noctx"),

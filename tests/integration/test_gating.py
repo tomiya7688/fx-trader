@@ -110,3 +110,40 @@ def test_meta_label_gate_learns_strength_and_not_noise():
     noise = rng.normal(0, 4.0, n)
     take2, oos2, _ = meta_label_gate(z[:, None], noise, day, cfg, min_rows=300)
     assert noise[oos2 & take2].mean() < noise[oos2].mean() + 0.6
+
+
+def _panel(effect, seed=0, m=6, n=500):
+    # 日×流れの損益。特徴(1列)が大きい日は平均が上がる(effect倍)。特徴は前日までに分かる想定
+    rng = np.random.default_rng(seed)
+    f = rng.normal(size=(n, m))
+    pnl = 3.0 + effect * 6.0 * f + rng.normal(0, 8.0, (n, m))
+    return [np.column_stack([f[:, j], np.ones(n)]) for j in range(m)], pnl, np.ones((n, m), dtype=bool)
+
+
+def test_pooled_expected_is_calibrated_and_finds_condition():
+    from fx_trader.integration.gating import calibration_table, pooled_expected
+
+    Xs, pnl, act = _panel(1.0)
+    ex = pooled_expected(Xs, pnl, act, refit_days=21, min_rows=60)
+    m = ex["oos"]
+    t = calibration_table(ex["E"][m], pnl[m])
+    assert t["rho"] > 0.2 and 0.6 < t["slope"] < 1.6
+    # 条件の無い損益では、順位相関は0付近
+    Xn, pn, an = _panel(0.0, seed=1)
+    exn = pooled_expected(Xn, pn, an, refit_days=21, min_rows=60)
+    tn = calibration_table(exn["E"][exn["oos"]], pn[exn["oos"]])
+    assert abs(tn["rho"]) < 0.1
+
+
+def test_pooled_expected_uses_no_future():
+    from fx_trader.integration.gating import pooled_expected
+
+    Xs, pnl, act = _panel(1.0, seed=3)
+    t = 300
+    a = pooled_expected(Xs, pnl, act, refit_days=21, min_rows=60)
+    p2 = pnl.copy()
+    p2[t:] += 500.0
+    b = pooled_expected(Xs, p2, act, refit_days=21, min_rows=60)
+    # 第t日より前に当てた予測は、それ以降の損益に依らない(再学習の窓の頭がtより前のもの)
+    r = 60 + 21 * ((t - 61) // 21)
+    assert np.allclose(a["E"][:r], b["E"][:r], equal_nan=True)

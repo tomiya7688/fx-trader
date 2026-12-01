@@ -21,8 +21,14 @@ from pathlib import Path
 
 import numpy as np
 
-from fx_trader.integration.combiner import Policy, _cap_weights, _finish, run_combiner, run_meta, weight_matrix
-from fx_trader.integration.weighting import decay_weights as _decay
+from fx_trader.integration.combiner import (
+    Policy,
+    _cap_weights,
+    _finish,
+    run_combiner,
+    run_meta,
+    weight_matrix,
+)
 from fx_trader.integration.gating import (
     CAL_NAMES,
     GateConfig,
@@ -33,16 +39,17 @@ from fx_trader.integration.gating import (
     gate_stats,
     lag_series_features,
     meta_label_gate,
-    pooled_walk_forward,
     own_features,
+    pooled_walk_forward,
     random_gate,
     shift_placebo,
     shifted_gate,
     walk_forward_gate,
 )
 from fx_trader.integration.market_context import event_flags
-from fx_trader.integration.metrics import daily_metrics, recent_windows
+from fx_trader.integration.metrics import daily_metrics
 from fx_trader.integration.streams import Stream, StreamBook, build_book, load_streams, trading_day
+from fx_trader.integration.weighting import decay_weights as _decay
 
 ROOT = Path(__file__).resolve().parents[3]
 _YAHOO = ("^VIX", "^GSPC", "^N225")
@@ -617,7 +624,6 @@ def main(argv=None) -> int:
             d_ok = np.array([s.days[0] for s in on])
             d0 = int(np.sort(d_ok)[min(49, len(d_ok) - 1)])
             lo = d0 - 260
-            keep_days = None
             out["integration"] = {"d0": d0}
             rng = np.random.default_rng(7)
             full_off = [Stream(s.name, s.group, s.days, s.pnl_bp, s.trades) for s in streams]
