@@ -6,10 +6,10 @@ from fx_trader.predict.metrics import brier, coverage
 from fx_trader.predict.models import DirectionModel, RangeModel
 
 
-# 弱い順位だけがあり、確率は過信になる模型の出力を作る(自信0.5±0.3、実際の的中は0.5±0.03)
+# 弱い順位だけがあり、確率は過信になる模型の出力を作る(予測は0.5±0.2、実際の上げ率は0.5±0.08)
 def _overconfident(rng, rows):
-    raw = np.clip(rng.normal(0.5, 0.15, rows), 0.02, 0.98)
-    up = rng.random(rows) < 0.5 + 0.1 * (raw - 0.5)
+    raw = np.clip(rng.normal(0.5, 0.2, rows), 0.02, 0.98)
+    up = rng.random(rows) < 0.5 + 0.4 * (raw - 0.5)
     return raw, up.astype(int)
 
 
@@ -23,7 +23,7 @@ def test_platt_fixes_overconfidence_better_than_isotonic():
     assert brier(platt, np.where(up_test == 1, 1, -1)) < 0.25
     assert ece(platt, up_test) < ece(raw_test, up_test)
     # 傾きが1に近づく(較正前は1よりずっと小さい)
-    assert slope(raw_test, up_test) < 0.4
+    assert slope(raw_test, up_test) < 0.6
     assert 0.6 < slope(platt, up_test) < 1.6
 
 

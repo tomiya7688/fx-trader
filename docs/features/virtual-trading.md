@@ -293,7 +293,7 @@ flowchart LR
 | 日の記録（`daily`）、日の損益（`day_pnl_yen`） | 維持 | 取引日は日本時間7時区切りで、持ち越した建玉の評価と費用を含みます。目標の日の損益の定義と一致します |
 | 日の勝率の集計 | 新設（実装済み） | CSVには日の損益はありましたが、勝ちの日の割合を出す部品がありませんでした。`PaperStore.day_pnls`（日に分けた損益）と、`ledger.analytics.traded_day_summary`（勝ち、負け、引き分け、取引のない日、損失の上限を超えた日、最悪の日、負けの連続）を足しました。テストは `tests/paper/test_store.py` と `tests/ledger/test_ledger_analytics.py` です |
 | 日の損失の上限 | 維持 | `paper/account.py` が確定損と持ち越しの評価損で判定し、理由 `daily_loss` で止めます。上限を超えた日の数は `traded_day_summary` の `limit_breaches` で数えます |
-| 運用モードの停止ルール | 修正（未接続のまま明記） | `paper` は `ModeManager` を使いません。G1からG8は `runtime` の経路だけで判定されます。`paper` の結果に停止ルールの効果は入っていません |
+| 運用モードの停止ルール | 修正済み（2026-12-01。`ModeManager` に接続） | 旧: `paper` は `ModeManager` を使わず、結果に停止ルールの効果が入りませんでした。今は `paper/modes.py` の `PaperModes` が接続します。判定の口座（judge）の取引を「実際」、研究の口座（research）の取引を「仮想」として、取引日の終わりに `ModeManager.on_day_end` を呼びます。評価モード（や緊急停止）の銘柄は、judge の新規を建てません（`runner._may_enter`）。research は続けるので、再開の判定（日勝率のWilson下限）に使えます。開始時は全体と全銘柄を実践にします（`ModeManager.start_practice`。実際の注文の承認は通りません）。モードの記録は `data/paper_modes.sqlite3`。予測の結果の組は作らないため、正解率のルール（G6、S1、S3）は働きません。テスト `tests/paper/test_paper_modes.py` |
 | 評価モード（全部が悪い時は建てない） | 新設（統合器へ） | 建てなかった日は損益が0で、日の勝率の分母から外れます。勝率だけを見ると、建てない日を増やすほど良く見えます。`traded_day_summary` の `idle_days` と、稼働日に対する勝ち（`win_rate_open`）を必ず併記します |
 | 実データでの連続運転 | 維持（未確認） | 未決事項のとおり、実データの所要時間と記録の増え方は未測定です。完了の基準は、[要求](../requirements.md)の連続した期間と、最後の90日の1回の確認です |
 

@@ -103,8 +103,7 @@ class PaperModes:
             self._trade(row, "real") for row in self.paper.trades_between(self.account, first, day)
         ]
         trades += [
-            self._trade(row, "virtual")
-            for row in self.paper.trades_between(RESEARCH, first, day)
+            self._trade(row, "virtual") for row in self.paper.trades_between(RESEARCH, first, day)
         ]
         data = ModeData(trades, [], market_open_days(self.sources, self.fx_holidays))
         # 次の取引日の始まり(日本時間7時)の時刻。day_ofがday+1になる最初の時刻
@@ -140,5 +139,3 @@ class PaperModes:
             None,
             PAPER_ACCOUNT_ID,
         )
-
-
