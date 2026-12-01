@@ -9,6 +9,7 @@
 
 from __future__ import annotations
 
+import os
 import sqlite3
 import sys
 from pathlib import Path
@@ -231,7 +232,10 @@ def fam_rev(gmo, quiet, fee_rt, tag, grp, t0, rows):
 def main() -> None:
     fams = sys.argv[1:] or ["xl", "flow", "rev"]
     rows: dict[str, list] = {f: [] for f in fams}
+    only = os.environ.get("NEWC_ASSETS")
     for a, (gs, fee, by, ok, bb) in ASSETS.items():
+        if only and a not in only.split(","):
+            continue
         gsp = load_sparse(TICKS, f"gmo_{gs}")
         srcs = {}
         for nm, folder in (("bybit", f"bybit_{by}"), ("okx", f"okx_{ok}" if ok else None), ("bitbank", f"bitbank_{bb}")):

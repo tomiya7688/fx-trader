@@ -115,7 +115,10 @@ def main() -> None:
     d1 = sys.argv[3] if len(sys.argv) > 3 else "2026-11-30"
     days = pd.date_range(d0, d1).strftime("%Y-%m-%d").tolist()
     months = sorted({d[:7] for d in days})
+    only = sys.argv[4] if len(sys.argv) > 4 else None
     for sym in SYMS[src]:
+        if only and sym != only:
+            continue
         for mo in months:
             path = OUT / f"{src}_{sym}" / f"{mo}.npz"
             if path.exists():
