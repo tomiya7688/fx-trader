@@ -1,0 +1,22 @@
+# 資産グループの共通軸（クラスをまたいで使う軸）。個別の資産は currency.toml / crypto.toml / traditional.toml に書く
+# 各軸: class(適用範囲。"*"は全クラス), kind(static), multi(1資産が複数の群に属してよいか), source(出典), confidence(軸全体の確信度0〜1)
+
+[meta]
+version = "2026-12-01"
+note = "確信度は『分類の根拠の確かさ』。0.9以上=客観的な事実、0.6〜0.8=一般に認められた性格付け、0.5未満=要確認"
+
+[axes.asset_class]
+class = "*"
+kind = "static"
+multi = false
+description = "資産の大分類(為替・暗号資産・株・指数・商品・金利・変動率・ステーブル)"
+source = "取引先の銘柄表(config/default.toml、2026-11-28取得)と yahoo の銘柄種別"
+confidence = 0.99
+
+[axes.risk_role]
+class = "*"
+kind = "static"
+multi = false
+description = "危険選好時に買われる(risk_on)か、危険回避時に買われる(risk_off)か、中立・ヘッジ(hedge)か。実測は dynamic の risk_off 応答で確かめる"
+source = "広く知られた市場の性格付け(円・スイスフラン・米ドル・金・VIXは危険回避、株・高金利通貨・暗号資産は危険選好)。教科書的な分類で、時期により逆転する"
+confidence = 0.6

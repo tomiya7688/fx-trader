@@ -19,7 +19,6 @@ from fx_trader.ledger.analytics import (
     abstain_share,
     account_ids,
     by_account,
-    day_win_summary,
     direction_metrics,
     group_metrics,
     join_outcomes,
@@ -27,6 +26,7 @@ from fx_trader.ledger.analytics import (
     pnl_by_symbol_day,
     trade_day_pnls,
     trade_metrics,
+    traded_day_summary,
 )
 from fx_trader.ledger.journal import load
 from fx_trader.ledger.records import Decision, Outcome, Prediction, Trade
@@ -309,7 +309,7 @@ def _account(name: str, trades: Sequence[Trade]) -> str:
         "損益の合計",
     ]
     parts = [_table(f"{name}の指標", header, metrics_rows)]
-    wins = day_win_summary(trade_day_pnls(trades))
+    wins = traded_day_summary(trade_day_pnls(trades))
     rate = _NONE if wins["win_rate"] is None else _percent(wins["win_rate"])
     parts.append(
         _table(

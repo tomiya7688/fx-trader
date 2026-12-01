@@ -9,13 +9,38 @@ from fx_trader.discovery.validate import evaluate
 
 ds = load_ds()
 names = ds.names
+
+
 def col(n):
     return ds.X[:, names.index(n)]
+
+
 # 異常の定義: 特徴 f の、銘柄ごとの順位が上位2%/下位2%、5%/下位5%。向きは『直近の動きの向き(own_rg_sum_w)』か『特徴自体の符号』
-feats = [n for n in names if n.startswith("own_") and any(k in n for k in ("lvol_mean", "lq_mean", "ltr_mean", "tk_mean", "gap_mean", "rng_mean", "ab_mean", "std", "skew", "kurt", "stale_mean"))]
+feats = [
+    n
+    for n in names
+    if n.startswith("own_")
+    and any(
+        k in n
+        for k in (
+            "lvol_mean",
+            "lq_mean",
+            "ltr_mean",
+            "tk_mean",
+            "gap_mean",
+            "rng_mean",
+            "ab_mean",
+            "std",
+            "skew",
+            "kurt",
+            "stale_mean",
+        )
+    )
+]
 dirs = [n for n in names if n.startswith("own_rg_sum_") and n.endswith(("_3", "_12", "_48"))]
 print("異常の特徴", len(feats), "向きの基準", len(dirs))
 from scipy.stats import rankdata
+
 rows = []
 ntest = 0
 cache = {}
@@ -46,11 +71,24 @@ for f in feats:
                         t = g.mean() / (g.std() / np.sqrt(m.sum()))
                         ntest += 1
                         rows.append((t, f, q, side, d, mode, key, int(m.sum()), float(g.mean())))
-record_trials("f_anomaly", ntest, f"異常特徴{len(feats)}×分位2×側2×向き基準{len(dirs)}×継続/反転2×目標2(件数800未満は除く)")
+record_trials(
+    "f_anomaly",
+    ntest,
+    f"異常特徴{len(feats)}×分位2×側2×向き基準{len(dirs)}×継続/反転2×目標2(件数800未満は除く)",
+)
 p = np.array([2 * st.norm.sf(abs(r[0])) for r in rows])
 rej, padj = bh_fdr(p, 0.05)
 zb = bonferroni_z(ntest)
-print("検定", ntest, "FDR通過", int(rej.sum()), "Bonf z", round(zb, 2), "Bonf通過", int((np.abs([r[0] for r in rows]) >= zb).sum()))
+print(
+    "検定",
+    ntest,
+    "FDR通過",
+    int(rej.sum()),
+    "Bonf z",
+    round(zb, 2),
+    "Bonf通過",
+    int((np.abs([r[0] for r in rows]) >= zb).sum()),
+)
 # 費用(2bp)を超える平均のもの
 cand = [r for r, j in zip(rows, rej, strict=True) if j and abs(r[8]) > 2.0]
 cand.sort(key=lambda r: -abs(r[0]))

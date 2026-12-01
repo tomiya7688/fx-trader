@@ -48,7 +48,7 @@ class Workspace:
         text = REAL_CONFIG.read_text(encoding="utf-8")
         for old, new in (
             ("train_days = 365", "train_days = 2"),
-            ("calibrate_days = 30", "calibrate_days = 1"),
+            ("calibrate_days = 90", "calibrate_days = 1"),
             ("test_days = 30", "test_days = 1"),
             ("holdout_days = 90", "holdout_days = 2"),
             (

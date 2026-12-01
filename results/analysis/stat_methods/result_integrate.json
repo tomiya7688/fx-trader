@@ -1,0 +1,179 @@
+{
+ "baseline": {
+  "equal_weight": {
+   "days": 2850,
+   "win_rate": 0.5933333333333334,
+   "win_low": 0.5751849751506122,
+   "win_high": 0.6112304166496896,
+   "sharpe": 0.06300651065259828,
+   "mean_bp": 5.436156674292309,
+   "worst_bp": -1233.7886144545455
+  },
+  "integrated": {
+   "days": 1362,
+   "win_rate": 0.5998531571218796,
+   "win_low": 0.5735878627266752,
+   "win_high": 0.6255567525786428,
+   "sharpe": 0.04277016848077741,
+   "mean_bp": 1.8034465139754827,
+   "worst_bp": -327.7987095174155
+  }
+ },
+ "leadlag_spec": {
+  "equal_weight": {
+   "days": 19,
+   "win_rate": 1.0,
+   "win_low": 0.8318156346315496,
+   "win_high": 1.0000000000000002,
+   "sharpe": 0.8348085926720049,
+   "mean_bp": 119.86289438596489,
+   "worst_bp": 5.968199999999999
+  },
+  "integrated": {
+   "days": 0,
+   "win_rate": null,
+   "win_low": null,
+   "win_high": null,
+   "sharpe": null,
+   "mean_bp": null,
+   "worst_bp": null
+  }
+ },
+ "leadlag_spec_d1": {
+  "equal_weight": {
+   "days": 19,
+   "win_rate": 1.0,
+   "win_low": 0.8318156346315496,
+   "win_high": 1.0000000000000002,
+   "sharpe": 0.8539700982387096,
+   "mean_bp": 145.7330429824561,
+   "worst_bp": 7.959166666666666
+  },
+  "integrated": {
+   "days": 0,
+   "win_rate": null,
+   "win_low": null,
+   "win_high": null,
+   "sharpe": null,
+   "mean_bp": null,
+   "worst_bp": null
+  }
+ },
+ "leadlag_spec_d1_sum": {
+  "days": 20,
+  "abstain_days": 0,
+  "win_rate": 1.0,
+  "win_low": 0.8388698745050667,
+  "win_high": 1.0,
+  "mean_bp": 411.81197499999996,
+  "sharpe": 0.8185896321540935,
+  "worst_bp": 11.8612,
+  "max_dd_bp": 0.0,
+  "profit_factor": null
+ },
+ "gated_btc_hmm": {
+  "equal_weight": {
+   "days": 2769,
+   "win_rate": 0.5882990249187432,
+   "win_low": 0.5698580517100854,
+   "win_high": 0.6064953324861123,
+   "sharpe": 0.05168916868718465,
+   "mean_bp": 3.5083901785692295,
+   "worst_bp": -894.5948455
+  },
+  "integrated": {
+   "days": 1270,
+   "win_rate": 0.5976377952755906,
+   "win_low": 0.5704123769692009,
+   "win_high": 0.6242743093503542,
+   "sharpe": 0.04643489646989653,
+   "mean_bp": 2.0243034105276116,
+   "worst_bp": -327.7987095174155
+  },
+  "removed_stream_days": 675
+ },
+ "baseline_from2022": {
+  "equal_weight": {
+   "days": 951,
+   "win_rate": 0.6246056782334385,
+   "win_low": 0.5933862036092967,
+   "win_high": 0.6548225045156948,
+   "sharpe": 0.10402056006043378,
+   "mean_bp": 13.77648844140515,
+   "worst_bp": -1233.7886144545455
+  },
+  "integrated": {
+   "days": 407,
+   "win_rate": 0.6068796068796068,
+   "win_low": 0.5586380215724944,
+   "win_high": 0.6531224233288981,
+   "sharpe": 0.07822976720066636,
+   "mean_bp": 1.8733650150170444,
+   "worst_bp": -99.16223027256497
+  }
+ },
+ "gated_btc_hmm_from2022": {
+  "equal_weight": {
+   "days": 874,
+   "win_rate": 0.6121281464530892,
+   "win_low": 0.5793997848330613,
+   "win_high": 0.6438751203434533,
+   "sharpe": 0.08909015013455797,
+   "mean_bp": 8.714712197181163,
+   "worst_bp": -894.5948455
+  },
+  "integrated": {
+   "days": 315,
+   "win_rate": 0.6,
+   "win_low": 0.545007411835886,
+   "win_high": 0.6525828649661373,
+   "sharpe": 0.10413786271628452,
+   "mean_bp": 2.7842245728488737,
+   "worst_bp": -90.64268135997943
+  }
+ },
+ "weights": {
+  "equal_positive_mean": {
+   "days": 2252,
+   "win_rate": 0.5830373001776199,
+   "win_low": 0.5625484861572153,
+   "win_high": 0.6032432963863817,
+   "sharpe": 0.025373972459420014,
+   "mean_bp": 2.060598555094103,
+   "worst_bp": -1197.9420240000002
+  },
+  "hrp": {
+   "days": 2252,
+   "win_rate": 0.5825932504440497,
+   "win_low": 0.5621021203213481,
+   "win_high": 0.6028030751498232,
+   "sharpe": 0.011144922708259106,
+   "mean_bp": 0.6256273773515232,
+   "worst_bp": -675.2054215688382
+  },
+  "erc": {
+   "days": 2252,
+   "win_rate": 0.5843694493783304,
+   "win_low": 0.5638876853426902,
+   "win_high": 0.6045638584181838,
+   "sharpe": 0.02209012740473469,
+   "mean_bp": 1.385648732947013,
+   "worst_bp": -708.5737344613442
+  }
+ },
+ "n_eff_streams": 5.973705216676711,
+ "n_for_80": {
+  "rho0.0": {
+   "n": 283.33052032031753,
+   "sr_limit": Infinity
+  },
+  "rho0.1": {
+   "n": Infinity,
+   "sr_limit": 0.15811388300841897
+  },
+  "rho0.3": {
+   "n": Infinity,
+   "sr_limit": 0.09128709291752769
+  }
+ }
+}

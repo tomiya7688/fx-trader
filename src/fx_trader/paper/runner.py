@@ -35,6 +35,7 @@ from fx_trader.live_bars import LiveBarStore
 from fx_trader.live_check import LIVE_CHECK_FILE, VerifiedSymbols
 from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS
+from fx_trader.modes.config import ModesConfig
 from fx_trader.paper.account import (
     CANDIDATE,
     JUDGE,
@@ -44,6 +45,7 @@ from fx_trader.paper.account import (
     account_specs,
     decision_deadline_ms,
 )
+from fx_trader.paper.modes import PaperModes
 from fx_trader.paper.signals import (
     DayPlan,
     LiveRates,
@@ -128,7 +130,8 @@ _logger = logging.getLogger("fx_trader.paper")
 #     "counts": "予測の状態ごとの数(まとめの表示の後に0に戻す)",
 #     "logged": "失敗を通知した(取引日, 版かplan)",
 #     "steps": "版の一覧にない建玉の版の、予測の間隔(分)",
-#     "history": "判定と候補の口座の日の記録(口座、取引日、状態、日の損益)。選び直しに使う"
+#     "history": "判定と候補の口座の日の記録(口座、取引日、状態、日の損益)。選び直しに使う",
+#     "modes": "運用モードへの接続。Noneは停止ルールを使わない。あれば評価・緊急停止の銘柄は新規を建てない"
 #   }
 # }
 @dataclass
@@ -160,6 +163,7 @@ class RunnerState:
     steps: dict[str, int] = field(default_factory=dict)
     history: list[dict] = field(default_factory=list)
     macro_path: Path | None = None
+    modes: PaperModes | None = None
 
 
 # {
@@ -617,6 +621,10 @@ def _end_day(state: RunnerState, day: int, rows: list[Row], marked: bool) -> Non
     # 先に作った次の取引日の版の一覧は、この日の記録を使っていないので作り直す
     state.plans.pop(day + 1, None)
     state.ended_days.append(day)
+    if state.modes is not None:
+        # 締めた日の仮想の取引で停止ルールを判定する。評価になれば、次の日から新規を建てない
+        for change in state.modes.on_day_end(day):
+            _logger.info("運用モード: %s %s %s", change.scope, change.mode, change.reason)
     _logger.info("取引日を締めました: %s 状態ごとの口座の数: %s", day_text(day), dict(statuses))
 
 
@@ -789,7 +797,10 @@ def _predict(state: RunnerState, pred_ms: int, started: int, rows: list[Row]) ->
     late_orders = 0
     for name, versions in accounts.items():
         batch = [
-            (signals[item.version], item.options) for item in versions if item.version in signals
+            (signals[item.version], item.options)
+            for item in versions
+            if item.version in signals
+            and (name != JUDGE or _may_enter(state, signals[item.version]))
         ]
         if not batch:
             continue
@@ -807,6 +818,15 @@ def _predict(state: RunnerState, pred_ms: int, started: int, rows: list[Row]) ->
                 late_orders += 1
     if late_orders:
         _logger.warning("注文の判断が遅れました: %s %d件", _time_text(pred_ms), late_orders)
+
+
+# {
+#   "責務": {"_may_enter": "運用モードが、この合図の銘柄の新規を許すかを返す"},
+#   "引数": {"state": "状態", "signal": "合図"},
+#   "戻り値": {"ok": "許すならTrue。運用モードに接続していなければ常にTrue"}
+# }
+def _may_enter(state: RunnerState, signal) -> bool:
+    return state.modes is None or state.modes.may_enter(signal.symbol)
 
 
 # {
@@ -1448,6 +1468,15 @@ async def run_paper(
             live=live,
             verified=VerifiedSymbols(data_dir / LIVE_CHECK_FILE, clock),
             macro_path=data.yahoo_aux_db_path,
+        )
+        # 停止ルール(運用モード)に接続する。評価・緊急停止の銘柄は新規を建てず、結果に効果が入る
+        state.modes = PaperModes.open(
+            data_dir / "paper_modes.sqlite3",
+            ModesConfig(),
+            paper,
+            symbols,
+            data.fx_holidays,
+            clock(),
         )
         latest = paper.latest_daily_day()
         if latest is not None:

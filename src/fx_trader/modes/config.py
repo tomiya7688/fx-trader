@@ -37,7 +37,8 @@ _RESUME = {
     "excess_profit": (3, 30),
     "accuracy": (10, 100),
     "big_loss": (10, 100),
-    "loss_streak": (20, 200),
+    # 日勝率のWilson下限(day_win)でも判定するので、日数は10に縮める(旧20)
+    "loss_streak": (10, 100),
     "pnl": (20, 200),
 }
 
@@ -65,7 +66,8 @@ def _resume_default() -> dict[str, tuple[int, int]]:
 #     "s2_window": "S2 直近の取引の件数", "s2_profit_factor": "S2 利益合計÷損失合計の下限",
 #     "s3_min_count": "S3 判定に必要な件数", "s3_accuracy": "S3 日の正解率の下限",
 #     "min_confidence": "予測の結果に数える、方向の自信の下限",
-#     "price_gap_s": "緊急停止にする、価格が届かない秒数",
+#     "price_gap_s": "緊急停止にする、価格が届かない秒数(実口座。60秒のまま維持)",
+#     "signal_stale_s": "合図を出さない(建てない)条件の、気配の遅れの秒数。緊急停止にはしない",
 #     "order_failure_limit": "緊急停止にする、注文の失敗の連続の回数(設計に値がないため提案)",
 #     "promote_days": "昇格に必要な、市場が開いた取引日の数",
 #     "promote_trades": "昇格に必要な、仮想口座の取引の件数",
@@ -85,6 +87,10 @@ class ModesConfig:
     g1_loss_yen: float = 100_000.0
     g2_loss_share: float = 0.10
     g3_days: int = 3
+    g3_window: int = 10
+    g3_target: float = 0.6
+    g3_z: float = 1.645
+    day_win_lower: float = 0.5
     g4_days: int = 2
     g4_loss_yen: float = 30_000.0
     g5_loss_share: float = 0.05
@@ -100,6 +106,7 @@ class ModesConfig:
     s3_accuracy: float = 0.40
     min_confidence: float = 0.58
     price_gap_s: int = 60
+    signal_stale_s: int = 5
     order_failure_limit: int = 3
     promote_days: int = 20
     promote_trades: int = 200
@@ -145,14 +152,21 @@ class ModesConfig:
             raise ConfigError("s2_profit_factor は正の数にします")
         if not (math.isfinite(self.min_profit_factor) and self.min_profit_factor > 0):
             raise ConfigError("min_profit_factor は正の数にします")
+        for name in ("g3_target", "day_win_lower"):
+            if not 0 < getattr(self, name) < 1:
+                raise ConfigError(f"{name} は0より大きく1未満にします: {getattr(self, name)}")
+        if not (math.isfinite(self.g3_z) and self.g3_z > 0):
+            raise ConfigError("g3_z は正の数にします")
         counts = (
             "g3_days",
+            "g3_window",
             "g4_days",
             "g6_min_count",
             "s1_window",
             "s2_window",
             "s3_min_count",
             "price_gap_s",
+            "signal_stale_s",
             "order_failure_limit",
             "promote_days",
             "promote_trades",

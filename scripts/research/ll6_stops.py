@@ -22,4 +22,6 @@ for loss in (None, 30, 60, 120):
         ud, inv = np.unique(d, return_inverse=True)
         day_pnl = np.bincount(inv, pnl[keep])
         m = daily_metrics(day_pnl, np.ones(len(day_pnl), bool))
-        print(f"損失上限{loss} 利益確定{gain}: 日{m['days']} 日勝率{m['win_rate']*100:.1f}% (下限{m['win_low']*100:.0f}%) 平均{m['mean_bp']:+.0f} 最悪{m['worst_bp']:+.0f} 取引{keep.sum()}")
+        print(
+            f"損失上限{loss} 利益確定{gain}: 日{m['days']} 日勝率{m['win_rate'] * 100:.1f}% (下限{m['win_low'] * 100:.0f}%) 平均{m['mean_bp']:+.0f} 最悪{m['worst_bp']:+.0f} 取引{keep.sum()}"
+        )

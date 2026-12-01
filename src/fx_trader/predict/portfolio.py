@@ -33,7 +33,7 @@ from fx_trader.config import Config
 from fx_trader.equities import VENUE_EXCHANGE, YAHOO_SOURCE, trading_venue
 from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
-from fx_trader.predict import evaluate
+from fx_trader.predict import criteria, evaluate
 from fx_trader.predict.backtest import Costs, InstrumentCarry, Trade
 from fx_trader.predict.config import (
     OVER_MAX_CANDIDATES,
@@ -1602,14 +1602,28 @@ def simulate_account(
     return _run_account(items, rates, config, account, days, position_mode=position_mode)
 
 
+# 条件(約定・決済・取引額)の選択に使う指標の列。全て大きいほど良い向き
+_VARIANT_COLUMNS = ("mean_bp", "win_low", "sharpe", "sortino", "neg_cvar_bp", "neg_dd_bp")
+
+
+# {
+#   "責務": {"_variant_metrics": "1つの条件の模擬の日ごとの損益から、選択用の複数指標を求める"},
+#   "処理": ["日ごとの損益(円)を criteria.pnl_metrics に渡す。単位は円だが、列の名前はmean_bp等のまま比べるだけに使う"],
+#   "引数": {"daily": "daily_performanceの結果"},
+#   "戻り値": {"metrics": "指標の辞書。日がなければ空の指標"}
+# }
+def _variant_metrics(daily: Mapping[str, Any]) -> dict[str, Any]:
+    return criteria.pnl_metrics([value for _, value in daily["daily"]])
+
+
 # {
 #   "責務": {"choose_options": "版の約定、決済、除く時間帯、取引額を選ぶ期間だけで決める"},
 #   "処理": [
 #     "約定2通り、決済の方式と幅の全部を、1つの版だけの口座で模擬する",
-#     "使うのは日の平均だけなので、平均の区間は求めない",
+#     "日ごとの損益から、平均・日勝率の下限・日シャープ・ソルティノ・CVaR・最大DDを求める(平均の区間は求めない)",
 #     "1日後の版は、日の初めだけに建てる指定と、全部の時刻に建てる指定の両方を試す",
 #     "比べる時の取引額は、1回の上限の割合で求める",
-#     "1日の平均損益が最大の条件を選ぶ。同じなら先の条件(日の初め、成行、持ち切り)",
+#     "平均が正の条件の中から、パレート前線とBorda順位の集約(criteria.select_multi)で選ぶ。同じなら先の条件(日の初め、成行、持ち切り)",
 #     "その条件の取引を時ごとに集め、件数が下限以上で平均がマイナスの時を除く",
 #     "残った取引のRから、ケリー基準で1回の損失の見込みの割合を決める"
 #   ],
@@ -1632,7 +1646,8 @@ def choose_options(
     settings = config.portfolio
     rates = _Rates(prices or {})
     days = _open_days(candidate, select_mask)
-    best: tuple[float, Options, _Table] | None = None
+    variants: list[tuple[Options, _Table]] = []
+    rows: list[dict[str, Any]] = []
     for trial in _variants(candidate, config):
         table = _table_for(candidate, trial, series, select_mask, config, cache)
         result = _run_account(
@@ -1643,11 +1658,12 @@ def choose_options(
             days,
             interval=False,
         )
-        mean = result.daily["mean"]
-        score = -math.inf if mean is None else mean
-        if best is None or score > best[0]:
-            best = (score, trial, table)
-    _, trial, table = best
+        variants.append((trial, table))
+        rows.append(_variant_metrics(result.daily))
+    # 1日の平均だけでなく、複数の指標(パレート前線→順位の集約)で条件を選ぶ。平均が正の条件を優先する
+    matrix = criteria.to_matrix(rows, _VARIANT_COLUMNS)
+    keep = [row.get("mean_bp") is not None and row["mean_bp"] > 0 for row in rows]
+    trial, table = variants[criteria.select_multi(matrix, keep if any(keep) else None)[0]]
     filled = table.filled
     rate = table.pnl_unit[filled] / table.entry_price[filled]
     hours = table.hour[filled]
@@ -1791,12 +1807,18 @@ def _assess(
     total = float(sum(pnl))
     vote_total = float(sum(trade.pnl_rate for trade in vote.trades))
     mean = base.daily["mean"]
+    spread = _variant_metrics(base.daily)
     row = _venue_row(candidate) | {
         "status": "ok",
         "select_trades": len(pnl),
         "mean_trade_yen": float(np.mean(pnl)) if pnl else None,
         "std_trade_yen": float(np.std(pnl, ddof=1)) if len(pnl) > 1 else None,
         "daily_mean": mean,
+        "win_low": spread.get("win_low"),
+        "daily_sharpe": spread.get("sharpe"),
+        "daily_sortino": spread.get("sortino"),
+        "neg_cvar": spread.get("neg_cvar_bp"),
+        "neg_dd": spread.get("neg_dd_bp"),
         "positive": mean is not None and mean > 0,
         "total_yen": total,
         "vote_trades": len(vote.trades),
@@ -1851,6 +1873,32 @@ def _chosen_memos(cache: Mapping, chosen: Sequence[Chosen], config: PredictConfi
 
 
 # {
+#   "責務": {"_rank_eligible": "条件を満たした版を、複数の指標で良い順に並べる"},
+#   "処理": [
+#     "版ごとに選ぶ期間の1版だけの日ごとの損益を表から求め、criteria.pnl_metrics の指標を作る",
+#     "criteria.select_multi(パレート前線→Borda順位)で並べる。同点は版の名前の順"
+#   ],
+#   "引数": {"eligible": "(版, 条件, 表, 開いた日, 行)の並び", "config": "設定"},
+#   "戻り値": {"ranked": "良い順の並び"}
+# }
+def _rank_eligible(eligible: list[tuple], config: PredictConfig) -> list[tuple]:
+    items = sorted(eligible, key=lambda item: item[0].version)
+    rows = [
+        {
+            "mean_bp": item[4]["daily_mean"],
+            "win_low": item[4].get("win_low"),
+            "sharpe": item[4].get("daily_sharpe"),
+            "sortino": item[4].get("daily_sortino"),
+            "neg_cvar_bp": item[4].get("neg_cvar"),
+            "neg_dd_bp": item[4].get("neg_dd"),
+        }
+        for item in items
+    ]
+    matrix = criteria.to_matrix(rows, _VARIANT_COLUMNS)
+    return [items[k] for k in criteria.select_multi(matrix)]
+
+
+# {
 #   "責務": {"select": "選ぶ期間だけで、版の条件を決め、組み合わせを1つずつ足して選ぶ"},
 #   "処理": [
 #     "全候補の検証の期間の和を、選ぶ期間と確かめる期間に分ける",
@@ -1858,8 +1906,8 @@ def _chosen_memos(cache: Mapping, chosen: Sequence[Chosen], config: PredictConfi
 #     "条件を満たす版の、約定、決済、時間帯、取引額を決める。取引額が0の版は除く",
 #     "版の判定で失敗した版は、理由を残して外す",
 #     "版ごとにしか使えない使い回しの結果は、版の判定の後に捨てる",
-#     "候補が上限より多ければ、選ぶ期間の1日の平均損益の大きい順に、上限の数にする",
-#     "候補から、目的が最も良くなる版を1つずつ足し、良くならないか上限の数になれば止める",
+#     "候補が上限より多ければ、複数指標の集約(_rank_eligible)の良い順に、上限の数にする",
+#     "候補から、目的(objective)が今より良くなる版のうち、複数指標(日勝率・最悪の日・平均・シャープ・ソルティノ・CVaR・最大DD)の集約で最も良い版を1つずつ足し、良くなる版がないか上限の数になれば止める",
 #     "組み合わせの模擬は、設定の建玉の数え方にする"
 #   ],
 #   "引数": {
@@ -1916,7 +1964,8 @@ def select(
 
     open_days = set().union(*(item[3] for item in eligible)) if eligible else set()
     # 順位は選ぶ期間の値だけで決める。同じ値は版の名前の順
-    ranked = sorted(eligible, key=lambda item: (-item[4]["daily_mean"], item[0].version))
+    # 上限で切る順位も、平均だけでなく複数の指標(日勝率の下限・シャープ・ソルティノ・CVaR・最大DD)の集約で決める
+    ranked = _rank_eligible(eligible, config)
     for item in ranked[settings.max_candidates :]:
         item[4]["reason"] = OVER_MAX_CANDIDATES
     current: list[tuple[Candidate, Options, _Table]] = []
@@ -1926,17 +1975,25 @@ def select(
     remaining = [item[:3] for item in eligible if "reason" not in item[4]]
     while remaining and len(current) < settings.max_selected:
         report(f"組み合わせの追加: {len(current) + 1}版目を候補{len(remaining)}版から選択")
-        trial_best = None
-        for number, item in enumerate(remaining):
-            items = [*current, item]
-            trial = _run_account(items, rates, config, judge, open_days, position_mode=mode)
+        trials = []
+        for item in remaining:
+            trial = _run_account(
+                [*current, item], rates, config, judge, open_days, position_mode=mode
+            )
             tried += 1
-            key = objective(trial.daily, config)
-            if trial_best is None or key > trial_best[0]:
-                trial_best = (key, number, trial)
-        key, number, trial = trial_best
-        if not key > best_key:
+            trials.append((objective(trial.daily, config), trial))
+        # 今の組み合わせより目的が良くなる追加だけを残し、複数の指標の集約で1つを選ぶ
+        better = [number for number, (key, _) in enumerate(trials) if key > best_key]
+        if not better:
             break
+        scored = [
+            {"win_capped": trials[n][0][0], "worst_ok": float(trials[n][0][1])}
+            | _variant_metrics(trials[n][1].daily)
+            for n in better
+        ]
+        matrix = criteria.to_matrix(scored, ("win_capped", "worst_ok", *_VARIANT_COLUMNS))
+        number = better[criteria.select_multi(matrix)[0]]
+        key, trial = trials[number]
         best_key, result = key, trial
         current.append(remaining.pop(number))
     names = {candidate.version for candidate, _, _ in current}

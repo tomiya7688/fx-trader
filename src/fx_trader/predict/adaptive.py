@@ -16,6 +16,7 @@ from itertools import product
 
 import numpy as np
 
+from fx_trader.predict import criteria
 from fx_trader.predict.blend import Blended
 
 _DAY_MS = 86_400_000
@@ -470,11 +471,11 @@ def _ratio(top, bottom):
 
 
 # {
-#   "責務": {"_select": "確定した成績の下限が最大の候補を選ぶ(内側の前向き検証)"},
+#   "責務": {"_select": "確定した成績を、下限・平均・シャープ・標本の重みの順位の集約で、最良の候補を選ぶ(内側の前向き検証)"},
 #   "処理": [
 #     "候補の損益(建てなければ0)の、半減期で薄めた平均から、select_z×標準誤差を引いた下限を求める",
 #     "確定した重みが足りない間は、最も保守的な候補を使う",
-#     "下限が最大の候補の下限が0以下なら、見送りにする"
+#     "下限が正の候補だけを足切りで残し、criteria.select_multiで選ぶ。選んだ候補の下限が0以下なら見送りにする"
 #   ],
 #   "引数": {
 #     "meta_w": "候補の成績の重みの合計", "meta_x": "損益の合計", "meta_q": "二乗の合計",
@@ -493,7 +494,10 @@ def _select(meta_w, meta_x, meta_q, now, origin, lam_sel, settings, conservative
     variance = np.maximum(_ratio(meta_q, meta_w) - mean**2, 0.0)
     error = np.sqrt(variance / np.where(weight > 0, weight, 1.0))
     score = np.where(ready, mean - settings.select_z * error, -np.inf)
-    best = int(score.argmax())
+    # 信頼下限だけでなく、平均・取引ごとのシャープ・標本の重みも合わせ、順位の集約で選ぶ。足切りは下限が正
+    sharpe = mean / np.sqrt(variance + _VAR_FLOOR)
+    matrix = np.column_stack([score, mean, sharpe, weight])
+    best = criteria.select_multi(matrix, score > 0)[0]
     return best if score[best] > 0 else -1
 
 

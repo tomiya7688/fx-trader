@@ -1,0 +1,100 @@
+# 気候・季節・時間帯の軸と、資産への季節の結びつけ。気候帯・半球・時間帯・サマータイム・祝日の暦は、geography.toml の木の属性から自動で引く(source="geo")
+# 季節の窓の定義(月日の範囲)は src/fx_trader/groups/seasonality.py の SEASON_WINDOWS にある。ここでは、どの資産がどの季節の需給に結びつくかを書く
+# 結びつけの根拠は公開情報(EIAの暖房・ガソリン需要、USDAの作付け・収穫の暦、インドの宗教行事・婚礼期の金需要(World Gold Council)、四川の雨期の水力(公開の報道と研究)、ERCOTの夏の需給逼迫(ERCOT公表))
+# 確信度は『その季節性が実際に値動きへ出るか』ではなく『需給の結びつきの根拠が公開情報で確認できる度合い』。値動きに出るかは実測(asset-groups.md)で確かめる
+
+[axes.climate_zone]
+class = "*"
+kind = "static"
+multi = false
+source = "geo"
+attr = "climate"
+description = "気候帯(Koppen-Geigerの大分類 A熱帯 B乾燥 C温帯 D冷帯)"
+confidence = 0.6
+
+[axes.hemisphere]
+class = "*"
+kind = "static"
+multi = false
+source = "geo"
+attr = "hemisphere"
+description = "半球(north、south、equator)。北と南で季節が逆"
+confidence = 0.95
+
+[axes.session]
+class = "*"
+kind = "static"
+multi = false
+source = "geo"
+attr = "session"
+description = "主な取引時間の区分(tokyo、hong_kong、sydney、london、new_york)"
+confidence = 0.85
+
+[axes.dst]
+class = "*"
+kind = "static"
+multi = false
+source = "geo"
+attr = "dst"
+description = "サマータイムの規則(us、eu、au、nz、none)"
+confidence = 0.9
+
+[axes.holiday_calendar]
+class = "*"
+kind = "static"
+multi = false
+source = "geo"
+attr = "holidays"
+description = "祝日・連休の暦(jp、cn、hk、us、uk、eu、au)"
+confidence = 0.9
+
+[axes.season_driver]
+class = "*"
+kind = "static"
+multi = true
+description = "資産の需給が結びつく季節の要因(heating=北半球の暖房期、cooling=夏の冷房・電力逼迫、driving=米国のガソリン需要期、harvest_wheat=北半球の小麦収穫、harvest_corn_soy=米国のトウモロコシ・大豆の収穫、planting_us=米国の作付け、india_festival=インドの祭礼・婚礼期の金需要、monsoon=インドのモンスーン、hydro_wet=四川の雨期の水力、texas_summer=テキサスの夏の電力逼迫、au_summer=南半球の夏、au_wheat=豪州の小麦収穫、nz_dairy=NZの乳製品の出荷期、cny=春節の需要、tax_year_end=日本の年度末・3月決算)"
+source = "上の説明の公開情報。資産ごとの根拠は notes に書く"
+confidence = 0.6
+
+[extra]
+# 季節の要因の結びつけ。資産の g に足される(基本の分類ファイルを書き換えない)
+"NG=F" = { season_driver = ["heating", "cooling"] }
+"CL=F" = { season_driver = ["driving", "heating"] }
+"GC=F" = { season_driver = ["india_festival", "cny"] }
+"ZW=F" = { season_driver = ["harvest_wheat", "planting_us"] }
+"ZC=F" = { season_driver = ["harvest_corn_soy", "planting_us"] }
+"ZS=F" = { season_driver = ["harvest_corn_soy", "planting_us"] }
+"HG=F" = { season_driver = ["cny"] }
+AUD = { season_driver = ["au_summer", "au_wheat", "cny"] }
+NZD = { season_driver = ["nz_dairy", "cny"] }
+CAD = { season_driver = ["heating", "driving"] }
+NOK = { season_driver = ["heating"] }
+JPY = { season_driver = ["tax_year_end"] }
+"1321.T" = { season_driver = ["tax_year_end"] }
+"1306.T" = { season_driver = ["tax_year_end"] }
+BTC = { season_driver = ["hydro_wet", "texas_summer"] }
+ETH = { season_driver = [] }
+LTC = { season_driver = ["hydro_wet", "texas_summer"] }
+DOGE = { season_driver = ["hydro_wet", "texas_summer"] }
+BCH = { season_driver = ["hydro_wet", "texas_summer"] }
+
+# 暗号資産のマイニング地域(公開情報で確認できるもの)。PoWの銘柄だけ
+[notes]
+BTC = "ハッシュレートの地域の分布は、Cambridge Centre for Alternative Finance の公開の調査(2020〜2022)。四川の雨期(5〜10月)の水力、テキサス(ERCOT)の夏の電力逼迫時の稼働抑制は公開の報道と研究にある。2021年5月21日の中国国務院の発言と9月24日の中国人民銀行の通知は公開の事実"
+
+[[events]]
+date = "2021-05-21"
+label = "中国国務院金融委員会のマイニング取り締まりの発言"
+affects = ["BTC", "LTC", "DOGE", "BCH"]
+[[events]]
+date = "2021-09-24"
+label = "中国人民銀行の暗号資産取引の全面禁止の通知"
+affects = ["BTC", "ETH", "LTC", "DOGE", "BCH", "XRP"]
+[[events]]
+date = "2022-09-15"
+label = "Ethereum のPoSへの移行(The Merge)"
+affects = ["ETH"]
+[[events]]
+date = "2024-04-20"
+label = "Bitcoin の半減期"
+affects = ["BTC", "LTC", "DOGE", "BCH"]

@@ -19,6 +19,7 @@ from fx_trader.ledger.records import Trade
 from fx_trader.modes.config import ModesConfig
 from fx_trader.modes.rules import day_of, symbol_day_end, symbol_live
 from fx_trader.modes.state import ModeState
+from fx_trader.predict.guard import wilson_lower
 from fx_trader.predict.metrics import bootstrap_interval, max_drawdown
 
 # 昇格の条件の名前。全部を満たすと候補になる
@@ -26,6 +27,7 @@ CHECKS = (
     "model_fixed",
     "days",
     "trades",
+    "day_win",
     "positive_total",
     "profit_factor",
     "drawdown",
@@ -176,6 +178,10 @@ def evaluate_candidate(
         model_fixed=True,
         days=len(days) >= needed_days,
         trades=len(counted) >= needed_trades,
+        # 日の勝率のWilson下限(取引のあった日。損益が正の日)が基準以上。偶然の勝ち越しで戻さない
+        day_win=bool(series)
+        and (wilson_lower(sum(v > 0 for v in series), len(series), config.g3_z) or 0.0)
+        >= config.day_win_lower,
         positive_total=total > 0,
         profit_factor=bool(counted) and (factor is None or factor >= config.min_profit_factor),
         drawdown=drawdown <= config.max_drawdown_share * config.budget_yen,

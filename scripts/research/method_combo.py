@@ -29,7 +29,15 @@ def merge(kind, method, tag, short=12, long=48):
     agree = np.sign(za) == np.sign(zb)
     both = np.where(agree, np.sign(za) * np.minimum(np.abs(za), np.abs(zb)), 0.0)
     both[~(np.isfinite(za) & np.isfinite(zb))] = np.nan
-    return {"Y": a["Y"][ok], "T": a["T"][ok], "S": a["S"][ok], "Y0": a["Y0"][ok], "short": sa, "long": sb, "agree": both}
+    return {
+        "Y": a["Y"][ok],
+        "T": a["T"][ok],
+        "S": a["S"][ok],
+        "Y0": a["Y0"][ok],
+        "short": sa,
+        "long": sb,
+        "agree": both,
+    }
 
 
 # {
@@ -43,7 +51,11 @@ def main():
     d = merge(kind, method, tag)
     cost = M.COST[kind]
     for name in ("short", "long", "agree"):
-        print(M.fmt(f"{method}:{name}", M.evaluate(d[name], d["Y"], d["T"], cost, False, d["Y0"]), False))
+        print(
+            M.fmt(
+                f"{method}:{name}", M.evaluate(d[name], d["Y"], d["T"], cost, False, d["Y0"]), False
+            )
+        )
 
 
 if __name__ == "__main__":

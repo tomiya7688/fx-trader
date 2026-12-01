@@ -21,7 +21,14 @@ def band_table(conf, g, cost, edges=(0.0, 0.5, 0.8, 0.9, 0.95, 0.98, 1.0)):
     rows = []
     for k in range(len(edges) - 1):
         m = (conf >= q[k]) & (conf <= q[k + 1] if k == len(edges) - 2 else conf < q[k + 1])
-        rows.append((f"{int(edges[k] * 100)}-{int(edges[k + 1] * 100)}%", int(m.sum()), float((g[m] > 0).mean()), float(g[m].mean() - cost)))
+        rows.append(
+            (
+                f"{int(edges[k] * 100)}-{int(edges[k + 1] * 100)}%",
+                int(m.sum()),
+                float((g[m] > 0).mean()),
+                float(g[m].mean() - cost),
+            )
+        )
     return rows
 
 
@@ -65,8 +72,20 @@ def main():
         print(f"== {kind}{h * 5}m {m} 自信帯(費用{cost}bp)")
         for name, n, acc, net in band_table(conf, g, cost):
             print(f"   帯{name:8s} 件数{n:6d} 正解{acc:.3f} 費用後{net:+6.2f}bp")
-        for top, cap, vq in ((0.1, 0, 0), (0.1, 0.02, 0), (0.1, 0.05, 0), (0.2, 0.05, 0), (0.1, 0, 0.5), (0.1, 0, 0.75), (0.2, 0.02, 0.5), (0.2, 0.02, 0.75), (0.5, 0.02, 0.75)):
-            print(f"   上位{top:.0%} 最上位{cap:.0%}除外 高ボラ下限{vq:.0%}: {select(s, z['Y'], z['T'], sg, cost, top, cap, vq)}")
+        for top, cap, vq in (
+            (0.1, 0, 0),
+            (0.1, 0.02, 0),
+            (0.1, 0.05, 0),
+            (0.2, 0.05, 0),
+            (0.1, 0, 0.5),
+            (0.1, 0, 0.75),
+            (0.2, 0.02, 0.5),
+            (0.2, 0.02, 0.75),
+            (0.5, 0.02, 0.75),
+        ):
+            print(
+                f"   上位{top:.0%} 最上位{cap:.0%}除外 高ボラ下限{vq:.0%}: {select(s, z['Y'], z['T'], sg, cost, top, cap, vq)}"
+            )
 
 
 if __name__ == "__main__":

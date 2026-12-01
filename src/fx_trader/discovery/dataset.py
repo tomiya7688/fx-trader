@@ -59,7 +59,12 @@ def _symbol_features(pan: dict, si: int, tag: str) -> tuple[dict, np.ndarray]:
     bc = pd.Series(pan["bn_close"][si])
     r_b = np.log(bc).diff() * 1e4  # 前の足が無い所はNaN。ffillしない(欠けは欠け)
     stale = (pan["gmo_n"][si] == 0).astype(float)
-    rng = pd.Series(np.where(gc > 0, (pan["gmo_high"][si] - pan["gmo_low"][si]) / gc, np.nan)).fillna(0) * 1e4
+    rng = (
+        pd.Series(np.where(gc > 0, (pan["gmo_high"][si] - pan["gmo_low"][si]) / gc, np.nan)).fillna(
+            0
+        )
+        * 1e4
+    )
     vol = pd.Series(np.log1p(np.nan_to_num(pan["gmo_vol"][si])))
     q = pan["bn_qvol"][si]
     logq = pd.Series(np.log1p(q))
@@ -82,13 +87,25 @@ def _symbol_features(pan: dict, si: int, tag: str) -> tuple[dict, np.ndarray]:
         if w >= 12:
             feats[f"{tag}_skew_{w}"] = _roll(r_g, w, "skew")
             feats[f"{tag}_kurt_{w}"] = _roll(r_g, w, "kurt")
-        for nm, sr in (("ab", ab), ("rng", rng), ("lvol", vol), ("lq", logq), ("ltr", logtr),
-                       ("tk", taker), ("stale", pd.Series(stale)), ("gap", gap)):
+        for nm, sr in (
+            ("ab", ab),
+            ("rng", rng),
+            ("lvol", vol),
+            ("lq", logq),
+            ("ltr", logtr),
+            ("tk", taker),
+            ("stale", pd.Series(stale)),
+            ("gap", gap),
+        ):
             m = _roll(sr, w, "mean")
             feats[f"{tag}_{nm}_mean_{w}"] = m
             if w <= 96:
                 long = _roll(sr, 864, "mean")
-                feats[f"{tag}_{nm}_rel_{w}"] = m - long if nm in ("tk", "gap", "stale") else m / np.where(long != 0, long, np.nan)
+                feats[f"{tag}_{nm}_rel_{w}"] = (
+                    m - long
+                    if nm in ("tk", "gap", "stale")
+                    else m / np.where(long != 0, long, np.nan)
+                )
     feats[f"{tag}_rg_last"] = r_g.to_numpy()
     return feats, gc.to_numpy()
 
@@ -103,8 +120,11 @@ def _calendar(ts_ms: np.ndarray, root: Path) -> dict:
     dow = (((ts_ms // 86_400_000) + 4) % 7).astype(float)  # 0=月曜
     jst_h = (h + 9) % 24
     f = {
-        "cal_hour_sin": np.sin(2 * np.pi * h / 24), "cal_hour_cos": np.cos(2 * np.pi * h / 24),
-        "cal_dow": dow, "cal_weekend": (dow >= 5).astype(float), "cal_jst_hour": jst_h,
+        "cal_hour_sin": np.sin(2 * np.pi * h / 24),
+        "cal_hour_cos": np.cos(2 * np.pi * h / 24),
+        "cal_dow": dow,
+        "cal_weekend": (dow >= 5).astype(float),
+        "cal_jst_hour": jst_h,
         "cal_since_funding_h": h % 8,
         "cal_jst_open_h": (jst_h - 7) % 24,
     }
@@ -112,8 +132,10 @@ def _calendar(ts_ms: np.ndarray, root: Path) -> dict:
     f["cal_dom"] = dt.day.to_numpy().astype(float)
     f["cal_month_end"] = (dt.days_in_month.to_numpy() - dt.day.to_numpy()).astype(float)
     with closing(sqlite3.connect(f"file:{root}/data/external.sqlite3?mode=ro", uri=True)) as c:
-        ev = pd.DataFrame(c.execute("select kind, ts_ms from events order by ts_ms").fetchall(),
-                          columns=["kind", "ts"])
+        ev = pd.DataFrame(
+            c.execute("select kind, ts_ms from events order by ts_ms").fetchall(),
+            columns=["kind", "ts"],
+        )
     for kind, g in ev.groupby("kind"):
         t = np.sort(g["ts"].to_numpy())
         k = np.searchsorted(t, ts_ms, side="right")
@@ -131,15 +153,20 @@ def _calendar(ts_ms: np.ndarray, root: Path) -> dict:
 # }
 def _daily_external(ts_ms: np.ndarray, root: Path) -> dict:
     with closing(sqlite3.connect(f"file:{root}/data/external.sqlite3?mode=ro", uri=True)) as c:
-        s = pd.DataFrame(c.execute("select source, series_id, date, value from series").fetchall(),
-                         columns=["src", "sid", "date", "v"])
+        s = pd.DataFrame(
+            c.execute("select source, series_id, date, value from series").fetchall(),
+            columns=["src", "sid", "date", "v"],
+        )
     f = {}
     day_ms = (ts_ms // 86_400_000) * 86_400_000
     for (src, sid), g in s.groupby(["src", "sid"]):
         if sid in ("ECB_DFR", "ECB_MLF", "ECB_MRO"):
             continue
         g = g.sort_values("date")
-        t = pd.to_datetime(g["date"]).to_numpy().astype("datetime64[ms]").astype(np.int64) + 2 * 86_400_000  # 当日値は翌々日0時から(安全側)
+        t = (
+            pd.to_datetime(g["date"]).to_numpy().astype("datetime64[ms]").astype(np.int64)
+            + 2 * 86_400_000
+        )  # 当日値は翌々日0時から(安全側)
         v = g["v"].to_numpy(dtype=float)
         k = np.searchsorted(t, day_ms, side="right") - 1
         ok = k >= 0
@@ -199,7 +226,9 @@ def build_dataset(pan: dict, root: Path, step: int = 12) -> Dataset:
                 for nm in ("tk_mean_12", "tk_mean_96", "gap_mean_12", "rb_sum_12", "lq_rel_12"):
                     f[f"x{o}_{nm}"] = per[oi][f"{o}_{nm}"][gidx]
         # 自分の名前の特徴は、銘柄をまたいで同じ名前にそろえる(接頭辞を own に)
-        f = {(k.replace(f"{s}_", "own_", 1) if k.startswith(f"{s}_") else k): v for k, v in f.items()}
+        f = {
+            (k.replace(f"{s}_", "own_", 1) if k.startswith(f"{s}_") else k): v for k, v in f.items()
+        }
         # 他銘柄の特徴名は、銘柄の入れ替えでそろわないので、x+序数に直す
         g = {}
         for k, v in f.items():
@@ -225,7 +254,11 @@ def build_dataset(pan: dict, root: Path, step: int = 12) -> Dataset:
     for si, gidx, ts, g, y in rows:
         if names is None:
             names = sorted(g)
-        Xs.append(np.column_stack([g.get(n, np.full(len(gidx), np.nan)) for n in names]).astype(np.float32))
+        Xs.append(
+            np.column_stack([g.get(n, np.full(len(gidx), np.nan)) for n in names]).astype(
+                np.float32
+            )
+        )
         sym.append(np.full(len(gidx), si))
         idx.append(gidx)
         tss.append(ts)
@@ -235,8 +268,15 @@ def build_dataset(pan: dict, root: Path, step: int = 12) -> Dataset:
     ts = np.concatenate(tss)
     order = np.argsort(ts, kind="stable")
     X, sym, idx, ts = X[order], np.concatenate(sym)[order], np.concatenate(idx)[order], ts[order]
-    return Dataset(X, names, sym, idx, ts, (ts + _DAY_SHIFT_MS) // 86_400_000,
-                   {k: np.concatenate(v)[order] for k, v in ys.items()})
+    return Dataset(
+        X,
+        names,
+        sym,
+        idx,
+        ts,
+        (ts + _DAY_SHIFT_MS) // 86_400_000,
+        {k: np.concatenate(v)[order] for k, v in ys.items()},
+    )
 
 
 # {
@@ -251,13 +291,36 @@ def extra_features(ts_ms: np.ndarray, sym: str, root: Path) -> dict:
     if not path.exists():
         return f
     with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as c:
-        fu = pd.DataFrame(c.execute("select ts_ms, rate from funding where sym=? order by ts_ms", (sym,)).fetchall(), columns=["t", "v"])
-        pr = pd.DataFrame(c.execute("select ts_ms, c from premium_1h where sym=? order by ts_ms", (sym,)).fetchall(), columns=["t", "v"])
-        me = pd.DataFrame(c.execute("select ts_ms, oi_val, top_cnt_ls, top_pos_ls, glob_ls, taker_ls from metrics_1h where sym=? order by ts_ms", (sym,)).fetchall(),
-                          columns=["t", "oi", "tcl", "tpl", "gl", "tk"])
-        cm = pd.DataFrame(c.execute("select metric, date, v from cm_daily where asset=?", ("btc" if sym == "BTC" else "eth" if sym == "ETH" else "none",)).fetchall(),
-                          columns=["m", "d", "v"])
-        bc = pd.DataFrame(c.execute("select chart, date, v from bc_daily where date>='2020-01-01'").fetchall(), columns=["m", "d", "v"])
+        fu = pd.DataFrame(
+            c.execute(
+                "select ts_ms, rate from funding where sym=? order by ts_ms", (sym,)
+            ).fetchall(),
+            columns=["t", "v"],
+        )
+        pr = pd.DataFrame(
+            c.execute(
+                "select ts_ms, c from premium_1h where sym=? order by ts_ms", (sym,)
+            ).fetchall(),
+            columns=["t", "v"],
+        )
+        me = pd.DataFrame(
+            c.execute(
+                "select ts_ms, oi_val, top_cnt_ls, top_pos_ls, glob_ls, taker_ls from metrics_1h where sym=? order by ts_ms",
+                (sym,),
+            ).fetchall(),
+            columns=["t", "oi", "tcl", "tpl", "gl", "tk"],
+        )
+        cm = pd.DataFrame(
+            c.execute(
+                "select metric, date, v from cm_daily where asset=?",
+                ("btc" if sym == "BTC" else "eth" if sym == "ETH" else "none",),
+            ).fetchall(),
+            columns=["m", "d", "v"],
+        )
+        bc = pd.DataFrame(
+            c.execute("select chart, date, v from bc_daily where date>='2020-01-01'").fetchall(),
+            columns=["m", "d", "v"],
+        )
 
     def asof(t, v, lag_ms):
         k = np.searchsorted(t + lag_ms, ts_ms, side="right") - 1
@@ -277,7 +340,9 @@ def extra_features(ts_ms: np.ndarray, sym: str, root: Path) -> dict:
             v = me[col].to_numpy(float)
             f[f"x2_{col}"] = asof(t, v, 3_600_000)
             sv = pd.Series(v)
-            f[f"x2_{col}_rel168"] = asof(t, (sv - sv.rolling(168, min_periods=100).mean()).to_numpy(), 3_600_000)  # 水準の変化に直した版
+            f[f"x2_{col}_rel168"] = asof(
+                t, (sv - sv.rolling(168, min_periods=100).mean()).to_numpy(), 3_600_000
+            )  # 水準の変化に直した版
         oi = me["oi"].to_numpy(float)
         with np.errstate(all="ignore"):
             f["x2_oi_chg24"] = asof(t, np.log(oi / np.r_[np.full(24, np.nan), oi[:-24]]), 3_600_000)
@@ -286,11 +351,16 @@ def extra_features(ts_ms: np.ndarray, sym: str, root: Path) -> dict:
     for df, tag in ((cm, "cm"), (bc, "bc")):
         for m, g in df.groupby("m"):
             g = g.sort_values("d")
-            t = pd.to_datetime(g["d"]).to_numpy().astype("datetime64[ms]").astype(np.int64) + 2 * 86_400_000
+            t = (
+                pd.to_datetime(g["d"]).to_numpy().astype("datetime64[ms]").astype(np.int64)
+                + 2 * 86_400_000
+            )
             v = g["v"].to_numpy(float)
             k = np.searchsorted(t, day_ms, side="right") - 1
             cur = np.where(k >= 0, v[np.maximum(k, 0)], np.nan)
             p7 = np.where(k >= 7, v[np.maximum(k - 7, 0)], np.nan)
             with np.errstate(all="ignore"):
-                f[f"x2_{tag}_{m}_chg7"] = np.log((cur + 1e-9) / (p7 + 1e-9)) if (v > 0).all() else cur - p7
+                f[f"x2_{tag}_{m}_chg7"] = (
+                    np.log((cur + 1e-9) / (p7 + 1e-9)) if (v > 0).all() else cur - p7
+                )
     return f

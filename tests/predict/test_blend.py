@@ -49,6 +49,16 @@ def make_case(rows=400, seed=0, scene=0):
     }
 
 
+# {
+#   "責務": {"_floored_score": "blendの成績の式(下限と上限つき)を、テスト側で手計算する"},
+#   "引数": {"values": "損益の並び"},
+#   "戻り値": {"score": "成績"}
+# }
+def _floored_score(values):
+    spread = max(values.std(), 0.25 * np.sqrt((values * values).mean()))
+    return min(values.mean() / spread, 1.0)
+
+
 def test_equal_blend_averages_available_experts():
     forecasts = np.array([[1.0, 3.0], [np.nan, 2.0], [np.nan, np.nan]])
     blended = equal_blend(forecasts)
@@ -144,7 +154,8 @@ def test_two_positive_experts_split_by_score():
     blended = performance_blend(**case, settings=FLAT)
     net = expert_net(case["forecasts"], case["cost"], outcome)
     known = case["known_ms"] <= ts[-1]
-    scores = np.array([net[known, k].mean() / net[known, k].std() for k in range(2)])
+    # 成績は 平均÷ばらつき。ばらつきは二乗平均の平方根の25%を下限にし、成績は1を上限にする
+    scores = np.array([_floored_score(net[known, k]) for k in range(2)])
     assert (scores > 0).all()
     assert blended.weights[-1] == pytest.approx(scores / scores.sum())
 
@@ -165,17 +176,17 @@ def test_weights_do_not_use_outcomes_before_they_are_known():
 
 
 def test_a_result_known_exactly_at_the_decision_time_is_used():
-    case = make_case(rows=40, seed=1)
+    case = positive_case(rows=120, seed=1)
     # 結果が次の行の時刻ちょうどに確定する
     case["known_ms"] = case["ts_ms"] + STEP_MS
     blended = performance_blend(**case, settings=FLAT)
     changed = dict(case)
     changed["outcome"] = case["outcome"].copy()
-    changed["outcome"][10] = 100.0
+    changed["outcome"][60] = 100.0
     again = performance_blend(**changed, settings=FLAT)
-    # 行10の結果は行11の時刻に確定するので、行10の重みは同じで、行11から変わる
-    assert again.weights[10].tolist() == blended.weights[10].tolist()
-    assert again.weights[11].tolist() != blended.weights[11].tolist()
+    # 行60の結果は行61の時刻に確定するので、行60の重みは同じで、行61から変わる
+    assert again.weights[60].tolist() == blended.weights[60].tolist()
+    assert again.weights[61].tolist() != blended.weights[61].tolist()
 
 
 def test_no_trade_before_any_result_is_known():
@@ -218,7 +229,7 @@ def test_small_scene_is_pulled_toward_the_all_scene_score():
     ts = T0 + np.arange(rows, dtype=np.int64) * STEP_MS
     scene = np.zeros(rows, dtype=np.int8)
     # 場面1は少ない件数で、全場面と逆の成績にする
-    scene[-10::3] = 1
+    scene[-139::3] = 1
     outcome = rng.normal(0.0, 1.0, rows)
     good = np.where(scene == 1, -outcome, outcome) + rng.normal(0.0, 0.3, rows)
     other = outcome + rng.normal(0.0, 0.5, rows)
@@ -236,14 +247,15 @@ def test_small_scene_is_pulled_toward_the_all_scene_score():
     known = case["known_ms"] <= ts[last]
     in_scene = known & (scene == 1)
     count = int(in_scene.sum())
-    assert 0 < count < 10
+    # 場面の件数が最小(30)以上で、全場面へ縮める件数(100)より少ない
+    assert 30 <= count < 100
     scores = []
     for k in range(2):
         every = net[known, k][np.isfinite(net[known, k])]
-        score_all = every.mean() / every.std()
+        score_all = _floored_score(every)
         values = net[in_scene, k]
-        score_scene = values.mean() / values.std() if count >= 2 else 0.0
-        share = count / (count + 100) if count >= 2 else 0.0
+        score_scene = _floored_score(values) if count >= 30 else 0.0
+        share = count / (count + 100) if count >= 30 else 0.0
         scores.append(max(share * score_scene + (1 - share) * score_all, 0.0))
     # 行lastは場面1で、場面の成績は件数が少ないので全場面に近い
     assert scene[last] == 1

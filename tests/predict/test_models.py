@@ -89,6 +89,20 @@ def test_probability_is_calibrated(kind):
     model.fit(*rule_data(600, 1), x_calibrate, direction_calibrate)
     x, _ = rule_data(1000, 3)
     probability = model.probability_up(x)
+    # 既定のPlattは、等張回帰より端を丸めるので、許容を0.09にする(等張回帰は下のテストで0.06)
+    assert probability[x[:, 0] > 0].mean() == pytest.approx(0.7, abs=0.09)
+    assert probability[x[:, 0] < 0].mean() == pytest.approx(0.3, abs=0.09)
+
+
+@pytest.mark.parametrize("kind", KINDS)
+def test_isotonic_option_keeps_the_old_calibration(kind):
+    x_calibrate, direction_calibrate = rule_data(2000, 2)
+    flipped = np.random.default_rng(4).random(2000) < 0.3
+    direction_calibrate = np.where(flipped, -direction_calibrate, direction_calibrate)
+    model = DirectionModel(kind, calibration="isotonic")
+    model.fit(*rule_data(600, 1), x_calibrate, direction_calibrate)
+    x, _ = rule_data(1000, 3)
+    probability = model.probability_up(x)
     assert probability[x[:, 0] > 0].mean() == pytest.approx(0.7, abs=0.06)
     assert probability[x[:, 0] < 0].mean() == pytest.approx(0.3, abs=0.06)
 

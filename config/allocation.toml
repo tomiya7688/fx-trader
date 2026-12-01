@@ -4,6 +4,7 @@ review_days = 5             # 見直しの周期(取引日)。前回から経つ
 lookback_days = 60          # 成績に使う窓(取引日)
 half_life_days = 20.0       # 古い記録の重みが半分になる日数
 prior_count = 10.0          # 件数で0に近づける、仮想の件数
+prior_scale = "median"      # 事前値の決め方。median=窓の中の1件の損益の絶対値の中央値(取引の大きさによらず順位がつく)、fixed=下の円
 prior_pnl_yen = 2000.0      # 損益の成績で、仮想の1件あたりの損益の絶対値(円)。基準予算の2%
 pnl_weight = 0.7            # 信頼度に占める損益の成績の重み
 accuracy_weight = 0.3       # 信頼度に占める正解率の成績の重み

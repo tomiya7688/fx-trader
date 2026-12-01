@@ -53,28 +53,56 @@ def _agg(ts, o, h, lo, c, extras, nbins):
 # }
 def build_panel(fx_db: Path, bn_db: Path, end_ms: int) -> dict:
     nbins = int((end_ms - T0_MS) // BIN_MS)
-    keys = ("gmo_open", "gmo_high", "gmo_low", "gmo_close", "gmo_vol", "gmo_n",
-            "bn_open", "bn_high", "bn_low", "bn_close", "bn_qvol", "bn_taker_q", "bn_trades")
+    keys = (
+        "gmo_open",
+        "gmo_high",
+        "gmo_low",
+        "gmo_close",
+        "gmo_vol",
+        "gmo_n",
+        "bn_open",
+        "bn_high",
+        "bn_low",
+        "bn_close",
+        "bn_qvol",
+        "bn_taker_q",
+        "bn_trades",
+    )
     pan = {k: np.full((len(SYMBOLS), nbins), np.nan) for k in keys}
     for si, s in enumerate(SYMBOLS):
         with closing(sqlite3.connect(f"file:{fx_db}?mode=ro", uri=True)) as c:
-            r = np.array(c.execute(
-                "select start_ms, cast(open as real), cast(high as real), cast(low as real),"
-                " cast(close as real), cast(coalesce(volume,'0') as real) from bars"
-                " where source='gmo_crypto' and symbol=? and timeframe='1m' order by start_ms", (s,)
-            ).fetchall(), dtype=float)
+            r = np.array(
+                c.execute(
+                    "select start_ms, cast(open as real), cast(high as real), cast(low as real),"
+                    " cast(close as real), cast(coalesce(volume,'0') as real) from bars"
+                    " where source='gmo_crypto' and symbol=? and timeframe='1m' order by start_ms",
+                    (s,),
+                ).fetchall(),
+                dtype=float,
+            )
         a = _agg(r[:, 0].astype(np.int64), r[:, 1], r[:, 2], r[:, 3], r[:, 4], [r[:, 5]], nbins)
         for k in ("open", "high", "low", "close"):
             pan[f"gmo_{k}"][si] = a[k]
         pan["gmo_vol"][si] = np.where(a["n"] > 0, a["extras"][0], np.nan)
         pan["gmo_n"][si] = a["n"]
         with closing(sqlite3.connect(f"file:{bn_db}?mode=ro", uri=True)) as c:
-            r = np.array(c.execute(
-                "select ts_ms, open, high, low, close, quote_volume, taker_buy_quote, trades"
-                " from spot_klines_1m where symbol=? order by ts_ms", (_BINANCE[s],)
-            ).fetchall(), dtype=float)
-        a = _agg(r[:, 0].astype(np.int64), r[:, 1], r[:, 2], r[:, 3], r[:, 4],
-                 [r[:, 5], r[:, 6], r[:, 7]], nbins)
+            r = np.array(
+                c.execute(
+                    "select ts_ms, open, high, low, close, quote_volume, taker_buy_quote, trades"
+                    " from spot_klines_1m where symbol=? order by ts_ms",
+                    (_BINANCE[s],),
+                ).fetchall(),
+                dtype=float,
+            )
+        a = _agg(
+            r[:, 0].astype(np.int64),
+            r[:, 1],
+            r[:, 2],
+            r[:, 3],
+            r[:, 4],
+            [r[:, 5], r[:, 6], r[:, 7]],
+            nbins,
+        )
         for k in ("open", "high", "low", "close"):
             pan[f"bn_{k}"][si] = a[k]
         has = a["n"] > 0
@@ -96,8 +124,9 @@ def load_panel(root: Path, rebuild: bool = False) -> dict:
     if path.exists() and not rebuild:
         z = np.load(path, allow_pickle=False)
         return {k: z[k] for k in z.files}
-    pan = build_panel(root / "data" / "fx_trader.sqlite3", root / "data" / "binance.sqlite3",
-                      1_796_095_620_000)
+    pan = build_panel(
+        root / "data" / "fx_trader.sqlite3", root / "data" / "binance.sqlite3", 1_796_095_620_000
+    )
     path.parent.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(path, **pan)
     return pan

@@ -43,22 +43,37 @@ def test_live_rules_follow_the_budget_and_limits():
     assert global_live(config, 60_001.0) == ["G8"]
 
 
-def test_g3_needs_three_losing_traded_days_in_a_row():
+def test_g3_fires_on_a_low_day_win_rate_by_the_wilson_upper_bound():
     config = cfg()
-    assert global_pnl_day_end(config, days(-1, -1, -1), D0 + 2) == ["G3"]
-    assert global_pnl_day_end(config, days(-1, -1, 0), D0 + 2) == []
-    assert global_pnl_day_end(config, days(-1, 5, -1, -1), D0 + 3) == []
-    assert global_pnl_day_end(config, days(-1, -1), D0 + 1) == []
-    assert global_pnl_day_end(config, days(5, -1, -1, -1, -1), D0 + 4) == ["G3"]
+    # 直近10取引日で勝ちが3日(上限が0.6未満)なら該当、4日なら該当しない
+    assert global_pnl_day_end(config, days(*([1] * 3 + [-1] * 7)), D0 + 9) == ["G3"]
+    assert global_pnl_day_end(config, days(*([1] * 4 + [-1] * 6)), D0 + 9) == []
+    # 10日に満たなければ判定しない。3日連続の負けだけでは該当しない
+    assert global_pnl_day_end(config, days(-1, -1, -1), D0 + 2) == []
+    assert global_pnl_day_end(config, days(*([1] * 7 + [-1] * 3)), D0 + 9) == []
+    # 古い負けは窓の外
+    assert global_pnl_day_end(config, days(*([-1] * 7 + [1] * 10)), D0 + 16) == []
+
+
+def test_g3_false_alarm_rate_is_small_when_true_win_rate_is_80_percent():
+    from math import comb
+
+    config = cfg()
+    # 10日で勝ちが3日以下の確率(日勝率80%が真)。旧ルール(3連敗)の約0.8%より小さい
+    wrong = sum(comb(10, k) * 0.8**k * 0.2 ** (10 - k) for k in range(4))
+    assert wrong < 0.002
+    # 3日勝ち(該当)と4日勝ち(非該当)の境目が、上の計算の前提と一致している
+    assert global_pnl_day_end(config, days(*([1] * 3 + [-1] * 7)), D0 + 9) == ["G3"]
 
 
 def test_g3_skips_days_without_trades_and_needs_the_judged_day_to_be_traded():
     config = cfg()
-    # 取引のない日は数えない。D0、D0+2、D0+5が損失の日
-    daily = {D0: -1.0, D0 + 2: -1.0, D0 + 5: -1.0}
-    assert global_pnl_day_end(config, daily, D0 + 5) == ["G3"]
+    # 取引のない日は数えない。D0から1日おきに、勝ち3日と負け7日の10取引日
+    values = [1.0] * 3 + [-1.0] * 7
+    daily = {D0 + 2 * i: v for i, v in enumerate(values)}
+    assert global_pnl_day_end(config, daily, D0 + 18) == ["G3"]
     # 判定する日に取引がなければ、何も判定しない
-    assert global_pnl_day_end(config, daily, D0 + 6) == []
+    assert global_pnl_day_end(config, daily, D0 + 19) == []
 
 
 def test_g4_and_g5_need_two_big_loss_days_in_a_row_at_the_boundary():
@@ -69,7 +84,7 @@ def test_g4_and_g5_need_two_big_loss_days_in_a_row_at_the_boundary():
     assert global_pnl_day_end(config, days(-5_000, -4_999), D0 + 1) == []
     assert global_pnl_day_end(config, days(-30_000, 100, -30_000), D0 + 2) == []
     three = global_pnl_day_end(config, days(-30_000, -30_000, -30_000), D0 + 2)
-    assert three == ["G3", "G4", "G5"]
+    assert three == ["G4", "G5"]
 
 
 def test_g6_needs_ten_judged_results_and_an_accuracy_below_the_limit():

@@ -49,7 +49,7 @@ class Stream:
 #   "責務": {"StreamBook": "流れを同じ日付の表にそろえたもの"},
 #   "フィールド": {
 #     "days": "全期間の日の番号(連続)", "names": "流れの名前", "groups": "仲間の名前",
-#     "pnl": "日×流れの損益。取引の無い日は0", "active": "日×流れ。取引があった日がTrue", "context": "日ごとの場面の番号(任意)。重みの方式ctxが使う"
+#     "pnl": "日×流れの損益。取引の無い日は0", "active": "日×流れ。取引があった日がTrue", "context": "日ごとの場面の番号(任意)。重みの方式ctxが使う", "meta": "流れごとの手法・銘柄・商品群の名前の配列(任意)。方式poolが、銘柄ごと・手法ごと・群ごとの信頼度の情報を貸し借りするのに使う"
 #   }
 # }
 @dataclass(frozen=True)
@@ -60,6 +60,7 @@ class StreamBook:
     pnl: np.ndarray
     active: np.ndarray
     context: np.ndarray | None = None
+    meta: dict | None = None
 
 
 # {
@@ -175,3 +176,35 @@ def regroup(streams: Sequence[Stream], fn) -> list[Stream]:
     from dataclasses import replace
 
     return [replace(s, group=fn(s.name)) for s in streams]
+
+
+# {
+#   "責務": {"with_context": "市場から判定した場面(日の番号→場面)を、表の日付に合わせて付ける(場面が無い日は0=不明)"},
+#   "引数": {"book": "StreamBook", "days": "場面の日の番号", "label": "場面の番号"},
+#   "戻り値": {"book": "contextを付けたStreamBook"}
+# }
+def with_context(book: StreamBook, days, label) -> StreamBook:
+    from dataclasses import replace
+
+    ctx = np.zeros(len(book.days), dtype=int)
+    pos = np.searchsorted(days, book.days)
+    ok = (pos < len(days)) & (days[np.minimum(pos, len(days) - 1)] == book.days)
+    ctx[ok] = np.asarray(label)[pos[ok]]
+    return replace(book, context=ctx)
+
+
+# {
+#   "責務": {"with_meta": "流れの名前から、手法・銘柄・商品群を決めて付ける(信頼度を、銘柄・手法・群の層で貸し借りするため)"},
+#   "引数": {"book": "StreamBook", "fn": "名前→(手法, 銘柄, 商品群)の関数"},
+#   "戻り値": {"book": "metaを付けたStreamBook"}
+# }
+def with_meta(book: StreamBook, fn) -> StreamBook:
+    from dataclasses import replace
+
+    parts = [fn(n) for n in book.names]
+    meta = {
+        "method": np.array([p[0] for p in parts]),
+        "symbol": np.array([p[1] for p in parts]),
+        "asset": np.array([p[2] for p in parts]),
+    }
+    return replace(book, meta=meta)

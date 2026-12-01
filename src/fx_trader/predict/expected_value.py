@@ -37,12 +37,21 @@ class ExpectedValueModel:
 
     # {
     #   "責務": {"fit": "特徴と先のリターン(bp)から、向きと値幅の模型を学ぶ"},
-    #   "引数": {"x": "行×特徴(欠けは呼ぶ側で埋める)", "ret_bp": "先のリターン(bp)", "c": "ロジットの縮め(Cの値)"},
+    #   "引数": {
+    #     "x": "行×特徴(欠けは呼ぶ側で埋める)", "ret_bp": "先のリターン(bp)", "c": "ロジットの縮め(Cの値)",
+    #     "sample_weight": "行ごとの時間減衰の重み(省略は全部同じ。順位変換は重みなし)"
+    #   },
     #   "戻り値": {"model": "ExpectedValueModel"},
     #   "エラー": {"ValueError": "上と下の両方がない"}
     # }
     @classmethod
-    def fit(cls, x: np.ndarray, ret_bp: np.ndarray, c: float = 0.05) -> ExpectedValueModel:
+    def fit(
+        cls,
+        x: np.ndarray,
+        ret_bp: np.ndarray,
+        c: float = 0.05,
+        sample_weight: np.ndarray | None = None,
+    ) -> ExpectedValueModel:
         up = (np.asarray(ret_bp) > 0).astype(int)
         if up.min() == up.max():
             raise ValueError("上と下の両方の行が要ります")
@@ -51,10 +60,14 @@ class ExpectedValueModel:
             n_quantiles=min(200, len(x)), output_distribution="normal",
             subsample=60_000, random_state=0,
         ).fit(x)  # fmt: skip
-        direction = LogisticRegression(C=c, max_iter=300).fit(cls._rank(ranker, x), up)
+        direction = LogisticRegression(C=c, max_iter=300).fit(
+            cls._rank(ranker, x), up, sample_weight=sample_weight
+        )
         mean, spread = x.mean(axis=0), x.std(axis=0) + 1e-9
         target = np.log(np.abs(ret_bp) + 1.0)
-        magnitude = Ridge(alpha=RIDGE_PER_ROW * len(x)).fit(cls._std(mean, spread, x), target)
+        magnitude = Ridge(alpha=RIDGE_PER_ROW * len(x)).fit(
+            cls._std(mean, spread, x), target, sample_weight=sample_weight
+        )
         return cls(ranker, direction, mean, spread, magnitude)
 
     @staticmethod

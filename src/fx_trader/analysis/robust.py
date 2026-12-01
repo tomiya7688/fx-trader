@@ -15,6 +15,7 @@ from fx_trader.analysis.core import (
     top_mask,
     two_sided_p,
 )
+from fx_trader.predict.timeweight import RECENT_WINDOWS, decay_weights, recency_report, recent_mask
 
 
 # {
@@ -136,4 +137,60 @@ def bonferroni_check(t: float, tried: int, alpha: float = 0.05) -> dict:
         "t": t,
         "passes": bool(np.isfinite(t) and t > z),
         "p_corrected": float(min(1.0, two_sided_p(t) * tried)) if np.isfinite(t) else float("nan"),
+    }
+
+
+# {
+#   "責務": {"recency": "取引を、全期間・直近(90/180/365日)・減衰つき(半減期180日)で並べ、古い成績が今も続くかを判定する(日勝率にも変化点を付ける)"},
+#   "引数": {"tr": "Trades", "halflife_days": "減衰つきの半減期(日)"},
+#   "戻り値": {"result": "timeweight.recency_report の辞書(full、windows、decayed、win_gap、win_change、pnl_change、still_holds)"}
+# }
+def recency(tr, halflife_days: float = 180.0) -> dict:
+    return recency_report(tr.ts_ms, tr.net, halflife_days=halflife_days)
+
+
+# {
+#   "責務": {"pred_windows": "予測の正解率とAUCを、全期間・直近の窓・減衰つきで並べる(古い期間の成績が今も続くか)"},
+#   "処理": ["確率が0.5と等しい行は除く", "窓は最後の時刻から遡る日数", "減衰つきは 0.5**(経過日数/半減期) の重みで、正解率とAUCを出す"],
+#   "引数": {"ps": "PredSet", "windows": "窓の日数の並び", "halflife_days": "半減期(日)"},
+#   "戻り値": {"result": "full、windows(窓→行)、decayed、accuracy_gap(窓→窓-全期間の正解率)"}
+# }
+def pred_windows(ps, windows=RECENT_WINDOWS, halflife_days: float = 180.0) -> dict:
+    from sklearn.metrics import roc_auc_score
+
+    ok = np.isfinite(ps.p) & np.isfinite(ps.y) & (ps.p != 0.5)
+    p, y, t = ps.p[ok], ps.y[ok], ps.t[ok]
+
+    # {
+    #   "責務": {"row": "重みつきの正解率とAUCの行を作る"},
+    #   "引数": {"m": "対象の行(真偽)", "w": "重みかNone"},
+    #   "戻り値": {"row": "辞書(n, accuracy, auc)"}
+    # }
+    def row(m, w=None):
+        n = int(m.sum())
+        if n < 30 or len(set((y[m] > 0).tolist())) < 2:
+            return {"n": n, "accuracy": float("nan"), "auc": float("nan")}
+        ww = None if w is None else w[m]
+        hit = ((p[m] > 0.5) == (y[m] > 0)).astype(float)
+        return {"n": n, "accuracy": float(np.average(hit, weights=ww)),
+                "auc": float(roc_auc_score(y[m] > 0, p[m], sample_weight=ww))}  # fmt: skip
+
+    if not len(t):
+        return {
+            "full": row(np.zeros(0, bool)),
+            "windows": {},
+            "decayed": row(np.zeros(0, bool)),
+            "accuracy_gap": {},
+        }
+    all_rows = np.ones(len(t), dtype=bool)
+    full = row(all_rows)
+    wins = {int(w): row(recent_mask(t, float(t.max()), w)) for w in windows}
+    decayed = row(all_rows, decay_weights(t, float(t.max()), halflife_days))
+    gap = {w: r["accuracy"] - full["accuracy"] for w, r in wins.items()}
+    return {
+        "full": full,
+        "windows": wins,
+        "decayed": decayed,
+        "halflife_days": halflife_days,
+        "accuracy_gap": gap,
     }

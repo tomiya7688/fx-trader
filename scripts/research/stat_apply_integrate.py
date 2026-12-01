@@ -29,16 +29,28 @@ D = ROOT / "data" / "stat_methods"
 
 
 def integrate(path):
-    r = subprocess.run([sys.executable, "-m", "fx_trader", "integrate", "--streams", str(path), "--json"], capture_output=True, text=True, cwd=ROOT, check=True)
+    r = subprocess.run(
+        [sys.executable, "-m", "fx_trader", "integrate", "--streams", str(path), "--json"],
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        check=True,
+    )
     d = json.loads(r.stdout)
-    pick = lambda m: {k: m[k] for k in ("days", "win_rate", "win_low", "win_high", "sharpe", "mean_bp", "worst_bp")}  # noqa: E731
+    pick = lambda m: {
+        k: m[k]
+        for k in ("days", "win_rate", "win_low", "win_high", "sharpe", "mean_bp", "worst_bp")
+    }  # noqa: E731
     return {"equal_weight": pick(d["equal_weight"]), "integrated": pick(d["integrated"])}
 
 
 def forward_filter(z, h):
     """HMMの前向きフィルタ。各日の『その日の状態の予測確率(前日までの情報)』と、フィルタ後の確率を返す"""
     k = len(h["vars"])
-    logb = -0.5 * (np.log(2 * np.pi * np.array(h["vars"])) + (z[:, None] - np.array(h["means"])) ** 2 / np.array(h["vars"]))
+    logb = -0.5 * (
+        np.log(2 * np.pi * np.array(h["vars"]))
+        + (z[:, None] - np.array(h["means"])) ** 2 / np.array(h["vars"])
+    )
     b = np.exp(logb - logb.max(1, keepdims=True))
     a = np.array(h["trans"])
     pred, filt = np.zeros((len(z), k)), np.zeros((len(z), k))
@@ -60,7 +72,11 @@ df = pd.read_csv(D / "hy_trades.csv")
 spec = df[(df.w == 10) & (df.thr == 3.0) & (df.hold == 30)]
 ll = []
 for (sym, lag), g in spec.groupby(["sym", "lag"]):
-    ll.append(streams_from_trades(f"ll:{sym}:d{lag}", "ll", (g.ts_s * 1000).astype("int64").values, g.pnl_bp.values))
+    ll.append(
+        streams_from_trades(
+            f"ll:{sym}:d{lag}", "ll", (g.ts_s * 1000).astype("int64").values, g.pnl_bp.values
+        )
+    )
 save_streams(ll, D / "streams_leadlag_spec.csv")
 res["leadlag_spec"] = integrate(D / "streams_leadlag_spec.csv")
 ll2 = [s for s in ll if s.name.endswith("d1")]
@@ -103,13 +119,34 @@ for s in streams:
     else:
         gated.append(s)
 save_streams(gated, D / "streams_cr_fx_gated_hmm.csv")
-res["gated_btc_hmm"] = {**integrate(D / "streams_cr_fx_gated_hmm.csv"), "removed_stream_days": n_gated}
+res["gated_btc_hmm"] = {
+    **integrate(D / "streams_cr_fx_gated_hmm.csv"),
+    "removed_stream_days": n_gated,
+}
 # 2022-07以降だけで比べる(ゲートが効く期間)
-sub = [Stream(s.name, s.group, s.days[s.days >= 19200], s.pnl_bp[s.days >= 19200], s.trades[s.days >= 19200]) for s in streams]
+sub = [
+    Stream(
+        s.name,
+        s.group,
+        s.days[s.days >= 19200],
+        s.pnl_bp[s.days >= 19200],
+        s.trades[s.days >= 19200],
+    )
+    for s in streams
+]
 sub = [s for s in sub if len(s.days)]
 save_streams(sub, D / "streams_cr_fx_from2022.csv")
 res["baseline_from2022"] = integrate(D / "streams_cr_fx_from2022.csv")
-gsub = [Stream(s.name, s.group, s.days[s.days >= 19200], s.pnl_bp[s.days >= 19200], s.trades[s.days >= 19200]) for s in gated]
+gsub = [
+    Stream(
+        s.name,
+        s.group,
+        s.days[s.days >= 19200],
+        s.pnl_bp[s.days >= 19200],
+        s.trades[s.days >= 19200],
+    )
+    for s in gated
+]
 gsub = [s for s in gsub if len(s.days)]
 save_streams(gsub, D / "streams_cr_fx_gated_from2022.csv")
 res["gated_btc_hmm_from2022"] = integrate(D / "streams_cr_fx_gated_from2022.csv")
@@ -140,7 +177,10 @@ for name, w in (("equal_positive_mean", w_eq), ("hrp", w_hrp), ("erc", w_erc)):
     a = (book.active & (w > 0)).any(1)
     x = (m * w).sum(1)[a]
     mm = daily_metrics(x, np.ones(len(x), bool))
-    res["weights"][name] = {k: mm[k] for k in ("days", "win_rate", "win_low", "win_high", "sharpe", "mean_bp", "worst_bp")}
+    res["weights"][name] = {
+        k: mm[k]
+        for k in ("days", "win_rate", "win_low", "win_high", "sharpe", "mean_bp", "worst_bp")
+    }
 # 有効な独立本数と必要本数
 corr = np.corrcoef(m[:, [j for j in range(m.shape[1]) if (m[:, j] != 0).sum() > 300]], rowvar=False)
 res["n_eff_streams"] = ps.effective_n_corr(corr)

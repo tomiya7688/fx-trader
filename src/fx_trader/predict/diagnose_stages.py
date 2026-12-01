@@ -19,10 +19,12 @@ import numpy as np
 from scipy.stats import t as student_t
 
 from fx_trader.external.evaluate import rank_ic
+from fx_trader.predict import criteria
 from fx_trader.predict.config import GuardConfig
 from fx_trader.predict.diagnose_frame import Frame
 from fx_trader.predict.diagnose_methods import Fit
 from fx_trader.predict.guard import corrected_lower, required_z
+from fx_trader.predict.timeweight import recency_report
 
 _DAY_MS = 86_400_000
 _NORMAL = NormalDist()
@@ -527,6 +529,8 @@ def _decile_one(
         row["by_year"] = _by_year(frame.year[chosen], gross - cost, options.min_year_trades)
         years = [v["net_bp"] > 0 for v in row["by_year"].values()]
         row["delayed"] = _delayed_rows(frame, chosen, score, ok_delay, options, judge)
+        # 全期間だけでなく、直近90/180/365日の窓と減衰つきの日勝率・日平均、変化点(timeweight)
+        row["recency"] = recency_report(frame.ts_ms[chosen], gross - cost)
         row["positive_year_share"] = float(np.mean(years)) if years else None
         row["edge"] = is_edge(row, options.min_trades) and bool(years) and np.mean(years) >= 0.5
         edges[f"{share:g}"] = row
@@ -690,7 +694,17 @@ def scene_stage(frame, scored, folds, options: DiagnoseOptions, judge: Judge) ->
             )
             total["net_mean"] = total["net_bp"]
             total["lower"] = total["lower_bp"]
-    chosen.sort(key=lambda row: -(row["select"]["t"] or 0.0))
+    # 並びも、t値だけでなく、費用後の平均・正解率・補正した下限の順位の集約で決める
+    order = criteria.select_multi(
+        criteria.to_matrix(
+            [
+                {k: row["select"].get(k) for k in ("t", "net_bp", "hit", "lower_bp")}
+                for row in chosen
+            ],
+            ("t", "net_bp", "hit", "lower_bp"),
+        )
+    )
+    chosen[:] = [chosen[k] for k in order]
     return {
         "select_years": select_years, "eval_years": eval_years, "tested": tested,
         "chosen": chosen, "eval_total": total, "overall": overall,

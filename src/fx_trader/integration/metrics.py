@@ -113,3 +113,48 @@ def recent_windows(pnl, active, windows=(90, 180, 365)) -> dict[str, Any]:
         if len(pnl) > w:
             out[f"直近{w}日"] = daily_metrics(pnl[-w:], act[-w:])
     return out
+
+
+# {
+#   "責務": {"extended_metrics": "日損益から、日勝率や日シャープ以外の指標も一緒に出す(1つの指標で選ばない)"},
+#   "処理": [
+#     "ソルティノ(下側の標準偏差)、CVaR5%(最悪5%の日の平均)、歪度、尖度、テール比(上位5%÷下位5%の大きさ)",
+#     "潰瘍指数(ドローダウンの二乗平均の平方根)、カルマー(平均÷最大ドローダウン)、勝ち日と負け日の平均の比",
+#     "日損益の1次の自己相関、最長の連敗日数、前半と後半の平均の符号の一致"
+#   ],
+#   "引数": {"pnl": "稼働日の損益"},
+#   "戻り値": {"metrics": "指標の辞書。日数が足りなければ空"}
+# }
+def extended_metrics(pnl) -> dict[str, Any]:
+    x = np.asarray(pnl, dtype=float)
+    n = len(x)
+    if n < 10:
+        return {}
+    sd = x.std() + 1e-12
+    down = np.sqrt(np.mean(np.minimum(x, 0.0) ** 2)) + 1e-12
+    q5, q95 = np.quantile(x, [0.05, 0.95])
+    tail = x[x <= q5]
+    eq = np.cumsum(x)
+    dd = np.maximum.accumulate(eq) - eq
+    z = (x - x.mean()) / sd
+    wins, losses = x[x > 0], x[x < 0]
+    run = best = 0
+    for v in x:
+        run = run + 1 if v <= 0 else 0
+        best = max(best, run)
+    half = n // 2
+    return {
+        "sortino": float(x.mean() / down),
+        "cvar5_bp": float(tail.mean()),
+        "skew": float((z**3).mean()),
+        "kurtosis": float((z**4).mean()),
+        "tail_ratio": float(abs(q95) / (abs(q5) + 1e-12)),
+        "ulcer_bp": float(np.sqrt(np.mean(dd**2))),
+        "calmar": float(x.mean() * n / (dd.max() + 1e-12)),
+        "win_loss_ratio": float(wins.mean() / abs(losses.mean()))
+        if len(wins) and len(losses)
+        else None,
+        "autocorr1": float(np.corrcoef(x[:-1], x[1:])[0, 1]) if n > 3 else 0.0,
+        "max_losing_streak": int(best),
+        "halves_agree": bool(np.sign(x[:half].mean()) == np.sign(x[half:].mean())),
+    }

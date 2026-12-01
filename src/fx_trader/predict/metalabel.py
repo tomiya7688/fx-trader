@@ -35,13 +35,21 @@ class MetaLabeler:
 
     # {
     #   "責務": {"fit": "一段目のスコアと結果から、向きが当たったかを学ぶ"},
-    #   "引数": {"score": "一段目のスコア(符号が向き)", "aux": "補助の列", "up": "実際に上がったか(1/0)", "c": "正則化の強さ"},
+    #   "引数": {
+    #     "score": "一段目のスコア(符号が向き)", "aux": "補助の列", "up": "実際に上がったか(1/0)", "c": "正則化の強さ",
+    #     "sample_weight": "行ごとの時間減衰の重み(省略は全部同じ)。直近の当たり外れを重く学ぶ"
+    #   },
     #   "戻り値": {"labeler": "MetaLabeler"},
     #   "エラー": {"ValueError": "当たりと外れの両方がない"}
     # }
     @classmethod
     def fit(
-        cls, score: np.ndarray, aux: np.ndarray, up: np.ndarray, c: float = 0.1
+        cls,
+        score: np.ndarray,
+        aux: np.ndarray,
+        up: np.ndarray,
+        c: float = 0.1,
+        sample_weight: np.ndarray | None = None,
     ) -> MetaLabeler:
         right = ((np.asarray(score) > 0) == (np.asarray(up) == 1)).astype(int)
         if right.min() == right.max():
@@ -49,7 +57,11 @@ class MetaLabeler:
         x = _inputs(np.asarray(score, dtype=np.float64), np.asarray(aux, dtype=np.float64))
         mean, spread = x.mean(axis=0), x.std(axis=0) + 1e-9
         return cls(
-            mean, spread, LogisticRegression(C=c, max_iter=300).fit((x - mean) / spread, right)
+            mean,
+            spread,
+            LogisticRegression(C=c, max_iter=300).fit(
+                (x - mean) / spread, right, sample_weight=sample_weight
+            ),
         )
 
     # {

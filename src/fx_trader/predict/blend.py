@@ -22,8 +22,12 @@ _HOUR_MS = 3_600_000
 _JST_HOURS = 9
 # 成績のばらつきがこれ以下なら、割り算をしない
 _TINY = 1e-12
-# 場面の成績を求めるのに必要な件数と、全場面の成績を求めるのに必要な件数
-_MIN_COUNT = 2
+# 成績(平均÷ばらつき)を求めるのに必要な件数。2件では偶然の高い成績に重みが集中するので30にする
+_MIN_COUNT = 30
+# ばらつきの下限。損益の二乗平均の平方根に対する割合。ばらつきが極小の少件数に重みが集中しない
+_SPREAD_FLOOR_SHARE = 0.25
+# 成績(平均÷ばらつき)の上限。1件ごとのシャープがこれを超えるのは偶然とみなす
+_SCORE_CAP = 1.0
 # 時間帯の境目(日本時間の時)。早朝は3時から9時、東京は9時から16時、欧州は16時から22時、残りが米国
 _BAND_STARTS = (3, 9, 16, 22)
 # 場面の軸ごとの、ワンホットの列の数。時間帯4、値動き2、流れの強さ2
@@ -316,7 +320,7 @@ class _Totals:
 
 # {
 #   "責務": {"_score": "重み付きの合計から、平均÷ばらつきを求める"},
-#   "処理": ["ばらつきが小さすぎるか件数が足りない予想役は0にする"],
+#   "処理": ["件数が30未満の予想役は0にする", "ばらつきは二乗平均の平方根の25%を下限にし、成績は1を上限にする"],
 #   "引数": {
 #     "weight": "重みの合計", "first": "重み×損益の合計", "second": "重み×損益の二乗の合計",
 #     "count": "件数"
@@ -329,7 +333,9 @@ def _score(
     with np.errstate(invalid="ignore", divide="ignore"):
         mean = first / weight
         spread = np.sqrt(np.maximum(second / weight - mean * mean, 0.0))
-        score = mean / spread
+        # ばらつきが極小でも、二乗平均の平方根の一定割合を下限にして、少件数の高い成績を避ける
+        spread = np.maximum(spread, _SPREAD_FLOOR_SHARE * np.sqrt(np.maximum(second / weight, 0.0)))
+        score = np.minimum(mean / spread, _SCORE_CAP)
     return np.where((count >= _MIN_COUNT) & (spread > _TINY) & np.isfinite(score), score, 0.0)
 
 

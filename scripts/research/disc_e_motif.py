@@ -29,7 +29,7 @@ for w in (12, 24, 72):
         rows = np.flatnonzero((ds.sym == si) & (ds.idx % 12 == 11))
         if len(rows) == 0:
             rows = np.flatnonzero(ds.sym == si)
-        hidx = (ds.idx[rows] // 12)
+        hidx = ds.idx[rows] // 12
         ret = np.r_[np.diff(hr), 0.0]  # 1時間リターン
         # --- 行列プロファイル(左近傍)。hr全体に対し、窓w本の形
         mp = stumpy.stump(np.diff(hr[:]).astype(float), m=w, normalize=True)
@@ -80,6 +80,8 @@ for w in (12, 24, 72):
             thr = np.quantile(np.abs(sc), 0.8)
             pos_knn[te] = np.where(okq & (np.abs(sc) >= thr), np.sign(sc), 0.0)
     ntr += 2
-    record_trials("e_motif", 2, f"窓{w}: 行列プロファイル左近傍とkNN(k=30)。全銘柄まとめて1試行扱い×2")
+    record_trials(
+        "e_motif", 2, f"窓{w}: 行列プロファイル左近傍とkNN(k=30)。全銘柄まとめて1試行扱い×2"
+    )
     print(f"窓{w}本 行列プロファイル(左近傍)", evaluate(ds, pos_mp, key).line())
     print(f"窓{w}本 kNN(k=30, 逐次, |予想|上位20%)", evaluate(ds, pos_knn, key).line(), flush=True)

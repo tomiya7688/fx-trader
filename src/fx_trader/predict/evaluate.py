@@ -125,6 +125,7 @@ from fx_trader.predict.sessions import (
     venue_market,
 )
 from fx_trader.predict.splits import holdout_rows, walk_forward
+from fx_trader.predict.timeweight import recency_report, split_weights
 from fx_trader.predict.trials import holdout_start, use_holdout
 from fx_trader.quality import assess
 from fx_trader.reports import jst_text
@@ -1673,21 +1674,30 @@ def _fit(
     x_calibrate = features.matrix[calibrate_rows]
     change = labels.change[train_rows]
     change_calibrate = labels.change[calibrate_rows]
+    # 時間減衰の標本重み(timeweight)。既定は減衰なし(None)で従来と同じ。較正と共形化も直近を重くする
+    w, w_calibrate = split_weights(features.ts_ms[train_rows], features.ts_ms[calibrate_rows])
     kinds = BASE_METHODS if "ensemble" in methods else [m for m in BASE_METHODS if m in methods]
     directions = {}
     for kind in kinds:
         direction = DirectionModel(kind)
-        direction.fit(x, np.sign(change), x_calibrate, np.sign(change_calibrate))
+        direction.fit(
+            x,
+            np.sign(change),
+            x_calibrate,
+            np.sign(change_calibrate),
+            sample_weight=w,
+            calibrate_weight=w_calibrate,
+        )
         directions[kind] = direction
     moves = {}
     for kind in kinds:
         move = MoveModel(kind)
-        move.fit(x, change)
+        move.fit(x, change, sample_weight=w)
         moves[kind] = move
     values = RangeModel()
-    values.fit(x, change)
+    values.fit(x, change, sample_weight=w)
     # 補正の期間の実績で、範囲の被覆を名目(80%)にそろえる
-    values.conformalize(x_calibrate, change_calibrate)
+    values.conformalize(x_calibrate, change_calibrate, sample_weight=w_calibrate)
     median = values.predict(x_calibrate)[1]
     bundles = {}
     for method in methods:
@@ -2219,7 +2229,7 @@ def _daily_results(
 #     "損益率の合計、取引があった日の数、日ごとの平均の90%の区間を求める"
 #   ],
 #   "引数": {"trades": "取引の一覧"},
-#   "戻り値": {"results": "取引の成績"},
+#   "戻り値": {"results": "取引の成績。recencyに、直近の窓と減衰つきの指標、日勝率の変化点を含む"},
 #   "補足": ["区間の日には、取引のない日を含みません"]
 # }
 def _trade_results(trades: Sequence[Trade], rule: SessionRule = FX_CRYPTO_RULE) -> dict[str, Any]:
@@ -2229,6 +2239,10 @@ def _trade_results(trades: Sequence[Trade], rule: SessionRule = FX_CRYPTO_RULE) 
         "total_pnl_rate": float(sum(item.pnl_rate for item in trades)),
         "trading_days": len(daily),
         "daily_interval": bootstrap_interval(daily),
+        # 全期間だけでなく、直近(90/180/365日)の窓と減衰つきの日勝率・日平均・日シャープ、変化点
+        "recency": recency_report(
+            [item.entry_ms for item in trades], [item.pnl_rate for item in trades]
+        ),
     }
 
 

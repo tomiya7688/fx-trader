@@ -1,0 +1,130 @@
+# 地理の多段の木。世界→大陸→小地域→国→州・省→都市圏→主要な拠点(取引所・受渡地点・電力網)。深さは任意で、層の名前は level に自由に書ける
+# 各節点は parent(親)・level(層の名前)・name(日本語名)と、気候・季節・時間帯に関する属性(climate, hemisphere, session, dst, holidays)を持てる。
+# 属性は子へ継承され、子が書けば上書きする。taxonomy.py は、この木から『geo_<層の名前>』と『geo_d<深さ>』の軸、および属性の軸(climate_zone 等)を自動で作る
+# 気候帯: Koppen-Geiger(Beck et al. 2018)の大分類(A=熱帯、B=乾燥、C=温帯、D=冷帯、E=極)で、人口の多い地域の代表(確信度0.6。広い国は地域で異なる)
+# 時間帯の区分(session): 為替・株の取引時間の中心(tokyo, hong_kong, sydney, london, new_york)。サマータイム(dst): IANA tzdata の規則(us, eu, au, nz, none)
+# 祝日の暦(holidays): seasonality.py の暦の名前(jp, cn, hk, us, uk, eu, au)
+
+[nodes]
+world = { level = "world", name = "世界" }
+north_america = { parent = "world", level = "continent", name = "北アメリカ", hemisphere = "north" }
+south_america = { parent = "world", level = "continent", name = "南アメリカ", hemisphere = "south" }
+europe = { parent = "world", level = "continent", name = "ヨーロッパ", hemisphere = "north" }
+africa = { parent = "world", level = "continent", name = "アフリカ" }
+asia = { parent = "world", level = "continent", name = "アジア", hemisphere = "north" }
+oceania = { parent = "world", level = "continent", name = "オセアニア", hemisphere = "south" }
+
+anglo_america = { parent = "north_america", level = "subregion", name = "アングロアメリカ" }
+mesoamerica = { parent = "north_america", level = "subregion", name = "メソアメリカ" }
+brazil_region = { parent = "south_america", level = "subregion", name = "ブラジル圏" }
+western_europe = { parent = "europe", level = "subregion", name = "西ヨーロッパ", session = "london" }
+northern_europe = { parent = "europe", level = "subregion", name = "北ヨーロッパ", session = "london" }
+central_eastern_europe = { parent = "europe", level = "subregion", name = "中東欧", session = "london" }
+southern_africa = { parent = "africa", level = "subregion", name = "南部アフリカ", hemisphere = "south", session = "london" }
+east_asia = { parent = "asia", level = "subregion", name = "東アジア" }
+southeast_asia = { parent = "asia", level = "subregion", name = "東南アジア" }
+south_asia = { parent = "asia", level = "subregion", name = "南アジア" }
+west_asia = { parent = "asia", level = "subregion", name = "西アジア・中東", session = "london" }
+australasia = { parent = "oceania", level = "subregion", name = "オーストララシア", session = "sydney" }
+
+us = { parent = "anglo_america", level = "country", name = "アメリカ合衆国", climate = "D", session = "new_york", dst = "us", holidays = "us" }
+canada = { parent = "anglo_america", level = "country", name = "カナダ", climate = "D", session = "new_york", dst = "us", holidays = "us" }
+mexico = { parent = "mesoamerica", level = "country", name = "メキシコ", climate = "C", session = "new_york", dst = "none", holidays = "us" }
+brazil = { parent = "brazil_region", level = "country", name = "ブラジル", climate = "A", session = "new_york", dst = "none", holidays = "us" }
+euro_area = { parent = "western_europe", level = "country", name = "ユーロ圏", climate = "C", dst = "eu", holidays = "eu" }
+uk = { parent = "western_europe", level = "country", name = "イギリス", climate = "C", dst = "eu", holidays = "uk" }
+switzerland = { parent = "western_europe", level = "country", name = "スイス", climate = "C", dst = "eu", holidays = "eu" }
+sweden = { parent = "northern_europe", level = "country", name = "スウェーデン", climate = "D", dst = "eu", holidays = "eu" }
+norway = { parent = "northern_europe", level = "country", name = "ノルウェー", climate = "D", dst = "eu", holidays = "eu" }
+hungary = { parent = "central_eastern_europe", level = "country", name = "ハンガリー", climate = "C", dst = "eu", holidays = "eu" }
+south_africa = { parent = "southern_africa", level = "country", name = "南アフリカ", climate = "C", dst = "none", holidays = "uk" }
+japan = { parent = "east_asia", level = "country", name = "日本", climate = "C", session = "tokyo", dst = "none", holidays = "jp" }
+china = { parent = "east_asia", level = "country", name = "中国", climate = "C", session = "hong_kong", dst = "none", holidays = "cn" }
+hong_kong = { parent = "east_asia", level = "country", name = "香港", climate = "C", session = "hong_kong", dst = "none", holidays = "hk" }
+south_korea = { parent = "east_asia", level = "country", name = "韓国", climate = "D", session = "tokyo", dst = "none", holidays = "jp" }
+singapore = { parent = "southeast_asia", level = "country", name = "シンガポール", climate = "A", hemisphere = "equator", session = "hong_kong", dst = "none", holidays = "cn" }
+india = { parent = "south_asia", level = "country", name = "インド", climate = "A", session = "hong_kong", dst = "none", holidays = "uk" }
+turkey = { parent = "west_asia", level = "country", name = "トルコ", climate = "C", dst = "none", holidays = "eu" }
+saudi_arabia = { parent = "west_asia", level = "country", name = "サウジアラビア", climate = "B", dst = "none", holidays = "uk" }
+australia = { parent = "australasia", level = "country", name = "オーストラリア", climate = "C", dst = "au", holidays = "au" }
+new_zealand = { parent = "australasia", level = "country", name = "ニュージーランド", climate = "C", dst = "nz", holidays = "au" }
+
+texas = { parent = "us", level = "state", name = "テキサス州", climate = "C" }
+new_york_state = { parent = "us", level = "state", name = "ニューヨーク州" }
+illinois = { parent = "us", level = "state", name = "イリノイ州" }
+oklahoma = { parent = "us", level = "state", name = "オクラホマ州", climate = "C" }
+sichuan = { parent = "china", level = "state", name = "四川省", climate = "C" }
+xinjiang = { parent = "china", level = "state", name = "新疆", climate = "B" }
+alberta = { parent = "canada", level = "state", name = "アルバータ州", climate = "D" }
+new_south_wales = { parent = "australia", level = "state", name = "ニューサウスウェールズ州" }
+
+nyc_metro = { parent = "new_york_state", level = "metro", name = "ニューヨーク都市圏", climate = "D" }
+chicago_metro = { parent = "illinois", level = "metro", name = "シカゴ都市圏", climate = "D" }
+houston_metro = { parent = "texas", level = "metro", name = "ヒューストン都市圏" }
+ercot_grid = { parent = "texas", level = "metro", name = "テキサスの電力網(ERCOT)" }
+tokyo_metro = { parent = "japan", level = "metro", name = "東京圏" }
+london_metro = { parent = "uk", level = "metro", name = "ロンドン" }
+frankfurt_metro = { parent = "euro_area", level = "metro", name = "フランクフルト" }
+zurich_metro = { parent = "switzerland", level = "metro", name = "チューリッヒ" }
+hong_kong_metro = { parent = "hong_kong", level = "metro", name = "香港島・九龍" }
+sydney_metro = { parent = "new_south_wales", level = "metro", name = "シドニー" }
+
+nyse_nasdaq = { parent = "nyc_metro", level = "hub", name = "NYSE・NASDAQ" }
+comex = { parent = "nyc_metro", level = "hub", name = "COMEX(金・銅の先物)" }
+cme_chicago = { parent = "chicago_metro", level = "hub", name = "CME・シカゴ商品取引所(穀物)" }
+cushing = { parent = "oklahoma", level = "hub", name = "クッシング(WTIの受渡地点)" }
+tse = { parent = "tokyo_metro", level = "hub", name = "東京証券取引所" }
+lme_london = { parent = "london_metro", level = "hub", name = "ロンドン金属取引所・金のロンドン市場" }
+ecb_frankfurt = { parent = "frankfurt_metro", level = "hub", name = "欧州中央銀行" }
+
+[places]
+# 通貨は発行国・地域、株は上場先、商品は受渡地点・取引所。暗号資産は分散しているので、財団・開発主体の所在が公開で確認できるものだけ(確信度0.7)
+USD = "nyse_nasdaq"
+EUR = "ecb_frankfurt"
+JPY = "tse"
+GBP = "lme_london"
+CHF = "zurich_metro"
+AUD = "sydney_metro"
+NZD = "new_zealand"
+CAD = "canada"
+SEK = "sweden"
+NOK = "norway"
+TRY = "turkey"
+ZAR = "south_africa"
+MXN = "mexico"
+HUF = "hungary"
+CNY = "china"
+HKD = "hong_kong_metro"
+"1321.T" = "tse"
+"1306.T" = "tse"
+"7203.T" = "tse"
+"6758.T" = "tse"
+"9984.T" = "tse"
+"8306.T" = "tse"
+"^N225" = "tse"
+SPY = "nyse_nasdaq"
+QQQ = "nyse_nasdaq"
+IWM = "nyse_nasdaq"
+AAPL = "nyse_nasdaq"
+MSFT = "nyse_nasdaq"
+NVDA = "nyse_nasdaq"
+"^GSPC" = "nyse_nasdaq"
+"^IXIC" = "nyse_nasdaq"
+"^VIX" = "chicago_metro"
+"^TNX" = "us"
+"DX-Y.NYB" = "us"
+"GC=F" = "comex"
+"HG=F" = "comex"
+"SI=F" = "comex"
+"CL=F" = "cushing"
+"NG=F" = "houston_metro"
+"ZW=F" = "cme_chicago"
+"ZC=F" = "cme_chicago"
+"ZS=F" = "cme_chicago"
+MONA = "japan"
+ASTR = "japan"
+ETH = "switzerland"
+DOT = "switzerland"
+XRP = "us"
+SOL = "us"
+XLM = "us"

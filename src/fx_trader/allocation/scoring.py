@@ -6,6 +6,7 @@
 #     "成績は-1から1の間で、件数が少ないほど0に近づけます"
 #   ]
 # }
+import statistics
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 
@@ -50,7 +51,7 @@ def _decay(age_ms: int, config: AllocationConfig) -> float:
 #     "取引は設定の口座(と、指定があれば口座の識別子)のもので、",
 #     "決済の時刻が(時刻-窓)より後で、見直しの時刻以前のみ使う",
 #     "予測は、結果が確定した時刻が同じ範囲にあり、方向を出して値が動いたものだけ使う",
-#     "損益の成績 = 重み付きの損益の合計 ÷ (重み付きの損益の絶対値の合計 + 仮想の件数×基準額)",
+#     "損益の成績 = 重み付きの損益の合計 ÷ (重み付きの損益の絶対値の合計 + 仮想の件数×1件の損益の絶対値の中央値)",
 #     "正解率の成績 = 重み付きの(当たり-外れ) ÷ (重みの合計 + prior_count)",
 #     "信頼度は、2つの成績を重みで平均した値"
 #   ],
@@ -74,6 +75,7 @@ def score_symbols(
     abs_sum = dict.fromkeys(names, 0.0)
     weight_sum = dict.fromkeys(names, 0.0)
     counts = dict.fromkeys(names, 0)
+    sizes: dict[str, list[float]] = {name: [] for name in names}
     for item in trades:
         if item.symbol not in names or item.account != config.account:
             continue
@@ -86,6 +88,7 @@ def score_symbols(
         abs_sum[item.symbol] += weight * abs(item.pnl)
         weight_sum[item.symbol] += weight
         counts[item.symbol] += 1
+        sizes[item.symbol].append(abs(item.pnl))
     hit_sum = dict.fromkeys(names, 0.0)
     hit_weight = dict.fromkeys(names, 0.0)
     for made, result in pairs:
@@ -101,7 +104,11 @@ def score_symbols(
     total = config.pnl_weight + config.accuracy_weight
     scores = {}
     for name in sorted(names):
-        pnl_base = abs_sum[name] + config.prior_count * config.prior_pnl_yen
+        # 事前値は、窓の中の1件の損益の絶対値の中央値(0なら設定値)。数十円の取引でも成績が0に張り付かない
+        unit = config.prior_pnl_yen
+        if config.prior_scale == "median" and sizes[name]:
+            unit = statistics.median(sizes[name]) or config.prior_pnl_yen
+        pnl_base = abs_sum[name] + config.prior_count * unit
         hit_base = hit_weight[name] + config.prior_count
         pnl_edge = pnl_sum[name] / pnl_base if pnl_base > 0 else 0.0
         accuracy_edge = hit_sum[name] / hit_base if hit_base > 0 else 0.0

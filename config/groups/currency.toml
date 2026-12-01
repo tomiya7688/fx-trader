@@ -1,0 +1,77 @@
+# 通貨の分類。キーは通貨コード。為替ペア(AUD_JPY等)は taxonomy.py が『円でない側の通貨』の分類を引き当てる
+# 出典は各軸に書く。政策金利・介入の軸は、客観的に確認できる事実(政策金利の水準と方向の2025年末の概況、公表された為替介入の履歴)だけを使い、思想や主観的な評価は入れない
+
+[axes.ccy_region]
+class = "currency"
+kind = "static"
+multi = false
+description = "発行国・地域(北米・欧州先進・欧州新興・アフリカ・中南米・アジア太平洋)"
+source = "発行国の所在(客観)"
+confidence = 0.99
+
+[axes.ccy_tier]
+class = "currency"
+kind = "static"
+multi = false
+description = "先進(G10)と新興"
+source = "BISの三年ごとの外為調査・IMFの分類(G10通貨=USD,EUR,JPY,GBP,CHF,CAD,AUD,NZD,SEK,NOK)"
+confidence = 0.95
+
+[axes.ccy_economy]
+class = "currency"
+kind = "static"
+multi = true
+description = "経済圏・産業構造(資源国、安全資産、キャリー対象、調達通貨、輸出主導、金融センター、準備通貨)"
+source = "輸出に占める一次産品の割合(世銀・UNCTAD)、政策金利の水準(各中銀)、経常収支の黒字(IMF)、SDR構成通貨(IMF)、BIS外為調査の取引高。分類は一般的な性格付けで、確信度は軸と資産ごとに記す"
+confidence = 0.75
+
+[axes.ccy_rate_level]
+class = "currency"
+kind = "static"
+multi = false
+description = "政策金利の水準帯(low=1.5%未満、mid=1.5〜5%、high=5%超)。2025年末の概況"
+source = "各中央銀行の公表する政策金利(2025年末時点の概況。時間で変わるので、更新が要る。動的な分類のほうが時点に忠実)"
+confidence = 0.8
+
+[axes.ccy_rate_direction]
+class = "currency"
+kind = "static"
+multi = false
+description = "政策金利の直近1年の方向(easing=引き下げ、hold=据え置き、tightening=引き上げ)。2025年の概況"
+source = "各中央銀行の政策決定の公表(2025年の概況)。時間で変わる。確認できる事実だけを使い、評価は入れない"
+confidence = 0.6
+
+[axes.ccy_intervention]
+class = "currency"
+kind = "static"
+multi = false
+description = "公表された為替介入・相場の管理の履歴(history=あり、none=目立った履歴なし)"
+source = "日本の財務省の介入実績(2022年9〜10月、2024年4〜7月)、スイス国立銀行の為替介入(2011〜2015年の下限、2015〜2022年の購入)、トルコ中銀の外貨売り(2021年以降)、中国の基準値の管理、香港のペッグ維持"
+confidence = 0.9
+
+[axes.ccy_regime]
+class = "currency"
+kind = "static"
+multi = false
+description = "為替制度(free_float=変動相場、managed=管理された変動、usd_peg=ドルペッグ)"
+source = "IMFの為替制度の分類(AREAER)の概況"
+confidence = 0.85
+
+[assets]
+USD = { class = "currency", name = "米ドル", traded = true, data = ["USD_JPY", "ECB:EURUSD"], g = { asset_class = "fx", risk_role = "risk_off", ccy_region = "north_america", ccy_tier = "g10", ccy_economy = ["safe_haven", "reserve", "financial_center"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+EUR = { class = "currency", name = "ユーロ", traded = true, data = ["EUR_JPY"], g = { asset_class = "fx", risk_role = "hedge", ccy_region = "europe_developed", ccy_tier = "g10", ccy_economy = ["export_led", "reserve", "financial_center"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+JPY = { class = "currency", name = "日本円", traded = true, data = ["ECB:EURJPY"], g = { asset_class = "fx", risk_role = "risk_off", ccy_region = "asia_pacific", ccy_tier = "g10", ccy_economy = ["safe_haven", "funding", "export_led", "reserve"], ccy_rate_level = "low", ccy_rate_direction = "tightening", ccy_intervention = "history", ccy_regime = "free_float" } }
+GBP = { class = "currency", name = "英ポンド", traded = true, data = ["GBP_JPY"], g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "europe_developed", ccy_tier = "g10", ccy_economy = ["financial_center", "reserve"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+CHF = { class = "currency", name = "スイスフラン", traded = true, data = ["ECB:EURCHF"], g = { asset_class = "fx", risk_role = "risk_off", ccy_region = "europe_developed", ccy_tier = "g10", ccy_economy = ["safe_haven", "funding", "export_led", "financial_center"], ccy_rate_level = "low", ccy_rate_direction = "hold", ccy_intervention = "history", ccy_regime = "managed" } }
+AUD = { class = "currency", name = "豪ドル", traded = true, data = ["AUD_JPY"], g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "asia_pacific", ccy_tier = "g10", ccy_economy = ["commodity", "carry"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+NZD = { class = "currency", name = "NZドル", traded = true, data = ["NZD_JPY"], g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "asia_pacific", ccy_tier = "g10", ccy_economy = ["commodity", "carry"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+CAD = { class = "currency", name = "カナダドル", traded = true, data = ["CAD_JPY"], g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "north_america", ccy_tier = "g10", ccy_economy = ["commodity"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+SEK = { class = "currency", name = "スウェーデンクローナ", traded = true, g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "europe_developed", ccy_tier = "g10", ccy_economy = ["export_led"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+NOK = { class = "currency", name = "ノルウェークローネ", traded = true, g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "europe_developed", ccy_tier = "g10", ccy_economy = ["commodity"], ccy_rate_level = "mid", ccy_rate_direction = "hold", ccy_intervention = "none", ccy_regime = "free_float" } }
+TRY = { class = "currency", name = "トルコリラ", traded = true, g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "europe_emerging", ccy_tier = "emerging", ccy_economy = ["carry"], ccy_rate_level = "high", ccy_rate_direction = "easing", ccy_intervention = "history", ccy_regime = "managed" }, conf = 0.8 }
+ZAR = { class = "currency", name = "南アフリカランド", traded = true, g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "africa", ccy_tier = "emerging", ccy_economy = ["commodity", "carry"], ccy_rate_level = "high", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+MXN = { class = "currency", name = "メキシコペソ", traded = true, g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "latin_america", ccy_tier = "emerging", ccy_economy = ["carry", "commodity"], ccy_rate_level = "high", ccy_rate_direction = "easing", ccy_intervention = "none", ccy_regime = "free_float" } }
+HUF = { class = "currency", name = "ハンガリーフォリント", traded = true, g = { asset_class = "fx", risk_role = "risk_on", ccy_region = "europe_emerging", ccy_tier = "emerging", ccy_economy = ["carry", "export_led"], ccy_rate_level = "high", ccy_rate_direction = "hold", ccy_intervention = "none", ccy_regime = "free_float" } }
+# 取引先に無いが、参照用(データはECBの参照レートのみ、または無し)
+CNY = { class = "currency", name = "中国人民元", traded = false, data = ["ECB:EURCNY"], g = { asset_class = "fx", risk_role = "hedge", ccy_region = "asia_pacific", ccy_tier = "emerging", ccy_economy = ["export_led", "reserve"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "history", ccy_regime = "managed" }, conf = 0.8 }
+HKD = { class = "currency", name = "香港ドル", traded = false, g = { asset_class = "fx", risk_role = "hedge", ccy_region = "asia_pacific", ccy_tier = "emerging", ccy_economy = ["financial_center"], ccy_rate_level = "mid", ccy_rate_direction = "easing", ccy_intervention = "history", ccy_regime = "usd_peg" }, conf = 0.9 }

@@ -348,7 +348,32 @@ def _render_decile(stage: Mapping[str, Any]) -> list[str]:
                 f"下限 {_f(edge['lower_bp'], 2, True)}"
                 f"{' 優位あり' if edge['edge'] else ''}"
             )
+            lines += _render_recency(edge.get("recency"))
     return lines
+
+
+# {
+#   "責務": {"_render_recency": "全期間・直近の窓・減衰つきの日勝率・日平均と、日勝率の変化点を1〜2行にする"},
+#   "引数": {"r": "timeweight.recency_reportの辞書。なければNone"},
+#   "戻り値": {"lines": "行の並び"}
+# }
+def _render_recency(r: Mapping[str, Any] | None) -> list[str]:
+    if not r or not r.get("full", {}).get("days"):
+        return []
+    parts = [f"全期間 日勝率{_f(r['full']['win_rate'], 3)} 日平均{_f(r['full']['mean'], 2, True)}"]
+    parts += [
+        f"直近{w}日 {_f(x['win_rate'], 3)}/{_f(x['mean'], 2, True)}"
+        for w, x in r["windows"].items()
+    ]
+    parts.append(
+        f"減衰(半減期{r['halflife_days']:g}日) {_f(r['decayed']['win_rate'], 3)}/"
+        f"{_f(r['decayed']['mean'], 2, True)}"
+    )
+    cp = r["win_change"]
+    tail = "継続" if r["still_holds"] else "最近は続いていない"
+    if cp["index"] is not None and cp["changed"]:
+        tail += f"、日勝率の変化点 {cp['index']}日目 {_f(cp['before'], 3)}→{_f(cp['after'], 3)}"
+    return ["      最近の窓(日勝率/日平均bp): " + " | ".join(parts) + f"({tail})"]
 
 
 # {

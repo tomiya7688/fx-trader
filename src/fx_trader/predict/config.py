@@ -187,7 +187,8 @@ class OrchestrationConfig:
     rating_timeframe_min: dict[int, int] = field(
         default_factory=lambda: {15: 5, 60: 15, 240: 60, 1440: 60, 11440: 60}
     )
-    extra_experts: tuple[str, ...] = EXTRA_EXPERTS
+    # 既定は無効。追加の予想役(analog・rating・cot)は、測っていない手法なので、設定で明示して有効にする
+    extra_experts: tuple[str, ...] = ()
 
 
 # {

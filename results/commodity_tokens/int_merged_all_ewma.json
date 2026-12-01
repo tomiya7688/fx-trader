@@ -1,0 +1,1284 @@
+{
+  "policy": "integrate:abstain_floor_bp=0.0,abstain_lookback=20,ctx_k=20.0,eta=2.0,group_cap=0.7,halflife_days=45.0,hierarchical=False,lookback_days=250,max_leverage=5.0,max_weight=0.5,method=ewma,min_active=20,min_sharpe=0.05,mv_shrink=0.5,shrink_k=20.0,vol_target_bp=None,warmup_days=30",
+  "streams": {
+    "cr60m:logit:BTC": {
+      "days": 1393,
+      "abstain_days": 3530,
+      "win_rate": 0.5649676956209619,
+      "win_low": 0.5387895024708279,
+      "win_high": 0.5907885398784262,
+      "mean_bp": -8.976932365398419,
+      "sharpe": -0.0516593679651662,
+      "worst_bp": -1328.343794,
+      "max_dd_bp": 14116.46038299999,
+      "profit_factor": 0.8416048108441112
+    },
+    "cr60m:logit:ETH": {
+      "days": 1210,
+      "abstain_days": 3713,
+      "win_rate": 0.5512396694214876,
+      "win_low": 0.5230967246028787,
+      "win_high": 0.5790582847492477,
+      "mean_bp": -12.30824537768595,
+      "sharpe": -0.05026682390464959,
+      "worst_bp": -2781.944154,
+      "max_dd_bp": 18762.523454000002,
+      "profit_factor": 0.8358906434857766
+    },
+    "cr60m:logit:SOL": {
+      "days": 923,
+      "abstain_days": 4000,
+      "win_rate": 0.5644637053087758,
+      "win_low": 0.532273880727518,
+      "win_high": 0.5961191478115551,
+      "mean_bp": 5.96716449404117,
+      "sharpe": 0.021633793126585126,
+      "worst_bp": -1578.998433,
+      "max_dd_bp": 9380.642227,
+      "profit_factor": 1.073852196934201
+    },
+    "cr60m:logit:XRP": {
+      "days": 1471,
+      "abstain_days": 3452,
+      "win_rate": 0.5948334466349422,
+      "win_low": 0.5695300116468844,
+      "win_high": 0.6196428459671128,
+      "mean_bp": 5.989926679129842,
+      "sharpe": 0.01746870282787081,
+      "worst_bp": -6042.318305,
+      "max_dd_bp": 11151.048180999991,
+      "profit_factor": 1.0736372561416418
+    },
+    "cr240m:logit:BTC": {
+      "days": 1369,
+      "abstain_days": 3554,
+      "win_rate": 0.6172388604821037,
+      "win_low": 0.5911966676927252,
+      "win_high": 0.6426249181333454,
+      "mean_bp": -11.39264142585829,
+      "sharpe": -0.02496610188594635,
+      "worst_bp": -4042.511334,
+      "max_dd_bp": 23048.069213,
+      "profit_factor": 0.9113929607682729
+    },
+    "cr240m:logit:ETH": {
+      "days": 1208,
+      "abstain_days": 3715,
+      "win_rate": 0.5935430463576159,
+      "win_low": 0.5655903743268639,
+      "win_high": 0.6209026458830381,
+      "mean_bp": -31.117909551324505,
+      "sharpe": -0.04465913122432756,
+      "worst_bp": -12127.153736,
+      "max_dd_bp": 51020.934000999994,
+      "profit_factor": 0.8216153144426969
+    },
+    "cr240m:logit:SOL": {
+      "days": 889,
+      "abstain_days": 4034,
+      "win_rate": 0.5748031496062992,
+      "win_low": 0.5420514539283587,
+      "win_high": 0.6069111392124626,
+      "mean_bp": -1.4277744184476855,
+      "sharpe": -0.002041922455929284,
+      "worst_bp": -4808.177447,
+      "max_dd_bp": 28904.277329000004,
+      "profit_factor": 0.9927425529929764
+    },
+    "cr240m:logit:XRP": {
+      "days": 1442,
+      "abstain_days": 3481,
+      "win_rate": 0.59500693481276,
+      "win_low": 0.5694497468085766,
+      "win_high": 0.6200592561140117,
+      "mean_bp": 5.761267233009709,
+      "sharpe": 0.0071537553907425906,
+      "worst_bp": -13304.258494,
+      "max_dd_bp": 42115.24494900002,
+      "profit_factor": 1.031187868949411
+    },
+    "fx60m:logit:AUD_JPY": {
+      "days": 2815,
+      "abstain_days": 2108,
+      "win_rate": 0.5026642984014209,
+      "win_low": 0.48420266994067307,
+      "win_high": 0.5211186648941754,
+      "mean_bp": -3.8956535563055064,
+      "sharpe": -0.08692652194351241,
+      "worst_bp": -375.261897,
+      "max_dd_bp": 11013.42726999999,
+      "profit_factor": 0.7539944440064142
+    },
+    "fx60m:logit:CAD_JPY": {
+      "days": 2884,
+      "abstain_days": 2039,
+      "win_rate": 0.5149098474341193,
+      "win_low": 0.49666170056455355,
+      "win_high": 0.5331183261515932,
+      "mean_bp": -4.23531565742025,
+      "sharpe": -0.1018969523717353,
+      "worst_bp": -553.413306,
+      "max_dd_bp": 12572.48919499999,
+      "profit_factor": 0.7241415801313619
+    },
+    "fx60m:logit:EUR_JPY": {
+      "days": 2826,
+      "abstain_days": 2097,
+      "win_rate": 0.5010615711252654,
+      "win_low": 0.4826378221815537,
+      "win_high": 0.5194824378358267,
+      "mean_bp": -4.035368035031847,
+      "sharpe": -0.11501189143483076,
+      "worst_bp": -486.288472,
+      "max_dd_bp": 11734.297922999995,
+      "profit_factor": 0.6799646783236845
+    },
+    "fx60m:logit:GBP_JPY": {
+      "days": 2861,
+      "abstain_days": 2062,
+      "win_rate": 0.5008738203425376,
+      "win_low": 0.4825632067116579,
+      "win_high": 0.5191820904803403,
+      "mean_bp": -5.284483767563789,
+      "sharpe": -0.10598440518384862,
+      "worst_bp": -1458.00382,
+      "max_dd_bp": 15302.006519999974,
+      "profit_factor": 0.6626315255854164
+    },
+    "fx60m:logit:NZD_JPY": {
+      "days": 2838,
+      "abstain_days": 2085,
+      "win_rate": 0.5158562367864693,
+      "win_low": 0.49746062317031686,
+      "win_high": 0.5342089814973041,
+      "mean_bp": -3.4290208333333334,
+      "sharpe": -0.08050192467023982,
+      "worst_bp": -370.094179,
+      "max_dd_bp": 10106.115220999987,
+      "profit_factor": 0.7744269566398909
+    },
+    "fx60m:logit:USD_JPY": {
+      "days": 2803,
+      "abstain_days": 2120,
+      "win_rate": 0.5119514805565466,
+      "win_low": 0.4934427268588083,
+      "win_high": 0.5304275193282227,
+      "mean_bp": -4.7495598473064575,
+      "sharpe": -0.12320318336981526,
+      "worst_bp": -521.699267,
+      "max_dd_bp": 13710.605760999993,
+      "profit_factor": 0.647748138722706
+    },
+    "fx240m:logit:AUD_JPY": {
+      "days": 2764,
+      "abstain_days": 2159,
+      "win_rate": 0.5705499276410999,
+      "win_low": 0.5520105721409934,
+      "win_high": 0.5888934449096934,
+      "mean_bp": -3.689195203690304,
+      "sharpe": -0.02870013718467401,
+      "worst_bp": -1289.59538,
+      "max_dd_bp": 10930.39299899999,
+      "profit_factor": 0.9000672440181763
+    },
+    "fx240m:logit:CAD_JPY": {
+      "days": 2726,
+      "abstain_days": 2197,
+      "win_rate": 0.5733675715333822,
+      "win_low": 0.5547103235870083,
+      "win_high": 0.5918183248151554,
+      "mean_bp": -0.16793622817314743,
+      "sharpe": -0.0015531546878140847,
+      "worst_bp": -919.742002,
+      "max_dd_bp": 7593.999192999996,
+      "profit_factor": 0.9948220314099097
+    },
+    "fx240m:logit:EUR_JPY": {
+      "days": 2684,
+      "abstain_days": 2239,
+      "win_rate": 0.5562593144560357,
+      "win_low": 0.5373960558584867,
+      "win_high": 0.5749617557030278,
+      "mean_bp": 0.816533893442623,
+      "sharpe": 0.00944243542932108,
+      "worst_bp": -858.200544,
+      "max_dd_bp": 4663.328981999998,
+      "profit_factor": 1.033883346671721
+    },
+    "fx240m:logit:GBP_JPY": {
+      "days": 2725,
+      "abstain_days": 2198,
+      "win_rate": 0.5644036697247706,
+      "win_low": 0.5457088857145381,
+      "win_high": 0.5829171217459169,
+      "mean_bp": 1.6903038774311936,
+      "sharpe": 0.016863251564181607,
+      "worst_bp": -1347.767428,
+      "max_dd_bp": 3010.5889579999957,
+      "profit_factor": 1.060884896978984
+    },
+    "fx240m:logit:NZD_JPY": {
+      "days": 2767,
+      "abstain_days": 2156,
+      "win_rate": 0.533429707264185,
+      "win_low": 0.5148075082444508,
+      "win_high": 0.5519592098530399,
+      "mean_bp": -5.448903863389953,
+      "sharpe": -0.041603388202174,
+      "worst_bp": -1705.701034,
+      "max_dd_bp": 15899.13386400001,
+      "profit_factor": 0.8561769121837299
+    },
+    "fx240m:logit:USD_JPY": {
+      "days": 2598,
+      "abstain_days": 2325,
+      "win_rate": 0.5908391070053888,
+      "win_low": 0.5718116644563104,
+      "win_high": 0.6095983030067359,
+      "mean_bp": -2.1236557297921475,
+      "sharpe": -0.02266484844495354,
+      "worst_bp": -949.394042,
+      "max_dd_bp": 6580.1124829999935,
+      "profit_factor": 0.9206814729518109
+    },
+    "cr60m:logit_qt:BTC": {
+      "days": 1408,
+      "abstain_days": 3515,
+      "win_rate": 0.5653409090909091,
+      "win_low": 0.539304640600181,
+      "win_high": 0.5910215942975582,
+      "mean_bp": -8.581239111505681,
+      "sharpe": -0.047787770475680884,
+      "worst_bp": -1294.997104,
+      "max_dd_bp": 14317.191150999995,
+      "profit_factor": 0.8554119567562304
+    },
+    "cr60m:logit_qt:ETH": {
+      "days": 1234,
+      "abstain_days": 3689,
+      "win_rate": 0.5826580226904376,
+      "win_low": 0.5549291742533239,
+      "win_high": 0.6098738183105067,
+      "mean_bp": -4.354907414100485,
+      "sharpe": -0.019110322546976324,
+      "worst_bp": -1828.945801,
+      "max_dd_bp": 11001.912617999995,
+      "profit_factor": 0.9387542320118111
+    },
+    "cr60m:logit_qt:SOL": {
+      "days": 900,
+      "abstain_days": 4023,
+      "win_rate": 0.57,
+      "win_low": 0.5374249695806761,
+      "win_high": 0.6019799881021743,
+      "mean_bp": 0.16320073222222467,
+      "sharpe": 0.0005783014314536556,
+      "worst_bp": -2728.826516,
+      "max_dd_bp": 12497.831394,
+      "profit_factor": 1.001878824468283
+    },
+    "cr60m:logit_qt:XRP": {
+      "days": 1401,
+      "abstain_days": 3522,
+      "win_rate": 0.5981441827266238,
+      "win_low": 0.5722366157829728,
+      "win_high": 0.6235149906614832,
+      "mean_bp": 9.82922596859386,
+      "sharpe": 0.02919169221655652,
+      "worst_bp": -6042.318305,
+      "max_dd_bp": 11572.25741800002,
+      "profit_factor": 1.1234886452220558
+    },
+    "cr240m:logit_qt:BTC": {
+      "days": 1369,
+      "abstain_days": 3554,
+      "win_rate": 0.6106647187728269,
+      "win_low": 0.5845597555188998,
+      "win_high": 0.6361503395131854,
+      "mean_bp": -13.173774962746528,
+      "sharpe": -0.029213765346278047,
+      "worst_bp": -3574.606839,
+      "max_dd_bp": 25788.239564999985,
+      "profit_factor": 0.9013955902452508
+    },
+    "cr240m:logit_qt:ETH": {
+      "days": 1211,
+      "abstain_days": 3712,
+      "win_rate": 0.6052848885218828,
+      "win_low": 0.5774635269308157,
+      "win_high": 0.6324403815293491,
+      "mean_bp": -18.903579222130467,
+      "sharpe": -0.028114259883003465,
+      "worst_bp": -11962.761518,
+      "max_dd_bp": 42119.632942000004,
+      "profit_factor": 0.8882517842170727
+    },
+    "cr240m:logit_qt:SOL": {
+      "days": 887,
+      "abstain_days": 4036,
+      "win_rate": 0.5783540022547914,
+      "win_low": 0.545585866635085,
+      "win_high": 0.6104463617655644,
+      "mean_bp": -3.580911456595256,
+      "sharpe": -0.005072772823624351,
+      "worst_bp": -5322.657265,
+      "max_dd_bp": 30773.504103000003,
+      "profit_factor": 0.982551658980068
+    },
+    "cr240m:logit_qt:XRP": {
+      "days": 1393,
+      "abstain_days": 3530,
+      "win_rate": 0.624551328068916,
+      "win_low": 0.5988118489066512,
+      "win_high": 0.6496057239949578,
+      "mean_bp": 16.020796778894475,
+      "sharpe": 0.01898425778871731,
+      "worst_bp": -13294.028231,
+      "max_dd_bp": 43075.88404699994,
+      "profit_factor": 1.0859488632681378
+    },
+    "fx60m:logit_qt:AUD_JPY": {
+      "days": 2858,
+      "abstain_days": 2065,
+      "win_rate": 0.5122463261021694,
+      "win_low": 0.4939163113913478,
+      "win_high": 0.5305434630420102,
+      "mean_bp": -4.650030952764171,
+      "sharpe": -0.10468910924921479,
+      "worst_bp": -440.749574,
+      "max_dd_bp": 13327.041449000002,
+      "profit_factor": 0.7099171996328635
+    },
+    "fx60m:logit_qt:CAD_JPY": {
+      "days": 2956,
+      "abstain_days": 1967,
+      "win_rate": 0.5209742895805142,
+      "win_low": 0.502949661862378,
+      "win_high": 0.5389444719318087,
+      "mean_bp": -4.498220844046008,
+      "sharpe": -0.10866484698855279,
+      "worst_bp": -589.380817,
+      "max_dd_bp": 13553.694019000028,
+      "profit_factor": 0.7048064804298514
+    },
+    "fx60m:logit_qt:EUR_JPY": {
+      "days": 2868,
+      "abstain_days": 2055,
+      "win_rate": 0.49860529986053,
+      "win_low": 0.4803200946790933,
+      "win_high": 0.5168942363620058,
+      "mean_bp": -3.8861058430962343,
+      "sharpe": -0.10878036727521344,
+      "worst_bp": -756.276751,
+      "max_dd_bp": 11354.430948000012,
+      "profit_factor": 0.6809506469141033
+    },
+    "fx60m:logit_qt:GBP_JPY": {
+      "days": 2891,
+      "abstain_days": 2032,
+      "win_rate": 0.4963680387409201,
+      "win_low": 0.47815898862309825,
+      "win_high": 0.5145867284482606,
+      "mean_bp": -6.056117554133518,
+      "sharpe": -0.1275266219737026,
+      "worst_bp": -1439.834064,
+      "max_dd_bp": 17595.716522000013,
+      "profit_factor": 0.6091632207381903
+    },
+    "fx60m:logit_qt:NZD_JPY": {
+      "days": 2868,
+      "abstain_days": 2055,
+      "win_rate": 0.5115062761506276,
+      "win_low": 0.4932085789573793,
+      "win_high": 0.5297731899535523,
+      "mean_bp": -4.195910540794979,
+      "sharpe": -0.09640222825945621,
+      "worst_bp": -435.98391,
+      "max_dd_bp": 12040.463552000007,
+      "profit_factor": 0.7277561958184149
+    },
+    "fx60m:logit_qt:USD_JPY": {
+      "days": 2884,
+      "abstain_days": 2039,
+      "win_rate": 0.5142163661581137,
+      "win_low": 0.49596840577595036,
+      "win_high": 0.5324265034185152,
+      "mean_bp": -4.688793694174757,
+      "sharpe": -0.1280984642836586,
+      "worst_bp": -488.435024,
+      "max_dd_bp": 13761.103338999967,
+      "profit_factor": 0.6435256581011225
+    },
+    "fx240m:logit_qt:AUD_JPY": {
+      "days": 2812,
+      "abstain_days": 2111,
+      "win_rate": 0.5590327169274538,
+      "win_low": 0.5406130827651583,
+      "win_high": 0.5772912766277849,
+      "mean_bp": -2.5222041123755337,
+      "sharpe": -0.021234345288867758,
+      "worst_bp": -1670.292923,
+      "max_dd_bp": 7281.342471999999,
+      "profit_factor": 0.9241576925129651
+    },
+    "fx240m:logit_qt:CAD_JPY": {
+      "days": 2815,
+      "abstain_days": 2108,
+      "win_rate": 0.5708703374777975,
+      "win_low": 0.5525015966938579,
+      "win_high": 0.5890459099131115,
+      "mean_bp": -1.3890702554174066,
+      "sharpe": -0.0133360303417314,
+      "worst_bp": -1397.486276,
+      "max_dd_bp": 8922.448894999996,
+      "profit_factor": 0.9540820540507148
+    },
+    "fx240m:logit_qt:EUR_JPY": {
+      "days": 2719,
+      "abstain_days": 2204,
+      "win_rate": 0.5755792570798087,
+      "win_low": 0.5569072835907295,
+      "win_high": 0.5940379641974635,
+      "mean_bp": 0.5493476700993011,
+      "sharpe": 0.006941583901913792,
+      "worst_bp": -986.297949,
+      "max_dd_bp": 3752.6864629999973,
+      "profit_factor": 1.0251909556199081
+    },
+    "fx240m:logit_qt:GBP_JPY": {
+      "days": 2801,
+      "abstain_days": 2122,
+      "win_rate": 0.5719385933595145,
+      "win_low": 0.5535280577852326,
+      "win_high": 0.5901520701763607,
+      "mean_bp": 0.4570043977151017,
+      "sharpe": 0.004934026405875089,
+      "worst_bp": -1029.213989,
+      "max_dd_bp": 3454.475766000005,
+      "profit_factor": 1.0180491633009088
+    },
+    "fx240m:logit_qt:NZD_JPY": {
+      "days": 2815,
+      "abstain_days": 2108,
+      "win_rate": 0.5534635879218472,
+      "win_low": 0.5350381462435619,
+      "win_high": 0.5717433061090641,
+      "mean_bp": -2.105533048312611,
+      "sharpe": -0.0166118373554136,
+      "worst_bp": -1722.373344,
+      "max_dd_bp": 7115.094932999991,
+      "profit_factor": 0.9387033510074354
+    },
+    "fx240m:logit_qt:USD_JPY": {
+      "days": 2686,
+      "abstain_days": 2237,
+      "win_rate": 0.573343261355175,
+      "win_low": 0.5545469254111492,
+      "win_high": 0.5919301013401659,
+      "mean_bp": -1.7482094314966496,
+      "sharpe": -0.020825091583999703,
+      "worst_bp": -998.649387,
+      "max_dd_bp": 6635.444906999988,
+      "profit_factor": 0.926621900728118
+    },
+    "cr60m:reversal:BTC": {
+      "days": 1432,
+      "abstain_days": 3491,
+      "win_rate": 0.5551675977653632,
+      "win_low": 0.5293148415873339,
+      "win_high": 0.5807251516821188,
+      "mean_bp": -11.26896575,
+      "sharpe": -0.055303746898557375,
+      "worst_bp": -2390.765613,
+      "max_dd_bp": 19969.36589300001,
+      "profit_factor": 0.8283357941081099
+    },
+    "cr60m:reversal:ETH": {
+      "days": 1229,
+      "abstain_days": 3694,
+      "win_rate": 0.5427176566314077,
+      "win_low": 0.5147754676307998,
+      "win_high": 0.570393624651615,
+      "mean_bp": -6.075133236777868,
+      "sharpe": -0.026812800974454692,
+      "worst_bp": -2158.698992,
+      "max_dd_bp": 14928.673079000004,
+      "profit_factor": 0.911230202736357
+    },
+    "cr60m:reversal:SOL": {
+      "days": 872,
+      "abstain_days": 4051,
+      "win_rate": 0.5389908256880734,
+      "win_low": 0.5058060756519073,
+      "win_high": 0.571833534067476,
+      "mean_bp": 6.618153825688073,
+      "sharpe": 0.027554283384013976,
+      "worst_bp": -1588.752794,
+      "max_dd_bp": 7809.509345000002,
+      "profit_factor": 1.0904395377193339
+    },
+    "cr60m:reversal:XRP": {
+      "days": 1389,
+      "abstain_days": 3534,
+      "win_rate": 0.599712023038157,
+      "win_low": 0.573704170509753,
+      "win_high": 0.6251698435920658,
+      "mean_bp": -3.8847500215982707,
+      "sharpe": -0.010659630070658795,
+      "worst_bp": -4939.280725,
+      "max_dd_bp": 15896.036433000012,
+      "profit_factor": 0.9559867147367459
+    },
+    "cr240m:reversal:BTC": {
+      "days": 1456,
+      "abstain_days": 3467,
+      "win_rate": 0.5851648351648352,
+      "win_low": 0.5596653729014477,
+      "win_high": 0.6102160717703579,
+      "mean_bp": -20.25285579326923,
+      "sharpe": -0.03754405471629864,
+      "worst_bp": -7275.039739,
+      "max_dd_bp": 38666.022744999995,
+      "profit_factor": 0.8599506509794246
+    },
+    "cr240m:reversal:ETH": {
+      "days": 1231,
+      "abstain_days": 3692,
+      "win_rate": 0.5580828594638505,
+      "win_low": 0.5302021835734584,
+      "win_high": 0.5856021430705419,
+      "mean_bp": -8.434975439480095,
+      "sharpe": -0.01830785624763515,
+      "worst_bp": -3049.465271,
+      "max_dd_bp": 24731.06917499998,
+      "profit_factor": 0.9356514919029222
+    },
+    "cr240m:reversal:SOL": {
+      "days": 885,
+      "abstain_days": 4038,
+      "win_rate": 0.5581920903954802,
+      "win_low": 0.5252919229640431,
+      "win_high": 0.5905892419139285,
+      "mean_bp": 6.395771927683618,
+      "sharpe": 0.01561906924352667,
+      "worst_bp": -2081.981932,
+      "max_dd_bp": 8782.393737000002,
+      "profit_factor": 1.0490220206684069
+    },
+    "cr240m:reversal:XRP": {
+      "days": 1397,
+      "abstain_days": 3526,
+      "win_rate": 0.6055833929849678,
+      "win_low": 0.579698917603889,
+      "win_high": 0.630888774823292,
+      "mean_bp": -12.18319447387258,
+      "sharpe": -0.013516910350376528,
+      "worst_bp": -14735.167639,
+      "max_dd_bp": 48998.31933299998,
+      "profit_factor": 0.934603080494122
+    },
+    "fx60m:reversal:AUD_JPY": {
+      "days": 2774,
+      "abstain_days": 2149,
+      "win_rate": 0.4953136265320836,
+      "win_low": 0.47672694410374167,
+      "win_high": 0.5139132709466774,
+      "mean_bp": -5.448746920331652,
+      "sharpe": -0.12373401464415162,
+      "worst_bp": -450.876415,
+      "max_dd_bp": 15131.507417000017,
+      "profit_factor": 0.6798213939812091
+    },
+    "fx60m:reversal:CAD_JPY": {
+      "days": 2879,
+      "abstain_days": 2044,
+      "win_rate": 0.5043417853421327,
+      "win_low": 0.4860844672283701,
+      "win_high": 0.5225875319546583,
+      "mean_bp": -4.358167956234804,
+      "sharpe": -0.10320707320799881,
+      "worst_bp": -376.243567,
+      "max_dd_bp": 12838.889216999984,
+      "profit_factor": 0.7189588649831896
+    },
+    "fx60m:reversal:EUR_JPY": {
+      "days": 2801,
+      "abstain_days": 2122,
+      "win_rate": 0.47161727954302035,
+      "win_low": 0.45318168204007264,
+      "win_high": 0.49013062479393904,
+      "mean_bp": -5.518456744019993,
+      "sharpe": -0.14465567695666073,
+      "worst_bp": -428.500509,
+      "max_dd_bp": 15705.702489000018,
+      "profit_factor": 0.6210749608850422
+    },
+    "fx60m:reversal:GBP_JPY": {
+      "days": 2791,
+      "abstain_days": 2132,
+      "win_rate": 0.488713722680043,
+      "win_low": 0.47019661012681996,
+      "win_high": 0.5072618619382874,
+      "mean_bp": -6.711802621282694,
+      "sharpe": -0.13493586660317916,
+      "worst_bp": -1184.294341,
+      "max_dd_bp": 18858.02612800002,
+      "profit_factor": 0.6183809521386358
+    },
+    "fx60m:reversal:NZD_JPY": {
+      "days": 2727,
+      "abstain_days": 2196,
+      "win_rate": 0.5031169783645031,
+      "win_low": 0.4843596522956449,
+      "win_high": 0.521865534840804,
+      "mean_bp": -3.951236148148148,
+      "sharpe": -0.09459947943706044,
+      "worst_bp": -367.907238,
+      "max_dd_bp": 10869.348891000001,
+      "profit_factor": 0.7477304416347724
+    },
+    "fx60m:reversal:USD_JPY": {
+      "days": 2817,
+      "abstain_days": 2106,
+      "win_rate": 0.48881789137380194,
+      "win_low": 0.4703860140707731,
+      "win_high": 0.5072802256783856,
+      "mean_bp": -5.135200302804401,
+      "sharpe": -0.13275452591224116,
+      "worst_bp": -385.118805,
+      "max_dd_bp": 14592.906759999989,
+      "profit_factor": 0.6345795881303389
+    },
+    "fx240m:reversal:AUD_JPY": {
+      "days": 2736,
+      "abstain_days": 2187,
+      "win_rate": 0.5654239766081871,
+      "win_low": 0.546770506022573,
+      "win_high": 0.583893982026663,
+      "mean_bp": -3.839804927997076,
+      "sharpe": -0.036431487945994864,
+      "worst_bp": -1350.342455,
+      "max_dd_bp": 11971.334474000014,
+      "profit_factor": 0.8780418969251634
+    },
+    "fx240m:reversal:CAD_JPY": {
+      "days": 2844,
+      "abstain_days": 2079,
+      "win_rate": 0.5657524613220816,
+      "win_low": 0.5474589934555864,
+      "win_high": 0.5838685354350653,
+      "mean_bp": -2.2459073231364273,
+      "sharpe": -0.022161540073654364,
+      "worst_bp": -1184.034573,
+      "max_dd_bp": 10155.198316999995,
+      "profit_factor": 0.9203522966237431
+    },
+    "fx240m:reversal:EUR_JPY": {
+      "days": 2758,
+      "abstain_days": 2165,
+      "win_rate": 0.5609137055837563,
+      "win_low": 0.5423199240522516,
+      "win_high": 0.5793380305531102,
+      "mean_bp": -4.282049382160986,
+      "sharpe": -0.05092981771586362,
+      "worst_bp": -830.61959,
+      "max_dd_bp": 12830.408417999999,
+      "profit_factor": 0.8347059547480139
+    },
+    "fx240m:reversal:GBP_JPY": {
+      "days": 2763,
+      "abstain_days": 2160,
+      "win_rate": 0.5700325732899023,
+      "win_low": 0.5514878349114709,
+      "win_high": 0.5883828392897557,
+      "mean_bp": -6.7232603586681146,
+      "sharpe": -0.06768300621912503,
+      "worst_bp": -1183.283883,
+      "max_dd_bp": 19387.647107000008,
+      "profit_factor": 0.7872113994517838
+    },
+    "fx240m:reversal:NZD_JPY": {
+      "days": 2685,
+      "abstain_days": 2238,
+      "win_rate": 0.562756052141527,
+      "win_low": 0.543916428223051,
+      "win_high": 0.5814163544890284,
+      "mean_bp": -2.8837439325884553,
+      "sharpe": -0.029694090983670176,
+      "worst_bp": -923.463071,
+      "max_dd_bp": 12759.858085999995,
+      "profit_factor": 0.9004207182363152
+    },
+    "fx240m:reversal:USD_JPY": {
+      "days": 2775,
+      "abstain_days": 2148,
+      "win_rate": 0.5574774774774774,
+      "win_low": 0.5389304566767559,
+      "win_high": 0.5758655791966094,
+      "mean_bp": -5.401460074234234,
+      "sharpe": -0.0603809401808369,
+      "worst_bp": -874.608798,
+      "max_dd_bp": 15417.896645999981,
+      "profit_factor": 0.7986254374763111
+    },
+    "cmdtok:gap_AUDJPY_BTCUSDT": {
+      "days": 96,
+      "abstain_days": 4827,
+      "win_rate": 0.6354166666666666,
+      "win_low": 0.5356504026503102,
+      "win_high": 0.7247620907392187,
+      "mean_bp": 6.895239145833334,
+      "sharpe": 0.3512095368059447,
+      "worst_bp": -76.655541,
+      "max_dd_bp": 97.04822100000001,
+      "profit_factor": 2.5953572847336055
+    },
+    "cmdtok:gap_AUDJPY_ETHUSDT": {
+      "days": 97,
+      "abstain_days": 4826,
+      "win_rate": 0.6597938144329897,
+      "win_low": 0.561034006679396,
+      "win_high": 0.7463788070800048,
+      "mean_bp": 7.260693175257732,
+      "sharpe": 0.37293764966061865,
+      "worst_bp": -76.655541,
+      "max_dd_bp": 97.04822099999998,
+      "profit_factor": 2.7374965877605653
+    },
+    "cmdtok:PAXG_revert_wf_c6": {
+      "days": 1260,
+      "abstain_days": 3663,
+      "win_rate": 0.638095238095238,
+      "win_low": 0.611178026731398,
+      "win_high": 0.6641729349713976,
+      "mean_bp": 24.336056978571424,
+      "sharpe": 0.19725123195641583,
+      "worst_bp": -587.937097,
+      "max_dd_bp": 2254.7947599999998,
+      "profit_factor": 2.446396707627108
+    }
+  },
+  "equal_weight": {
+    "days": 3949,
+    "abstain_days": 0,
+    "win_rate": 0.5783742719675867,
+    "win_low": 0.5629032797408743,
+    "win_high": 0.5936929268969023,
+    "mean_bp": -0.717586930706119,
+    "sharpe": -0.007403052834012143,
+    "worst_bp": -1389.1859681304347,
+    "max_dd_bp": 8390.860428511114,
+    "profit_factor": 0.9685883384307644
+  },
+  "integrated": {
+    "days": 1889,
+    "abstain_days": 3034,
+    "win_rate": 0.5960825833774483,
+    "win_low": 0.573781316476347,
+    "win_high": 0.6179938431566618,
+    "mean_bp": 1.1929744734101766,
+    "sharpe": 0.013756338561151864,
+    "worst_bp": -2066.210411876638,
+    "max_dd_bp": 4167.0944491273995,
+    "profit_factor": 1.0645339424865172,
+    "win_bootstrap_90": [
+      0.5780836421386977,
+      0.6156696664902065
+    ],
+    "guard": {
+      "days": 4923,
+      "wins": 1126,
+      "flat_days": 3034,
+      "ratio": 0.22872232378630916,
+      "ratio_traded": 0.5960825833774483,
+      "wilson_lower": 0.21902578025703295,
+      "sharpe": 0.008519899666608629,
+      "required_sharpe": 0.8416212335729144,
+      "sharpe_gap": -0.8331013339063058,
+      "meets_target": false
+    }
+  },
+  "integrated_extended": {
+    "sortino": 0.016093421180358492,
+    "cvar5_bp": -213.99606672818538,
+    "skew": -8.582590099689654,
+    "kurtosis": 190.31747342060106,
+    "tail_ratio": 0.9710154609616308,
+    "ulcer_bp": 2149.4313674054088,
+    "calmar": 0.5407913854085352,
+    "win_loss_ratio": 0.7213493766582705,
+    "autocorr1": 0.014013660277105495,
+    "max_losing_streak": 10,
+    "halves_agree": false
+  },
+  "review": {
+    "now_ms": 1796112761928,
+    "policy": "integrate:abstain_floor_bp=0.0,abstain_lookback=20,ctx_k=20.0,eta=2.0,group_cap=0.7,halflife_days=45.0,hierarchical=False,lookback_days=250,max_leverage=5.0,max_weight=0.5,method=ewma,min_active=20,min_sharpe=0.05,mv_shrink=0.5,shrink_k=20.0,vol_target_bp=None,warmup_days=30",
+    "last_day": 20787,
+    "overall": {
+      "days": 1889,
+      "abstain_days": 0,
+      "win_rate": 0.5960825833774483,
+      "win_low": 0.573781316476347,
+      "win_high": 0.6179938431566618,
+      "mean_bp": 1.1929744734101766,
+      "sharpe": 0.013756338561151864,
+      "worst_bp": -2066.210411876638,
+      "max_dd_bp": 4167.0944491273995,
+      "profit_factor": 1.0645339424865172
+    },
+    "extended": {
+      "sortino": 0.016093421180358492,
+      "cvar5_bp": -213.99606672818538,
+      "skew": -8.582590099689654,
+      "kurtosis": 190.31747342060106,
+      "tail_ratio": 0.9710154609616308,
+      "ulcer_bp": 2149.4313674054088,
+      "calmar": 0.5407913854085352,
+      "win_loss_ratio": 0.7213493766582705,
+      "autocorr1": 0.014013660277105495,
+      "max_losing_streak": 10,
+      "halves_agree": false
+    },
+    "recent": {
+      "全期間": {
+        "days": 1889,
+        "abstain_days": 3064,
+        "win_rate": 0.5960825833774483,
+        "win_low": 0.573781316476347,
+        "win_high": 0.6179938431566618,
+        "mean_bp": 1.1929744734101766,
+        "sharpe": 0.013756338561151864,
+        "worst_bp": -2066.210411876638,
+        "max_dd_bp": 4167.0944491273995,
+        "profit_factor": 1.0645339424865172
+      },
+      "直近90日": {
+        "days": 22,
+        "abstain_days": 68,
+        "win_rate": 0.5,
+        "win_low": 0.3072180469247956,
+        "win_high": 0.6927819530752044,
+        "mean_bp": -6.495218810476098,
+        "sharpe": -0.20707766210595274,
+        "worst_bp": -81.93907276704638,
+        "max_dd_bp": 236.36219631334956,
+        "profit_factor": 0.5415172079940329
+      },
+      "直近180日": {
+        "days": 79,
+        "abstain_days": 101,
+        "win_rate": 0.5189873417721519,
+        "win_low": 0.41050913955969837,
+        "win_high": 0.6257045501807218,
+        "mean_bp": -2.824087444499506,
+        "sharpe": -0.03858087345971952,
+        "worst_bp": -510.2928337730453,
+        "max_dd_bp": 753.8836553147294,
+        "profit_factor": 0.854735722279963
+      },
+      "直近365日": {
+        "days": 178,
+        "abstain_days": 187,
+        "win_rate": 0.601123595505618,
+        "win_low": 0.5277829751742322,
+        "win_high": 0.6701915257100539,
+        "mean_bp": 4.7450542760606105,
+        "sharpe": 0.06010973770762451,
+        "worst_bp": -510.2928337730453,
+        "max_dd_bp": 753.8836553147291,
+        "profit_factor": 1.3090376963711763
+      }
+    },
+    "top_contributors": [
+      {
+        "stream": "cmdtok:PAXG_revert_wf_c6",
+        "days_used": 899,
+        "mean_weight": 0.1419304071009779,
+        "total_bp": 7090.427182849364,
+        "on_win_days_bp": 7489.3355694031225,
+        "on_loss_days_bp": -398.9083865537588,
+        "worst_contributor_on_loss_days": 53
+      },
+      {
+        "stream": "cr240m:logit_qt:XRP",
+        "days_used": 437,
+        "mean_weight": 0.00710646099390508,
+        "total_bp": 1269.6796156945816,
+        "on_win_days_bp": 1930.032825989194,
+        "on_loss_days_bp": -660.3532102946126,
+        "worst_contributor_on_loss_days": 13
+      },
+      {
+        "stream": "cr240m:logit:XRP",
+        "days_used": 397,
+        "mean_weight": 0.005745202924626157,
+        "total_bp": 781.003673771877,
+        "on_win_days_bp": 1583.6914352440954,
+        "on_loss_days_bp": -802.6877614722188,
+        "worst_contributor_on_loss_days": 18
+      },
+      {
+        "stream": "cr240m:logit_qt:SOL",
+        "days_used": 168,
+        "mean_weight": 0.0023431276096849032,
+        "total_bp": 574.7348812142798,
+        "on_win_days_bp": 745.8040509077066,
+        "on_loss_days_bp": -171.06916969342686,
+        "worst_contributor_on_loss_days": 1
+      },
+      {
+        "stream": "cr60m:reversal:ETH",
+        "days_used": 175,
+        "mean_weight": 0.006574148608557013,
+        "total_bp": 355.31281958479593,
+        "on_win_days_bp": 650.3474964668435,
+        "on_loss_days_bp": -295.0346768820476,
+        "worst_contributor_on_loss_days": 3
+      },
+      {
+        "stream": "cr240m:logit:SOL",
+        "days_used": 186,
+        "mean_weight": 0.0030365010014592733,
+        "total_bp": 352.78862652393036,
+        "on_win_days_bp": 697.8108910648226,
+        "on_loss_days_bp": -345.0222645408922,
+        "worst_contributor_on_loss_days": 8
+      },
+      {
+        "stream": "fx240m:reversal:EUR_JPY",
+        "days_used": 396,
+        "mean_weight": 0.02746947192100584,
+        "total_bp": 317.53816511813295,
+        "on_win_days_bp": 988.6989958850061,
+        "on_loss_days_bp": -671.1608307668731,
+        "worst_contributor_on_loss_days": 22
+      },
+      {
+        "stream": "cr60m:logit:SOL",
+        "days_used": 250,
+        "mean_weight": 0.008657469455741017,
+        "total_bp": 214.1899109985506,
+        "on_win_days_bp": 812.3165013742973,
+        "on_loss_days_bp": -598.1265903757467,
+        "worst_contributor_on_loss_days": 18
+      },
+      {
+        "stream": "fx240m:logit_qt:NZD_JPY",
+        "days_used": 445,
+        "mean_weight": 0.02020596396897705,
+        "total_bp": 178.68614823748013,
+        "on_win_days_bp": 810.24087784996,
+        "on_loss_days_bp": -631.55472961248,
+        "worst_contributor_on_loss_days": 18
+      },
+      {
+        "stream": "cr60m:reversal:XRP",
+        "days_used": 212,
+        "mean_weight": 0.006354630920793666,
+        "total_bp": 136.70361878676925,
+        "on_win_days_bp": 552.1214339737242,
+        "on_loss_days_bp": -415.41781518695495,
+        "worst_contributor_on_loss_days": 5
+      }
+    ],
+    "worst_contributors": [
+      {
+        "stream": "fx240m:logit:EUR_JPY",
+        "days_used": 597,
+        "mean_weight": 0.03567437305193534,
+        "total_bp": -771.8219251351892,
+        "on_win_days_bp": 788.4385058920258,
+        "on_loss_days_bp": -1560.2604310272147,
+        "worst_contributor_on_loss_days": 35
+      },
+      {
+        "stream": "fx240m:logit:USD_JPY",
+        "days_used": 491,
+        "mean_weight": 0.030379624049071168,
+        "total_bp": -673.9080730047172,
+        "on_win_days_bp": 534.0902035469519,
+        "on_loss_days_bp": -1207.9982765516688,
+        "worst_contributor_on_loss_days": 19
+      },
+      {
+        "stream": "cr60m:logit:XRP",
+        "days_used": 382,
+        "mean_weight": 0.012688251206290661,
+        "total_bp": -670.4009385787151,
+        "on_win_days_bp": 1225.1465348605022,
+        "on_loss_days_bp": -1895.5474734392174,
+        "worst_contributor_on_loss_days": 22
+      },
+      {
+        "stream": "fx240m:reversal:CAD_JPY",
+        "days_used": 475,
+        "mean_weight": 0.031488015441612345,
+        "total_bp": -629.9097801258677,
+        "on_win_days_bp": 533.2597757692891,
+        "on_loss_days_bp": -1163.169555895157,
+        "worst_contributor_on_loss_days": 32
+      },
+      {
+        "stream": "fx240m:logit:GBP_JPY",
+        "days_used": 792,
+        "mean_weight": 0.04255498100329101,
+        "total_bp": -591.3853285501634,
+        "on_win_days_bp": 1055.064930918288,
+        "on_loss_days_bp": -1646.4502594684513,
+        "worst_contributor_on_loss_days": 27
+      },
+      {
+        "stream": "fx240m:logit_qt:GBP_JPY",
+        "days_used": 676,
+        "mean_weight": 0.03550907340297708,
+        "total_bp": -484.17638648768985,
+        "on_win_days_bp": 835.7935876310887,
+        "on_loss_days_bp": -1319.9699741187787,
+        "worst_contributor_on_loss_days": 32
+      },
+      {
+        "stream": "cr240m:logit_qt:ETH",
+        "days_used": 218,
+        "mean_weight": 0.004393852123978926,
+        "total_bp": -482.34045463468664,
+        "on_win_days_bp": 430.8828098138198,
+        "on_loss_days_bp": -913.2232644485064,
+        "worst_contributor_on_loss_days": 10
+      },
+      {
+        "stream": "cr60m:reversal:BTC",
+        "days_used": 122,
+        "mean_weight": 0.0021272085150904037,
+        "total_bp": -444.34571941596886,
+        "on_win_days_bp": -12.309488726072775,
+        "on_loss_days_bp": -432.03623068989606,
+        "worst_contributor_on_loss_days": 4
+      },
+      {
+        "stream": "cr240m:reversal:XRP",
+        "days_used": 296,
+        "mean_weight": 0.007365336106961844,
+        "total_bp": -419.50748949521517,
+        "on_win_days_bp": 1007.5462868885222,
+        "on_loss_days_bp": -1427.0537763837376,
+        "worst_contributor_on_loss_days": 11
+      },
+      {
+        "stream": "fx240m:reversal:AUD_JPY",
+        "days_used": 370,
+        "mean_weight": 0.016645089015259545,
+        "total_bp": -339.59399220440486,
+        "on_win_days_bp": 260.17566432954015,
+        "on_loss_days_bp": -599.769656533945,
+        "worst_contributor_on_loss_days": 15
+      }
+    ],
+    "leave_one_out": [
+      {
+        "stream": "fx240m:logit:EUR_JPY",
+        "win_rate_change": 0.0037056643726840477,
+        "mean_change_bp": 0.12016938210320838
+      },
+      {
+        "stream": "fx240m:logit:CAD_JPY",
+        "win_rate_change": 0.002117522498676583,
+        "mean_change_bp": 0.10285946079574382
+      },
+      {
+        "stream": "fx240m:logit_qt:AUD_JPY",
+        "win_rate_change": 0.002117522498676583,
+        "mean_change_bp": 0.38575958760949214
+      },
+      {
+        "stream": "fx240m:reversal:EUR_JPY",
+        "win_rate_change": 0.000529380624669118,
+        "mean_change_bp": -0.09444113940582621
+      },
+      {
+        "stream": "fx60m:logit:NZD_JPY",
+        "win_rate_change": 0.0,
+        "mean_change_bp": -0.042217005880929914
+      },
+      {
+        "stream": "fx240m:reversal:CAD_JPY",
+        "win_rate_change": -0.000529380624669118,
+        "mean_change_bp": 0.0362304336002397
+      },
+      {
+        "stream": "fx240m:logit_qt:EUR_JPY",
+        "win_rate_change": -0.0006546195284318213,
+        "mean_change_bp": -0.07893965378138001
+      },
+      {
+        "stream": "fx240m:logit_qt:USD_JPY",
+        "win_rate_change": -0.001058761249338236,
+        "mean_change_bp": 0.5739311653752932
+      },
+      {
+        "stream": "fx60m:logit:AUD_JPY",
+        "win_rate_change": -0.001058761249338236,
+        "mean_change_bp": 0.08166609629961674
+      },
+      {
+        "stream": "fx240m:logit:USD_JPY",
+        "win_rate_change": -0.002117522498676472,
+        "mean_change_bp": 0.050876790628066715
+      }
+    ],
+    "selection_skill": {
+      "mean_rank_corr": -0.042797857668064765,
+      "weighted_hit": 0.5850063190777981,
+      "vs_equal_weight_bp": 2.3284162056741713,
+      "win_rate_weighted": 0.5945945945945946,
+      "win_rate_equal": 0.5647522522522522
+    },
+    "reliability_calibration": [
+      {
+        "est_mean": -0.21787987806338496,
+        "realized_mean": -0.09752725288891263,
+        "n": 1349
+      },
+      {
+        "est_mean": -0.1493161594898238,
+        "realized_mean": -0.05985310174285837,
+        "n": 1348
+      },
+      {
+        "est_mean": -0.11443715417301661,
+        "realized_mean": -0.05559776930371037,
+        "n": 1349
+      },
+      {
+        "est_mean": -0.08653772066814218,
+        "realized_mean": -0.03401885106653776,
+        "n": 1348
+      },
+      {
+        "est_mean": -0.060445697188691055,
+        "realized_mean": -0.040009748400170894,
+        "n": 1349
+      },
+      {
+        "est_mean": -0.033628516030361925,
+        "realized_mean": -0.024063707560795206,
+        "n": 1349
+      },
+      {
+        "est_mean": -0.004407948722930131,
+        "realized_mean": -0.037395868691743925,
+        "n": 1348
+      },
+      {
+        "est_mean": 0.03008509423612195,
+        "realized_mean": -0.013091964035077418,
+        "n": 1349
+      },
+      {
+        "est_mean": 0.07466034494054016,
+        "realized_mean": -0.019502365142284067,
+        "n": 1348
+      },
+      {
+        "est_mean": 0.17554654875848205,
+        "realized_mean": 0.015591007686500095,
+        "n": 1349
+      }
+    ],
+    "loss_day_autopsy": [
+      {
+        "day": 19437,
+        "total_bp": -2066.2104118766374,
+        "worst_stream": "cr240m:reversal:XRP",
+        "its_bp": -875.0983616732784,
+        "its_weight": 0.20073597632831383,
+        "context": null,
+        "n_streams_used": 7
+      },
+      {
+        "day": 19825,
+        "total_bp": -1020.2041374752299,
+        "worst_stream": "cr240m:logit:XRP",
+        "its_bp": -249.2698573878647,
+        "its_weight": 0.0448663125068364,
+        "context": null,
+        "n_streams_used": 21
+      },
+      {
+        "day": 19425,
+        "total_bp": -590.8970360517347,
+        "worst_stream": "cr60m:logit_qt:XRP",
+        "its_bp": -229.7141192644749,
+        "its_weight": 0.191123152187215,
+        "context": null,
+        "n_streams_used": 9
+      },
+      {
+        "day": 20684,
+        "total_bp": -510.29283377304523,
+        "worst_stream": "cr60m:logit:SOL",
+        "its_bp": -150.89743660521646,
+        "its_weight": 0.2041508791828717,
+        "context": null,
+        "n_streams_used": 8
+      },
+      {
+        "day": 17568,
+        "total_bp": -489.1140611748601,
+        "worst_stream": "fx240m:logit_qt:GBP_JPY",
+        "its_bp": -149.99789232814848,
+        "its_weight": 0.23758507233686205,
+        "context": null,
+        "n_streams_used": 9
+      },
+      {
+        "day": 20059,
+        "total_bp": -481.3181806163911,
+        "worst_stream": "cr240m:logit:XRP",
+        "its_bp": -304.6627507682959,
+        "its_weight": 0.10259697397914389,
+        "context": null,
+        "n_streams_used": 13
+      },
+      {
+        "day": 19654,
+        "total_bp": -464.0174691066821,
+        "worst_stream": "cr240m:reversal:ETH",
+        "its_bp": -496.98721886649327,
+        "its_weight": 0.32948248250194906,
+        "context": null,
+        "n_streams_used": 3
+      },
+      {
+        "day": 20115,
+        "total_bp": -438.9775404117994,
+        "worst_stream": "cr60m:logit_qt:XRP",
+        "its_bp": -75.66637182577432,
+        "its_weight": 0.046819811649187054,
+        "context": null,
+        "n_streams_used": 29
+      },
+      {
+        "day": 18424,
+        "total_bp": -397.7685865809874,
+        "worst_stream": "fx240m:logit_qt:NZD_JPY",
+        "its_bp": -67.6872366415194,
+        "its_weight": 0.12916611161967367,
+        "context": null,
+        "n_streams_used": 10
+      },
+      {
+        "day": 16142,
+        "total_bp": -380.96918223874957,
+        "worst_stream": "fx240m:logit:EUR_JPY",
+        "its_bp": -123.99310765548738,
+        "its_weight": 0.20652229059270752,
+        "context": null,
+        "n_streams_used": 7
+      }
+    ],
+    "n_streams": 63,
+    "n_active_days": 1889
+  },
+  "required_sharpe_80": 0.8416212335729144
+}

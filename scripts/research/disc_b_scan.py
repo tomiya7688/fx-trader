@@ -39,14 +39,45 @@ for key, y in ds.y.items():
     t1 = sums[:h].mean(0) / (sums[:h].std(0, ddof=1) / np.sqrt(h) + 1e-12)
     t2 = sums[h:].mean(0) / (sums[h:].std(0, ddof=1) / np.sqrt(len(ud) - h) + 1e-12)
     for j in range(p):
-        out.append(dict(key=list(key), name=ds.names[j], t=float(t[j]), p=float(pv[j]), padj=float(padj[j]),
-                        fdr=bool(rej[j]), t_first=float(t1[j]), t_second=float(t2[j])))
+        out.append(
+            dict(
+                key=list(key),
+                name=ds.names[j],
+                t=float(t[j]),
+                p=float(pv[j]),
+                padj=float(padj[j]),
+                fdr=bool(rej[j]),
+                t_first=float(t1[j]),
+                t_second=float(t2[j]),
+            )
+        )
 record_trials("b_feature_scan", ntest, f"特徴{p}本×目標{len(ds.y)}(H,遅れ)。日でまとめたIC t値")
 zb = bonferroni_z(ntest)
 sig = [o for o in out if o["fdr"]]
 bon = [o for o in out if abs(o["t"]) >= zb]
-cons = [o for o in sig if np.sign(o["t_first"]) == np.sign(o["t_second"]) == np.sign(o["t"]) and min(abs(o["t_first"]), abs(o["t_second"])) > 1.64]
-print("tests", ntest, "bonf z", round(zb, 2), "FDR通過", len(sig), "Bonf通過", len(bon), "前後半とも一致(|t|>1.64)", len(cons))
+cons = [
+    o
+    for o in sig
+    if np.sign(o["t_first"]) == np.sign(o["t_second"]) == np.sign(o["t"])
+    and min(abs(o["t_first"]), abs(o["t_second"])) > 1.64
+]
+print(
+    "tests",
+    ntest,
+    "bonf z",
+    round(zb, 2),
+    "FDR通過",
+    len(sig),
+    "Bonf通過",
+    len(bon),
+    "前後半とも一致(|t|>1.64)",
+    len(cons),
+)
 for o in sorted(cons, key=lambda o: -abs(o["t"]))[:40]:
     print(o["key"], o["name"], round(o["t"], 2), round(o["t_first"], 2), round(o["t_second"], 2))
-json.dump(out, open("/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/b_scan.json", "w"))
+json.dump(
+    out,
+    open(
+        "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/b_scan.json", "w"
+    ),
+)

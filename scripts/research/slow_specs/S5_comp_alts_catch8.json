@@ -1,0 +1,1 @@
+{"name": "S5_comp_alts_catch8", "lead": "comp_BTC", "w": 10, "a": 20, "zm": 2.5, "delay": 5, "hold": 30, "set": [["XRP", "JPY"], ["DOGE", "JPY"], ["LTC", "JPY"], ["ADA", "JPY"], ["DOT", "JPY"], ["LINK", "JPY"], ["ATOM", "JPY"], ["BCH", "JPY"], ["SOL", "JPY"]], "catch": 8}

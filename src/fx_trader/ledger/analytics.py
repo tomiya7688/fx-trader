@@ -340,13 +340,14 @@ def period_pnl(trades: Iterable[Trade], period: str) -> list[dict[str, Any]]:
 
 
 # {
-#   "責務": {"day_win_summary": "取引日ごとの損益から、日の勝率と日の損失の上限の超過を集計する"},
+#   "責務": {"traded_day_summary": "取引のあった日だけの損益から、日の勝敗と日の損失の上限の超過を集計する(表示用)"},
 #   "処理": [
 #     "損益が正の日を勝ち、負の日を負け、0の日を引き分けとして数える",
 #     "勝率は、勝ち÷(勝ち＋負け)。引き分けと取引のない日は分母に入れない",
 #     "全稼働日を渡した場合は、取引のなかった日も数え、稼働日に対する勝ちの割合も求める",
 #     "日の損失の上限を渡した場合は、損失がその額以上の日を数える",
-#     "最大の連続の負けの日数と、最悪の日の損益を求める"
+#     "最大の連続の負けの日数と、最悪の日の損益を求める",
+#     "統合器の判定の正本(predict.guard.win_day_summary)と同じ定義の割合を win_rate_all_days に併記する"
 #   ],
 #   "引数": {
 #     "day_pnls": "取引日(日本時間7時区切り)から、その日の損益(円)への対応。取引があった日だけ",
@@ -360,6 +361,7 @@ def period_pnl(trades: Iterable[Trade], period: str) -> list[dict[str, Any]]:
 #       "win_rate": "勝ち÷(勝ち＋負け)。分母が0ならNone",
 #       "idle_days": "open_daysを渡した時の、取引のなかった日。渡さなければNone",
 #       "win_rate_open": "勝ち÷open_days。渡さない、または0ならNone",
+#       "win_rate_all_days": "勝ち÷取引のあった日(引き分けも分母に入れる)。guard.win_day_summaryのratioと同じ定義。日がなければNone",
 #       "limit_breaches": "損失が上限以上の日。上限を渡さなければNone",
 #       "worst_day": "最悪の日の損益。日がなければNone",
 #       "max_loss_streak": "負けの日が続いた最大の日数(取引があった日だけを並べる)"
@@ -367,11 +369,12 @@ def period_pnl(trades: Iterable[Trade], period: str) -> list[dict[str, Any]]:
 #   },
 #   "エラー": {"ValueError": "損失の上限か稼働日が不正、損益が有限でない"},
 #   "補足": [
+#     "名前を変えた理由: 旧名day_win_summaryは、guard.win_day_summaryと分母が違うのに同名で混同したため。判定には使わず、win_rate_open(稼働日を渡す)かguardの関数を使います",
 #     "「建てない日」を除くと勝率が上がって見えるため、取引のない日をidle_daysで必ず併記します",
 #     "損益は呼び出し側が、手数料、スプレッド、持ち越しの評価と費用を含めた日の損益にします"
 #   ]
 # }
-def day_win_summary(
+def traded_day_summary(
     day_pnls: Mapping[Any, float],
     open_days: int | None = None,
     loss_limit_yen: float | None = None,
@@ -395,6 +398,7 @@ def day_win_summary(
         "loss_days": losses,
         "flat_days": len(values) - wins - losses,
         "win_rate": wins / (wins + losses) if wins + losses else None,
+        "win_rate_all_days": wins / len(values) if values else None,
         "idle_days": None if open_days is None else open_days - len(values),
         "win_rate_open": wins / open_days if open_days else None,
         "limit_breaches": (

@@ -73,8 +73,14 @@ def summarize(name, streams):
     warm = np.arange(len(book.days)) >= policy.warmup_days
     n_act = np.maximum(book.active.sum(1), 1)
     eq = book.active.any(1) & warm
-    lines = [format_row(f"{name} [等配分{len(streams)}本]", daily_metrics((book.pnl.sum(1) / n_act)[eq], eq[eq]))]
-    lines.append(format_row(f"{name} [統合]", daily_metrics(res.pnl[res.active], res.active[res.active])))
+    lines = [
+        format_row(
+            f"{name} [等配分{len(streams)}本]", daily_metrics((book.pnl.sum(1) / n_act)[eq], eq[eq])
+        )
+    ]
+    lines.append(
+        format_row(f"{name} [統合]", daily_metrics(res.pnl[res.active], res.active[res.active]))
+    )
     return "\n".join(lines)
 
 

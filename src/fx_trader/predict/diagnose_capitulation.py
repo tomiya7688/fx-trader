@@ -231,21 +231,23 @@ def capitulation_features(
 #     "勾配ブースティングは、深さ3、学習率0.05、150本、葉の最小件数は行数に応じて最大800",
 #     "予測は、2つの上がる確率の平均から0.5を引いた値(正が上がる、大きさが自信)"
 #   ],
-#   "引数": {"matrix": "学習の行×特徴(nanなし)", "up": "先リターンが正なら1"},
+#   "引数": {"matrix": "学習の行×特徴(nanなし)", "up": "先リターンが正なら1", "sample_weight": "行ごとの時間減衰の重み(省略は全部同じ)"},
 #   "戻り値": {"predict": "特徴の行列から、確率-0.5を返す関数"},
 #   "補足": ["片方の向きしか学習の行にない場合は、確率を一定にして見送りに近づけます"]
 # }
-def capitulation_fit(matrix: np.ndarray, up: np.ndarray):
+def capitulation_fit(matrix: np.ndarray, up: np.ndarray, sample_weight: np.ndarray | None = None):
     mean, spread = matrix.mean(axis=0), matrix.std(axis=0)
     spread = np.where(spread > 1e-9, spread, 1.0)
     if up.min() == up.max():
         constant = float(up[0]) - 0.5
         return lambda values: np.full(len(values), constant)
-    logit = LogisticRegression(C=0.05, max_iter=300).fit((matrix - mean) / spread, up)
+    logit = LogisticRegression(C=0.05, max_iter=300).fit(
+        (matrix - mean) / spread, up, sample_weight=sample_weight
+    )
     boost = HistGradientBoostingClassifier(
         max_depth=3, max_iter=150, learning_rate=0.05, l2_regularization=10.0,
         min_samples_leaf=int(min(800, max(20, len(up) // 200))), random_state=0,
-    ).fit(matrix, up)  # fmt: skip
+    ).fit(matrix, up, sample_weight=sample_weight)  # fmt: skip
 
     def predict(values: np.ndarray) -> np.ndarray:
         first = logit.predict_proba((values - mean) / spread)[:, 1]

@@ -1,0 +1,36 @@
+# 分析結果（リポジトリに入れる、データそのものではない）
+
+## 要約
+
+- 目的: 分析の結果（手法・流れの日損益、取引ごとの損益、検定・探索の記録）を、後から再検証・比較できるように、リポジトリへ反映する。
+- 入れないもの: 元のデータセット（価格・約定・板の生データ、DB、npz）。これは `data/` に置き、リポジトリには入れない。使ったデータは [データ目録](../docs/features/datasets.md) に、名前・出所・期間・取得方法だけを書く。
+- 最終確認日: 2026-12-01
+- 関連: [目標と恒常の指示](../docs/requirements.md)、[採用記録](../docs/features/adoption-log.md)
+
+## 中身
+
+| フォルダ・ファイル | 何の結果か | 作り方（スクリプト） | 使ったデータ（目録の名前） |
+| --- | --- | --- | --- |
+| `streams/base_cr_fx_20.csv` | 暗号資産8本・為替12本の予測の流れ（日損益、費用後bp）。統合の基準 | `scripts/research/streams_from_npz.py` | GMO-CRYPTO-5M、FXCM-1M |
+| `streams/ml_walkforward.csv` | 機械学習の逐次（四半期再学習）の流れ | `scripts/research/method_streams.py` | GMO-CRYPTO-5M、FXCM-1M |
+| `streams/literature_26plus.csv.gz` | 論文・公開手法（海亀・Supertrend・一目・IBS・RSI2 など）の流れ | `scripts/research/literature_streams.py` | COINBASE-DAILY、YAHOO-DAILY、FXCM-1M |
+| `streams/survey_*.csv(.gz)` | 世の中の手法の探索（資金調達率・建玉・仲値など）の流れ | `src/fx_trader/strategies/survey_run.py` | BINANCE-FUTURES、HISTDATA、GMO-CRYPTO |
+| `streams/discovery_rules.csv` | データの自動探索で見つかった規則の流れ | `scripts/research/disc_k_streams.py` | GMO-CRYPTO-5M、BINANCE-FUTURES |
+| `streams/combo_*.csv(.gz)` | 手法の組み合わせの探索（個数自由の選択を含む）。`wfsel*` の損益の単位は過去の標準偏差で割った値 | `scripts/research/combos_export.py` | 上と同じ |
+| `trades/leadlag_spot_2025-06_10.csv` | 先行遅行（現物）の取引ごとの結果。列: sym,lag,ts_s,pnl_bp | `scripts/research/ll6.py` | GMO-TRADES、BINANCE-AGGTRADES |
+| `trades/leadlag_leverage_2025-06_08_strength.csv` | 先行遅行（レバレッジ取引）。合図の強さz・約定価格つき | `scripts/research/ll6.py`（`LL_GMO_SUFFIX=_JPY`） | 同上 |
+| `trades/leadlag_doge_leverage_2025-06_08.csv` | DOGEのレバレッジ | 同上（`LL_SYMS=DOGE`） | 同上 |
+| `sizing/` | 金額（予算・建玉・レバレッジ）の格子の結果と、建玉ごとの影響 | `scripts/research/sizing_grid.py`、`sizing_impact.py` | 上の取引結果、GMO-TRADES |
+| `slow_leadlag/` | 遅い先行遅行の凍結仕様の日損益 | `scripts/research/slow_*.py` | GMO-TRADES、BINANCE-AGGTRADES |
+| `analysis/groups/` | グループ分けの測定（説明力、予測・統合の前後、季節） | `scripts/research/groups_*.py` | 目録の複数 |
+| `analysis/stat_methods/` | 統計手法の適用（HY、試行へのDSR・FDR、レジーム、統合） | `scripts/research/stat_apply_*.py` | 同上 |
+| `analysis/discovery/trials.jsonl` | データ探索の試行の記録（試した数の補正に使う） | `src/fx_trader/discovery/` | 同上 |
+| `streams/commodity_streams.csv`、`streams/gap_streams.csv`、`commodity_tokens/` | 金トークンの乖離の収れん、週末ギャップ追随の流れと結果 | `scripts/research/commodity_*.py` | HISTDATA、BINANCE-KLINES、GMO-TRADES |
+| `streams/relationships.csv`、`relationships/` | 関係の洗い出し22件の測定（寄り→引け、仲値、精算、ペグ、円建てBTC、ETF乖離など） | `scripts/research/rel_*.py` | YAHOO-DAILY、BINANCE-KLINES、HYPERLIQUID(公開) |
+| `review/` | 統合の方式比較の出力 | `scripts/research/integrate_methods.py` | 上の流れ |
+
+## 再現と更新
+
+- 流れのCSVは、`python -m fx_trader --config <設定> integrate --streams <CSV>` にそのまま渡せる（列 `stream,group,day,pnl_bp,trades`）。
+- 新しい結果は、同じ形式で追加し、この表に1行足す。大きいCSV（約3MB超）は `.gz` にする。
+- 元データ（生の価格・約定・板）は入れない。必要なら、目録の取得方法で取り直す。

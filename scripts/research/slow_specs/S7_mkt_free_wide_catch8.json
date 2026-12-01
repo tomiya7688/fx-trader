@@ -1,0 +1,1 @@
+{"name": "S7_mkt_free_wide_catch8", "lead": "mkt", "w": 10, "a": 10, "zm": 2.5, "delay": 10, "hold": 300, "set": [["XRP", "JPY"], ["LTC", "JPY"], ["BCH", "JPY"]], "catch": 8}

@@ -60,7 +60,13 @@ def read_zip_csv(path, **kw):
 
 
 def parse_binance(path):
-    df = read_zip_csv(path, header=None, usecols=[1, 2, 5, 6], names=["price", "qty", "ts", "bm"], skiprows=lambda i: False)
+    df = read_zip_csv(
+        path,
+        header=None,
+        usecols=[1, 2, 5, 6],
+        names=["price", "qty", "ts", "bm"],
+        skiprows=lambda i: False,
+    )
     if not str(df.iloc[0, 0])[0].isdigit():
         df = df.iloc[1:]
     price = df["price"].astype(float).values
@@ -72,14 +78,26 @@ def parse_binance(path):
 
 
 def parse_bybit(path):
-    df = pd.read_csv(path, compression="gzip", usecols=["timestamp", "side", "price", "foreignNotional"])
-    return df["timestamp"].values.astype(float), df["price"].values.astype(float), df["foreignNotional"].values.astype(float), (df["side"].values == "Buy")
+    df = pd.read_csv(
+        path, compression="gzip", usecols=["timestamp", "side", "price", "foreignNotional"]
+    )
+    return (
+        df["timestamp"].values.astype(float),
+        df["price"].values.astype(float),
+        df["foreignNotional"].values.astype(float),
+        (df["side"].values == "Buy"),
+    )
 
 
 def parse_okx(path):
     df = read_zip_csv(path, usecols=["side", "price", "size", "created_time"])
     p = df["price"].values.astype(float)
-    return df["created_time"].values.astype(float) / 1e3, p, p * df["size"].values.astype(float), (df["side"].values == "buy")
+    return (
+        df["created_time"].values.astype(float) / 1e3,
+        p,
+        p * df["size"].values.astype(float),
+        (df["side"].values == "buy"),
+    )
 
 
 # {
@@ -121,12 +139,20 @@ def gmo_day(sym, d):
     if os.path.exists(out):
         return True
     raw = f"{TMP}/g_{sym}_{d}.csv.gz"
-    if not fetch(f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz", raw):
+    if not fetch(
+        f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz", raw
+    ):
         return False
     g = pd.read_csv(raw)
     os.remove(raw)
     t = pd.to_datetime(g["timestamp"]).astype("datetime64[ms]").astype("int64").values / 1e3
-    np.savez_compressed(out, t=t, p=g["price"].values.astype(float), s=np.where(g["side"].values == "BUY", 1, -1).astype(np.int8), q=g["size"].values.astype(float))
+    np.savez_compressed(
+        out,
+        t=t,
+        p=g["price"].values.astype(float),
+        s=np.where(g["side"].values == "BUY", 1, -1).astype(np.int8),
+        q=g["size"].values.astype(float),
+    )
     return True
 
 
@@ -134,19 +160,32 @@ def aux_day(sym, d):
     out_b, out_m = f"{OUT}/bd_{sym}_{d}.npz", f"{OUT}/me_{sym}_{d}.npz"
     if not os.path.exists(out_b):
         raw = f"{TMP}/bd_{sym}_{d}.zip"
-        if fetch(f"https://data.binance.vision/data/futures/um/daily/bookDepth/{sym}USDT/{sym}USDT-bookDepth-{d}.zip", raw):
+        if fetch(
+            f"https://data.binance.vision/data/futures/um/daily/bookDepth/{sym}USDT/{sym}USDT-bookDepth-{d}.zip",
+            raw,
+        ):
             b = read_zip_csv(raw)
             os.remove(raw)
             b["t"] = pd.to_datetime(b["timestamp"]).astype("datetime64[s]").astype("int64")
             pv = b.pivot_table(index="t", columns="percentage", values="notional", aggfunc="last")
-            np.savez_compressed(out_b, t=pv.index.values, pct=pv.columns.values, v=pv.values.astype(np.float64))
+            np.savez_compressed(
+                out_b, t=pv.index.values, pct=pv.columns.values, v=pv.values.astype(np.float64)
+            )
     if not os.path.exists(out_m):
         raw = f"{TMP}/me_{sym}_{d}.zip"
-        if fetch(f"https://data.binance.vision/data/futures/um/daily/metrics/{sym}USDT/{sym}USDT-metrics-{d}.zip", raw):
+        if fetch(
+            f"https://data.binance.vision/data/futures/um/daily/metrics/{sym}USDT/{sym}USDT-metrics-{d}.zip",
+            raw,
+        ):
             m = read_zip_csv(raw)
             os.remove(raw)
             t = pd.to_datetime(m["create_time"]).astype("datetime64[s]").astype("int64").values
-            cols = ["sum_open_interest_value", "count_toptrader_long_short_ratio", "count_long_short_ratio", "sum_taker_long_short_vol_ratio"]
+            cols = [
+                "sum_open_interest_value",
+                "count_toptrader_long_short_ratio",
+                "count_long_short_ratio",
+                "sum_taker_long_short_vol_ratio",
+            ]
             np.savez_compressed(out_m, t=t, v=m[cols].values.astype(np.float64))
 
 

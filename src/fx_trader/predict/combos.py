@@ -14,6 +14,8 @@ from math import erf, sqrt
 
 import numpy as np
 
+from fx_trader.predict import criteria
+
 _DAY_MS = 86_400_000
 
 
@@ -227,7 +229,7 @@ def bonferroni_p(t: float, trials: int) -> float:
 
 # {
 #   "責務": {"walk_forward_pick": "未来を使わない選択。期間ごとに、それ以前の日の成績が最良の候補を選び、その期間の損益を返す"},
-#   "処理": ["期間の番号の昇順に進む", "それ以前の日で、建てた日が min_days 以上の候補のうち、日シャープが最大のものを選ぶ", "選んだ候補のその期間の日損益を結果に並べる"],
+#   "処理": ["期間の番号の昇順に進む", "それ以前の日で、建てた日が min_days 以上の候補のうち、日シャープ・平均・日勝率のWilson下限の順位の集約(criteria.select_multi)で最良のものを選ぶ", "選んだ候補のその期間の日損益を結果に並べる"],
 #   "引数": {"daily": "候補×日の損益", "count": "候補×日の建てた行数", "period": "日ごとの期間の番号(昇順)", "min_days": "選ぶ条件の稼働日数", "warm": "最初に見送る期間の数"},
 #   "戻り値": {"(pnl, cnt, picks)": "日ごとの損益と建てた行数(見送りの期間は0)、期間ごとに選んだ候補の番号(無ければ-1)"}
 # }
@@ -249,7 +251,11 @@ def walk_forward_pick(
         m = np.where(act, daily[:, past], 0.0).sum(1) / np.maximum(n_act, 1)
         v = np.where(act, (daily[:, past] - m[:, None]) ** 2, 0.0).sum(1) / np.maximum(n_act - 1, 1)
         sh = np.where((n_act >= min_days) & (v > 0), m / np.sqrt(v + 1e-12), -np.inf)
-        j = int(np.argmax(sh))
+        # シャープだけでなく、平均と日勝率のWilson下限も合わせ、順位の集約で選ぶ
+        wins = ((daily[:, past] > 0) & act).sum(1)
+        cols = np.column_stack([sh, m, wilson_lower(wins, n_act)])
+        valid = np.isfinite(sh)
+        j = criteria.select_multi(cols, valid)[0]
         if not np.isfinite(sh[j]):
             picks[int(q)] = -1
             continue
@@ -274,8 +280,8 @@ def wilson_lower(wins, days, z: float = 1.645):
 
 
 # {
-#   "責務": {"forward_select": "個数に上限を置かない前向き貪欲選択。日勝率のWilson下限が最大になるように、流れを1本ずつ足す"},
-#   "処理": ["各流れを過去の標準偏差で割って、リスクをそろえる", "合計の日損益が正の日の割合(稼働日だけ)の下限が、最も上がる流れを足す", "下限が最大だった個数までを返す(個数は自動)"],
+#   "責務": {"forward_select": "個数に上限を置かない前向き貪欲選択。日勝率のWilson下限・合計の日シャープ・平均の順位の集約(criteria.select_multi)で、流れを1本ずつ足す"},
+#   "処理": ["各流れを過去の標準偏差で割って、リスクをそろえる", "合計の日損益が正の日の割合(稼働日だけ)の下限が、最も上がる流れを足す", "下限が最大だった個数までを返す(個数は自動。個数の決定は下限、足す流れの選択は複数指標)"],
 #   "引数": {"daily": "流れ×日の損益", "count": "流れ×日の取引数", "kmax": "試す個数の上限(計算量のため)"},
 #   "戻り値": {"(chosen, scores)": "選んだ流れの番号(足した順、最良の個数まで)と、各個数での下限"},
 #   "補足": ["選択に使う日は、呼び出し側が過去の日だけに切って渡します"]
@@ -300,7 +306,12 @@ def forward_select(daily: np.ndarray, count: np.ndarray, kmax: int = 40):
         sc = wilson_lower(((tot > 0) & act).sum(0), act.sum(0))
         sc[~ok] = -1.0
         sc[chosen] = -1.0
-        j = int(np.argmax(sc))
+        # 日勝率の下限だけでなく、合計の日シャープと平均も合わせ、順位の集約で足す流れを選ぶ
+        n_act = act.sum(0)
+        mean = np.where(act, tot, 0.0).sum(0) / np.maximum(n_act, 1)
+        var = np.where(act, (tot - mean) ** 2, 0.0).sum(0) / np.maximum(n_act - 1, 1)
+        sharpe = mean / np.sqrt(var + 1e-12)
+        j = criteria.select_multi(np.column_stack([sc, sharpe, mean]), sc >= 0)[0]
         chosen.append(j)
         scores.append(float(sc[j]))
         cur_p = cur_p + pm[:, j]
