@@ -1,0 +1,52 @@
+# 取引所間の価格差を追う形の追試。2026年の記録を取る前に固定します(docs/features/cross-venue-lag.md)
+# クラウドの第2弾の格子(2025年、Bybit・OKXが先行側)を、先行側をBinance現物に替え、
+# 2026年の未使用の期間で、遅れを長くして測ります。
+version = 1
+registered = "2026-12-01"
+start = "2026-01-01"            # UTCの日。両端を含みます
+end = "2026-11-30"
+usdjpy_source = "gmo_fx"        # 換算の米ドル円(1分足の終値を、次の分から使います)
+
+[grid]
+lookback_s = [60, 600, 3600]    # 偏差の基準にする直前の秒数
+threshold_bp = [12.0, 16.0]     # 偏差がこれを超えたら、GMOが追う向きに入ります
+hold_s = [300, 900]
+delay_s = [1, 2, 3, 5]          # 合図の秒から、約定を探し始める秒まで
+max_wait_s = 10                 # その側の約定がこの秒数なければ見送ります
+
+[cost]
+fee_bp_round = 0.0              # レバレッジの成行の手数料は0。価格差は約定の側の価格に入っています
+extra_slippage_bp = [0.0, 1.0, 2.0]
+
+# 先行側(Binance現物)、追随側(GMOレバレッジ)、最小の注文数量(2026-12-01に公式の公開APIで確認)
+[[symbols]]
+name = "BTC"
+lead = "BTCUSDT"
+follow = "BTC_JPY"
+min_units = 0.001
+
+[[symbols]]
+name = "ETH"
+lead = "ETHUSDT"
+follow = "ETH_JPY"
+min_units = 0.01
+
+[[symbols]]
+name = "XRP"
+lead = "XRPUSDT"
+follow = "XRP_JPY"
+min_units = 10
+
+# 主の合否: 遅れ2秒で、36本の日ごとの平均の合計が正で、HACのt値が2以上
+[primary]
+delay_s = 2
+min_t = 2.0
+
+# 副の合否: 元手10万円の口座(建玉10万円、同時に1つ)で、クラウドが一番良いとした条件が、遅れ2秒で正
+[account]
+capital_jpy = 100000
+notional_jpy = 100000
+lookback_s = 3600
+threshold_bp = 16.0
+hold_s = 300
+delay_s = 2
