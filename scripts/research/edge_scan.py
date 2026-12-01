@@ -298,7 +298,7 @@ def fam_shock(delay=1):
 def load_daily():
     c = sqlite3.connect(f"file:{ROOT / 'data/yahoo_aux.sqlite3'}?mode=ro", uri=True)
     out = {}
-    for sym in ("^N225", "^GSPC", "^IXIC", "^VIX", "SPY", "QQQ"):
+    for sym in ("^N225", "^GSPC", "^IXIC", "^VIX", "SPY", "QQQ", "1321.T"):
         rows = c.execute("select start_ms, open, close from bars where source='yahoo_1d' and symbol=? order by start_ms", (sym,)).fetchall()
         a = np.array([(r[0] // DAY, float(r[1]), float(r[2])) for r in rows])
         out[sym] = (a[:, 0].astype(int), a[:, 1], a[:, 2])
@@ -306,10 +306,12 @@ def load_daily():
 
 
 # {"責務": {"fam_equity": "日経平均・S&P・ナスダックの日足の寄り引け・夜間・ギャップ・暦(指数の動き。ETFでの実現費用は往復3bpと仮定)"}, "戻り値": {"fam": "家族"}}
-def fam_equity(delay=1, us=False):
+def fam_equity(delay=1, mode="index"):
     dd = load_daily()
-    lo = max(dd["SPY"][0][0], 0) if us else min(dd[k][0][0] for k in ("^N225", "^GSPC", "^IXIC", "^VIX"))
-    hi = max(dd[k][0][-1] for k in ("^N225", "^GSPC", "^IXIC", "^VIX", "SPY"))
+    us = mode == "us"
+    etf = mode in ("us", "jp")
+    lo = dd["SPY" if us else "1321.T"][0][0] if etf else min(dd[k][0][0] for k in ("^N225", "^GSPC", "^IXIC", "^VIX"))
+    hi = max(dd[k][0][-1] for k in ("^N225", "^GSPC", "^IXIC", "^VIX", "SPY", "1321.T"))
     days = np.arange(lo, hi + 1)
 
     def arr(sym, which):
@@ -339,7 +341,7 @@ def fam_equity(delay=1, us=False):
         scol.append(np.full(len(days), np.nan) if s is None else s)
         specs.append(name)
 
-    for inst, nm in ((("SPY", "SPY"), ("QQQ", "QQQ")) if us else (("^N225", "日経"),)):
+    for inst, nm in ((("SPY", "SPY"), ("QQQ", "QQQ")) if us else ((("1321.T", "日本ETF1321"),) if mode == "jp" else (("^N225", "日経"),))):
         o, c, pc = O[inst], C[inst], prevc[inst]
         tg = {"日中(寄→引)": (c - o) / o * 1e4, "夜間(前引→寄)": (o - pc) / pc * 1e4}
         own_prev = np.full(len(days), np.nan)
@@ -362,7 +364,7 @@ def fam_equity(delay=1, us=False):
             add(f"eq[{nm}] {tn} 前日のVIX変化に追随" + ("(1日遅れ)" if lag else ""), np.sign(vx) * g, np.abs(vx))
         gap = (o - pc) / pc * 1e4
         add(f"eq[{nm}] 日中 寄りのギャップに追随", np.sign(gap) * tg["日中(寄→引)"], np.abs(gap))
-        if inst == "^N225":
+        if not us:
             usr = np.full(len(days), np.nan)
             usr[1:] = ((C["^GSPC"] - prevc["^GSPC"]) / prevc["^GSPC"] * 1e4)[:-1]
             add("eq[日経] 日中 米株の前夜の動きに追随", np.sign(usr) * tg["日中(寄→引)"], np.abs(usr))
@@ -371,12 +373,12 @@ def fam_equity(delay=1, us=False):
             jp = ((C["^N225"] - prevc["^N225"]) / prevc["^N225"] * 1e4)
             add(f"eq[{nm}] 日中 同日の日経の動きに追随", np.sign(jp) * tg["日中(寄→引)"], np.abs(jp))
     return dict(days=days, G=np.stack(cols, 1), specs=specs, cost=EQ_COST, S=np.stack(scol, 1),
-                dev_end=19724 if us else DEV_END, wf_start=19358 if us else WF_START)
+                dev_end=19724 if etf else DEV_END, wf_start=19358 if etf else WF_START)
 
 
 FAMS = {
     "tod": fam_tod, "cal": fam_cal, "event": fam_event, "daily": fam_daily, "jpyfactor": fam_jpyfactor,
-    "volcomp": fam_volcomp, "shock": fam_shock, "equity": fam_equity, "equity_us": lambda d=1: fam_equity(d, True),
+    "volcomp": fam_volcomp, "shock": fam_shock, "equity": fam_equity, "equity_us": lambda d=1: fam_equity(d, "us"), "equity_jp": lambda d=1: fam_equity(d, "jp"),
 }
 
 

@@ -380,11 +380,55 @@ def m_ens_lin(c):
     return np.mean([p / (p.std() + 1e-12) for p in parts], axis=0)
 
 
+def m_ridge_sign(c):
+    # 目標を向き(+1/-1)にしたRidge。裾の大きい動きに引かれない(線形確率モデル)
+    return Ridge(alpha=1000.0).fit(c.Xs, np.where(c.Ytr > 0, 1.0, -1.0)).predict(c.Xts)
+
+
+def m_ridge_rank(c):
+    # 目標を順位の正規スコアにしたRidge(ランクのラベル)
+    r = (pd.Series(c.Ztr).rank().values - 0.5) / len(c.Ztr)
+    return Ridge(alpha=1000.0).fit(c.Xs, norm.ppf(r)).predict(c.Xts)
+
+
+def m_ridge_w(c):
+    # 目標を±1で切ったRidge(外れ値の抑え)
+    return Ridge(alpha=1000.0).fit(c.Xs, np.clip(c.Ztr, -1, 1)).predict(c.Xts)
+
+
+def _qt_data(c):
+    if "qt" not in c.cache:
+        qt = QuantileTransformer(n_quantiles=200, output_distribution="normal", subsample=60000, random_state=0).fit(c.Xtr)
+        c.cache["qt"] = (np.clip(qt.transform(c.Xtr), -4, 4), np.clip(qt.transform(c.Xte), -4, 4))
+    return c.cache["qt"]
+
+
+def m_ridge_sign_qt(c):
+    a, b = _qt_data(c)
+    return Ridge(alpha=1000.0).fit(a, np.where(c.Ytr > 0, 1.0, -1.0)).predict(b)
+
+
+def m_logit_qt_c(c):
+    a, b = _qt_data(c)
+    return LogisticRegression(C=0.5, max_iter=300).fit(a, c.yb).predict_proba(b)[:, 1] - 0.5
+
+
+def m_logit_qt_platt(c):
+    a, b = _qt_data(c)
+    n_in, gap = c.n_in, c.gap
+    h = max(n_in - gap, 100)
+    m = LogisticRegression(C=0.05, max_iter=300).fit(a[:h], c.yb[:h])
+    lg = lambda p: np.log(np.clip(p, 1e-6, 1 - 1e-6) / (1 - np.clip(p, 1e-6, 1 - 1e-6)))[:, None]
+    cal = LogisticRegression(C=1e6, max_iter=200).fit(lg(m.predict_proba(a[n_in:])[:, 1]), c.yb[n_in:])
+    full = LogisticRegression(C=0.05, max_iter=300).fit(a, c.yb)
+    return cal.predict_proba(lg(full.predict_proba(b)[:, 1]))[:, 1] - 0.5
+
+
 METHODS = {
     "reversal": (m_reversal, False), "logit": (m_logit, True), "ridge": (m_ridge, False),
     "ridge_y": (m_ridge_y, False), "ridge_t": (m_ridge_t, False), "enet": (m_enet, False), "logit_qt": (m_logit_qt, True),
     "logit_platt": (m_logit_platt, True), "logit_iso": (m_logit_iso, True), "et": (m_et, True),
-    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False),
+    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False), "ridge_sign": (m_ridge_sign, False), "ridge_rank": (m_ridge_rank, False), "ridge_w": (m_ridge_w, False), "ridge_sign_qt": (m_ridge_sign_qt, False), "logit_qt_c": (m_logit_qt_c, True), "logit_qt_platt": (m_logit_qt_platt, True),
 }
 
 
@@ -481,7 +525,7 @@ def evaluate(s, Y, T, cost, prob, Y0=None):
     dec = np.minimum((pd.Series(p).rank(pct=True).values * 10).astype(int), 9)
     if Y0 is not None:
         m = conf >= np.quantile(conf, 0.9)
-        r["net0_10"] = float((np.sign(p[m]) * Y0[ok][m] * 1e4 - cost).mean())
+        r["net0_10"] = float(np.nanmean(np.sign(p[m]) * Y0[ok][m] * 1e4 - cost))
     r["decile_rho"] = float(spearmanr(range(10), [yb[dec == k].mean() for k in range(10)])[0])
     for sh in (0.2, 0.1):
         m = trailing_trades(conf, t, sh)

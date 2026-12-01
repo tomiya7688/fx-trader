@@ -35,6 +35,9 @@ dayidx = ((tp + 2 * 3600000) // 86400000 - day0).clip(0, nd - 1)
 dq = (np.arange(nd) + day0) // 91  # 日ごとの期間(約四半期)
 yr = pd.to_datetime((np.arange(nd) + day0) * 86400000, unit="ms").year.values
 mid = np.median(T[val])
+rowyear = pd.to_datetime(tp, unit='ms').year.values
+YEARS = [y_ for y_ in np.unique(rowyear[val])]
+YD = {dl: np.where(np.isfinite(Yd[dl]), Yd[dl], 0) for dl in (0, 1, 3)}
 # ---- 信号 ----
 sig = {}
 for k in (1, 3, 6, 12, 36, 72, 288):
@@ -73,7 +76,7 @@ def ev(fam, label, pos, comps=(), extra=None, keep=False):
     n = int((pos != 0).sum())
     r = dict(fam=fam, label=label, n=n, comps=tuple(comps))
     if extra: r.update(extra)
-    pn = C.net_pnl(pos, np.where(np.isfinite(Yd[1]), Yd[1], 0), COST)
+    pn = C.net_pnl(pos, Y1, COST)
     d, c = C.daily_sum(pn, tp, day0, nd)
     r["ok"] = n >= 150
     if n >= 150:
@@ -83,12 +86,12 @@ def ev(fam, label, pos, comps=(), extra=None, keep=False):
         a = (pos != 0) & (T < mid); b = (pos != 0) & (T >= mid)
         r["h1"] = float(pn[a].mean()) if a.sum() > 30 else np.nan; r["h2"] = float(pn[b].mean()) if b.sum() > 30 else np.nan
         ys = []
-        for y_ in np.unique(yr):
-            m = (pos != 0) & (pd.to_datetime(tp, unit="ms").year.values == y_)
+        for y_ in YEARS:
+            m = (pos != 0) & (rowyear == y_)
             if m.sum() >= 30: ys.append(pn[m].mean() > 0)
         r["yrpos"] = float(np.mean(ys)) if ys else np.nan; r["nyr"] = len(ys)
         for dl in (0, 3):
-            yy = np.where(np.isfinite(Yd[dl]), Yd[dl], 0); m = pos != 0
+            yy = YD[dl]; m = pos != 0
             r[f"net_d{dl}"] = float((pos[m] * yy[m] * 1e4 - COST).mean())
         r["comp_best"] = max([single_mean.get(x, -9) for x in comps], default=np.nan)
         r["uplift"] = r["net"] - r["comp_best"] if comps else np.nan

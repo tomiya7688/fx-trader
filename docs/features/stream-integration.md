@@ -108,3 +108,10 @@ flowchart LR
 - 日勝率80%を点推定で判定すると、真の勝率が80%でも合格は約56〜58%にとどまります。そのため完了の基準は、95%区間の下限（Wilson）で判定します（`integration/metrics.py`）。
 - 試した数は種類ごとに別集計されていたため、統合の最終選択では `predict/guard.py` の `count_family_trials` で、先行遅行・適応・統合の試行を合算した数で補正します（統合器への結線は未実施）。
 - `adaptive_blend`（適応の重み）は、まだ統合器に結線していません。結線までは、統合器の選択（直近シャープ）が重みを決めます。
+
+## 運用の穴（グループCの見直しより）
+
+- 数秒保有の先行遅行は、既存の1分足の口座（`paper`）では動かせません。気配ごとに約定する `VirtualAccount` に、秒単位の経路（Binance受信→`LeadLagEngine`→約定の模擬）を新設して結ぶ必要があります。受信の部品は `sources/binance_stream.py` にあり、接続と配線が未実施です。
+- `runtime` に日損失の門（`daily_loss`）を追加済みです。`paper` は `ModeManager` に未接続で、停止ルールの効果が結果に入っていません。
+- 約定の遅れは `VirtualConfig.latency_ms` で模擬できます（既定0）。業者の呼び出し制限、実際の約定遅れ、手数料、GMOの暗号資産の締め時刻は未確認です。
+- 日勝率の集計は2つあります。統合器の判定の正本は `predict.guard.win_day_summary` です（取引のない日を分母に入れる）。`ledger.analytics.day_win_summary` は取引のない日を外します。

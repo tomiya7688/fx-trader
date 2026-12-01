@@ -2273,6 +2273,13 @@ def build_parser() -> argparse.ArgumentParser:
 
     integrate_command.add_arguments(integrate)
     integrate.set_defaults(run=lambda _context, args: integrate_command.run(args))
+    analyze = commands.add_parser(
+        "analyze", help="取引の一覧か予測のnpzを、あらゆる角度から分析する"
+    )
+    from fx_trader.analysis import command as analyze_command
+
+    analyze_command.add_arguments(analyze)
+    analyze.set_defaults(run=lambda _context, args: analyze_command.run(args))
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)
     ledger = commands.add_parser(

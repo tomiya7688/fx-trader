@@ -15,6 +15,7 @@ CRYPTO = ["BTC", "ETH", "XRP", "SOL"]
 FX = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "NZD_JPY"]
 COST_BP = {"cr": 2.0, "fx": 1.0}
 STEP = 6
+NJOBS = int(os.environ.get("OMP_NUM_THREADS", "1"))  # 木・RFの並列数(混んだ計算機では1が速い)
 EXT_GROUPS = ["dist", "sgnvol", "accel", "xsec", "how"]
 EXT_RE = r"^(dhi|dlo)\d+$|^sv(12|72)$|^acc\d+$|^ox\d+$|^rel(12|72)$|^(how|dow)_(sin|cos)$|^b_"
 
@@ -326,11 +327,11 @@ def run_fold(Xtr, Ytr, Ztr, Xte, cost, methods, cache, retune, h, stats):
             if retune or nm not in cache:
                 best = None
                 for leaf in (100, 400, 1500):
-                    m = Cls(n_estimators=60, min_samples_leaf=leaf, max_features=0.33, n_jobs=4, random_state=0).fit(Xtr[:n_in - gap], yb[:n_in - gap])
+                    m = Cls(n_estimators=60, min_samples_leaf=leaf, max_features=0.33, n_jobs=NJOBS, random_state=0).fit(Xtr[:n_in - gap], yb[:n_in - gap])
                     auc = roc_auc_score(yb[n_in:], m.predict_proba(Xtr[n_in:])[:, 1]); stats[nm] = stats.get(nm, 0) + 1
                     if best is None or auc > best[0]: best = (auc, leaf)
                 cache[nm] = best[1]
-            m = Cls(n_estimators=150, min_samples_leaf=cache[nm], max_features=0.33, n_jobs=4, random_state=0).fit(Xtr, yb)
+            m = Cls(n_estimators=150, min_samples_leaf=cache[nm], max_features=0.33, n_jobs=NJOBS, random_state=0).fit(Xtr, yb)
             out[nm] = m.predict_proba(Xte)[:, 1] - 0.5
     return out
 
@@ -395,8 +396,10 @@ def evaluate_scores(score, Y, T, cost_bp, n_tried=1, shares=(0.05, 0.10), prob=F
         m = conf >= np.quantile(conf, 1 - sh)
         g = y[m] * np.sign(p[m]) * 1e4; net = g - cost_bp
         mean, se, lo, hi = day_boot(net, t[m])
+        # 日の勝率(取引のあった日のうち、その日の費用後の合計が正の日の割合。日の境界は日本時間0時)
+        dd = (t[m] + 9 * 3600000) // 86400000; _, di = np.unique(dd, return_inverse=True); dsum = np.bincount(di, net)
         res[sh] = dict(n=int(m.sum()), acc=float((g > 0).mean()), gross=float(g.mean()), net=float(mean), t=float(mean / se) if se > 0 else np.nan,
-                       lo=float(lo), hi=float(hi), lo_corr=float(mean - z * se))
+                       lo=float(lo), hi=float(hi), lo_corr=float(mean - z * se), daywin=float((dsum > 0).mean()), ndays=int(len(dsum)))
         if sh == 0.10:
             yr = (t[m] // (86400000 * 365.25) + 1970).astype(int)
             res["years"] = {int(a): (float(net[yr == a].mean()), int((yr == a).sum())) for a in sorted(set(yr))}
