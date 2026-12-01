@@ -211,6 +211,7 @@ def build_dataset(pan: dict, root: Path, step: int = 12) -> Dataset:
         ts = T0_MS + gidx.astype(np.int64) * BIN_MS + BIN_MS  # 5分足の終わり
         g.update(_calendar(ts, root))
         g.update(_daily_external(ts, root))
+        g.update(extra_features(ts, s, root))
         c = closes[si]
         y = {}
         for H in HORIZONS:
@@ -236,3 +237,58 @@ def build_dataset(pan: dict, root: Path, step: int = 12) -> Dataset:
     X, sym, idx, ts = X[order], np.concatenate(sym)[order], np.concatenate(idx)[order], ts[order]
     return Dataset(X, names, sym, idx, ts, (ts + _DAY_SHIFT_MS) // 86_400_000,
                    {k: np.concatenate(v)[order] for k, v in ys.items()})
+
+
+# {
+#   "責務": {"extra_features": "追加で集めたデータ(Binance先物の資金調達率・建玉・ロング/ショート比・プレミアム、オンチェーンの日次)を、判断時点で既知の値に直す"},
+#   "引数": {"ts_ms": "判断時点", "sym": "銘柄名(BTC等)", "root": "根"},
+#   "戻り値": {"feats": "dict 名前→配列"},
+#   "補足": ["時間足の値は、その時間の終わりまで待って使う(1時間の足の開始時刻+1時間 <= 判断時点)", "日次は翌々日0時から使う(確定の遅れを安全側に取る)"]
+# }
+def extra_features(ts_ms: np.ndarray, sym: str, root: Path) -> dict:
+    f = {}
+    path = root / "data" / "discovery" / "extra.sqlite3"
+    if not path.exists():
+        return f
+    with closing(sqlite3.connect(f"file:{path}?mode=ro", uri=True)) as c:
+        fu = pd.DataFrame(c.execute("select ts_ms, rate from funding where sym=? order by ts_ms", (sym,)).fetchall(), columns=["t", "v"])
+        pr = pd.DataFrame(c.execute("select ts_ms, c from premium_1h where sym=? order by ts_ms", (sym,)).fetchall(), columns=["t", "v"])
+        me = pd.DataFrame(c.execute("select ts_ms, oi_val, top_cnt_ls, top_pos_ls, glob_ls, taker_ls from metrics_1h where sym=? order by ts_ms", (sym,)).fetchall(),
+                          columns=["t", "oi", "tcl", "tpl", "gl", "tk"])
+        cm = pd.DataFrame(c.execute("select metric, date, v from cm_daily where asset=?", ("btc" if sym == "BTC" else "eth" if sym == "ETH" else "none",)).fetchall(),
+                          columns=["m", "d", "v"])
+        bc = pd.DataFrame(c.execute("select chart, date, v from bc_daily where date>='2020-01-01'").fetchall(), columns=["m", "d", "v"])
+
+    def asof(t, v, lag_ms):
+        k = np.searchsorted(t + lag_ms, ts_ms, side="right") - 1
+        return np.where(k >= 0, v[np.maximum(k, 0)], np.nan)
+
+    if len(fu):
+        t, v = fu["t"].to_numpy(), fu["v"].to_numpy(float)
+        f["x2_funding"] = asof(t, v, 0)
+        f["x2_funding_ma3"] = asof(t, pd.Series(v).rolling(3).mean().to_numpy(), 0)
+    if len(pr):
+        t, v = pr["t"].to_numpy(), pr["v"].to_numpy(float)
+        f["x2_premium"] = asof(t, v, 3_600_000)
+        f["x2_premium_ma24"] = asof(t, pd.Series(v).rolling(24).mean().to_numpy(), 3_600_000)
+    if len(me):
+        t = me["t"].to_numpy()
+        for col in ("oi", "tcl", "tpl", "gl", "tk"):
+            v = me[col].to_numpy(float)
+            f[f"x2_{col}"] = asof(t, v, 3_600_000)
+        oi = me["oi"].to_numpy(float)
+        with np.errstate(all="ignore"):
+            f["x2_oi_chg24"] = asof(t, np.log(oi / np.r_[np.full(24, np.nan), oi[:-24]]), 3_600_000)
+            f["x2_oi_chg6"] = asof(t, np.log(oi / np.r_[np.full(6, np.nan), oi[:-6]]), 3_600_000)
+    day_ms = (ts_ms // 86_400_000) * 86_400_000
+    for df, tag in ((cm, "cm"), (bc, "bc")):
+        for m, g in df.groupby("m"):
+            g = g.sort_values("d")
+            t = pd.to_datetime(g["d"]).to_numpy().astype("datetime64[ms]").astype(np.int64) + 2 * 86_400_000
+            v = g["v"].to_numpy(float)
+            k = np.searchsorted(t, day_ms, side="right") - 1
+            cur = np.where(k >= 0, v[np.maximum(k, 0)], np.nan)
+            p7 = np.where(k >= 7, v[np.maximum(k - 7, 0)], np.nan)
+            with np.errstate(all="ignore"):
+                f[f"x2_{tag}_{m}_chg7"] = np.log((cur + 1e-9) / (p7 + 1e-9)) if (v > 0).all() else cur - p7
+    return f

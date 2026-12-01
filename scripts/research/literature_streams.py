@@ -2,7 +2,7 @@
 # 使い方: literature_streams.py 出力CSV [既存の流れのCSV]
 #   既存の流れを渡すと、それと文献の流れを1つにまとめたCSVも「出力CSV.merged.csv」に書く
 # データ: 暗号資産はCoinbaseの日足の終値(external.sqlite3、高安なし)とGMOの1分足、
-#         株とETFと指数はYahooの日足(yahoo_aux.sqlite3)。研究と運用で同じ strategies.literature を使う
+#         株とETFと指数はYahooの日足(yahoo_aux.sqlite3)。手法は strategies.literature と同じ
 import sqlite3
 import sys
 from pathlib import Path
@@ -70,7 +70,13 @@ def gmo_daily(symbol: str) -> pd.DataFrame:
     )
     g = df.groupby((df["t"] + _DAY_SHIFT) // _DAY)
     return pd.DataFrame(
-        {"t": g["t"].first(), "o": g["o"].first(), "h": g["h"].max(), "l": g["l"].min(), "c": g["c"].last()}
+        {
+            "t": g["t"].first(),
+            "o": g["o"].first(),
+            "h": g["h"].max(),
+            "l": g["l"].min(),
+            "c": g["c"].last(),
+        }
     ).reset_index(drop=True)
 
 
@@ -97,7 +103,7 @@ def yahoo_daily(symbol: str) -> pd.DataFrame:
 #   "戻り値": {"streams": "Streamの一覧(取引の無い流れは除く)"}
 # }
 def build_streams(names) -> list[Stream]:
-    sources = {f"cbBTC": coinbase_daily("BTC"), "cbETH": coinbase_daily("ETH")}
+    sources = {"cbBTC": coinbase_daily("BTC"), "cbETH": coinbase_daily("ETH")}
     for sym in ("BTC", "ETH", "XRP", "SOL"):
         sources[f"gmo{sym}"] = gmo_daily(sym)
     for sym in EQ_SYMBOLS:
@@ -112,11 +118,14 @@ def build_streams(names) -> list[Stream]:
             ts = series.ts_ms
             stream = streams_from_trades(f"lit:{name}:{asset}", f"lit:{name}", ts, pnl)
             active = np.bincount(
-                np.unique((ts + _DAY_SHIFT) // _DAY, return_inverse=True)[1], (held != 0).astype(float)
+                np.unique((ts + _DAY_SHIFT) // _DAY, return_inverse=True)[1],
+                (held != 0).astype(float),
             )
             if active.sum() == 0:
                 continue
-            out.append(Stream(stream.name, stream.group, stream.days, stream.pnl_bp, active.astype(int)))
+            out.append(
+                Stream(stream.name, stream.group, stream.days, stream.pnl_bp, active.astype(int))
+            )
     return out
 
 

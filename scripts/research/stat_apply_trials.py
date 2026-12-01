@@ -161,7 +161,7 @@ results["A_trials"] = ca
 
 # (B) 先行遅行の仕様の格子(自前の採取日)
 tr = ROOT / "data" / "stat_methods" / "hy_trades.csv"
-if tr.exists() and len(list((ROOT / "data" / "stat_methods" / "hy").glob("*.npz"))) >= 60:
+if tr.exists() and len(list((ROOT / "data" / "stat_methods" / "hy").glob("*.npz"))) >= 45:
     import pandas as pd
 
     df = pd.read_csv(tr)
