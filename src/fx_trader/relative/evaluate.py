@@ -32,7 +32,7 @@ def quarter_ids(ts_ms) -> np.ndarray:
 
 # {
 #   "責務": {"walk_forward_logit": "四半期ごとに再学習し、次の四半期を予測する歩進(未来を使わない)。学習は、四半期の開始より前で、ラベルの先読み期間(embargo)を除いた行だけ"},
-#   "引数": {"x": "(N,F)特徴", "y": "(N,)0/1", "ts_ms": "(N,)決定時刻(昇順)", "horizon_ms": "ラベルの先読み期間", "half_life_days": "重みの半減期(日)。Noneで均等", "c": "L2の強さの逆数", "min_train": "学習の最小行数", "first_ts_ms": "予測を始める時刻(これより前の四半期は予測しない)"},
+#   "引数": {"x": "(N,F)特徴", "y": "(N,)0/1", "ts_ms": "(N,)決定時刻(昇順)", "horizon_ms": "ラベルの先読み期間", "half_life_days": "重みの半減期(日)。Noneで均等", "c": "L2の強さの逆数", "min_train": "学習の最小行数", "first_ts_ms": "予測を始める時刻(これより前の四半期は予測しない)", "train_stride": "学習の行を間引く間隔(重なるラベルの冗長を減らして速くする)"},
 #   "戻り値": {"p": "(N,)歩進の上昇確率。予測できない行はnan"}
 # }
 def walk_forward_logit(
@@ -53,7 +53,7 @@ def walk_forward_logit(
         t0 = ts_ms[np.where(qs == q)[0][0]]
         if first_ts_ms is not None and t0 < first_ts_ms:
             continue
-        tr = np.where((ts_ms <= t0 - horizon_ms) & ok_all)[0]
+        tr = np.where((ts_ms <= t0 - horizon_ms) & ok_all)[0][::train_stride]
         if len(tr) < min_train or len(np.unique(y[tr])) < 2:
             continue
         mu, sd = x[tr].mean(0), x[tr].std(0) + 1e-12

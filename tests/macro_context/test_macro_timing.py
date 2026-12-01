@@ -71,3 +71,15 @@ def test_walk_forward_finds_signal_and_calibrates():
     assert auc(y[ok], p[ok]) > 0.8
     assert calibration(y[ok], p[ok])["ece"] < 0.1
     assert shift_test(y[ok], p[ok], runs=50) < 0.1
+
+
+def test_breadth_stats_and_narrow_label():
+    from fx_trader.macro_context.breadth import breadth_stats, narrow_label
+
+    names = ["NVDA", "MSFT", "AAPL", "A", "B", "C", "D", "E"]
+    m = np.array([[0.05, 0.05, 0.05, -0.01, -0.01, -0.01, -0.01, -0.01]])  # 大型3つだけが上がる日
+    s = breadth_stats(m, names)
+    assert s["up"][0] == 3 / 8 and s["mega_minus_rest"][0] > 0.05
+    assert s["top3_share"][0] > 1.0
+    assert narrow_label(s["eq"], s["up"])[0] == 4  # 指数は上がったが半数未満しか上がらない
+    assert narrow_label([0.0], [0.5])[0] == 1

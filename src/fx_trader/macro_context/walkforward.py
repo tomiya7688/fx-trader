@@ -7,6 +7,7 @@
 #   ]
 # }
 import numpy as np
+from scipy.stats import rankdata
 from sklearn.linear_model import LogisticRegression
 
 
@@ -20,18 +21,7 @@ def auc(y, p):
     n1, n0 = y.sum(), (~y).sum()
     if n1 == 0 or n0 == 0:
         return float("nan")
-    order = np.argsort(p, kind="mergesort")
-    ranks = np.empty(len(p))
-    sp = p[order]
-    i = 0
-    r = np.empty(len(p))
-    while i < len(p):
-        j = i
-        while j + 1 < len(p) and sp[j + 1] == sp[i]:
-            j += 1
-        r[i : j + 1] = 0.5 * (i + j) + 1
-        i = j + 1
-    ranks[order] = r
+    ranks = rankdata(p)
     return float((ranks[y].sum() - n1 * (n1 + 1) / 2) / (n1 * n0))
 
 
