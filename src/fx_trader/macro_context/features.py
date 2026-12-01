@@ -104,6 +104,10 @@ def build_features(panel, days):
         st = breadth_stats(bm, bnames)
         for nm, key in (("us_top_disp", "disp"), ("us_top_up", "up"), ("us_mega_minus_rest", "mega_minus_rest"), ("us_top_eq", "eq"), ("us_top3_share", "top3_share")):
             feat[nm], _ = asof_value(bd, st[key], days)
+    # 荒さには向きより動きの大きさが効くので、絶対値の特徴を別に持つ
+    for nm in ("us_spx_r", "us_ndx_r", "us_crypto_eq_r", "us_smh_r", "us_dxy_r", "us_oil_r", "us_gold_r", "us_tnx_d", "us_mega_minus_rest"):
+        if nm in feat:
+            feat["abs_" + nm] = np.abs(feat[nm])
     return feat, (age_us if age_us is not None else np.full(len(days), -1))
 
 

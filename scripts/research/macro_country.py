@@ -1,3 +1,6 @@
+import warnings
+
+warnings.filterwarnings("ignore")
 # 国・通貨ごとの大型株が、通貨・暗号資産の収益を先行/説明するかの全件走査、集中度、イベント、翌日の向きの歩進予測
 # 使い方: PYTHONPATH=src nice -n 10 python macro_country.py 作業DB 出力JSON
 import json

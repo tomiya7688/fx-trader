@@ -2,6 +2,9 @@
 # 使い方: PYTHONPATH=src nice -n 10 python macro_analyze.py 作業DB 出力JSON
 import json
 import sys
+import warnings
+
+warnings.filterwarnings("ignore")
 from pathlib import Path
 
 import numpy as np
@@ -26,8 +29,10 @@ GROUPS = {
     "暗号資産関連株": ("us_crypto_eq_r", "us_ibit_r", "us_coin_r", "us_mstr_r"),
     "構成銘柄の広がり": ("us_top_disp", "us_top_up", "us_mega_minus_rest"),
     "国別の大型株(トヨタ・ASML・サムスン等)": tuple(f"cs_{c}_mean_r" for c in ("JPY", "DKK", "CHF", "EUR", "KRW", "TWD", "AUD", "CAD", "NOK", "GBP", "SAR")) + tuple(f"cs_{s}_r" for c in COUNTRY.values() for s in c["stocks"]),
+    "動きの大きさ(絶対値)": ("abs_us_spx_r", "abs_us_ndx_r", "abs_us_crypto_eq_r", "abs_us_smh_r", "abs_us_dxy_r", "abs_us_oil_r", "abs_us_gold_r", "abs_us_tnx_d", "abs_us_mega_minus_rest"),
     "日本・アジア・欧州": tuple(f"{p}{n}_r" for p, ns in (("as_", ("n225", "topix", "hsi", "sse", "kospi")), ("eu_", ("stoxx", "ftse", "dax"))) for n in ns),
 }
+COMPACT = ("us_vix_lvl", "us_vix_dlog", "us_vix_term", "us_vvix_lvl", "us_move_lvl", "abs_us_spx_r", "abs_us_ndx_r", "abs_us_crypto_eq_r", "abs_us_dxy_r", "abs_us_tnx_d")
 panel = load_panel(DB)
 print("取れた記号:", len(panel), flush=True)
 
@@ -45,7 +50,7 @@ def mats(feat, names):
 #   "責務": {"auc_diff_p": "AUC(full)-AUC(base) が0以下という帰無仮説の、20日ブロックのブートストラップp値"},
 #   "引数": {"y": "0/1", "pf": "full予測", "pb": "base予測"}, "戻り値": {"d": "差", "p": "p値"}
 # }
-def auc_diff_p(y, pf, pb, block=20, runs=300, seed=1):
+def auc_diff_p(y, pf, pb, block=20, runs=200, seed=1):
     y, pf, pb = map(np.asarray, (y, pf, pb))
     d0 = auc(y, pf) - auc(y, pb)
     rng = np.random.default_rng(seed)
@@ -72,10 +77,13 @@ for name in ("BTC", "ETH", "USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"):
     Xf = np.column_stack([Xb, Xi])
     R = {"n_days": int(np.isfinite(y).sum()), "features": ni}
     for hl in HALF:
-        preds = {"基準(自分の過去+曜日)": walk_forward_logit(Xb, y, days, half_life=hl), "指数の特徴だけ": walk_forward_logit(np.column_stack([Xi, weekday_dummies(days)["wd_sat"]]), y, days, half_life=hl), "基準+指数": walk_forward_logit(Xf, y, days, half_life=hl)}
+        preds = {"基準(自分の過去+曜日)": walk_forward_logit(Xb, y, days, half_life=hl), "指数の特徴だけ": walk_forward_logit(np.column_stack([Xi, weekday_dummies(days)["wd_sat"]]), y, days, half_life=hl), "基準+指数": walk_forward_logit(Xf, y, days, half_life=hl), "基準+小集合(VIX・絶対値)": walk_forward_logit(np.column_stack([Xb, mats(feat, COMPACT)[0]]), y, days, half_life=hl, C=0.1)}
         ok = np.isfinite(preds["基準(自分の過去+曜日)"]) & np.isfinite(preds["基準+指数"]) & np.isfinite(y)
         ev = {k: evaluate_binary(y, p, days) for k, p in preds.items()}
         d, pd_ = auc_diff_p(y[ok], preds["基準+指数"][ok], preds["基準(自分の過去+曜日)"][ok])
+        dc, pc = auc_diff_p(y[ok], preds["基準+小集合(VIX・絶対値)"][ok], preds["基準(自分の過去+曜日)"][ok])
+        R.setdefault("compact", {})[f"hl{hl}"] = {"auc_gain": dc, "p": pc}
+        print(f"   小集合 hl{hl}: AUC差{dc:+.4f} p={pc:.3f}", flush=True)
         R[f"hl{hl}"] = {"eval": ev, "auc_gain": d, "p_gain": pd_}
         if hl == 180:
             R["p_full_180"] = {"days": days.tolist(), "p": [None if not np.isfinite(v) else float(v) for v in preds["基準+指数"]], "level": level.tolist()}
