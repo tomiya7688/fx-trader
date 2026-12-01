@@ -28,6 +28,14 @@ _DAY_HORIZON_MIN = 1440
 # 記録したスプレッドを使う取得元。fxcmの気配は参考値なので、仮定の割合を使う
 _RECORDED_SPREAD_SOURCES = ("gmo_fx",)
 _SOURCES = ("gmo_fx", "fxcm")
+# 通貨ごとの短期金利の系列(FRED、OECDの月次の短期金利。単位は年率の%)
+RATE_SERIES: dict[str, str] = {
+    "USD": "IRSTCI01USM156N",
+    "JPY": "IRSTCI01JPM156N",
+    "EUR": "IRSTCI01EZM156N",
+    "GBP": "IRSTCI01GBM156N",
+    "AUD": "IRSTCI01AUM156N",
+}
 
 
 # {
@@ -51,6 +59,17 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
         default=[],
         metavar="PAIR=RATE",
         help="スワップの年率を上書きする。PAIR=LONG:SHORT か PAIR=RATE(買いRATE、売り-RATE)",
+    )
+    parser.add_argument(
+        "--rates-db",
+        default=None,
+        help="短期金利を読む外部データの保存先(external.sqlite3)。指定すると、日ごとの金利差でスワップを近似する",
+    )
+    parser.add_argument(
+        "--swap-markup",
+        type=float,
+        default=0.005,
+        help="金利差から引く業者の取り分(年率の割合。既定0.005)。--rates-db の時だけ使う",
     )
     parser.add_argument("--json", default=None, help="結果のJSONの書き出し先。-は標準出力")
     parser.set_defaults(run=_carry_research)
@@ -167,9 +186,15 @@ def run_carry_research(
     leverage: float | None,
     overrides: dict[str, dict[str, float]],
     now_ms: int,
+    rates: dict[str, tuple[np.ndarray, np.ndarray]] | None = None,
+    markup: float = 0.005,
 ) -> dict:
     settings = _with_leverage(config.carry, leverage)
-    swaps = merge_swaps(settings.swap_annual, overrides)
+    swaps: dict = merge_swaps(settings.swap_annual, overrides)
+    if rates is not None:
+        if not symbols:
+            raise ValueError("金利差で測る時は --symbols で銘柄を指定してください")
+        swaps = {pair: (0.0, 0.0) for pair in symbols}
     pairs = symbols if symbols else sorted(swaps)
     missing = [pair for pair in pairs if pair not in swaps]
     if not pairs or missing:
@@ -184,12 +209,14 @@ def run_carry_research(
     empty = [pair for pair, (days, _, _) in daily.items() if not len(days)]
     if empty:
         raise ValueError(f"価格がありません: {source} {empty}")
-    days, closes, rates = align_days(daily)
+    days, closes, spread_rates = align_days(daily)
+    if rates is not None:
+        swaps = carry.rate_swaps(days, rates, pairs, markup)
     first_end = carry.day_of(date.fromisoformat(settings.first_half_end[source]))
     result = carry.evaluate(
         days,
         closes,
-        rates,
+        spread_rates,
         swaps,
         settings,
         first_end,
@@ -202,8 +229,13 @@ def run_carry_research(
         "symbols": pairs,
         "leverage": settings.leverage,
         "margin_yen": settings.margin_yen,
-        "swap_annual": {pair: list(swaps[pair]) for pair in pairs},
-        "swap_verified": settings.verified and not overrides,
+        "swap_annual": (
+            {pair: "金利差から日ごとに近似" for pair in pairs}
+            if rates is not None
+            else {pair: list(swaps[pair]) for pair in pairs}
+        ),
+        "swap_markup": markup if rates is not None else None,
+        "swap_verified": settings.verified and not overrides and rates is None,
         "first_day": carry.day_to_text(int(days[0])) if len(days) else None,
         "last_day": carry.day_to_text(int(days[-1])) if len(days) else None,
         "first_half_end": settings.first_half_end[source],
@@ -316,6 +348,7 @@ def _carry_research(context: Any, args: argparse.Namespace) -> int:
     symbols = [name.strip() for name in args.symbols.split(",")] if args.symbols else None
     try:
         overrides = parse_swap_overrides(args.swap_annual)
+        rates = load_rates(Path(args.rates_db)) if args.rates_db else None
         with Store(context.config.db_path) as store:
             result = run_carry_research(
                 store,
@@ -325,6 +358,8 @@ def _carry_research(context: Any, args: argparse.Namespace) -> int:
                 leverage=args.leverage,
                 overrides=overrides,
                 now_ms=context.now_ms(),
+                rates=rates,
+                markup=args.swap_markup,
             )
     except ValueError as error:
         print(f"測れません: {error}", file=sys.stderr)
@@ -337,6 +372,35 @@ def _carry_research(context: Any, args: argparse.Namespace) -> int:
         Path(args.json).write_text(text, encoding="utf-8")
         print(f"JSON: {args.json}")
     return 0
+
+
+# {
+#   "責務": {"load_rates": "外部データの保存先から、通貨ごとの短期金利の月の値を読む"},
+#   "処理": ["RATE_SERIESの系列を日付の順に読む", "%を割合にし、日付を日の番号にする"],
+#   "引数": {"path": "external.sqlite3の場所"},
+#   "戻り値": {"rates": "通貨ごとの(月の始めの日の番号, 年率の割合)の配列。値のない通貨は入らない"},
+#   "エラー": {"ValueError": "保存先がない"}
+# }
+def load_rates(path: Path) -> dict[str, tuple[np.ndarray, np.ndarray]]:
+    import sqlite3
+
+    if not path.exists():
+        raise ValueError(f"外部データの保存先がありません: {path}")
+    conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    try:
+        rates = {}
+        for currency, series_id in RATE_SERIES.items():
+            rows = conn.execute(
+                "SELECT date, value FROM series WHERE source='fred' AND series_id=? ORDER BY date",
+                (series_id,),
+            ).fetchall()
+            if rows:
+                days = np.array([carry.day_of(date.fromisoformat(d)) for d, _ in rows])
+                values = np.array([v / 100 for _, v in rows], dtype=np.float64)
+                rates[currency] = (days, values)
+    finally:
+        conn.close()
+    return rates
 
 
 # {

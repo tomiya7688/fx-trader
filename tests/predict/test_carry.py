@@ -273,3 +273,64 @@ def test_carry_config_validation():
     for bad in bads:
         with pytest.raises(ConfigError):
             carry_config(bad)
+
+
+# {
+#   "責務": {"test_rate_swaps_use_previous_month": "金利差のスワップが、前の月の値と取り分で作られることを確かめる"},
+#   "処理": [
+#     "2つの月の値を持つ金利を作る",
+#     "2月の日は1月の値、3月の日は2月の値を使う",
+#     "買いはA−B−取り分、売りはB−A−取り分"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_rate_swaps_use_previous_month():
+    months = np.array([carry.day_of(date(2020, m, 1)) for m in (1, 2, 3)])
+    rates = {"AAA": (months, np.array([0.05, 0.03, 0.01])), "JPY": (months, np.zeros(3))}
+    days = np.array([carry.day_of(date(2020, 2, 10)), carry.day_of(date(2020, 3, 10))])
+    long, short = carry.rate_swaps(days, rates, ["AAA_JPY"], 0.005)["AAA_JPY"]
+    np.testing.assert_allclose(long, [0.05 - 0.005, 0.03 - 0.005])
+    np.testing.assert_allclose(short, [-0.05 - 0.005, -0.03 - 0.005])
+    with pytest.raises(ValueError):
+        carry.rate_swaps(days, rates, ["AAA_USD"], 0.005)
+    with pytest.raises(ValueError):
+        early = np.array([carry.day_of(date(2020, 1, 10))])
+        carry.rate_swaps(early, rates, ["AAA_JPY"], 0.005)
+
+
+# {
+#   "責務": {"test_time_varying_side_flips_and_pays_twice": "日ごとのスワップで、向きが変わる日に2回分の費用を払うことを確かめる"},
+#   "処理": [
+#     "前半は買い、後半は売りが受け取れるスワップの配列を作る",
+#     "向きが変わった日の費用が、建てる時の2倍になる",
+#     "どちらも0以下の日は建てない"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_time_varying_side_flips_and_pays_twice():
+    count = 60
+    days, _ = _walk(count)
+    close = np.full(count, 100.0)
+    long = np.where(np.arange(count) < 40, 0.02, -0.03)
+    short = -long - 0.01
+    rows = carry.simulate(
+        days, {"A": close}, {"A": np.full(count, 0.0002)}, {"A": (long, short)}, "always", CONFIG
+    )
+    assert rows is not None
+    start = carry.first_index(CONFIG)
+    flip = 40 - start
+    assert rows["cost"][0] == pytest.approx(2.0 * 0.0001)
+    assert rows["cost"][flip] == pytest.approx(2 * 2.0 * 0.0001)
+    # 売りの年率(0.02)を受け取る
+    assert rows["swap"][flip + 1] == pytest.approx(2.0 * 0.02 / 365)
+    none = carry.simulate(
+        days,
+        {"A": close},
+        {"A": np.zeros(count)},
+        {"A": (np.zeros(count), np.zeros(count))},
+        "always",
+        CONFIG,
+    )
+    assert none is None
