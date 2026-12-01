@@ -36,6 +36,9 @@ def main(argv: list[str]) -> None:
                 rows.append({"exp": exp, "spec": spec, "window": win, **m})
         print(exp, "done", flush=True)
     df = pd.DataFrame(rows)
+    old = OUT / "metrics.csv"
+    if argv and old.exists():  # 一部の試験だけ再実行した時は、他の試験の既存の指標を残して入れ替える
+        df = pd.concat([pd.read_csv(old).query("exp not in @argv"), df], ignore_index=True)
     df.to_csv(OUT / "metrics.csv", index=False)
     a = df[(df.window == "all") & (~df.spec.str.startswith("B0:")) & (~df.spec.isin(["BASE"]))].copy()
     a = a[a.exp != "S9"]
