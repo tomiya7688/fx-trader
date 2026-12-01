@@ -18,6 +18,9 @@ FX6 = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "NZD_JPY"]
 B5 = 300_000
 
 
+# {
+#   "責務": {"_ro": "data/ 配下のsqliteを読み取り専用で開く"}
+# }
 def _ro(name):
     return sqlite3.connect(f"file:{ROOT}/data/{name}.sqlite3?mode=ro", uri=True)
 

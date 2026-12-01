@@ -70,6 +70,9 @@ def pool_scores_axes(x, act, policy, meta) -> np.ndarray:
             m[j], v[j], ne[j] = mj, sj**2, nj
     k = policy.shrink_k
 
+    # {
+    #   "責務": {"mean_of": "指定した流れの中の、自分を除く、有効日数で重みを付けた平均・分散・有効日数を返す"}
+    # }
     def mean_of(idx, j):
         idx = [i for i in idx if i != j and ne[i] > 0]
         if not idx:

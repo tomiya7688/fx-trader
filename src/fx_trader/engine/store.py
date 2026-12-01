@@ -53,7 +53,10 @@ class EngineStore:
     #   "引数": {"name": "系列名", "df": "日足"}, "副作用": {"daily": "行の追加・置換"}
     # }
     def upsert_daily(self, name: str, df: pd.DataFrame) -> None:
-        rows = [(name, int(d), *[None if pd.isna(v) else float(v) for v in r]) for d, r in zip(df.index, df[list(DAILY_COLS)].to_numpy())]
+        rows = [
+            (name, int(d), *[None if pd.isna(v) else float(v) for v in r])
+            for d, r in zip(df.index, df[list(DAILY_COLS)].to_numpy())
+        ]
         self.con.executemany("insert or replace into daily values(?,?,?,?,?,?,?,?)", rows)
         self.con.commit()
 
@@ -61,7 +64,11 @@ class EngineStore:
     #   "責務": {"read_daily": "系列の日足を読む"}, "引数": {"name": "系列名"}, "戻り値": {"df": "DataFrame(index=day)"}
     # }
     def read_daily(self, name: str) -> pd.DataFrame:
-        df = pd.read_sql_query("select day, open, high, low, close, volume, rv from daily where name=? order by day", self.con, params=(name,))
+        df = pd.read_sql_query(
+            "select day, open, high, low, close, volume, rv from daily where name=? order by day",
+            self.con,
+            params=(name,),
+        )
         return df.set_index("day")
 
     # {
@@ -82,7 +89,10 @@ class EngineStore:
     #   "責務": {"series_state": "全系列の状態(最終日・行数)を {名前: (last_day, rows)} で返す"}, "戻り値": {"d": "辞書"}
     # }
     def series_state(self) -> dict[str, tuple[int, int]]:
-        return {n: (ld, rows) for n, ld, rows in self.con.execute("select name, last_day, rows from series_state")}
+        return {
+            n: (ld, rows)
+            for n, ld, rows in self.con.execute("select name, last_day, rows from series_state")
+        }
 
     # {
     #   "責務": {"put_blob": "特徴か目的変数の列(float32)を保存する"},
@@ -91,16 +101,23 @@ class EngineStore:
     def put_blob(self, table: str, name: str, day0: int, arr: np.ndarray) -> None:
         col = "feature" if table == "feature_blob" else "target"
         a = np.asarray(arr, dtype=np.float32)
-        self.con.execute(f"insert or replace into {table}({col}, day0, n, data) values(?,?,?,?)", (name, int(day0), len(a), a.tobytes()))
+        self.con.execute(
+            f"insert or replace into {table}({col}, day0, n, data) values(?,?,?,?)",
+            (name, int(day0), len(a), a.tobytes()),
+        )
 
     # {
     #   "責務": {"read_blobs": "保存した列を、暦の日の格子(cal)に合わせた行列で読む"},
     #   "引数": {"table": "feature_blob か target_blob", "cal": "日の番号の配列", "names": "読む名前(Noneは全部)"},
     #   "戻り値": {"names": "名前", "mat": "float32行列(len(cal)×名前数)"}
     # }
-    def read_blobs(self, table: str, cal: np.ndarray, names: list[str] | None = None) -> tuple[list[str], np.ndarray]:
+    def read_blobs(
+        self, table: str, cal: np.ndarray, names: list[str] | None = None
+    ) -> tuple[list[str], np.ndarray]:
         col = "feature" if table == "feature_blob" else "target"
-        rows = self.con.execute(f"select {col}, day0, n, data from {table} order by {col}").fetchall()
+        rows = self.con.execute(
+            f"select {col}, day0, n, data from {table} order by {col}"
+        ).fetchall()
         if names is not None:
             keep = set(names)
             rows = [r for r in rows if r[0] in keep]
@@ -117,7 +134,9 @@ class EngineStore:
     #   "責務": {"replace_table": "表を空にして行を入れ直す(結果の更新用)"},
     #   "引数": {"table": "表名", "rows": "タプルの一覧", "ncol": "列数"}, "副作用": {"表": "全置換"}
     # }
-    def replace_table(self, table: str, rows: list[tuple], ncol: int, where: str | None = None, args: tuple = ()) -> None:
+    def replace_table(
+        self, table: str, rows: list[tuple], ncol: int, where: str | None = None, args: tuple = ()
+    ) -> None:
         self.con.execute(f"delete from {table}" + (f" where {where}" if where else ""), args)
         self.con.executemany(f"insert or replace into {table} values({','.join('?' * ncol)})", rows)
         self.con.commit()
@@ -127,6 +146,9 @@ class EngineStore:
     #   "引数": {"started": "開始時刻の文字列", "state": "状態のdict"}, "戻り値": {"run_id": "番号"}
     # }
     def log_run(self, started: str, finished: str, state: dict) -> int:
-        cur = self.con.execute("insert into runs(started, finished, state) values(?,?,?)", (started, finished, json.dumps(state, ensure_ascii=False)))
+        cur = self.con.execute(
+            "insert into runs(started, finished, state) values(?,?,?)",
+            (started, finished, json.dumps(state, ensure_ascii=False)),
+        )
         self.con.commit()
         return int(cur.lastrowid)

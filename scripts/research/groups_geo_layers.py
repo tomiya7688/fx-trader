@@ -16,6 +16,9 @@ DUP = {"^GSPC", "^IXIC", "^N225"}
 LAYERS = ["continent", "subregion", "country", "state", "metro", "hub"]
 
 
+# {
+#   "責務": {"layer_label": "資産の、地理の層の群の名前を返す(その層が無ければ、より浅い層の中で最も深い節点)"}
+# }
 def layer_label(sym, layer):
     """層 layer の群の名前。その層が経路に無い資産は、より浅い層の中で最も深い節点(それ以上は分けない)"""
     key = GS.TAX.normalize(sym)
@@ -32,6 +35,9 @@ def layer_label(sym, layer):
     return best
 
 
+# {
+#   "責務": {"run": "パネルの資産を、層ごとに分け、群内−群間の相関・並べ替えz・前半後半・直近を返す"}
+# }
 def run(name, R, syms, cfg):
     keep = [i for i, s in enumerate(syms) if s not in DUP and GS.TAX.places.get(GS.TAX.normalize(s) or "") is not None]
     syms2 = [syms[i] for i in keep]

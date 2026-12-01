@@ -252,7 +252,9 @@ def _target(frame: Frame, rows: np.ndarray) -> np.ndarray:
 #   "引数": {"frame": "行", "rows": "学習の行", "build": "build(学習の行, 重みかNone) が予測関数を返す関数"},
 #   "戻り値": {"predict": "予測関数"}
 # }
-def _weighted(frame: Frame, rows: np.ndarray, build: Callable[[np.ndarray, np.ndarray | None], Predict]) -> Predict:
+def _weighted(
+    frame: Frame, rows: np.ndarray, build: Callable[[np.ndarray, np.ndarray | None], Predict]
+) -> Predict:
     halflife = tw.default_halflife()
     ts = frame.ts_ms[rows]
     ref = float(ts.max())
@@ -380,7 +382,9 @@ def _ridge_sign(frame: Frame) -> Fit:
         def build(sub: np.ndarray, w: np.ndarray | None) -> Predict:
             standardize = _standardizer(frame, sub, columns)
             sign = np.where(frame.ret_bp[sub] > 0, 1.0, -1.0)
-            model = Ridge(alpha=RIDGE_PER_ROW * len(sub)).fit(standardize(sub), sign, sample_weight=w)
+            model = Ridge(alpha=RIDGE_PER_ROW * len(sub)).fit(
+                standardize(sub), sign, sample_weight=w
+            )
             return lambda selected: model.predict(standardize(selected))
 
         return _weighted(frame, rows, build)
@@ -641,10 +645,13 @@ def _pooled_ridge(frame: Frame) -> Fit:
             if halflife is None
             else tw.decay_weights(
                 np.concatenate([item.ts_ms[chosen] for item, chosen in parts]),
-                float(frame.ts_ms[rows].max()), halflife,
+                float(frame.ts_ms[rows].max()),
+                halflife,
             )
         )
-        model = Ridge(alpha=RIDGE_PER_ROW * len(y)).fit(np.vstack(features), y, sample_weight=weight)
+        model = Ridge(alpha=RIDGE_PER_ROW * len(y)).fit(
+            np.vstack(features), y, sample_weight=weight
+        )
         standardize = _scaler(table(frame), own)
         atr = np.where(np.isfinite(frame.atr_bp) & (frame.atr_bp > 0), frame.atr_bp, 0.0)
         return lambda selected: model.predict(standardize(selected)) * atr[selected]

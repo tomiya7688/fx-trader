@@ -32,13 +32,13 @@ def quarter_ids(ts_ms) -> np.ndarray:
 
 # {
 #   "責務": {"_newton_logit": "重みつきL2ロジスティック回帰をニュートン法で解く(切片は罰しない。sklearnのC=1/lamと同じ目的関数)"},
-#   "引数": {"x": "(n,F)標準化済み", "y": "(n,)0/1", "w": "(n,)標本の重み", "lam": "L2の強さ", "iters": "反復の上限"},
+#   "引数": {"x": "(n,F)標準化済み", "y": "(n,)0/1", "w": "(n,)標本の重み", "lam": "L2の強さ", "iters": "反復の上限", "beta0": "初期値(前の四半期の解)"},
 #   "戻り値": {"beta": "(F+1,)先頭が切片"}
 # }
-def _newton_logit(x, y, w, lam, iters=12):
+def _newton_logit(x, y, w, lam, iters=12, beta0=None):
     n, f = x.shape
     xa = np.hstack([np.ones((n, 1)), x]).astype(np.float64)
-    beta = np.zeros(f + 1)
+    beta = np.zeros(f + 1) if beta0 is None else beta0.copy()
     pen = np.full(f + 1, lam)
     pen[0] = 0.0
     for _ in range(iters):
@@ -48,7 +48,7 @@ def _newton_logit(x, y, w, lam, iters=12):
         h = (xa * (w * p * (1 - p) + 1e-9)[:, None]).T @ xa + np.diag(pen + 1e-6)
         step = np.linalg.solve(h, g)
         beta -= step
-        if np.abs(step).max() < 1e-4:
+        if np.abs(step).max() < 2e-3:
             break
     return beta
 
@@ -74,6 +74,7 @@ def walk_forward_logit(
     ts_ms = np.asarray(ts_ms, dtype=np.int64)
     qs = quarter_ids(ts_ms)
     p = np.full(len(y), np.nan)
+    beta = None
     ok_all = ~np.isnan(x).any(axis=1) & ~np.isnan(y.astype(float))
     for q in np.unique(qs):
         te = np.where((qs == q) & ok_all)[0]
@@ -88,7 +89,9 @@ def walk_forward_logit(
         mu, sd = x[tr].mean(0), x[tr].std(0) + 1e-12
         age = (t0 - ts_ms[tr]) / 86_400_000.0
         w = decay_weights(age, half_life_days)
-        beta = _newton_logit(np.clip((x[tr] - mu) / sd, -6, 6), y[tr].astype(float), w, 1.0 / c)
+        beta = _newton_logit(
+            np.clip((x[tr] - mu) / sd, -6, 6), y[tr].astype(float), w, 1.0 / c, beta0=beta
+        )
         z = np.clip((x[te] - mu) / sd, -6, 6) @ beta[1:] + beta[0]
         p[te] = 1.0 / (1.0 + np.exp(-z))
     return p

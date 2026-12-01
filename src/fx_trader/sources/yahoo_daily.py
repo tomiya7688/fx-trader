@@ -71,7 +71,7 @@ def fetch_daily(symbol: str, range_: str = "20y"):
                 return None  # 記号が無い
             if e.code != 429:
                 return None
-        except (ValueError, KeyError, OSError):
+        except ValueError, KeyError, OSError:
             return None
     return None
 
@@ -83,8 +83,12 @@ def fetch_daily(symbol: str, range_: str = "20y"):
 # }
 def save_daily(db: Path, symbol: str, rows) -> None:
     con = sqlite3.connect(db)
-    con.execute("create table if not exists daily(symbol text, date text, open real, high real, low real, close real, volume real, primary key(symbol, date))")
-    con.executemany("insert or replace into daily values(?,?,?,?,?,?,?)", [(symbol, *r) for r in rows])
+    con.execute(
+        "create table if not exists daily(symbol text, date text, open real, high real, low real, close real, volume real, primary key(symbol, date))"
+    )
+    con.executemany(
+        "insert or replace into daily values(?,?,?,?,?,?,?)", [(symbol, *r) for r in rows]
+    )
     con.commit()
     con.close()
 

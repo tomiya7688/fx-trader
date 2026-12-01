@@ -498,25 +498,61 @@ def build_events(today: date | None = None) -> list[tuple[str, int, str, str]]:
         return base if day <= today else base + " (予定)"
 
     for kind, table, name, page in (
-        ("nfp", _NFP, "米雇用統計", "bls.gov/bls/news-release/empsit.htm のアーカイブ(公表日のファイル名)"),
-        ("us_cpi", _CPI, "米CPI", "bls.gov/bls/news-release/cpi.htm のアーカイブ(公表日のファイル名)"),
+        (
+            "nfp",
+            _NFP,
+            "米雇用統計",
+            "bls.gov/bls/news-release/empsit.htm のアーカイブ(公表日のファイル名)",
+        ),
+        (
+            "us_cpi",
+            _CPI,
+            "米CPI",
+            "bls.gov/bls/news-release/cpi.htm のアーカイブ(公表日のファイル名)",
+        ),
     ):
         for year, month, day in _release_dates(table):
-            rows.append((
-                kind,
-                _ts_ms(day, dtime(8, 30), _NY),
-                f"{name} {year}-{month:02d}分",
-                tag(day, f"{page}; 8:30 ET"),
-            ))
+            rows.append(
+                (
+                    kind,
+                    _ts_ms(day, dtime(8, 30), _NY),
+                    f"{name} {year}-{month:02d}分",
+                    tag(day, f"{page}; 8:30 ET"),
+                )
+            )
     plans = (
-        ("fomc", _FOMC, dtime(14, 0), _NY, "FOMC 決定日",
-         "federalreserve.gov fomccalendars.htm / fomchistorical{年}.htm; 声明14:00 ET(名目)"),
-        ("boj", _BOJ, dtime(12, 0), _TOKYO, "日銀 金融政策決定会合 決定日",
-         "boj.or.jp 金融政策決定会合の日程ページ; 公表時刻は不定で正午JSTは名目"),
-        ("ecb", _ECB, dtime(14, 15), _FRANKFURT, "ECB 政策理事会 金融政策の決定",
-         "ecb.europa.eu 会合カレンダー/報道発表; 14:15 CET/CEST"),
-        ("boe", _BOE, dtime(12, 0), _LONDON, "BoE MPC 発表日",
-         "bankofengland.co.uk upcoming-mpc-dates; 12:00 ロンドン時間"),
+        (
+            "fomc",
+            _FOMC,
+            dtime(14, 0),
+            _NY,
+            "FOMC 決定日",
+            "federalreserve.gov fomccalendars.htm / fomchistorical{年}.htm; 声明14:00 ET(名目)",
+        ),
+        (
+            "boj",
+            _BOJ,
+            dtime(12, 0),
+            _TOKYO,
+            "日銀 金融政策決定会合 決定日",
+            "boj.or.jp 金融政策決定会合の日程ページ; 公表時刻は不定で正午JSTは名目",
+        ),
+        (
+            "ecb",
+            _ECB,
+            dtime(14, 15),
+            _FRANKFURT,
+            "ECB 政策理事会 金融政策の決定",
+            "ecb.europa.eu 会合カレンダー/報道発表; 14:15 CET/CEST",
+        ),
+        (
+            "boe",
+            _BOE,
+            dtime(12, 0),
+            _LONDON,
+            "BoE MPC 発表日",
+            "bankofengland.co.uk upcoming-mpc-dates; 12:00 ロンドン時間",
+        ),
     )
     for kind, table, at, zone, label, source in plans:
         for year, days in table.items():
@@ -640,12 +676,15 @@ def ingest_cot(conn, log=print) -> list[str]:
     marks = ",".join("?" * (3 + len(COT_COLUMNS)))
     try:
         while True:
-            text = fetch_text(CFTC_URL, {
-                "$where": where,
-                "$order": "report_date_as_yyyy_mm_dd,cftc_contract_market_code",
-                "$limit": "5000",
-                "$offset": str(offset),
-            })
+            text = fetch_text(
+                CFTC_URL,
+                {
+                    "$where": where,
+                    "$order": "report_date_as_yyyy_mm_dd,cftc_contract_market_code",
+                    "$limit": "5000",
+                    "$offset": str(offset),
+                },
+            )
             records = json.loads(text)
             rows = parse_cot_rows(records)
             conn.executemany(f"INSERT OR REPLACE INTO cot VALUES ({marks})", rows)
@@ -696,11 +735,14 @@ def ingest_crypto(conn, log=print) -> list[str]:
         try:
             while end > floor:
                 start = max(floor, end - timedelta(days=300))
-                text = fetch_text(COINBASE_URL.format(product=product), {
-                    "granularity": "86400",
-                    "start": f"{start.isoformat()}T00:00:00Z",
-                    "end": f"{end.isoformat()}T00:00:00Z",
-                })
+                text = fetch_text(
+                    COINBASE_URL.format(product=product),
+                    {
+                        "granularity": "86400",
+                        "start": f"{start.isoformat()}T00:00:00Z",
+                        "end": f"{end.isoformat()}T00:00:00Z",
+                    },
+                )
                 for series_id, day, value in parse_coinbase_candles(json.loads(text), product):
                     count += _save_series(conn, "coinbase", series_id, [(day, value)])
                 end = start
@@ -711,7 +753,9 @@ def ingest_crypto(conn, log=print) -> list[str]:
     try:
         # 引数なしは全ステーブルコインの合計
         rows = parse_llama_stablecoins(json.loads(fetch_text(LLAMA_STABLE_URL)))
-        log(f"llama stablecoin総供給: {_save_series(conn, 'defillama', 'stablecoin_total_usd', rows)}行")
+        log(
+            f"llama stablecoin総供給: {_save_series(conn, 'defillama', 'stablecoin_total_usd', rows)}行"
+        )
     except (RuntimeError, ValueError) as error:
         failed.append("llama")
         log(f"llama: 失敗 {error}")
@@ -749,10 +793,14 @@ def main(argv: Sequence[str] | None = None) -> int:
         description="外部の公開データ(金利・建玉・予定表など)を取り込みます。続きから再開できます。",
     )
     parser.add_argument(
-        "--source", action="append", choices=(*SOURCES, "all"),
+        "--source",
+        action="append",
+        choices=(*SOURCES, "all"),
         help="取得元(fred|ecb|cot|fng|events|crypto)。複数指定可。省略でall",
     )
-    parser.add_argument("--db", type=Path, default=DEFAULT_DB, help="保存先(既定 data/external.sqlite3)")
+    parser.add_argument(
+        "--db", type=Path, default=DEFAULT_DB, help="保存先(既定 data/external.sqlite3)"
+    )
     parser.add_argument("--series", help="fredだけ: 系列IDをカンマ区切りで限定")
     args = parser.parse_args(argv)
     chosen = args.source or ["all"]
@@ -765,8 +813,11 @@ def main(argv: Sequence[str] | None = None) -> int:
             failed += ingest_fred(conn, only)
         else:
             failed += {
-                "ecb": ingest_ecb, "cot": ingest_cot, "fng": ingest_fng,
-                "events": ingest_events, "crypto": ingest_crypto,
+                "ecb": ingest_ecb,
+                "cot": ingest_cot,
+                "fng": ingest_fng,
+                "events": ingest_events,
+                "crypto": ingest_crypto,
             }[name](conn)
     conn.close()
     if failed:

@@ -15,8 +15,22 @@ from fx_trader.engine.catalog import SeriesSpec
 MAX_FFILL = 10
 # 組み合わせ特徴を作る中核の系列(名前の前方一致で存在するものだけ使う)
 CORE_PAIRS = (
-    "fx:USD_JPY", "fx:EUR_JPY", "fx:GBP_JPY", "fx:AUD_JPY", "crypto:BTC", "crypto:ETH", "crypto:SOL", "crypto:XRP",
-    "yahoo:^N225", "yahoo:^GSPC", "yahoo:^IXIC", "yahoo:^VIX", "yahoo:DX-Y.NYB", "yahoo:GC=F", "yahoo:CL=F", "yahoo:^TNX",
+    "fx:USD_JPY",
+    "fx:EUR_JPY",
+    "fx:GBP_JPY",
+    "fx:AUD_JPY",
+    "crypto:BTC",
+    "crypto:ETH",
+    "crypto:SOL",
+    "crypto:XRP",
+    "yahoo:^N225",
+    "yahoo:^GSPC",
+    "yahoo:^IXIC",
+    "yahoo:^VIX",
+    "yahoo:DX-Y.NYB",
+    "yahoo:GC=F",
+    "yahoo:CL=F",
+    "yahoo:^TNX",
 )
 EVENT_CAP = 30
 MIN_VALID = 200
@@ -79,7 +93,11 @@ def _price_features(df: pd.DataFrame) -> dict[str, pd.Series]:
         f["hl5"] = hl.rolling(5, min_periods=3).mean()
         f["hlz20"] = _z(hl, 20)
         f["close_loc"] = ((df.close - df.low) / (df.high - df.low).replace(0, np.nan)).clip(0, 1)
-        f["gap"] = np.log(df.open.where(df.open > 0) / c.shift(1)) if df.open.notna().sum() > MIN_VALID else np.nan
+        f["gap"] = (
+            np.log(df.open.where(df.open > 0) / c.shift(1))
+            if df.open.notna().sum() > MIN_VALID
+            else np.nan
+        )
     if df.rv.notna().sum() > MIN_VALID:
         lrv = np.log(df.rv.where(df.rv > 0))
         f["lrv1"] = lrv
@@ -89,7 +107,10 @@ def _price_features(df: pd.DataFrame) -> dict[str, pd.Series]:
     if df.volume.notna().sum() > MIN_VALID:
         lv = np.log1p(df.volume.clip(lower=0))
         f["vol_z20"] = _z(lv, 20)
-        f["vol_chg5"] = np.log(df.volume.rolling(5, min_periods=3).mean() / df.volume.rolling(20, min_periods=10).mean())
+        f["vol_chg5"] = np.log(
+            df.volume.rolling(5, min_periods=3).mean()
+            / df.volume.rolling(20, min_periods=10).mean()
+        )
         f["vol_rank60"] = lv.rolling(60, min_periods=30).rank(pct=True)
         f["ret_x_vol"] = r * f["vol_z20"]
     return f
@@ -129,12 +150,19 @@ def _level_features(df: pd.DataFrame) -> dict[str, pd.Series]:
 def _flow_features(df: pd.DataFrame) -> dict[str, pd.Series]:
     x = df.close.astype(float).clip(lower=0)
     lv = np.log1p(x)
-    f = {"chg1": lv.diff(), "chg5": lv.diff(5), "chg20": lv.diff(20), "lag_chg2": lv.diff().shift(1)}
+    f = {
+        "chg1": lv.diff(),
+        "chg5": lv.diff(5),
+        "chg20": lv.diff(20),
+        "lag_chg2": lv.diff().shift(1),
+    }
     for w in (20, 60):
         f[f"z{w}"] = _z(lv, w)
     f["rank60"] = lv.rolling(60, min_periods=30).rank(pct=True)
     f["rank250"] = lv.rolling(250, min_periods=125).rank(pct=True)
-    f["ratio5_20"] = np.log(x.rolling(5, min_periods=3).mean() / x.rolling(20, min_periods=10).mean())
+    f["ratio5_20"] = np.log(
+        x.rolling(5, min_periods=3).mean() / x.rolling(20, min_periods=10).mean()
+    )
     f["dist_hi60"] = lv - lv.rolling(60, min_periods=30).max()
     return f
 
@@ -173,9 +201,16 @@ def series_features(spec: SeriesSpec, df: pd.DataFrame) -> pd.DataFrame:
     df = df.dropna(subset=["close"])
     if len(df) < MIN_VALID // 2:
         return pd.DataFrame()
-    fn = {"price": _price_features, "level": _level_features, "flow": _flow_features, "pnl": _pnl_features}[spec.kind]
+    fn = {
+        "price": _price_features,
+        "level": _level_features,
+        "flow": _flow_features,
+        "pnl": _pnl_features,
+    }[spec.kind]
     f = fn(df)
-    out = pd.DataFrame({k: v for k, v in f.items() if isinstance(v, pd.Series)}).replace([np.inf, -np.inf], np.nan)
+    out = pd.DataFrame({k: v for k, v in f.items() if isinstance(v, pd.Series)}).replace(
+        [np.inf, -np.inf], np.nan
+    )
     return out
 
 
@@ -187,7 +222,12 @@ def series_features(spec: SeriesSpec, df: pd.DataFrame) -> pd.DataFrame:
 def to_calendar(feat: pd.DataFrame, cal: np.ndarray, extra_lag: int = 0) -> np.ndarray:
     lo = min(int(cal[0]) - 1 - extra_lag - MAX_FFILL, int(feat.index.min()))
     full = pd.RangeIndex(lo, int(cal[-1]) + 1)
-    g = feat[~feat.index.duplicated(keep="last")].reindex(full).ffill(limit=MAX_FFILL).shift(1 + extra_lag)
+    g = (
+        feat[~feat.index.duplicated(keep="last")]
+        .reindex(full)
+        .ffill(limit=MAX_FFILL)
+        .shift(1 + extra_lag)
+    )
     return g.reindex(cal).to_numpy(dtype=np.float32)
 
 
@@ -213,12 +253,16 @@ def pair_features(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
     beta = cov / rb.rolling(60, min_periods=40).var().replace(0, np.nan)
     f["beta60"] = beta
     resid1 = ra - beta.shift(1) * rb
-    f["resid5"] = resid1.rolling(5, min_periods=4).sum() / (resid1.rolling(60, min_periods=30).std().shift(1) * np.sqrt(5))
+    f["resid5"] = resid1.rolling(5, min_periods=4).sum() / (
+        resid1.rolling(60, min_periods=30).std().shift(1) * np.sqrt(5)
+    )
     f["resid1_z"] = resid1 / resid1.rolling(60, min_periods=30).std().shift(1)
     c20 = ra.rolling(20, min_periods=15).corr(rb)
     c60 = ra.rolling(60, min_periods=40).corr(rb)
     f["corr20"], f["corr60"], f["corr_chg"] = c20, c60, c20 - c60
-    b250 = la.rolling(250, min_periods=150).cov(lb) / lb.rolling(250, min_periods=150).var().replace(0, np.nan)
+    b250 = la.rolling(250, min_periods=150).cov(lb) / lb.rolling(
+        250, min_periods=150
+    ).var().replace(0, np.nan)
     f["coint_z120"] = _z(la - b250.shift(1) * lb, 120)
     return pd.DataFrame(f).replace([np.inf, -np.inf], np.nan)
 

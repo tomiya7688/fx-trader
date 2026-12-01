@@ -53,7 +53,7 @@ def run_one(tag, xb, xr, ts, fwd, out: Path, first, stride):
 if __name__ == "__main__":
     kind, data, outd = sys.argv[1], Path(sys.argv[2]), Path(sys.argv[3])
     outd.mkdir(parents=True, exist_ok=True)
-    stride = {"1h": 3, "4h": 6, "1d": 18}
+    stride = {"1h": 5, "4h": 8, "1d": 24}
     if kind == "fx":
         t0, logp, n = load_fx(data)
         rows = hour_rows(t0, n)

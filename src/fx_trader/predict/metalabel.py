@@ -44,7 +44,11 @@ class MetaLabeler:
     # }
     @classmethod
     def fit(
-        cls, score: np.ndarray, aux: np.ndarray, up: np.ndarray, c: float = 0.1,
+        cls,
+        score: np.ndarray,
+        aux: np.ndarray,
+        up: np.ndarray,
+        c: float = 0.1,
         sample_weight: np.ndarray | None = None,
     ) -> MetaLabeler:
         right = ((np.asarray(score) > 0) == (np.asarray(up) == 1)).astype(int)
@@ -53,9 +57,11 @@ class MetaLabeler:
         x = _inputs(np.asarray(score, dtype=np.float64), np.asarray(aux, dtype=np.float64))
         mean, spread = x.mean(axis=0), x.std(axis=0) + 1e-9
         return cls(
-            mean, spread, LogisticRegression(C=c, max_iter=300).fit(
+            mean,
+            spread,
+            LogisticRegression(C=c, max_iter=300).fit(
                 (x - mean) / spread, right, sample_weight=sample_weight
-            )
+            ),
         )
 
     # {

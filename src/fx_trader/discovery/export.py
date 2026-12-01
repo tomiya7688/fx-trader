@@ -17,8 +17,15 @@ from fx_trader.integration.streams import Stream, save_streams, streams_from_tra
 #   "引数": {"ds": "Dataset", "pos": "位置", "key": "(H,遅れ)", "prefix": "流れの名前の頭", "group": "仲間", "cost": "往復費用(bp)", "symbols": "銘柄名"},
 #   "戻り値": {"streams": "Streamの一覧"}
 # }
-def position_streams(ds: Dataset, pos, key, prefix: str, group: str, cost: float = 2.0,
-                     symbols=("BTC", "ETH", "XRP", "SOL")) -> list[Stream]:
+def position_streams(
+    ds: Dataset,
+    pos,
+    key,
+    prefix: str,
+    group: str,
+    cost: float = 2.0,
+    symbols=("BTC", "ETH", "XRP", "SOL"),
+) -> list[Stream]:
     H, d = key
     y = winsor(ds.y[key])
     out = []

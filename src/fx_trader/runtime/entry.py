@@ -279,10 +279,7 @@ def plan_entries(
     allocations = {
         allocation.symbol: allocation
         for allocation in allocate(
-            [
-                AllocationCandidate(i.target.symbol, group_of(i), _trust(i))
-                for _, i, _, _ in chosen
-            ],
+            [AllocationCandidate(i.target.symbol, group_of(i), _trust(i)) for _, i, _, _ in chosen],
             risk,
             usable,
             used_symbol,

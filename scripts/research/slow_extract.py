@@ -62,8 +62,9 @@ def grid1s(t, p, t0):
 # }
 def read_binance(path):
     z = zipfile.ZipFile(path)
-    b = pd.read_csv(io.BytesIO(z.read(z.namelist()[0])), header=None, usecols=[1, 5])
-    b = b.apply(pd.to_numeric, errors="coerce").dropna()
+    raw = z.read(z.namelist()[0])
+    skip = 0 if raw[:1].isdigit() else 1  # 先物はヘッダ行がある
+    b = pd.read_csv(io.BytesIO(raw), header=None, usecols=[1, 5], skiprows=skip, dtype=float)
     tt = b[5].values
     t = np.where(tt > 1e14, tt / 1e6, tt / 1e3)
     o = np.argsort(t, kind="stable")

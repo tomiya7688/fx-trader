@@ -46,7 +46,11 @@ class ExpectedValueModel:
     # }
     @classmethod
     def fit(
-        cls, x: np.ndarray, ret_bp: np.ndarray, c: float = 0.05, sample_weight: np.ndarray | None = None
+        cls,
+        x: np.ndarray,
+        ret_bp: np.ndarray,
+        c: float = 0.05,
+        sample_weight: np.ndarray | None = None,
     ) -> ExpectedValueModel:
         up = (np.asarray(ret_bp) > 0).astype(int)
         if up.min() == up.max():

@@ -23,7 +23,10 @@ def load_panel(db: Path, symbols=None):
         if symbols is None or s in symbols:
             out.setdefault(s, []).append((d, c))
     con.close()
-    return {s: (date_to_day([d for d, _ in v]), np.array([c for _, c in v], dtype=float)) for s, v in out.items()}
+    return {
+        s: (date_to_day([d for d, _ in v]), np.array([c for _, c in v], dtype=float))
+        for s, v in out.items()
+    }
 
 
 # {

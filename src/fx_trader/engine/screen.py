@@ -16,7 +16,19 @@ from scipy import stats
 
 from fx_trader.engine import methods as M
 
-METHODS = ("pearson", "spearman", "quantile", "dcor", "mi", "te", "granger", "rf", "gbm_perm", "shap", "stability")
+METHODS = (
+    "pearson",
+    "spearman",
+    "quantile",
+    "dcor",
+    "mi",
+    "te",
+    "granger",
+    "rf",
+    "gbm_perm",
+    "shap",
+    "stability",
+)
 HALF_LIFE = 365.0
 RECENT_DAYS = 365
 CHUNK = 700
@@ -127,7 +139,9 @@ def stage1(cal: np.ndarray, X: np.ndarray, Y: np.ndarray, log=print) -> Stage1:
         yy = np.where(ok, Y[:, j], 0.0).astype(float)
         yy[ok] = yy[ok] - 0  # 値はそのまま(平均は相関の式の中で引く)
         both = ok[1:] & ok[:-1]
-        rho_y.append(float(np.corrcoef(Y[1:, j][both], Y[:-1, j][both])[0, 1]) if both.sum() > 30 else 0.0)
+        rho_y.append(
+            float(np.corrcoef(Y[1:, j][both], Y[:-1, j][both])[0, 1]) if both.sum() > 30 else 0.0
+        )
         Wl.append(W)
         y0.append(yy)
     t0 = time.time()
@@ -189,7 +203,9 @@ def pick_candidates(s1: Stage1, k: int) -> list[np.ndarray]:
     out = []
     for j in range(pmin.shape[0]):
         row = np.where(np.isfinite(pmin[j]), pmin[j], 9)
-        out.append(np.argsort(row)[:k] if s1.valid[j] >= MIN_TARGET_ROWS else np.array([], dtype=int))
+        out.append(
+            np.argsort(row)[:k] if s1.valid[j] >= MIN_TARGET_ROWS else np.array([], dtype=int)
+        )
     return out
 
 
@@ -215,15 +231,24 @@ def stage2(X, Y, cands, seed=0, log=print, fast=False):
         Xs = Xs[:, keep]
         Xf = M.fill_median(Xs)
         out = {}
-        out["dcor"] = M.dcor_scan(Xf, y, rng, max_rows=600 if fast else 1500, nulls=3 if fast else 6)
-        out["mi"] = M.ksg_mi_scan(Xf, y, rng, max_rows=800 if fast else 2000, nulls=2 if fast else 4)
+        out["dcor"] = M.dcor_scan(
+            Xf, y, rng, max_rows=600 if fast else 1500, nulls=3 if fast else 6
+        )
+        out["mi"] = M.ksg_mi_scan(
+            Xf, y, rng, max_rows=800 if fast else 2000, nulls=2 if fast else 4
+        )
         out["te"] = M.te_scan(Xf, y, rng, nulls=30 if fast else 100)
         out["granger"] = M.granger_scan(Xf, y)
-        rf, perm, perm_z, shap = M.tree_importances(Xs, y, rng, shap_top=6 if fast else 15, n_est=20 if fast else 60)
+        rf, perm, perm_z, shap = M.tree_importances(
+            Xs, y, rng, shap_top=6 if fast else 15, n_est=20 if fast else 60
+        )
         out["rf"], out["gbm_perm"], out["shap"] = (rf, None), (perm, perm_z), (shap, None)
         out["stability"] = (M.stability_selection(Xf, y, rng, boots=8 if fast else 30), None)
         for i, f in enumerate(cj):
-            res[(j, int(f))] = {k: (float(v[0][i]), None if v[1] is None else float(v[1][i])) for k, v in out.items()}
+            res[(j, int(f))] = {
+                k: (float(v[0][i]), None if v[1] is None else float(v[1][i]))
+                for k, v in out.items()
+            }
         if j % 5 == 0:
             log(f"[stage2] 目的変数 {j + 1}/{len(cands)} {time.time() - t0:.0f}s")
     return res
@@ -261,32 +286,74 @@ def score_pairs(s1: Stage1, res: dict, n_pairs: int) -> list[dict]:
     rows = []
     for (j, f), v in res.items():
         pas = {
-            "pearson": q["pearson"][j, f] < ALPHA, "spearman": q["spearman"][j, f] < ALPHA, "quantile": q["quantile"][j, f] < ALPHA,
-            "dcor": fam["dcor"].get((j, f), 1) < ALPHA, "mi": fam["mi"].get((j, f), 1) < ALPHA,
-            "te": fam["te"].get((j, f), 1) < ALPHA, "granger": fam["granger"].get((j, f), 1) < ALPHA,
-            "rf": rf_share.get((j, f), 0) >= 3.0, "gbm_perm": v["gbm_perm"][0] > 0 and v["gbm_perm"][1] > 2,
-            "shap": shap_rank.get((j, f), (99, 0))[0] < 5 and shap_rank.get((j, f), (99, 0))[1] >= 0.1,
+            "pearson": q["pearson"][j, f] < ALPHA,
+            "spearman": q["spearman"][j, f] < ALPHA,
+            "quantile": q["quantile"][j, f] < ALPHA,
+            "dcor": fam["dcor"].get((j, f), 1) < ALPHA,
+            "mi": fam["mi"].get((j, f), 1) < ALPHA,
+            "te": fam["te"].get((j, f), 1) < ALPHA,
+            "granger": fam["granger"].get((j, f), 1) < ALPHA,
+            "rf": rf_share.get((j, f), 0) >= 3.0,
+            "gbm_perm": v["gbm_perm"][0] > 0 and v["gbm_perm"][1] > 2,
+            "shap": shap_rank.get((j, f), (99, 0))[0] < 5
+            and shap_rank.get((j, f), (99, 0))[1] >= 0.1,
             "stability": v["stability"][0] >= 0.6,
         }
         pas = {k: bool(x) for k, x in pas.items()}
-        r_all, r1, r2, rrec, rdec = (float(a[k][j, f]) for k in ("sr", "sh1", "sh2", "srec", "sdec"))
+        r_all, r1, r2, rrec, rdec = (
+            float(a[k][j, f]) for k in ("sr", "sh1", "sh2", "srec", "sdec")
+        )
         sgn = np.sign(r_all)
         # 前半・後半: 同符号で、どちらも |r|*sqrt(n/2) が1以上(t≈1)
         n_half = float(a["n"][j, f]) / 2
-        halves = bool(np.sign(r1) == sgn and np.sign(r2) == sgn and min(abs(r1), abs(r2)) * np.sqrt(max(n_half, 1)) >= 1.0)
+        halves = bool(
+            np.sign(r1) == sgn
+            and np.sign(r2) == sgn
+            and min(abs(r1), abs(r2)) * np.sqrt(max(n_half, 1)) >= 1.0
+        )
         recent = bool(np.sign(rrec) == sgn and abs(rrec) >= 0.5 * abs(r_all))
         decay = bool(np.sign(rdec) == sgn and a["sdecp"][j, f] < ALPHA)
         fdr = bool(pas["pearson"] or pas["spearman"])
         pmin = float(np.nanmin([a["pp"][j, f], a["sp"][j, f]]))
         bonf = bool(pmin * n_pairs < ALPHA)
         agree = sum(pas.values())
-        score = agree / len(METHODS) * 40 + 15 * halves + 15 * recent + 15 * decay + 10 * fdr + 5 * bonf
-        rows.append({"j": j, "f": f, "score": float(score), "agreement": agree, "passes": pas,
-                     "flags": {"halves": halves, "recent": recent, "decay": decay, "fdr": fdr, "bonferroni": bonf},
-                     "detail": {"r_pearson": float(a["pr"][j, f]), "r_spearman": r_all, "r_first": r1, "r_second": r2, "r_recent": rrec,
-                                "r_decay": rdec, "q_spearman": float(q["spearman"][j, f]), "p_min": pmin, "quantile_spread": float(a["qs"][j, f]),
-                                "n": float(a["n"][j, f]), "dcor": v["dcor"][0], "mi": v["mi"][0], "te": v["te"][0], "granger_F": v["granger"][0],
-                                "perm_z": v["gbm_perm"][1], "stability": v["stability"][0]}})
+        score = (
+            agree / len(METHODS) * 40 + 15 * halves + 15 * recent + 15 * decay + 10 * fdr + 5 * bonf
+        )
+        rows.append(
+            {
+                "j": j,
+                "f": f,
+                "score": float(score),
+                "agreement": agree,
+                "passes": pas,
+                "flags": {
+                    "halves": halves,
+                    "recent": recent,
+                    "decay": decay,
+                    "fdr": fdr,
+                    "bonferroni": bonf,
+                },
+                "detail": {
+                    "r_pearson": float(a["pr"][j, f]),
+                    "r_spearman": r_all,
+                    "r_first": r1,
+                    "r_second": r2,
+                    "r_recent": rrec,
+                    "r_decay": rdec,
+                    "q_spearman": float(q["spearman"][j, f]),
+                    "p_min": pmin,
+                    "quantile_spread": float(a["qs"][j, f]),
+                    "n": float(a["n"][j, f]),
+                    "dcor": v["dcor"][0],
+                    "mi": v["mi"][0],
+                    "te": v["te"][0],
+                    "granger_F": v["granger"][0],
+                    "perm_z": v["gbm_perm"][1],
+                    "stability": v["stability"][0],
+                },
+            }
+        )
     rows.sort(key=lambda r: (-r["score"], -r["agreement"]))
     return rows
 
@@ -300,10 +367,25 @@ def save_results(store, s1: Stage1, fnames, tnames, rows, n_pairs: int) -> None:
     a = s1.arrays
     qs = {"pearson": bh_q(a["pp"]), "spearman": bh_q(a["sp"]), "quantile": bh_q(a["qp"])}
     pr = []
-    for meth, sk, pk in (("pearson", "pr", "pp"), ("spearman", "sr", "sp"), ("quantile", "qs", "qp")):
+    for meth, sk, pk in (
+        ("pearson", "pr", "pp"),
+        ("spearman", "sr", "sp"),
+        ("quantile", "qs", "qp"),
+    ):
         js, fs = np.nonzero(np.nan_to_num(a[pk], nan=1.0) < 0.01)
         for j, f in zip(js, fs):
-            pr.append((tnames[j], fnames[f], meth, float(a[sk][j, f]), float(a[pk][j, f]), float(qs[meth][j, f]), int(qs[meth][j, f] < ALPHA), int(a["n"][j, f])))
+            pr.append(
+                (
+                    tnames[j],
+                    fnames[f],
+                    meth,
+                    float(a[sk][j, f]),
+                    float(a[pk][j, f]),
+                    float(qs[meth][j, f]),
+                    int(qs[meth][j, f] < ALPHA),
+                    int(a["n"][j, f]),
+                )
+            )
     store.replace_table("pair_stats", pr, 8)
     sc = []
     by_t: dict = {}
@@ -311,7 +393,20 @@ def save_results(store, s1: Stage1, fnames, tnames, rows, n_pairs: int) -> None:
         by_t.setdefault(r["j"], []).append(r)
     for j, lst in by_t.items():
         for rk, r in enumerate(lst):
-            sc.append((tnames[j], fnames[r["f"]], rk + 1, r["score"], r["agreement"], json.dumps({"passes": r["passes"], "flags": r["flags"], **r["detail"]}, ensure_ascii=False, default=float)))
+            sc.append(
+                (
+                    tnames[j],
+                    fnames[r["f"]],
+                    rk + 1,
+                    r["score"],
+                    r["agreement"],
+                    json.dumps(
+                        {"passes": r["passes"], "flags": r["flags"], **r["detail"]},
+                        ensure_ascii=False,
+                        default=float,
+                    ),
+                )
+            )
     store.replace_table("scores", sc, 6)
     store.state_set("n_pairs_stage1", n_pairs)
     store.state_set("n_pairs_stage2", len(rows))

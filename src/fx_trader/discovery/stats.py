@@ -23,8 +23,13 @@ _TRIALS = Path(__file__).resolve().parents[3] / "data" / "discovery" / "trials.j
 def record_trials(kind: str, n: int, note: str = "") -> None:
     _TRIALS.parent.mkdir(parents=True, exist_ok=True)
     with _TRIALS.open("a", encoding="utf-8") as f:
-        f.write(json.dumps({"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind, "n": int(n), "note": note},
-                           ensure_ascii=False) + "\n")
+        f.write(
+            json.dumps(
+                {"t": time.strftime("%Y-%m-%dT%H:%M:%S"), "kind": kind, "n": int(n), "note": note},
+                ensure_ascii=False,
+            )
+            + "\n"
+        )
 
 
 # {

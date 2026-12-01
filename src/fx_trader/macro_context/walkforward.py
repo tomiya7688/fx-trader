@@ -42,7 +42,15 @@ def quarter_ids(days):
 #   "引数": {"X": "日×特徴", "y": "0/1(欠けはNaN)", "days": "取引日", "half_life": "半減期(日)。0以下なら減衰なし", "min_train": "最低の学習日数", "C": "正則化の強さ", "max_train_days": "学習に使う最長の過去日数(0なら無制限)"},
 #   "戻り値": {"p": "各日の予測確率(予測できない日はNaN)"}
 # }
-def walk_forward_logit(X, y, days, half_life: float = 180.0, min_train: int = 250, C: float = 0.3, max_train_days: int = 0):
+def walk_forward_logit(
+    X,
+    y,
+    days,
+    half_life: float = 180.0,
+    min_train: int = 250,
+    C: float = 0.3,
+    max_train_days: int = 0,
+):
     X = np.asarray(X, dtype=float)
     y = np.asarray(y, dtype=float)
     days = np.asarray(days)
@@ -87,7 +95,11 @@ def calibration(y, p):
     if 0 < y.sum() < len(y):
         lg = np.log(p / (1 - p))
         try:
-            slope = float(LogisticRegression(C=1e6, max_iter=200).fit(lg.reshape(-1, 1), y.astype(int)).coef_[0, 0])
+            slope = float(
+                LogisticRegression(C=1e6, max_iter=200)
+                .fit(lg.reshape(-1, 1), y.astype(int))
+                .coef_[0, 0]
+            )
         except Exception:
             pass
     return {"brier": brier, "ece": float(ece), "slope": slope}
@@ -102,7 +114,11 @@ def top_precision(y, p, frac):
     k = max(1, int(round(len(y) * frac)))
     idx = np.argsort(-np.asarray(p), kind="mergesort")[:k]
     prec = float(y[idx].mean())
-    return {"precision": prec, "recall": float(y[idx].sum() / max(1.0, y.sum())), "lift": prec / max(1e-9, float(y.mean()))}
+    return {
+        "precision": prec,
+        "recall": float(y[idx].sum() / max(1.0, y.sum())),
+        "lift": prec / max(1e-9, float(y.mean())),
+    }
 
 
 # {
@@ -146,9 +162,14 @@ def evaluate_binary(y, p, days):
         yy, pp = y[sl], p[sl]
         if len(yy) < 20:
             continue
-        row = {"n": int(len(yy)), "base": float(yy.mean()), "auc": auc(yy, pp), **calibration(yy, pp)}
+        row = {
+            "n": int(len(yy)),
+            "base": float(yy.mean()),
+            "auc": auc(yy, pp),
+            **calibration(yy, pp),
+        }
         for f in (0.5, 0.2, 0.1):
-            row[f"prec{int(f*100)}"] = top_precision(yy, pp, f)["precision"]
+            row[f"prec{int(f * 100)}"] = top_precision(yy, pp, f)["precision"]
         row["acc_pred"] = float(((pp > 0.5) == (yy > 0.5)).mean())
         row["rec_thr"] = float(((pp > 0.5) & (yy > 0.5)).sum() / max(1, (yy > 0.5).sum()))
         row["prec_thr"] = float(((pp > 0.5) & (yy > 0.5)).sum() / max(1, (pp > 0.5).sum()))

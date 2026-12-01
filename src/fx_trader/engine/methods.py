@@ -28,7 +28,9 @@ def fill_median(X: np.ndarray) -> np.ndarray:
 #   "責務": {"shift_null": "目的変数を円環状にずらした系列の一覧を返す(自己相関を保った帰無)"},
 #   "引数": {"y": "1次元", "k": "個数", "rng": "乱数", "min_shift": "最小のずらし幅"}, "戻り値": {"ys": "k個の配列"}
 # }
-def shift_null(y: np.ndarray, k: int, rng: np.random.Generator, min_shift: int = 60) -> list[np.ndarray]:
+def shift_null(
+    y: np.ndarray, k: int, rng: np.random.Generator, min_shift: int = 60
+) -> list[np.ndarray]:
     n = len(y)
     if n < 3 * min_shift:
         return []
@@ -53,7 +55,9 @@ def _dcor(A: np.ndarray, x: np.ndarray, vA: float) -> float:
 #   "処理": ["行を等間隔に最大1500行へ間引く(時間の並びは保つ)", "yの距離行列は1回だけ作る", "帰無はyを6回ずらし、全特徴の値をまとめた分布で経験p値を出す"],
 #   "引数": {"Xf": "欠損を埋めた(n×k)", "y": "n", "rng": "乱数"}, "戻り値": {"stat": "k個の距離相関", "p": "k個の経験p値(下限は帰無の個数の逆数)"}
 # }
-def dcor_scan(Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, max_rows: int = 1500, nulls: int = 6):
+def dcor_scan(
+    Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, max_rows: int = 1500, nulls: int = 6
+):
     n = len(y)
     idx = np.linspace(0, n - 1, min(n, max_rows)).astype(int)
     Xs, ys = Xf[idx], y[idx]
@@ -69,7 +73,11 @@ def dcor_scan(Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, max_rows:
 
     obs = run(ys)
     null = np.concatenate([run(yn[idx]) for yn in shift_null(y, nulls, rng)] or [np.array([])])
-    p = np.array([(1 + (null >= o).sum()) / (1 + len(null)) for o in obs]) if len(null) else np.full(len(obs), np.nan)
+    p = (
+        np.array([(1 + (null >= o).sum()) / (1 + len(null)) for o in obs])
+        if len(null)
+        else np.full(len(obs), np.nan)
+    )
     return obs, p
 
 
@@ -79,7 +87,9 @@ def dcor_scan(Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, max_rows:
 #   "引数": {"Xf": "n×k", "y": "n", "rng": "乱数", "max_rows": "最大行数(等間隔に間引く)", "nulls": "帰無の個数"},
 #   "戻り値": {"stat": "k個のMI(nats)", "p": "k個の経験p値"}
 # }
-def ksg_mi_scan(Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, max_rows: int = 2000, nulls: int = 4):
+def ksg_mi_scan(
+    Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, max_rows: int = 2000, nulls: int = 4
+):
     n = len(y)
     idx = np.linspace(0, n - 1, min(n, max_rows)).astype(int)
     Xs, ys = Xf[idx], y[idx]
@@ -89,7 +99,11 @@ def ksg_mi_scan(Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, max_row
     for yn in shift_null(y, nulls, rng):
         null.append(mutual_info_regression(Xs, yn[idx], n_neighbors=3, random_state=seed))
     null = np.concatenate(null) if null else np.array([])
-    p = np.array([(1 + (null >= o).sum()) / (1 + len(null)) for o in obs]) if len(null) else np.full(len(obs), np.nan)
+    p = (
+        np.array([(1 + (null >= o).sum()) / (1 + len(null)) for o in obs])
+        if len(null)
+        else np.full(len(obs), np.nan)
+    )
     return obs, p
 
 
@@ -125,8 +139,17 @@ def te_scan(Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, nulls: int 
     xb = np.stack([_tercile(Xf[1:, j]) for j in range(Xf.shape[1])], axis=1)
     obs = np.array([_te_stat(xb[:, j], yb, yl) for j in range(xb.shape[1])])
     shifts = [int(rng.integers(60, len(yb) - 60)) for _ in range(nulls)] if len(yb) > 200 else []
-    null = np.array([[_te_stat(xb[:, j], np.roll(yb, s), np.roll(yl, s)) for j in range(xb.shape[1])] for s in shifts]).ravel()
-    p = np.array([(1 + (null >= o).sum()) / (1 + len(null)) for o in obs]) if len(null) else np.full(len(obs), np.nan)
+    null = np.array(
+        [
+            [_te_stat(xb[:, j], np.roll(yb, s), np.roll(yl, s)) for j in range(xb.shape[1])]
+            for s in shifts
+        ]
+    ).ravel()
+    p = (
+        np.array([(1 + (null >= o).sum()) / (1 + len(null)) for o in obs])
+        if len(null)
+        else np.full(len(obs), np.nan)
+    )
     return obs, p
 
 
@@ -157,13 +180,29 @@ def granger_scan(Xf: np.ndarray, y: np.ndarray):
 #   "引数": {"X": "n×k(NaNあり。木はNaNを扱う)", "y": "n", "rng": "乱数", "shap_top": "SHAPを計算する特徴数"},
 #   "戻り値": {"rf": "k", "perm": "k(損失の増加。正で重要)", "perm_z": "k(増加÷標準誤差)", "shap": "k(計算しない特徴は0)"}
 # }
-def tree_importances(X: np.ndarray, y: np.ndarray, rng: np.random.Generator, shap_top: int = 15, n_est: int = 60):
+def tree_importances(
+    X: np.ndarray, y: np.ndarray, rng: np.random.Generator, shap_top: int = 15, n_est: int = 60
+):
     n, k = X.shape
     cut = int(n * 0.7)
     seed = int(rng.integers(1 << 30))
-    rf = RandomForestRegressor(n_estimators=n_est, max_depth=4, min_samples_leaf=50, max_features=0.5, random_state=seed, n_jobs=1)
+    rf = RandomForestRegressor(
+        n_estimators=n_est,
+        max_depth=4,
+        min_samples_leaf=50,
+        max_features=0.5,
+        random_state=seed,
+        n_jobs=1,
+    )
     rf.fit(X[:cut], y[:cut])
-    gb = HistGradientBoostingRegressor(max_iter=120, learning_rate=0.05, max_depth=3, min_samples_leaf=40, l2_regularization=1.0, random_state=seed)
+    gb = HistGradientBoostingRegressor(
+        max_iter=120,
+        learning_rate=0.05,
+        max_depth=3,
+        min_samples_leaf=40,
+        l2_regularization=1.0,
+        random_state=seed,
+    )
     gb.fit(X[:cut], y[:cut])
     Xt, yt = X[cut:], y[cut:]
     base = float(((yt - gb.predict(Xt)) ** 2).mean())
@@ -189,7 +228,9 @@ def tree_importances(X: np.ndarray, y: np.ndarray, rng: np.random.Generator, sha
 #   "引数": {"model": "予測器", "rows": "説明する行", "bg": "背景の行の集合", "j": "特徴の番号", "rng": "乱数", "perms": "並べ替えの回数"},
 #   "戻り値": {"v": "mean|phi_j|"}
 # }
-def _shap_one(model, rows: np.ndarray, bg: np.ndarray, j: int, rng: np.random.Generator, perms: int) -> float:
+def _shap_one(
+    model, rows: np.ndarray, bg: np.ndarray, j: int, rng: np.random.Generator, perms: int
+) -> float:
     k = rows.shape[1]
     phi = np.zeros(len(rows))
     for _ in range(perms):
@@ -210,7 +251,9 @@ def _shap_one(model, rows: np.ndarray, bg: np.ndarray, j: int, rng: np.random.Ge
 #   "責務": {"stability_selection": "ブロック・ブートストラップ(20日ブロック、半分の標本)を繰り返し、Lassoが選ぶ特徴の頻度(安定性選択)を返す"},
 #   "引数": {"Xf": "n×k(欠損は埋めてある)", "y": "n", "rng": "乱数", "boots": "繰り返し回数"}, "戻り値": {"freq": "k(0〜1)"}
 # }
-def stability_selection(Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, boots: int = 30) -> np.ndarray:
+def stability_selection(
+    Xf: np.ndarray, y: np.ndarray, rng: np.random.Generator, boots: int = 30
+) -> np.ndarray:
     n, k = Xf.shape
     Z = (Xf - Xf.mean(0)) / (Xf.std(0) + 1e-12)
     yc = (y - y.mean()) / (y.std() + 1e-12)

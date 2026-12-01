@@ -362,7 +362,8 @@ def _render_recency(r: Mapping[str, Any] | None) -> list[str]:
         return []
     parts = [f"全期間 日勝率{_f(r['full']['win_rate'], 3)} 日平均{_f(r['full']['mean'], 2, True)}"]
     parts += [
-        f"直近{w}日 {_f(x['win_rate'], 3)}/{_f(x['mean'], 2, True)}" for w, x in r["windows"].items()
+        f"直近{w}日 {_f(x['win_rate'], 3)}/{_f(x['mean'], 2, True)}"
+        for w, x in r["windows"].items()
     ]
     parts.append(
         f"減衰(半減期{r['halflife_days']:g}日) {_f(r['decayed']['win_rate'], 3)}/"

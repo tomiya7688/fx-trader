@@ -39,9 +39,11 @@ class Report:
 
     def line(self) -> str:
         ys = ",".join(f"{k}:{v:+.1f}" for k, v in self.years.items())
-        return (f"n={self.n} net={self.net_bp:+.2f}bp hit={self.hit:.3f} t={self.t:.2f} "
-                f"前半t={self.t_first:.2f} 後半t={self.t_second:.2f} 遅れ20分={self.net_delay:+.2f} "
-                f"費用1.5倍={self.net_cost15:+.2f} 日勝率={self.day_win:.3f} 年別[{ys}]")
+        return (
+            f"n={self.n} net={self.net_bp:+.2f}bp hit={self.hit:.3f} t={self.t:.2f} "
+            f"前半t={self.t_first:.2f} 後半t={self.t_second:.2f} 遅れ20分={self.net_delay:+.2f} "
+            f"費用1.5倍={self.net_cost15:+.2f} 日勝率={self.day_win:.3f} 年別[{ys}]"
+        )
 
 
 # {
@@ -71,11 +73,23 @@ def evaluate(ds: Dataset, pos: np.ndarray, key=(12, 1), cost: float = COST_BP) -
     d4 = (key[0], 4) if (key[0], 4) in ds.y else key
     yd = ds.y[d4]
     okd = (pos != 0) & np.isfinite(yd)
-    nd = float((pos[okd] * np.clip(yd[okd], *np.nanquantile(yd, [0.001, 0.999])) - cost).mean()) if okd.any() else float("nan")
-    return Report(int(ok.sum()), float(net[ok].mean()) if ok.any() else 0.0,
-                  float((gross[ok] > cost).mean()) if ok.any() else 0.0, t,
-                  float((s[act] > 0).mean()) if act.any() else 0.0, t1, t2, years, nd,
-                  float((gross[ok] - 1.5 * cost).mean()) if ok.any() else 0.0)
+    nd = (
+        float((pos[okd] * np.clip(yd[okd], *np.nanquantile(yd, [0.001, 0.999])) - cost).mean())
+        if okd.any()
+        else float("nan")
+    )
+    return Report(
+        int(ok.sum()),
+        float(net[ok].mean()) if ok.any() else 0.0,
+        float((gross[ok] > cost).mean()) if ok.any() else 0.0,
+        t,
+        float((s[act] > 0).mean()) if act.any() else 0.0,
+        t1,
+        t2,
+        years,
+        nd,
+        float((gross[ok] - 1.5 * cost).mean()) if ok.any() else 0.0,
+    )
 
 
 # {
@@ -94,7 +108,9 @@ def quarter_id(ts_ms: np.ndarray) -> np.ndarray:
 #   "引数": {"ds": "Dataset", "key": "(H,遅れ)", "topk": "使う特徴数", "tail": "取引する分位(上位の割合)", "embargo_rows": "学習の終わりを削る行数"},
 #   "戻り値": {"pos": "位置", "picks": "四半期ごとの選んだ特徴"}
 # }
-def walk_forward_scan(ds: Dataset, key=(12, 1), topk: int = 5, tail: float = 0.1, min_train_q: int = 6):
+def walk_forward_scan(
+    ds: Dataset, key=(12, 1), topk: int = 5, tail: float = 0.1, min_train_q: int = 6
+):
     X, y = ds.X, ds.y[key]
     q = quarter_id(ds.ts_ms)
     uq = np.unique(q)
@@ -106,6 +122,7 @@ def walk_forward_scan(ds: Dataset, key=(12, 1), topk: int = 5, tail: float = 0.1
         te = q == uq[qi]
         Xt = X[tr]
         qs = np.nanquantile(Xt, np.linspace(0, 1, 101), axis=0)  # 学習側の分位だけで順位にする
+
         def tr_rank(M, qs=qs):
             Z = np.full(M.shape, np.nan, dtype=np.float32)
             for j in range(M.shape[1]):
@@ -113,6 +130,7 @@ def walk_forward_scan(ds: Dataset, key=(12, 1), topk: int = 5, tail: float = 0.1
                 ok = np.isfinite(col)
                 Z[ok, j] = np.searchsorted(qs[:, j], col[ok]) / 50.0 - 1.0
             return np.clip(Z, -1, 1)
+
         Ztr = tr_rank(Xt)
         ytr = yw[tr]
         okx = np.isfinite(Ztr)
@@ -128,5 +146,7 @@ def walk_forward_scan(ds: Dataset, key=(12, 1), topk: int = 5, tail: float = 0.1
         thr = np.quantile(np.abs(s_tr), 1 - tail)
         p = np.where(np.abs(s_te) >= thr, np.sign(s_te), 0.0)
         pos[te] = p
-        picks[int(uq[qi])] = [ds.names[j] + ("+" if g > 0 else "-") for j, g in zip(top, sg, strict=True)]
+        picks[int(uq[qi])] = [
+            ds.names[j] + ("+" if g > 0 else "-") for j, g in zip(top, sg, strict=True)
+        ]
     return pos, picks

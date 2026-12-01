@@ -176,10 +176,21 @@ def pred_windows(ps, windows=RECENT_WINDOWS, halflife_days: float = 180.0) -> di
                 "auc": float(roc_auc_score(y[m] > 0, p[m], sample_weight=ww))}  # fmt: skip
 
     if not len(t):
-        return {"full": row(np.zeros(0, bool)), "windows": {}, "decayed": row(np.zeros(0, bool)), "accuracy_gap": {}}
+        return {
+            "full": row(np.zeros(0, bool)),
+            "windows": {},
+            "decayed": row(np.zeros(0, bool)),
+            "accuracy_gap": {},
+        }
     all_rows = np.ones(len(t), dtype=bool)
     full = row(all_rows)
     wins = {int(w): row(recent_mask(t, float(t.max()), w)) for w in windows}
     decayed = row(all_rows, decay_weights(t, float(t.max()), halflife_days))
     gap = {w: r["accuracy"] - full["accuracy"] for w, r in wins.items()}
-    return {"full": full, "windows": wins, "decayed": decayed, "halflife_days": halflife_days, "accuracy_gap": gap}
+    return {
+        "full": full,
+        "windows": wins,
+        "decayed": decayed,
+        "halflife_days": halflife_days,
+        "accuracy_gap": gap,
+    }

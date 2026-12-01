@@ -47,8 +47,22 @@ def breadth_stats(m, names, min_names: int = 6):
         mega = np.nanmean(m[:, mi], axis=1) if mi else np.full(len(m), np.nan)
         rest = np.nanmean(m[:, ri], axis=1)
         tot = np.nansum(m, axis=1)
-        share = np.where(good & (np.abs(tot) > 1e-9), np.clip(np.nansum(m[:, mi], axis=1) / tot, -3, 3), np.nan) if mi else np.full(len(m), np.nan)
-    return {"disp": disp, "up": up, "mega_minus_rest": np.where(good, mega - rest, np.nan), "eq": eq, "top3_share": share}
+        share = (
+            np.where(
+                good & (np.abs(tot) > 1e-9),
+                np.clip(np.nansum(m[:, mi], axis=1) / tot, -3, 3),
+                np.nan,
+            )
+            if mi
+            else np.full(len(m), np.nan)
+        )
+    return {
+        "disp": disp,
+        "up": up,
+        "mega_minus_rest": np.where(good, mega - rest, np.nan),
+        "eq": eq,
+        "top3_share": share,
+    }
 
 
 # {

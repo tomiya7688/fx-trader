@@ -24,6 +24,9 @@ from fx_trader.groups.taxonomy import load_default  # noqa: E402
 TAX = load_default()
 
 
+# {
+#   "責務": {"hourly_grid": "時間足の価格(対数)を作る。その時間の最後の5分足(:55、無ければ:50)の終値だけを使い、取引の無い時間は欠けにする"}
+# }
 def hourly_grid(syms):
     """時間足の価格(対数)。その時間の最後の5分足(:55、無ければ:50)の終値だけを使い、取引の無い時間は欠け(nan)にする。
     持ち越した古い価格は、群の動きを追う『遅れ』に見えて、実際は約定できない価格なので、使わない"""
@@ -41,6 +44,9 @@ def hourly_grid(syms):
     return grid, np.log(df.reindex(grid).values.astype(float))
 
 
+# {
+#   "責務": {"bh": "Benjamini-Hochberg補正のq値を返す"}
+# }
 def bh(ps):
     ps = np.array(ps)
     o = np.argsort(ps)
@@ -53,6 +59,9 @@ def bh(ps):
     return q
 
 
+# {
+#   "責務": {"run": "群のキャッチアップの合図を、群・k・h・閾値の全組で測り、結果の行を返す"}
+# }
 def run(kind, syms, cost, axes):
     grid, P = hourly_grid(syms)
     if kind == "cr":

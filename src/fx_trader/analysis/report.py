@@ -201,7 +201,11 @@ def format_trades(r: dict, title: str = "取引の分析") -> list[str]:
             "月",
         ):
             L.append(
-                f"  {fam}: " + " ".join(f"{x['label']}({x['n']}){_f(x['mean'], 1)}[減衰{_f(x['mean_decayed'], 1)}]" for x in rows)
+                f"  {fam}: "
+                + " ".join(
+                    f"{x['label']}({x['n']}){_f(x['mean'], 1)}[減衰{_f(x['mean_decayed'], 1)}]"
+                    for x in rows
+                )
             )
     e = r["errors"]
     cm, ls, lc = e["confident_misses"], e["loss_streaks"], e["loss_concentration"]
@@ -311,7 +315,9 @@ def format_recency(r: dict) -> list[str]:
         L.append(
             f"  日勝率の変化点: {cp['index']}日目 {_f(cp['before'], 1, True)}→{_f(cp['after'], 1, True)} t={_f(cp['t'])} {'変化あり' if cp['changed'] else '変化なし'}"
         )
-    L.append(f"  古い成績は今も続いているか: {'続いている' if r['still_holds'] else '続いていない(直近365日の日平均が負か、日勝率が5pt超下がった)'}")
+    L.append(
+        f"  古い成績は今も続いているか: {'続いている' if r['still_holds'] else '続いていない(直近365日の日平均が負か、日勝率が5pt超下がった)'}"
+    )
     return L
 
 
@@ -359,7 +365,10 @@ def format_pred(r: dict, title: str) -> list[str]:
     L.append(
         "  最近の窓(正解率/AUC): 全期間 "
         + f"{_f(rc['full']['accuracy'], 2, True)}/{_f(rc['full']['auc'], 4)}"
-        + "".join(f" | 直近{w}日 {_f(x['accuracy'], 2, True)}/{_f(x['auc'], 4)}" for w, x in rc["windows"].items())
+        + "".join(
+            f" | 直近{w}日 {_f(x['accuracy'], 2, True)}/{_f(x['auc'], 4)}"
+            for w, x in rc["windows"].items()
+        )
         + f" | 減衰つき(半減期{rc.get('halflife_days', 180):g}日) {_f(rc['decayed']['accuracy'], 2, True)}/{_f(rc['decayed']['auc'], 4)}"
     )
     return L

@@ -42,6 +42,9 @@ if KIND == "cr":
 
 
 # 基準の特徴(evalm.feats と同じ)。c は対数でない終値の配列(格子の全長、欠けはnan)
+# {
+#   "責務": {"base_feats": "基準の特徴(evalm.feats と同じ)を作る"}
+# }
 def base_feats(close, volume, high, low, ts, mkt=None):
     c = pd.Series(np.log(close))
     r1 = c.diff()
@@ -76,6 +79,9 @@ def base_feats(close, volume, high, low, ts, mkt=None):
     return pd.DataFrame(F), c.values, sig.values
 
 
+# {
+#   "責務": {"load_grid": "5分足を、共通の時刻の格子へ並べ、取引の無い足を短く持ち越す"}
+# }
 def load_grid():
     zs = {s: np.load(G.SCAN + f"{s}.npz") for s in SYMS}
     t0 = min(int(z["t0"]) for z in zs.values())
@@ -106,6 +112,9 @@ def load_grid():
     return ts, out
 
 
+# {
+#   "責務": {"build": "全銘柄の基準の特徴・終値・変動を作る"}
+# }
 def build():
     ts, data = load_grid()
     n = len(ts)
@@ -121,6 +130,9 @@ def build():
 
 
 # 時間足の収益(行=時間, 列=銘柄)。動的な群を決める行
+# {
+#   "責務": {"hourly_returns": "5分足の終値から、時間足の収益(行=時間、列=銘柄)を作る"}
+# }
 def hourly_returns(ts, cl):
     hr = ts // 3_600_000
     uh, first = np.unique(hr, return_index=True)
@@ -130,12 +142,18 @@ def hourly_returns(ts, cl):
     return uh, R
 
 
+# {
+#   "責務": {"group_blocks": "サンプル行での、軸ごとのグループ特徴の列(静的・地理・動的)を作る"}
+# }
 def group_blocks(ts, feats, cl, sg, idx):
     """サンプル行 idx での、変種ごとの群の特徴の列(辞書: 変種の部品名 → (行列, 列名))"""
     n = len(SYMS)
     Z = {k: np.column_stack([feats[s][f"z{k}"].values[idx] for s in SYMS]) for k in (3, 12, 72)}
     blocks = {}
 
+    # {
+    #   "責務": {"make": "群の一覧から、銘柄ごとのグループ特徴の列と名前を作る"}
+    # }
     def make(masks_fn, tag, leader=None):
         cols = {i: [] for i in range(n)}
         names = []
@@ -172,6 +190,9 @@ def group_blocks(ts, feats, cl, sg, idx):
     return blocks
 
 
+# {
+#   "責務": {"season_block": "季節性の特徴の列を銘柄ごとに作る"}
+# }
 def season_block(ts, cl, idx, h):
     cols = {}
     names = None
@@ -191,10 +212,16 @@ def season_block(ts, cl, idx, h):
     return cols, names
 
 
+# {
+#   "責務": {"day_idx": "時刻から、日本時間7時境の取引日の番号を返す"}
+# }
 def day_idx(ts):
     return (ts + 2 * 3600000) // 86400000
 
 
+# {
+#   "責務": {"metrics": "予測確率から、正解率・AUC・ECE・自信別の費用後・日勝率・日シャープ・前半後半・直近を返す"}
+# }
 def metrics(p, y, t, cost):
     ok = np.isfinite(p)
     p, y, t = p[ok], y[ok], t[ok]
@@ -211,6 +238,9 @@ def metrics(p, y, t, cost):
     conf = np.abs(p - 0.5)
     mid, recent = np.median(t), t.max() - 365 * 86400000
 
+    # {
+    #   "責務": {"trade_stats": "取引の一部について、正解率・費用後・日勝率・日シャープ・最悪の日を返す"}
+    # }
     def trade_stats(mask, tag):
         sg = np.where(p[mask] > 0.5, 1, -1)
         g = y[mask] * sg * 1e4
@@ -232,6 +262,9 @@ def metrics(p, y, t, cost):
     return out
 
 
+# {
+#   "責務": {"main": "時間幅ごとに、半年ごとの歩進で全変種を学習・評価して、jsonへ保存する"}
+# }
 def main():
     ts, data, feats, cl, sg = build()
     n = len(SYMS)

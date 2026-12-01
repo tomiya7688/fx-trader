@@ -18,8 +18,20 @@ from sklearn.tree import DecisionTreeRegressor
 from fx_trader.engine.screen import bh_q
 
 CORE_RETURNS = (
-    "fx:USD_JPY", "fx:EUR_JPY", "fx:GBP_JPY", "fx:AUD_JPY", "crypto:BTC", "crypto:ETH", "yahoo:^N225", "yahoo:^GSPC",
-    "yahoo:^IXIC", "yahoo:^VIX", "yahoo:DX-Y.NYB", "yahoo:GC=F", "yahoo:CL=F", "yahoo:^TNX",
+    "fx:USD_JPY",
+    "fx:EUR_JPY",
+    "fx:GBP_JPY",
+    "fx:AUD_JPY",
+    "crypto:BTC",
+    "crypto:ETH",
+    "yahoo:^N225",
+    "yahoo:^GSPC",
+    "yahoo:^IXIC",
+    "yahoo:^VIX",
+    "yahoo:DX-Y.NYB",
+    "yahoo:GC=F",
+    "yahoo:CL=F",
+    "yahoo:^TNX",
 )
 
 
@@ -45,7 +57,9 @@ def _partial_p(z, y, a, b):
     if ry.std() < 1e-12 or rz.std() < 1e-12:
         return np.nan, np.nan
     r = float(np.corrcoef(rz, ry)[0, 1])
-    rho = np.clip(np.corrcoef(rz[1:], rz[:-1])[0, 1] * np.corrcoef(ry[1:], ry[:-1])[0, 1], -0.9, 0.99)
+    rho = np.clip(
+        np.corrcoef(rz[1:], rz[:-1])[0, 1] * np.corrcoef(ry[1:], ry[:-1])[0, 1], -0.9, 0.99
+    )
     neff = len(y) * (1 - rho) / (1 + rho)
     t = r * np.sqrt(max(neff - 3, 1) / max(1 - r * r, 1e-12))
     return r, float(2 * stats.t.sf(abs(t), max(neff - 3, 1)))
@@ -87,13 +101,36 @@ def interaction_scan(X, Y, cands, fnames, tnames, n_top=20, max_targets=40, orde
             r1 = _partial_p(prod[:h], y[:h], za[:h], zb[:h])[0]
             r2 = _partial_p(prod[h:], y[h:], za[h:], zb[h:])[0]
             tests += 2
-            rows.append({"target": tnames[j], "a": fnames[a], "b": fnames[b], "kind": "product", "stat": r, "p": p,
-                         "detail": {"joint_top_t": jt, "r_first": float(r1), "r_second": float(r2),
-                                    "parent_a": float(np.corrcoef(za, y)[0, 1]), "parent_b": float(np.corrcoef(zb, y)[0, 1]),
-                                    "n_joint": int(hi.sum())}})
+            rows.append(
+                {
+                    "target": tnames[j],
+                    "a": fnames[a],
+                    "b": fnames[b],
+                    "kind": "product",
+                    "stat": r,
+                    "p": p,
+                    "detail": {
+                        "joint_top_t": jt,
+                        "r_first": float(r1),
+                        "r_second": float(r2),
+                        "parent_a": float(np.corrcoef(za, y)[0, 1]),
+                        "parent_b": float(np.corrcoef(zb, y)[0, 1]),
+                        "n_joint": int(hi.sum()),
+                    },
+                }
+            )
             if np.isfinite(jt):
-                rows.append({"target": tnames[j], "a": fnames[a], "b": fnames[b], "kind": "joint_top", "stat": jt,
-                             "p": float(2 * stats.norm.sf(abs(jt))), "detail": {"n_joint": int(hi.sum())}})
+                rows.append(
+                    {
+                        "target": tnames[j],
+                        "a": fnames[a],
+                        "b": fnames[b],
+                        "kind": "joint_top",
+                        "stat": jt,
+                        "p": float(2 * stats.norm.sf(abs(jt))),
+                        "detail": {"n_joint": int(hi.sum())},
+                    }
+                )
     for kind in ("product", "joint_top"):
         idx = [i for i, r in enumerate(rows) if r["kind"] == kind]
         q = bh_q(np.array([rows[i]["p"] for i in idx])) if idx else []
@@ -121,7 +158,9 @@ def tree_rules(X, Y, cands, fnames, tnames, max_targets=40, order=None):
         Xs = np.where(np.isfinite(Xs), Xs, med)
         y = Y[idx, j].astype(float)
         cut = int(len(y) * 0.7)
-        tr = DecisionTreeRegressor(max_depth=3, min_samples_leaf=max(60, len(y) // 30), random_state=0).fit(Xs[:cut], y[:cut])
+        tr = DecisionTreeRegressor(
+            max_depth=3, min_samples_leaf=max(60, len(y) // 30), random_state=0
+        ).fit(Xs[:cut], y[:cut])
         leaf_tr, leaf_te = tr.apply(Xs[:cut]), tr.apply(Xs[cut:])
         t = tr.tree_
         paths: dict[int, list] = {}
@@ -140,10 +179,24 @@ def tree_rules(X, Y, cands, fnames, tnames, max_targets=40, order=None):
             if len(a) < 40 or len(b) < 20:
                 continue
             se = b.std(ddof=1) / np.sqrt(len(b)) + 1e-12
-            rows.append({"target": tnames[j], "a": " & ".join(f"{fnames[cand[f]]}{op}{thr:.4g}" for f, op, thr in conds), "b": "", "kind": "rule",
-                         "stat": float(b.mean() / se), "p": float(2 * stats.norm.sf(abs(b.mean() / se))), "q": None,
-                         "detail": {"mean_train": float(a.mean()), "mean_test": float(b.mean()), "n_train": int(len(a)), "n_test": int(len(b)),
-                                    "same_sign": bool(np.sign(a.mean()) == np.sign(b.mean()))}})
+            rows.append(
+                {
+                    "target": tnames[j],
+                    "a": " & ".join(f"{fnames[cand[f]]}{op}{thr:.4g}" for f, op, thr in conds),
+                    "b": "",
+                    "kind": "rule",
+                    "stat": float(b.mean() / se),
+                    "p": float(2 * stats.norm.sf(abs(b.mean() / se))),
+                    "q": None,
+                    "detail": {
+                        "mean_train": float(a.mean()),
+                        "mean_test": float(b.mean()),
+                        "n_train": int(len(a)),
+                        "n_test": int(len(b)),
+                        "same_sign": bool(np.sign(a.mean()) == np.sign(b.mean())),
+                    },
+                }
+            )
     return rows
 
 
@@ -157,7 +210,14 @@ def gbm_interactions(X, Y, j, feats, fnames, tname, rng):
     Xs = X[idx][:, feats].astype(float)
     y = Y[idx, j].astype(float)
     cut = int(len(y) * 0.7)
-    gb = HistGradientBoostingRegressor(max_iter=120, learning_rate=0.05, max_depth=3, min_samples_leaf=40, l2_regularization=1.0, random_state=0).fit(Xs[:cut], y[:cut])
+    gb = HistGradientBoostingRegressor(
+        max_iter=120,
+        learning_rate=0.05,
+        max_depth=3,
+        min_samples_leaf=40,
+        l2_regularization=1.0,
+        random_state=0,
+    ).fit(Xs[:cut], y[:cut])
     pts = Xs[cut:][rng.choice(len(y) - cut, size=min(200, len(y) - cut), replace=False)]
     bg = Xs[:cut][rng.choice(cut, size=100, replace=False)]
 
@@ -174,7 +234,18 @@ def gbm_interactions(X, Y, j, feats, fnames, tname, rng):
     for a, b in itertools.combinations(range(len(feats)), 2):
         pab = pd_vals([a, b])
         h = float(np.sqrt(((pab - single[a] - single[b]) ** 2).sum() / max((pab**2).sum(), 1e-12)))
-        rows.append({"target": tname, "a": fnames[feats[a]], "b": fnames[feats[b]], "kind": "gbm_h", "stat": h, "p": None, "q": None, "detail": {}})
+        rows.append(
+            {
+                "target": tname,
+                "a": fnames[feats[a]],
+                "b": fnames[feats[b]],
+                "kind": "gbm_h",
+                "stat": h,
+                "p": None,
+                "q": None,
+                "detail": {},
+            }
+        )
     return sorted(rows, key=lambda r: -r["stat"])
 
 
@@ -188,10 +259,18 @@ def _weekday_returns(daily, names):
         if n in daily and len(daily[n]):
             c = daily[n].close.dropna()
             cols[n] = np.log(c[c > 0])
-    lo, hi = max(int(s.index.min()) for s in cols.values()), min(int(s.index.max()) for s in cols.values())
+    lo, hi = (
+        max(int(s.index.min()) for s in cols.values()),
+        min(int(s.index.max()) for s in cols.values()),
+    )
     days = np.arange(lo, hi + 1)
     days = days[((days + 3) % 7) < 5]
-    df = pd.DataFrame({n: s[~s.index.duplicated()].reindex(np.arange(lo, hi + 1)).ffill().reindex(days) for n, s in cols.items()})
+    df = pd.DataFrame(
+        {
+            n: s[~s.index.duplicated()].reindex(np.arange(lo, hi + 1)).ffill().reindex(days)
+            for n, s in cols.items()
+        }
+    )
     return df.diff().dropna()
 
 
@@ -207,28 +286,44 @@ def causal_edges(daily, names=CORE_RETURNS, recent_days=500):
     Z = ((R - R.mean()) / R.std()).to_numpy()
     T, N = Z.shape
     rows = []
+
     def granger(a, b, lo=0):
         y = Z[lo + 2 :, b]
-        base = np.column_stack([np.ones(len(y)), Z[lo + 1 : -1, b], Z[lo : -2, b]])
-        full = np.column_stack([base, Z[lo + 1 : -1, a], Z[lo : -2, a]])
+        base = np.column_stack([np.ones(len(y)), Z[lo + 1 : -1, b], Z[lo:-2, b]])
+        full = np.column_stack([base, Z[lo + 1 : -1, a], Z[lo:-2, a]])
         r0 = ((y - base @ np.linalg.lstsq(base, y, rcond=None)[0]) ** 2).sum()
         r1 = ((y - full @ np.linalg.lstsq(full, y, rcond=None)[0]) ** 2).sum()
         f = ((r0 - r1) / 2) / (r1 / (len(y) - 5))
         return float(f), float(stats.f.sf(f, 2, len(y) - 5))
+
     pairs = [(a, b) for a in range(N) for b in range(N) if a != b]
     full = {(a, b): granger(a, b) for a, b in pairs}
     rec = {(a, b): granger(a, b, max(T - recent_days, 0)) for a, b in pairs}
     q = dict(zip(pairs, bh_q(np.array([full[k][1] for k in pairs]))))
-    for (a, b) in pairs:
+    for a, b in pairs:
         if q[(a, b)] < 0.05:
-            rows.append({"src": names[a], "dst": names[b], "kind": "granger", "stat": full[(a, b)][0], "p": full[(a, b)][1],
-                         "detail": {"q": float(q[(a, b)]), "recent_p": rec[(a, b)][1], "recent_same": bool(rec[(a, b)][1] < 0.1), "T": T}})
+            rows.append(
+                {
+                    "src": names[a],
+                    "dst": names[b],
+                    "kind": "granger",
+                    "stat": full[(a, b)][0],
+                    "p": full[(a, b)][1],
+                    "detail": {
+                        "q": float(q[(a, b)]),
+                        "recent_p": rec[(a, b)][1],
+                        "recent_same": bool(rec[(a, b)][1] < 0.1),
+                        "T": T,
+                    },
+                }
+            )
     C = np.corrcoef(Z.T)
 
     def pcorr(a, b, S):
         idx = [a, b] + list(S)
         P = np.linalg.pinv(C[np.ix_(idx, idx)])
         return float(-P[0, 1] / np.sqrt(P[0, 0] * P[1, 1]))
+
     adj = {(a, b) for a in range(N) for b in range(N) if a != b}
     sep: dict = {}
     for depth in range(3):
@@ -258,6 +353,14 @@ def causal_edges(daily, names=CORE_RETURNS, recent_days=500):
             rr = np.corrcoef(x, y)[0, 1] * (np.mean(x * np.tanh(y)) - np.mean(np.tanh(x) * y))
             src, dst = (a, b) if rr > 0 else (b, a)
             how = "lingam"
-        rows.append({"src": names[src], "dst": names[dst], "kind": how, "stat": float(abs(C[a, b])), "p": None,
-                     "detail": {"corr": float(C[a, b]), "T": T}})
+        rows.append(
+            {
+                "src": names[src],
+                "dst": names[dst],
+                "kind": how,
+                "stat": float(abs(C[a, b])),
+                "p": None,
+                "detail": {"corr": float(C[a, b]), "T": T},
+            }
+        )
     return rows, names

@@ -13,13 +13,41 @@ VOL = ["^VIX", "^VIX9D", "^VVIX", "^VXN", "^MOVE", "^SKEW"]
 RATES = ["^TNX", "^FVX", "^IRX", "^TYX"]
 DOLLAR_COMMOD = ["DX-Y.NYB", "GC=F", "SI=F", "CL=F", "HG=F"]
 CRYPTO_EQ = ["COIN", "MSTR", "MARA", "RIOT", "CLSK", "IBIT", "FBTC", "GBTC", "ETHE", "BITO"]
-US_TOP = ["AAPL", "MSFT", "NVDA", "AMZN", "GOOGL", "META", "TSLA", "AVGO", "JPM", "LLY", "V", "XOM", "NFLX", "COST", "AMD", "ORCL"]
+US_TOP = [
+    "AAPL",
+    "MSFT",
+    "NVDA",
+    "AMZN",
+    "GOOGL",
+    "META",
+    "TSLA",
+    "AVGO",
+    "JPM",
+    "LLY",
+    "V",
+    "XOM",
+    "NFLX",
+    "COST",
+    "AMD",
+    "ORCL",
+]
 JP_TOP = ["7203.T", "6758.T", "9984.T", "8035.T", "6861.T", "9983.T", "8306.T", "6098.T", "4063.T"]
 SECTOR_ETF = ["XLK", "XLF", "XLE", "SMH", "SOXX", "ARKK"]
 FUTURES = ["ES=F", "NQ=F", "NIY=F"]
 
-ALL_SYMBOLS = (INDICES_US + VOL + RATES + DOLLAR_COMMOD + CRYPTO_EQ + US_TOP + SECTOR_ETF + FUTURES
-               + INDICES_ASIA + INDICES_EU + JP_TOP)
+ALL_SYMBOLS = (
+    INDICES_US
+    + VOL
+    + RATES
+    + DOLLAR_COMMOD
+    + CRYPTO_EQ
+    + US_TOP
+    + SECTOR_ETF
+    + FUTURES
+    + INDICES_ASIA
+    + INDICES_EU
+    + JP_TOP
+)
 
 # 確定の区分
 US_CLOSE = set(INDICES_US + VOL + RATES + DOLLAR_COMMOD + CRYPTO_EQ + US_TOP + SECTOR_ETF + FUTURES)
@@ -28,7 +56,11 @@ EU_CLOSE = set(INDICES_EU)
 
 # 国・通貨ごとの、通貨(円建ての対ドル等)・国の指数・代表的な大型株(利用者の仮説の一覧。Yahooの記号)
 COUNTRY = {
-    "JPY": {"fx": "USDJPY=X", "index": "^N225", "stocks": ["7203.T", "6758.T", "9984.T", "8035.T", "6861.T", "9983.T", "8306.T"]},
+    "JPY": {
+        "fx": "USDJPY=X",
+        "index": "^N225",
+        "stocks": ["7203.T", "6758.T", "9984.T", "8035.T", "6861.T", "9983.T", "8306.T"],
+    },
     "DKK": {"fx": "DKK=X", "index": "^OMXC25", "stocks": ["NOVO-B.CO"]},
     "CHF": {"fx": "CHF=X", "index": "^SSMI", "stocks": ["NESN.SW", "ROG.SW", "NOVN.SW"]},
     "EUR": {"fx": "EURUSD=X", "index": "^AEX", "stocks": ["ASML.AS"]},

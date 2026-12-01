@@ -56,7 +56,14 @@ class Engine:
     #   "責務": {"__init__": "目録を作り、保存先を開く"},
     #   "引数": {"paths": "Paths", "store_path": "sqlite3のパス", "max_streams": "損益の流れの上限", "sample": "系列を間引く間隔(動作確認用。1は全部)", "log": "進捗関数"}
     # }
-    def __init__(self, paths: Paths, store_path: Path | None = None, max_streams: int = 80, sample: int = 1, log=print):
+    def __init__(
+        self,
+        paths: Paths,
+        store_path: Path | None = None,
+        max_streams: int = 80,
+        sample: int = 1,
+        log=print,
+    ):
         self.paths = paths
         self.store = EngineStore(store_path or paths.data / "engine" / "engine.sqlite3")
         self.log = log
@@ -93,17 +100,47 @@ class Engine:
             if df.empty:
                 continue
             self.store.upsert_daily(sp.name, df)
-            full = self.store.con.execute("select min(day), max(day), count(*) from daily where name=?", (sp.name,)).fetchone()
-            self.store.con.execute("insert or replace into series_state values(?,?,?,?,?,?,?,?,?,?,?)",
-                                   (sp.name, sp.group, sp.freq, sp.kind, sp.extra_lag, sp.confirm, 1, full[0], full[1], full[2], _now()))
+            full = self.store.con.execute(
+                "select min(day), max(day), count(*) from daily where name=?", (sp.name,)
+            ).fetchone()
+            self.store.con.execute(
+                "insert or replace into series_state values(?,?,?,?,?,?,?,?,?,?,?)",
+                (
+                    sp.name,
+                    sp.group,
+                    sp.freq,
+                    sp.kind,
+                    sp.extra_lag,
+                    sp.confirm,
+                    1,
+                    full[0],
+                    full[1],
+                    full[2],
+                    _now(),
+                ),
+            )
             if not prev or prev != (full[1], full[2]):
                 changed.add(sp.name)
             self.log(f"[refresh] {sp.name} {full[2]}行 {full[0]}..{full[1]} {time.time() - t:.1f}s")
         # 目録に載るが日の格子で使わない系列も、状態の表に載せる
         for sp in self.all_specs:
             if not sp.usable:
-                self.store.con.execute("insert or replace into series_state values(?,?,?,?,?,?,?,?,?,?,?)",
-                                       (sp.name, sp.group, sp.freq, sp.kind, sp.extra_lag, sp.confirm, 0, None, None, 0, _now()))
+                self.store.con.execute(
+                    "insert or replace into series_state values(?,?,?,?,?,?,?,?,?,?,?)",
+                    (
+                        sp.name,
+                        sp.group,
+                        sp.freq,
+                        sp.kind,
+                        sp.extra_lag,
+                        sp.confirm,
+                        0,
+                        None,
+                        None,
+                        0,
+                        _now(),
+                    ),
+                )
         self.store.con.commit()
         return changed
 
@@ -111,7 +148,9 @@ class Engine:
     #   "責務": {"calendar": "暦の日の格子(START_DAY〜BTCの最後の確定日+1)を返す"}, "戻り値": {"cal": "日の番号の配列"}
     # }
     def calendar(self) -> np.ndarray:
-        r = self.store.con.execute("select last_day from series_state where name=?", (REF_SERIES,)).fetchone()
+        r = self.store.con.execute(
+            "select last_day from series_state where name=?", (REF_SERIES,)
+        ).fetchone()
         end = r[0] if r and r[0] else max(v[0] for v in self.store.series_state().values() if v[0])
         return np.arange(START_DAY, end + 2, dtype=np.int64)
 
@@ -150,10 +189,17 @@ class Engine:
                     continue
                 lag = max(specs_by[a].extra_lag, specs_by[b].extra_lag)
                 arr = F.to_calendar(pf, cal, lag)
-                self.store.con.execute("delete from feature_meta where series=?", (f"pair:{a}~{b}",))
+                self.store.con.execute(
+                    "delete from feature_meta where series=?", (f"pair:{a}~{b}",)
+                )
                 for j, col in enumerate(pf.columns):
-                    self._put_feature(f"pair:{a}~{b}|{col}", f"pair:{a}~{b}", col, cal, arr[:, j], meta)
-        for name, arr in {**F.seasonal_features(cal), **F.event_features(cal, load_events(self.paths))}.items():
+                    self._put_feature(
+                        f"pair:{a}~{b}|{col}", f"pair:{a}~{b}", col, cal, arr[:, j], meta
+                    )
+        for name, arr in {
+            **F.seasonal_features(cal),
+            **F.event_features(cal, load_events(self.paths)),
+        }.items():
             self._put_feature(name, name.split("|")[0], name.split("|")[1], cal, arr, meta)
         self.store.con.executemany("insert or replace into feature_meta values(?,?,?,?,?,?)", meta)
         targets = build_targets(self.specs, daily, cal)
@@ -161,7 +207,9 @@ class Engine:
             self.store.put_blob("target_blob", name, cal[0], arr)
         self.store.con.commit()
         nfeat = self.store.con.execute("select count(*) from feature_meta").fetchone()[0]
-        self.log(f"[features] 今回 {len(meta)} 特徴を作成、合計 {nfeat}、目的変数 {len(targets)}、{time.time() - t0:.0f}s")
+        self.log(
+            f"[features] 今回 {len(meta)} 特徴を作成、合計 {nfeat}、目的変数 {len(targets)}、{time.time() - t0:.0f}s"
+        )
         return nfeat, len(targets)
 
     # {
@@ -194,7 +242,9 @@ class Engine:
 #   "引数": {"eng": "Engine", "k": "目的変数ごとの2段目の候補数", "fast": "軽い設定(動作確認)", "max_targets": "目的変数の上限(Noneは全部)", "seed": "乱数の種"},
 #   "戻り値": {"out": "{cal, fnames, tnames, X, Y, s1, rows, n_pairs}"}
 # }
-def run_screen(eng: Engine, k: int = 40, fast: bool = False, max_targets: int | None = None, seed: int = 0):
+def run_screen(
+    eng: Engine, k: int = 40, fast: bool = False, max_targets: int | None = None, seed: int = 0
+):
     from fx_trader.engine import screen as S
 
     cal, fnames, X, tnames, Y = eng.load_matrices()
@@ -213,4 +263,13 @@ def run_screen(eng: Engine, k: int = 40, fast: bool = False, max_targets: int | 
     rows = S.score_pairs(s1, res, n_pairs)
     S.save_results(eng.store, s1, fnames, tnames, rows, n_pairs)
     eng.store.state_set("screen_last_day", int(cal[-2]))
-    return {"cal": cal, "fnames": fnames, "tnames": tnames, "X": X, "Y": Y, "s1": s1, "rows": rows, "n_pairs": n_pairs}
+    return {
+        "cal": cal,
+        "fnames": fnames,
+        "tnames": tnames,
+        "X": X,
+        "Y": Y,
+        "s1": s1,
+        "rows": rows,
+        "n_pairs": n_pairs,
+    }

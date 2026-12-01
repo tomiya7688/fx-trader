@@ -147,7 +147,9 @@ class LeadLagEngine:
         self._bn_ref = 0.0  # 入った時のBinanceの対数価格
         self._bn_peak = 0.0  # 入り後の、有利な向きのBinanceの動きの最大(対数)
         self._early = False  # Binanceが戻ったので、次の逆向きの約定で出る
-        self._gq: deque[tuple[float, float, int]] = deque()  # 直近のGMOの約定(実効スプレッドの代理用)
+        self._gq: deque[tuple[float, float, int]] = (
+            deque()
+        )  # 直近のGMOの約定(実効スプレッドの代理用)
         self._gp: deque[tuple[float, float]] = deque()  # GMOの約定の(時刻,価格)(追随残量用)
 
     # {
@@ -199,8 +201,15 @@ class LeadLagEngine:
                 if reason is not None:
                     size = min(s.size_cap, self._pos_z / s.size_ref_z) if s.size_by_z else 1.0
                     self.trades.append(
-                        Trade(entry, Fill(ts, price, side), direction, gross - s.fee_bp,
-                              z=self._pos_z, size=size, reason=reason)
+                        Trade(
+                            entry,
+                            Fill(ts, price, side),
+                            direction,
+                            gross - s.fee_bp,
+                            z=self._pos_z,
+                            size=size,
+                            reason=reason,
+                        )
                     )
                     self._position = None
                     self._early = False

@@ -66,7 +66,10 @@ def scene_keys(tr, event_window_min: float = 60.0) -> dict[str, np.ndarray]:
 #   "戻り値": {"result": "families(族→行の配列)、tested(検定した数)、strongest、weakest、alpha"}
 # }
 def scene_report(
-    tr, min_n: int = 30, alpha: float = 0.05, event_window_min: float = 60.0,
+    tr,
+    min_n: int = 30,
+    alpha: float = 0.05,
+    event_window_min: float = 60.0,
     halflife_days: float = 180.0,
 ) -> dict:
     net = tr.net

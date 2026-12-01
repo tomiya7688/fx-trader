@@ -65,9 +65,25 @@ def build_features(panel, days):
     for sym, nm in (("^GSPC", "spx"), ("^IXIC", "ndx"), ("^DJI", "dji"), ("^RUT", "rut")):
         put(f"us_{nm}_r", sym, log_ret)
     put("us_rut_minus_spx", "^RUT", lambda c: log_ret(c) - _aligned(panel, "^RUT", "^GSPC"))
-    for sym, nm in (("^N225", "n225"), ("1306.T", "topix"), ("^HSI", "hsi"), ("000001.SS", "sse"), ("^KS11", "kospi"), ("^STOXX50E", "stoxx"), ("^FTSE", "ftse"), ("^GDAXI", "dax")):
+    for sym, nm in (
+        ("^N225", "n225"),
+        ("1306.T", "topix"),
+        ("^HSI", "hsi"),
+        ("000001.SS", "sse"),
+        ("^KS11", "kospi"),
+        ("^STOXX50E", "stoxx"),
+        ("^FTSE", "ftse"),
+        ("^GDAXI", "dax"),
+    ):
         put(f"{pre(sym)}{nm}_r", sym, log_ret)
-    for sym, nm in (("^VIX", "vix"), ("^VIX9D", "vix9d"), ("^VVIX", "vvix"), ("^VXN", "vxn"), ("^MOVE", "move"), ("^SKEW", "skew")):
+    for sym, nm in (
+        ("^VIX", "vix"),
+        ("^VIX9D", "vix9d"),
+        ("^VVIX", "vvix"),
+        ("^VXN", "vxn"),
+        ("^MOVE", "move"),
+        ("^SKEW", "skew"),
+    ):
         put(f"us_{nm}_lvl", sym, lambda c: trailing_pct(c))
         put(f"us_{nm}_dlog", sym, log_ret)
     if "^VIX" in panel and "^VIX9D" in panel:
@@ -80,8 +96,20 @@ def build_features(panel, days):
     for sym, nm in (("^TNX", "tnx"), ("^FVX", "fvx"), ("^IRX", "irx"), ("^TYX", "tyx")):
         put(f"us_{nm}_d", sym, lambda c: np.r_[np.nan, np.diff(c)])
     if "^TNX" in panel and "^IRX" in panel:
-        put("us_curve_d", "^TNX", lambda c: np.r_[np.nan, np.diff(c - _aligned_level(panel, "^TNX", "^IRX"))])
-    for sym, nm in (("DX-Y.NYB", "dxy"), ("GC=F", "gold"), ("SI=F", "silver"), ("CL=F", "oil"), ("HG=F", "copper"), ("ES=F", "es"), ("NQ=F", "nq")):
+        put(
+            "us_curve_d",
+            "^TNX",
+            lambda c: np.r_[np.nan, np.diff(c - _aligned_level(panel, "^TNX", "^IRX"))],
+        )
+    for sym, nm in (
+        ("DX-Y.NYB", "dxy"),
+        ("GC=F", "gold"),
+        ("SI=F", "silver"),
+        ("CL=F", "oil"),
+        ("HG=F", "copper"),
+        ("ES=F", "es"),
+        ("NQ=F", "nq"),
+    ):
         put(f"us_{nm}_r", sym, log_ret)
     for sym in ("SMH", "SOXX", "ARKK", "XLK", "XLF", "XLE", "IBIT", "COIN", "MSTR"):
         put(f"us_{sym.lower()}_r", sym, log_ret)
@@ -93,7 +121,9 @@ def build_features(panel, days):
                 put(f"cs_{sym}_r", sym, log_ret)
                 got.append(sym)
         if got:
-            feat[f"cs_{ccy}_mean_r"] = _mean_on_days([(panel[s][0], log_ret(panel[s][1])) for s in got], days)
+            feat[f"cs_{ccy}_mean_r"] = _mean_on_days(
+                [(panel[s][0], log_ret(panel[s][1])) for s in got], days
+            )
     # 暗号資産関連株の平均収益(日付をそろえて平均)
     cr = [(panel[s][0], log_ret(panel[s][1])) for s in _CRYPTO_EQ if s in panel]
     if cr:
@@ -102,10 +132,26 @@ def build_features(panel, days):
     bd, bm, bnames = return_matrix(panel)
     if len(bd):
         st = breadth_stats(bm, bnames)
-        for nm, key in (("us_top_disp", "disp"), ("us_top_up", "up"), ("us_mega_minus_rest", "mega_minus_rest"), ("us_top_eq", "eq"), ("us_top3_share", "top3_share")):
+        for nm, key in (
+            ("us_top_disp", "disp"),
+            ("us_top_up", "up"),
+            ("us_mega_minus_rest", "mega_minus_rest"),
+            ("us_top_eq", "eq"),
+            ("us_top3_share", "top3_share"),
+        ):
             feat[nm], _ = asof_value(bd, st[key], days)
     # 荒さには向きより動きの大きさが効くので、絶対値の特徴を別に持つ
-    for nm in ("us_spx_r", "us_ndx_r", "us_crypto_eq_r", "us_smh_r", "us_dxy_r", "us_oil_r", "us_gold_r", "us_tnx_d", "us_mega_minus_rest"):
+    for nm in (
+        "us_spx_r",
+        "us_ndx_r",
+        "us_crypto_eq_r",
+        "us_smh_r",
+        "us_dxy_r",
+        "us_oil_r",
+        "us_gold_r",
+        "us_tnx_d",
+        "us_mega_minus_rest",
+    ):
         if nm in feat:
             feat["abs_" + nm] = np.abs(feat[nm])
     return feat, (age_us if age_us is not None else np.full(len(days), -1))

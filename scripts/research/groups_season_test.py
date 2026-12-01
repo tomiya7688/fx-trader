@@ -24,6 +24,9 @@ from fx_trader.groups.taxonomy import load_default  # noqa: E402
 TAX = load_default()
 
 
+# {
+#   "責務": {"series": "検定に使う日次の対数収益(通貨・商品・指数・暗号資産)を読む"}
+# }
 def series():
     out = {}
     ccy = G.ecb_currency_returns()
@@ -37,10 +40,16 @@ def series():
     return out
 
 
+# {
+#   "責務": {"day_numbers": "日付のindexを、1970-01-01からの日数にする"}
+# }
 def day_numbers(idx):
     return (idx.values.astype("datetime64[D]").astype(np.int64)).astype(np.int64)
 
 
+# {
+#   "責務": {"paired_year_test": "年ごとの(窓の中−外)の平均を作り、年を標本にした対応のあるt検定をする"}
+# }
 def paired_year_test(y, flag, years):
     """年ごとの(窓の中の平均 − 窓の外の平均)を作り、年を標本にした対応のあるt検定"""
     rows = []
@@ -58,6 +67,9 @@ def paired_year_test(y, flag, years):
     return {"effect": float(d.mean()), "t": float(t), "p": float(p), "years": len(d), "h1": float(d[:h].mean()), "h2": float(d[h:].mean()), "r5": float(d[yrs >= yrs.max() - 4].mean())}
 
 
+# {
+#   "責務": {"bh": "Benjamini-Hochberg補正のq値を返す"}
+# }
 def bh(ps):
     ps = np.array(ps)
     o = np.argsort(ps)
@@ -70,6 +82,9 @@ def bh(ps):
     return q
 
 
+# {
+#   "責務": {"main": "季節・祝日の検定、過去の同じ週の荒さの回帰、ICを行い、jsonへ保存する"}
+# }
 def main(outp):
     S = series()
     rows = []

@@ -208,7 +208,10 @@ class RangeModel:
     #   "補足": ["補正の期間は学習に使っていない期間にします。方向と取引の判定は変わりません"]
     # }
     def conformalize(
-        self, x: np.ndarray, change: np.ndarray, target: float = 0.8,
+        self,
+        x: np.ndarray,
+        change: np.ndarray,
+        target: float = 0.8,
         sample_weight: np.ndarray | None = None,
     ) -> None:
         self.margin = 0.0
@@ -264,7 +267,10 @@ class MoveModel:
             raise NotEnoughData("大きさと変化の学習の行がありません")
         size, signed = (
             _fitted(
-                self.kind, _regressor(self.kind, self.seed, len(change)), x, _clipped(target),
+                self.kind,
+                _regressor(self.kind, self.seed, len(change)),
+                x,
+                _clipped(target),
                 sample_weight,
             )
             for target in (np.abs(change), change)

@@ -155,7 +155,9 @@ def _platt(p, y):
         s = q * (1 - q) + 1e-9
         h = np.array([[(s * x * x).sum() + 0.1, (s * x).sum()], [(s * x).sum(), s.sum()]])
         step = np.linalg.solve(h + 1e-9 * np.eye(2), g)
-        step = step * min(1.0, 0.3 / (np.abs(step).max() + 1e-12))  # 1回の更新を抑える(飽和域での発散を防ぐ)
+        step = step * min(
+            1.0, 0.3 / (np.abs(step).max() + 1e-12)
+        )  # 1回の更新を抑える(飽和域での発散を防ぐ)
         a, b = a - step[0], b - step[1]
         if np.abs(step).max() < 1e-8:
             break

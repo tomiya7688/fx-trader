@@ -25,7 +25,9 @@ def _on_cal(s: pd.Series, cal: np.ndarray) -> np.ndarray:
 #   "引数": {"specs": "SeriesSpecの一覧", "daily": "{系列名: 日足}", "cal": "暦の日の番号"},
 #   "戻り値": {"targets": "{目的変数名: float32配列(len(cal))}"}
 # }
-def build_targets(specs: list[SeriesSpec], daily: dict[str, pd.DataFrame], cal: np.ndarray) -> dict[str, np.ndarray]:
+def build_targets(
+    specs: list[SeriesSpec], daily: dict[str, pd.DataFrame], cal: np.ndarray
+) -> dict[str, np.ndarray]:
     out: dict[str, np.ndarray] = {}
     for sp in specs:
         df = daily.get(sp.name)

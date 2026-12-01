@@ -71,9 +71,16 @@ def walk_forward_prob(cal, X, y, base_idx, extra: bool, k: int = TOP_K, seed: in
         if extra:
             sel, _ = select_top(X[tr].astype(float), y[tr], w, k, exclude=set(base_idx))
             cols += [int(c) for c in sel]
-            chosen.append(cols[len(base_idx):])
+            chosen.append(cols[len(base_idx) :])
         Xt = X[tr][:, cols]
-        m = HistGradientBoostingClassifier(max_iter=100, learning_rate=0.05, max_depth=3, min_samples_leaf=50, l2_regularization=2.0, random_state=seed)
+        m = HistGradientBoostingClassifier(
+            max_iter=100,
+            learning_rate=0.05,
+            max_depth=3,
+            min_samples_leaf=50,
+            l2_regularization=2.0,
+            random_state=seed,
+        )
         m.fit(Xt, (y[tr] > 0).astype(int), sample_weight=w)
         rows = np.arange(t, hi)
         p = m.predict_proba(X[rows][:, cols])[:, 1]
@@ -89,7 +96,14 @@ def walk_forward_prob(cal, X, y, base_idx, extra: bool, k: int = TOP_K, seed: in
 def _ece(p, up, bins=10):
     edges = np.quantile(p, np.linspace(0, 1, bins + 1))
     idx = np.clip(np.searchsorted(edges, p, side="right") - 1, 0, bins - 1)
-    return float(sum((idx == b).sum() * abs(p[idx == b].mean() - up[idx == b].mean()) for b in range(bins) if (idx == b).any()) / len(p))
+    return float(
+        sum(
+            (idx == b).sum() * abs(p[idx == b].mean() - up[idx == b].mean())
+            for b in range(bins)
+            if (idx == b).any()
+        )
+        / len(p)
+    )
 
 
 # {
@@ -97,7 +111,9 @@ def _ece(p, up, bins=10):
 #   "引数": {"prob": "上昇確率", "ret": "実際の対数収益(同じ行)", "cost_bp": "往復費用(bp)", "ann": "年間の日数(シャープ用)"},
 #   "戻り値": {"m": "辞書"}
 # }
-def direction_metrics(prob: np.ndarray, ret: np.ndarray, cost_bp: float, ann: float = 365.0) -> dict:
+def direction_metrics(
+    prob: np.ndarray, ret: np.ndarray, cost_bp: float, ann: float = 365.0
+) -> dict:
     up = (ret > 0).astype(float)
     pos = np.where(prob > 0.5, 1.0, -1.0)
     pnl = pos * ret * 1e4 - cost_bp
@@ -107,13 +123,26 @@ def direction_metrics(prob: np.ndarray, ret: np.ndarray, cost_bp: float, ann: fl
 
     def block(sl):
         pl = pnl[sl]
-        return {"acc": float(hit[sl].mean()), "pnl_bp": float(pl.mean()), "win_day": float((pl > 0).mean()), "n": int(len(pl))}
+        return {
+            "acc": float(hit[sl].mean()),
+            "pnl_bp": float(pl.mean()),
+            "win_day": float((pl > 0).mean()),
+            "n": int(len(pl)),
+        }
 
     h = len(prob) // 2
     out = {
-        "acc": float(hit.mean()), "brier": float(((prob - up) ** 2).mean()), "ece": _ece(prob, up), "pnl_bp": float(pnl.mean()),
-        "win_day": float((pnl > 0).mean()), "sharpe": float(pnl.mean() / (pnl.std() + 1e-12) * np.sqrt(ann)), "worst_day_bp": float(pnl.min()), "n": int(len(prob)),
-        "first_half": block(slice(0, h)), "second_half": block(slice(h, None)), "recent": block(slice(-RECENT, None)),
+        "acc": float(hit.mean()),
+        "brier": float(((prob - up) ** 2).mean()),
+        "ece": _ece(prob, up),
+        "pnl_bp": float(pnl.mean()),
+        "win_day": float((pnl > 0).mean()),
+        "sharpe": float(pnl.mean() / (pnl.std() + 1e-12) * np.sqrt(ann)),
+        "worst_day_bp": float(pnl.min()),
+        "n": int(len(prob)),
+        "first_half": block(slice(0, h)),
+        "second_half": block(slice(h, None)),
+        "recent": block(slice(-RECENT, None)),
     }
     for q in (0.5, 0.2, 0.1, 0.05):
         sel = order[: max(int(len(prob) * q), 1)]
@@ -138,8 +167,13 @@ def validate_direction(cal, X, fnames, Y, tnames, asset: str, cost_bp: float, se
     ok = np.isfinite(ret[pos])
     ann = 365.0 if asset.startswith("crypto") else 252.0
     r = ret[pos][ok]
-    return {"asset": asset, "before": direction_metrics(p0[i0][ok], r, cost_bp, ann), "after": direction_metrics(p1[i1][ok], r, cost_bp, ann),
-            "chosen_last": [fnames[c] for c in ch[-1]] if ch else [], "days": (int(common[ok][0]), int(common[ok][-1]))}
+    return {
+        "asset": asset,
+        "before": direction_metrics(p0[i0][ok], r, cost_bp, ann),
+        "after": direction_metrics(p1[i1][ok], r, cost_bp, ann),
+        "chosen_last": [fnames[c] for c in ch[-1]] if ch else [],
+        "days": (int(common[ok][0]), int(common[ok][-1])),
+    }
 
 
 # {
@@ -150,7 +184,12 @@ def validate_direction(cal, X, fnames, Y, tnames, asset: str, cost_bp: float, se
 # }
 def validate_rv(cal, X, fnames, Y, tnames, asset: str, seed: int = 0):
     y = Y[:, tnames.index(f"T:{asset}:lrv")].astype(float)
-    base = [i for i, n in enumerate(fnames) if n.startswith(f"{asset}|") and n.split("|")[1] in ("lrv1", "lrv5", "lrv_gap", "vol20", "vol60", "hl1", "hl5")]
+    base = [
+        i
+        for i, n in enumerate(fnames)
+        if n.startswith(f"{asset}|")
+        and n.split("|")[1] in ("lrv1", "lrv5", "lrv_gap", "vol20", "vol60", "hl1", "hl5")
+    ]
     ok = np.isfinite(y)
     start = np.flatnonzero(ok)[0] + WARMUP_DAYS
     out = {}
@@ -164,7 +203,14 @@ def validate_rv(cal, X, fnames, Y, tnames, asset: str, seed: int = 0):
             if extra:
                 sel, _ = select_top(X[tr].astype(float), y[tr], w, TOP_K, exclude=set(base))
                 cols += [int(c) for c in sel]
-            m = HistGradientBoostingRegressor(max_iter=100, learning_rate=0.05, max_depth=3, min_samples_leaf=50, l2_regularization=2.0, random_state=seed)
+            m = HistGradientBoostingRegressor(
+                max_iter=100,
+                learning_rate=0.05,
+                max_depth=3,
+                min_samples_leaf=50,
+                l2_regularization=2.0,
+                random_state=seed,
+            )
             m.fit(X[tr][:, cols], y[tr], sample_weight=w)
             rows = np.arange(t, hi)
             days += list(rows)
@@ -188,12 +234,27 @@ def validate_rv(cal, X, fnames, Y, tnames, asset: str, seed: int = 0):
             lab_act[i] = int(act[i] > lo) + int(act[i] > hi_)
             lab_pred[i] = int(pr[i] > lo) + int(pr[i] > hi_)
         h = len(act) // 2
+
         def blk(sl):
-            return {"mse": float(((act[sl] - pr[sl]) ** 2).mean()), "regime_acc": float((lab_act[sl] == lab_pred[sl]).mean())}
-        res[label] = {"mse": mse, "qlike": qlike, "r2": float(1 - mse / act.var()), "regime_acc": float((lab_act == lab_pred).mean()),
-                      "rough_mean_actual": float(act[lab_pred == 2].mean()) if (lab_pred == 2).any() else None,
-                      "calm_mean_actual": float(act[lab_pred == 0].mean()) if (lab_pred == 0).any() else None,
-                      "first_half": blk(slice(0, h)), "second_half": blk(slice(h, None)), "recent": blk(slice(-RECENT, None)), "n": int(len(act))}
+            return {
+                "mse": float(((act[sl] - pr[sl]) ** 2).mean()),
+                "regime_acc": float((lab_act[sl] == lab_pred[sl]).mean()),
+            }
+
+        res[label] = {
+            "mse": mse,
+            "qlike": qlike,
+            "r2": float(1 - mse / act.var()),
+            "regime_acc": float((lab_act == lab_pred).mean()),
+            "rough_mean_actual": float(act[lab_pred == 2].mean())
+            if (lab_pred == 2).any()
+            else None,
+            "calm_mean_actual": float(act[lab_pred == 0].mean()) if (lab_pred == 0).any() else None,
+            "first_half": blk(slice(0, h)),
+            "second_half": blk(slice(h, None)),
+            "recent": blk(slice(-RECENT, None)),
+            "n": int(len(act)),
+        }
     return res
 
 
@@ -204,12 +265,26 @@ def validate_rv(cal, X, fnames, Y, tnames, asset: str, seed: int = 0):
 def gate_metrics(pnl: np.ndarray, traded: np.ndarray, ann: float = 252.0) -> dict:
     t = pnl[traded]
     h = len(pnl) // 2
+
     def blk(sl):
         tr, pl = traded[sl], pnl[sl][traded[sl]]
-        return {"mean_bp": float(pl.mean()) if len(pl) else None, "win_day": float((pl > 0).mean()) if len(pl) else None, "coverage": float(tr.mean())}
-    return {"mean_bp": float(t.mean()) if len(t) else None, "win_day": float((t > 0).mean()) if len(t) else None,
-            "sharpe": float(t.mean() / (t.std() + 1e-12) * np.sqrt(ann)) if len(t) > 5 else None, "worst_day_bp": float(t.min()) if len(t) else None,
-            "coverage": float(traded.mean()), "n_days": int(len(pnl)), "first_half": blk(slice(0, h)), "second_half": blk(slice(h, None)), "recent": blk(slice(-RECENT, None))}
+        return {
+            "mean_bp": float(pl.mean()) if len(pl) else None,
+            "win_day": float((pl > 0).mean()) if len(pl) else None,
+            "coverage": float(tr.mean()),
+        }
+
+    return {
+        "mean_bp": float(t.mean()) if len(t) else None,
+        "win_day": float((t > 0).mean()) if len(t) else None,
+        "sharpe": float(t.mean() / (t.std() + 1e-12) * np.sqrt(ann)) if len(t) > 5 else None,
+        "worst_day_bp": float(t.min()) if len(t) else None,
+        "coverage": float(traded.mean()),
+        "n_days": int(len(pnl)),
+        "first_half": blk(slice(0, h)),
+        "second_half": blk(slice(h, None)),
+        "recent": blk(slice(-RECENT, None)),
+    }
 
 
 # {
@@ -234,9 +309,14 @@ def validate_gate(cal, X, fnames, Y, tnames, streams, min_leaf=60):
         sel, _ = select_top(X[tr].astype(float), np.sign(total[tr]) + 0.0, w, TOP_K)
         Xs = X[tr][:, sel].astype(float)
         med = np.nan_to_num(np.nanmedian(Xs, axis=0))
-        tree = DecisionTreeRegressor(max_depth=2, min_samples_leaf=min_leaf, random_state=0).fit(np.where(np.isfinite(Xs), Xs, med), total[tr], sample_weight=w)
+        tree = DecisionTreeRegressor(max_depth=2, min_samples_leaf=min_leaf, random_state=0).fit(
+            np.where(np.isfinite(Xs), Xs, med), total[tr], sample_weight=w
+        )
         leaf_tr = tree.apply(np.where(np.isfinite(Xs), Xs, med))
-        mean_leaf = {int(l): float(np.average(total[tr][leaf_tr == l], weights=w[leaf_tr == l])) for l in np.unique(leaf_tr)}
+        mean_leaf = {
+            int(l): float(np.average(total[tr][leaf_tr == l], weights=w[leaf_tr == l]))
+            for l in np.unique(leaf_tr)
+        }
         rows = np.arange(t, hi)
         Xn = X[rows][:, sel].astype(float)
         leaf = tree.apply(np.where(np.isfinite(Xn), Xn, med))
@@ -246,5 +326,10 @@ def validate_gate(cal, X, fnames, Y, tnames, streams, min_leaf=60):
         rules = [fnames[c] for c in sel[:5]]
         t = hi
     pnl, trade = np.array(pnl), np.array(trade)
-    return {"before": gate_metrics(pnl, np.ones(len(pnl), bool)), "after": gate_metrics(pnl, trade), "n_streams": len(cols), "selected_last": rules,
-            "days": (int(cal[days[0]]), int(cal[days[-1]]))}
+    return {
+        "before": gate_metrics(pnl, np.ones(len(pnl), bool)),
+        "after": gate_metrics(pnl, trade),
+        "n_streams": len(cols),
+        "selected_last": rules,
+        "days": (int(cal[days[0]]), int(cal[days[-1]])),
+    }

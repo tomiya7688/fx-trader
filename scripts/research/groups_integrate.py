@@ -26,6 +26,9 @@ from fx_trader.integration.streams import build_book, load_streams, trading_day 
 TAX = load_default()
 
 
+# {
+#   "責務": {"daily_returns": "銘柄ごとの、取引日(日本時間7時境)の終値の対数収益を返す"}
+# }
 def daily_returns(days):
     """銘柄ごとの、取引日(日本時間7時境)の終値の対数収益。列 = 流れの銘柄名"""
     cols = {}
@@ -39,6 +42,9 @@ def daily_returns(days):
     return P.diff().values, list(P.columns)
 
 
+# {
+#   "責務": {"dyn_labels": "暗号資産と円クロスを別々に、過去120日の窓で動的な群(クラスタ・ベータ・先行・変動)を求める"}
+# }
 def dyn_labels(days):
     R, syms = daily_returns(days)
     out = {}
@@ -58,6 +64,9 @@ def dyn_labels(days):
     return out, {s: i for i, s in enumerate(syms)}
 
 
+# {
+#   "責務": {"combo_axis": "クラスごとに違う軸(通貨は左、暗号資産は右)を、1つの軸にまとめる"}
+# }
 def combo_axis(names, per_class):
     """クラスごとに違う軸を、1つの軸にまとめる(通貨は左、暗号資産は右)"""
     out = []
@@ -88,6 +97,9 @@ VARIANTS = {
 }
 
 
+# {
+#   "責務": {"evaluate": "統合の日損益から、全期間・前半・後半・直近の日勝率・日シャープ・最悪の日などを返す"}
+# }
 def evaluate(book, res_pnl, active):
     t = len(res_pnl)
     out = {}
@@ -101,6 +113,9 @@ def evaluate(book, res_pnl, active):
     return out
 
 
+# {
+#   "責務": {"main": "構成(階層の順序)ごとに pool を動かし、参考の方式・場面(ctx)も測って、jsonへ保存する"}
+# }
 def main(path, outp):
     streams = load_streams(path)
     book0 = build_book(streams)
@@ -153,6 +168,9 @@ def main(path, outp):
     print("done")
 
 
+# {
+#   "責務": {"order_flat": "階層の順序から、軸の名前を平らに取り出す"}
+# }
 def order_flat(order):
     for lv in order:
         if isinstance(lv, str):

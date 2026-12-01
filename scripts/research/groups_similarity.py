@@ -62,6 +62,9 @@ def within_between(c, s, ok, lab):
             "sil": float(np.mean(sil)) if sil else None, "n_w": int(len(w) // 2)}  # fmt: skip
 
 
+# {
+#   "責務": {"_corr": "収益の表から相関行列を返す(欠けは対ごとに除く)"}
+# }
 def _corr(R):
     return np.corrcoef(np.nan_to_num(R - np.nanmean(R, 0)).T) if not np.isnan(R).any() else pd.DataFrame(R).corr(min_periods=30).values
 
@@ -77,6 +80,9 @@ def perm_z(c, s, ok, n_perm=500):
     n = len(idx)
     off = ~np.eye(n, dtype=bool) & np.isfinite(cc)
 
+    # {
+    #   "責務": {"dif": "同じ群の行列から、群内−群間の平均相関の差を返す"}
+    # }
     def dif(sm):
         a, b = cc[off & sm], cc[off & ~sm]
         return a.mean() - b.mean() if len(a) and len(b) else np.nan
@@ -197,6 +203,9 @@ def dynamic_forward_table(name, R, syms, window, fwd, every, kinds=("cluster", "
 
 
 # パネルを作る
+# {
+#   "責務": {"panels": "通貨・暗号資産・円クロス・資産をまたぐ日次と週次のパネルを作る"}
+# }
 def panels():
     out = {}
     ccy = G.ecb_currency_returns()

@@ -241,7 +241,9 @@ def capitulation_fit(matrix: np.ndarray, up: np.ndarray, sample_weight: np.ndarr
     if up.min() == up.max():
         constant = float(up[0]) - 0.5
         return lambda values: np.full(len(values), constant)
-    logit = LogisticRegression(C=0.05, max_iter=300).fit((matrix - mean) / spread, up, sample_weight=sample_weight)
+    logit = LogisticRegression(C=0.05, max_iter=300).fit(
+        (matrix - mean) / spread, up, sample_weight=sample_weight
+    )
     boost = HistGradientBoostingClassifier(
         max_depth=3, max_iter=150, learning_rate=0.05, l2_regularization=10.0,
         min_samples_leaf=int(min(800, max(20, len(up) // 200))), random_state=0,

@@ -51,7 +51,11 @@ def own_history(lrv):
 # }
 def weekday_dummies(days):
     wd = (np.asarray(days) + 3) % 7
-    return {"wd_sat": (wd == 5).astype(float), "wd_sun": (wd == 6).astype(float), "wd_mon": (wd == 0).astype(float)}
+    return {
+        "wd_sat": (wd == 5).astype(float),
+        "wd_sun": (wd == 6).astype(float),
+        "wd_mon": (wd == 0).astype(float),
+    }
 
 
 # {

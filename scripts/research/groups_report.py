@@ -12,10 +12,16 @@ import pandas as pd
 D = Path(sys.argv[1])
 
 
+# {
+#   "責務": {"f": "数値を桁数をそろえた文字列にする(欠けは-)"}
+# }
 def f(x, nd=3):
     return "-" if x is None or (isinstance(x, float) and x != x) else f"{x:.{nd}f}"
 
 
+# {
+#   "責務": {"md": "DataFrameをMarkdownの表にする"}
+# }
 def md(df):
     cols = list(df.columns)
     out = ["| " + " | ".join(cols) + " |", "| " + " | ".join("---" for _ in cols) + " |"]
@@ -24,6 +30,9 @@ def md(df):
     return "\n".join(out)
 
 
+# {
+#   "責務": {"sec_similarity": "似た値動きの説明力の表を作る"}
+# }
 def sec_similarity():
     d = json.load(open(D / "similarity.json"))
     s = pd.DataFrame(d["static"])
@@ -51,12 +60,18 @@ def sec_similarity():
     return "\n\n".join(out)
 
 
+# {
+#   "責務": {"sec_geo": "地理の層の表を作る"}
+# }
 def sec_geo():
     g = pd.DataFrame(json.load(open(D / "geo_layers.json")))
     t = pd.DataFrame({"パネル": g.panel, "層": g.layer, "資産": g.n, "群数": g.groups, "2人以上の群": g.groups_ge2, "群内": g.w.map(f), "群間": g.b.map(f), "差": g["diff"].map(f), "z": g.z.map(lambda x: f(x, 1)), "p": g.p.map(f), "前半": g.diff_h1.map(f), "後半": g.diff_h2.map(f), "直近": g.diff_recent.map(f)})  # fmt: skip
     return md(t)
 
 
+# {
+#   "責務": {"sec_pred": "予測の全指標の表(変種×時間幅×モデル)を作る"}
+# }
 def sec_pred(kind):
     r = json.load(open(D / f"pred_{kind}.json"))
     rows = []
@@ -69,6 +84,9 @@ def sec_pred(kind):
     return df
 
 
+# {
+#   "責務": {"sec_pred_summary": "変種ごとの、基準との差の平均と改善したセル数の表を作る"}
+# }
 def sec_pred_summary(kind):
     """変種ごとに、基準との差を (時間幅×モデル) の全セルで平均し、改善したセルの数を数える"""
     r = json.load(open(D / f"pred_{kind}.json"))
@@ -89,6 +107,9 @@ def sec_pred_summary(kind):
     return pd.DataFrame(rows)
 
 
+# {
+#   "責務": {"sec_integrate": "統合の構成別の表を作る(従来との差つき)"}
+# }
 def sec_integrate(name):
     r = json.load(open(D / name))
     rows = []
@@ -105,12 +126,16 @@ def sec_integrate(name):
         row["日シャープ(all)"] = f(v["all"]["sharpe"], 3)
         row["最悪bp(all)"] = f(v["all"]["worst_bp"], 0)
         row["平均bp(all)"] = f(v["all"]["mean_bp"], 2)
-        row["日勝率差(all)"] = f(v["all"]["win_rate"] - base["all"]["win_rate"], 3)
-        row["日シャープ差(all)"] = f(v["all"]["sharpe"] - base["all"]["sharpe"], 3)
+        b = r["ctx C0 場面なし(定数)"] if k.startswith("ctx ") and "ctx C0 場面なし(定数)" in r else base
+        row["日勝率差(all)"] = f(v["all"]["win_rate"] - b["all"]["win_rate"], 3)
+        row["日シャープ差(all)"] = f(v["all"]["sharpe"] - b["all"]["sharpe"], 3)
         rows.append(row)
     return md(pd.DataFrame(rows).fillna("-"))
 
 
+# {
+#   "責務": {"sec_season": "季節の検定の表を作る"}
+# }
 def sec_season():
     d = json.load(open(D / "season.json"))
     e = pd.DataFrame(d["effects"]).sort_values("p")
@@ -124,6 +149,9 @@ def sec_season():
     return md(t.head(16)), md(t2), md(t3), d["n_tests"]
 
 
+# {
+#   "責務": {"sec_leadlag": "群のキャッチアップの表を作る"}
+# }
 def sec_leadlag():
     d = json.load(open(D / "leadlag.json"))
     df = pd.DataFrame(d["rows"])

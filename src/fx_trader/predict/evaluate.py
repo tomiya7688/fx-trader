@@ -1641,8 +1641,12 @@ def _fit(
     for kind in kinds:
         direction = DirectionModel(kind)
         direction.fit(
-            x, np.sign(change), x_calibrate, np.sign(change_calibrate),
-            sample_weight=w, calibrate_weight=w_calibrate,
+            x,
+            np.sign(change),
+            x_calibrate,
+            np.sign(change_calibrate),
+            sample_weight=w,
+            calibrate_weight=w_calibrate,
         )
         directions[kind] = direction
     moves = {}

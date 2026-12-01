@@ -27,7 +27,7 @@ def ret_by_date(days, close):
 def pair_arrays(sx, sy, lag: int = 1):
     dx, rx = sx
     dy, ry = sy
-    pos = np.searchsorted(dx, dy - lag, side="right") - 1 if lag else np.searchsorted(dx, dy) 
+    pos = np.searchsorted(dx, dy - lag, side="right") - 1 if lag else np.searchsorted(dx, dy)
     ok = pos >= 0
     if not lag:
         ok &= (pos < len(dx)) & (dx[np.minimum(pos, len(dx) - 1)] == dy)
@@ -100,9 +100,13 @@ def lag_table(sx, sy):
 # }
 def event_effect(sx, sy, runs: int = 2000, seed: int = 0):
     dx, rx = sx
-    sd = np.array([np.nanstd(rx[max(0, i - 250) : i]) if i > 60 else np.nan for i in range(len(rx))])
+    sd = np.array(
+        [np.nanstd(rx[max(0, i - 250) : i]) if i > 60 else np.nan for i in range(len(rx))]
+    )
     ev = np.isfinite(sd) & (np.abs(rx) > 3 * sd) & (np.abs(rx) > 0.04)
-    x, y, d = pair_arrays((dx, np.where(ev, rx, np.nan)), sy, 1)  # 事象日の翌観測のyだけ(NaNは除かれる)
+    x, y, d = pair_arrays(
+        (dx, np.where(ev, rx, np.nan)), sy, 1
+    )  # 事象日の翌観測のyだけ(NaNは除かれる)
     x_all, y_all, _ = pair_arrays(sx, sy, 1)
     if len(y) < 15:
         return None
@@ -115,4 +119,10 @@ def event_effect(sx, sy, runs: int = 2000, seed: int = 0):
         idx = rng.integers(0, len(y_all), len(y))
         ca += np.abs(y_all[idx]).mean() >= obs_abs
         cs += abs((np.sign(x_all[idx]) * y_all[idx]).mean()) >= abs(sgn)
-    return {"events": int(len(y)), "abs_ratio": float(obs_abs / base_abs), "p_abs": (ca + 1) / (runs + 1), "signed_mean": sgn, "p_signed": (cs + 1) / (runs + 1)}
+    return {
+        "events": int(len(y)),
+        "abs_ratio": float(obs_abs / base_abs),
+        "p_abs": (ca + 1) / (runs + 1),
+        "signed_mean": sgn,
+        "p_signed": (cs + 1) / (runs + 1),
+    }
