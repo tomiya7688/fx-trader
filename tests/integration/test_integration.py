@@ -176,3 +176,20 @@ def test_hierarchical_budget_moves_to_the_better_group_automatically():
     res = run_combiner(book, pol)
     sh = group_shares(book, res)
     assert sh["A"][80:180].mean() > 0.7 and sh["B"][300:].mean() > 0.7
+
+
+def test_every_method_weights_recent_evidence_more_than_old():
+    # 古い期間だけ良く、直近が悪い流れ(old)と、直近だけ良い流れ(new)。全期間を同じ重みで見る実装は落ちる
+    from fx_trader.integration.streams import with_vol_regime
+
+    rng = np.random.default_rng(5)
+    old = np.r_[rng.normal(3, 1, 150), rng.normal(-2, 1, 100)]
+    new = np.r_[rng.normal(-2, 1, 150), rng.normal(3, 1, 100)]
+    book = with_vol_regime(build_book([_stream("old", old, "a"), _stream("new", new, "b")]))
+    for method in ("select", "ewma", "hedge", "mv", "ctx"):
+        pol = Policy(
+            method=method, min_sharpe=-9, max_weight=1.0, group_cap=1.0,
+            lookback_days=250, halflife_days=20, warmup_days=40, min_active=5,
+        )  # fmt: skip
+        w = run_combiner(book, pol).weights
+        assert w[230:, 1].mean() > w[230:, 0].mean(), method

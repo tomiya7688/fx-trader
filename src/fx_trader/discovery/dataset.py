@@ -276,6 +276,8 @@ def extra_features(ts_ms: np.ndarray, sym: str, root: Path) -> dict:
         for col in ("oi", "tcl", "tpl", "gl", "tk"):
             v = me[col].to_numpy(float)
             f[f"x2_{col}"] = asof(t, v, 3_600_000)
+            sv = pd.Series(v)
+            f[f"x2_{col}_rel168"] = asof(t, (sv - sv.rolling(168, min_periods=100).mean()).to_numpy(), 3_600_000)  # 水準の変化に直した版
         oi = me["oi"].to_numpy(float)
         with np.errstate(all="ignore"):
             f["x2_oi_chg24"] = asof(t, np.log(oi / np.r_[np.full(24, np.nan), oi[:-24]]), 3_600_000)

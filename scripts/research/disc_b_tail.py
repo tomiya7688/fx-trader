@@ -30,6 +30,9 @@ record_trials("b_tail_strategy", ntr, "FDR通過特徴の両端取引(分位2×�
 res.sort(key=lambda x: -x[0])
 for t, nm, tail, key, rep in res[:25]:
     print(nm, tail, key, rep.line())
+import sys
+if "--wf" not in sys.argv:
+    sys.exit()
 print("--- 逐次(全特徴の総当たり→四半期ごとに上位5)")
 for key in ((12, 1), (48, 1)):
     for tail in (0.1, 0.2):
