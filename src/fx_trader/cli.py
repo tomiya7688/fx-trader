@@ -1949,6 +1949,33 @@ def _compare_adaptive(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_diagnose_options": "--sharesの文字列から診断の設定を作る"},
+#   "引数": {"shares": "割合の文字列の一覧かNone", "delays": "約定の遅れ(分)の文字列の一覧かNone"},
+#   "戻り値": {"options": "DiagnoseOptions。Noneなら既定(None)"},
+#   "エラー": {"ValueError": "数にできない、0から1の外"}
+# }
+def _diagnose_options(shares, delays=None):
+    from dataclasses import replace
+
+    from fx_trader.predict.diagnose import DiagnoseOptions
+
+    if not shares and not delays:
+        return None
+    options = DiagnoseOptions()
+    if shares:
+        values = tuple(float(item) for item in shares)
+        if not all(0 < value <= 1 for value in values):
+            raise ValueError("--shares は0より大きく1以下にします")
+        options = DiagnoseOptions(shares=values)
+    if delays:
+        late = tuple(int(item) for item in delays)
+        if any(value < 0 for value in late):
+            raise ValueError("--delays は0以上にします")
+        options = replace(options, delays=late)
+    return options
+
+
+# {
 #   "責務": {"_diagnose": "診断(IC、十分位、場面、適応運用)を過去データで行い、表とJSONで出す"},
 #   "処理": [
 #     "最終確認の境目より前の足で診断する。--recordの時だけ試した数を保存する",
@@ -1983,6 +2010,7 @@ def _diagnose(context: Context, args: argparse.Namespace) -> int:
                 exchanges=build_exchanges(context.config),
                 progress=print,
                 feature_groups=args.feature_groups,
+                options=_diagnose_options(args.shares, args.delays),
             )
         except ValueError as error:
             print(f"診断できません: {error}", file=sys.stderr)
@@ -2339,6 +2367,14 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose.add_argument(
         "--feature-groups", type=_names, default=None, help="特徴の群。省略は設定のfeature_groups"
     )
+    diagnose.add_argument(
+        "--shares", type=_names, default=None,
+        help="十分位の段階で建てる両端の割合。カンマ区切り(例 0.05,0.1)。省略は0.1,0.2,0.5",
+    )  # fmt: skip
+    diagnose.add_argument(
+        "--delays", type=_names, default=None,
+        help="約定の遅れ(分)。カンマ区切り(例 0,5,15)。両端の損益を、遅れて入った場合も出す",
+    )  # fmt: skip
     diagnose.add_argument("--json", default=None, help="結果のJSONの書き出し先。-は標準出力")
     diagnose.add_argument("--record", action="store_true", help="試した数を保存する")
     diagnose.set_defaults(run=_diagnose)
