@@ -281,7 +281,7 @@ def _calibration(pairs: Sequence[Pair]) -> str:
 # {
 #   "責務": {"_account": "1つの口座の損益の節を作る"},
 #   "処理": [
-#     "全銘柄と銘柄ごとの損益の指標の表を作る",
+#     "全銘柄と銘柄ごとの損益の指標の表と、日の勝率の表を作る",
 #     "銘柄と日ごと、月ごと、年ごとの損益の表を作る"
 #   ],
 #   "引数": {"name": "節の名前", "trades": "この口座の取引"},
@@ -307,6 +307,25 @@ def _account(name: str, trades: Sequence[Trade]) -> str:
         "損益の合計",
     ]
     parts = [_table(f"{name}の指標", header, metrics_rows)]
+    wins = day_win_summary(trade_day_pnls(trades))
+    rate = _NONE if wins["win_rate"] is None else _percent(wins["win_rate"])
+    parts.append(
+        _table(
+            f"{name}: 日の勝率(取引日は日本時間7時区切り。取引のない日は数えません)",
+            ["取引日数", "勝ち", "負け", "引き分け", "日の勝率", "最悪の日の損益", "負けの連続の最大"],
+            [
+                [
+                    str(wins["days"]),
+                    str(wins["win_days"]),
+                    str(wins["loss_days"]),
+                    str(wins["flat_days"]),
+                    rate,
+                    _number(wins["worst_day"], 0),
+                    str(wins["max_loss_streak"]),
+                ]
+            ],
+        )
+    )
     days = [
         [r["symbol"], r["day"], str(r["count"]), _number(r["pnl"], 0)]
         for r in pnl_by_symbol_day(trades)
