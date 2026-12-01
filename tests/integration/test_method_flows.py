@@ -47,10 +47,20 @@ def test_forward_ret_bp_uses_next_price_only():
 def test_tech_positions_are_causal():
     rng = np.random.default_rng(0)
     p = 100 * np.exp(np.cumsum(rng.normal(0, 0.001, 600)))
-    for kind, w in (("mom", 6), ("rev", 6), ("donchian", 24), ("rsi", 14), ("boll", 24), ("macross", 6), ("lowvol_rev", 6)):
+    for kind, w in (
+        ("mom", 6),
+        ("rev", 6),
+        ("donchian", 24),
+        ("rsi", 14),
+        ("boll", 24),
+        ("macross", 6),
+        ("lowvol_rev", 6),
+    ):
         full = tech_positions(p, kind, w)
         cut = tech_positions(p[:400], kind, w)
-        assert np.allclose(full[:400], cut, equal_nan=True), kind  # 後ろの価格を足しても過去のポジションは変わらない
+        assert np.allclose(full[:400], cut, equal_nan=True), (
+            kind
+        )  # 後ろの価格を足しても過去のポジションは変わらない
 
 
 def test_hysteresis_enters_and_exits():
@@ -93,7 +103,14 @@ def test_hourly_to_stream_groups_by_jst_7am_day():
     # 2025-01-01 22:00 UTC(=1/2 7:00 JST)から翌日の取引日に入る
     t0 = 1_735_768_800_000  # 2025-01-01 22:00 UTC
     ts = np.array([t0 - HOUR, t0, t0 + HOUR])
-    s = hourly_to_stream("a", "g", ts, np.array([1.0, 2.0, 4.0]), np.array([1.0, 1.0, 0.0]), np.array([True, True, False]))
+    s = hourly_to_stream(
+        "a",
+        "g",
+        ts,
+        np.array([1.0, 2.0, 4.0]),
+        np.array([1.0, 1.0, 0.0]),
+        np.array([True, True, False]),
+    )
     assert s.pnl_bp.tolist() == [1.0, 2.0]
     assert s.days[1] - s.days[0] == 1
     assert hourly_to_stream("a", "g", ts, np.zeros(3), np.zeros(3), np.zeros(3, dtype=bool)) is None

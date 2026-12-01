@@ -166,6 +166,10 @@ def weights_for_day(book: StreamBook, t: int, policy: Policy) -> np.ndarray:
         from fx_trader.integration.expected_profit import ep_weights
 
         w = ep_weights(book, lo, t, policy)
+    elif policy.method == "ebtopk":
+        from fx_trader.integration.weighting import eb_topk_weights
+
+        w = eb_topk_weights(x, act, book.groups[:], policy)
     else:
         w = raw_scores(
             policy.method, x, act, policy,

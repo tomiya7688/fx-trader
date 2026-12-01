@@ -25,10 +25,19 @@ MIN_PAST = 15
 # }
 def summ(x):
     x = np.asarray(x, dtype=float)
+    n_all = len(x)
+    x = x[x != 0]  # 建てた(損益が0でない)日だけで勝率を見る。日数の総数は n_all
     if len(x) == 0:
-        return {"n": 0}
+        return {"n": 0, "n_all": n_all}
     w = int((x > 0).sum())
-    return {"n": len(x), "win": round(w / len(x), 3), "lo": round(II.wilson_lower(w, len(x)), 3), "sharpe": round(float(x.mean() / (x.std() + 1e-12)), 3), "mean": round(float(x.mean()), 2)}
+    return {
+        "n_all": n_all,
+        "n": len(x),
+        "win": round(w / len(x), 3),
+        "lo": round(II.wilson_lower(w, len(x)), 3),
+        "sharpe": round(float(x.mean() / (x.std() + 1e-12)), 3),
+        "mean": round(float(x.mean()), 2),
+    }
 
 
 # {
@@ -60,7 +69,13 @@ def main():
     book = build_book(st)
     days = book.days
     P, A = book.pnl, book.active
-    fam = np.array([n.split("|")[0] + (":" + n.split("|")[1].split(":")[0] if n.split("|")[0].startswith("flow_") else "") for n in book.names])
+    fam = np.array(
+        [
+            n.split("|")[0]
+            + (":" + n.split("|")[1].split(":")[0] if n.split("|")[0].startswith("flow_") else "")
+            for n in book.names
+        ]
+    )
     cd, lab, _prev = II.vol_context(work)
     pos = np.searchsorted(cd, days)
     reg = np.where(pos < len(cd), lab[np.minimum(pos, len(cd) - 1)], 1)
@@ -69,12 +84,21 @@ def main():
     ll_res = {}
     for tag, files in (("ll0", ll0), ("ll100", ll1)):
         r, dl = II.integrate_set(II.load_set(files))
-        d2 = {int(d): (p, a) for d, p, a in zip(dl["days"], dl["meta"], dl["meta_active"], strict=True)}
+        d2 = {
+            int(d): (p, a)
+            for d, p, a in zip(dl["days"], dl["meta"], dl["meta_active"], strict=True)
+        }
         ll_res[tag] = d2
         # 先行遅行の等配分(同じ流れ全部の平均)も、系統ごとの記述に使う
         rep[f"{tag}_meta"] = r["meta"]
     llb = build_book(II.load_set(ll0))
-    ll_eq = dict(zip(llb.days.tolist(), (llb.pnl.sum(1) / np.maximum(llb.active.sum(1), 1)).tolist(), strict=True))
+    ll_eq = dict(
+        zip(
+            llb.days.tolist(),
+            (llb.pnl.sum(1) / np.maximum(llb.active.sum(1), 1)).tolist(),
+            strict=True,
+        )
+    )
     # (A) 系統ごとの事後の記述: 先行遅行(等配分)が勝つ日・負ける日・動きの小さい日に、系統(等配分)が勝つ割合
     llx = np.array([ll_eq.get(int(d), np.nan) for d in days])
     for f in sorted(set(fam)):
@@ -92,8 +116,11 @@ def main():
         }  # fmt: skip
     # (B) 前向き: 場面ごとに、同じ場面の過去の日だけで選んだ上位k本(流れ)の翌日の損益
     K = 5
-    sel_series = {r: {"cond": [], "uncond": [], "random": [], "ll0": [], "ll100": [], "day": []} for r in (0, 1, 2)}
-    fam_pick = {r: [] for r in (0, 1, 2)}
+    sel_series = {
+        r: {"cond": [], "uncond": [], "random": [], "ll0": [], "ll100": [], "day": []}
+        for r in (0, 1, 2)
+    }
+    sel_hist = {}  # 低変動日に選ばれた流れ -> その翌日の損益の一覧(前向き)
     fam_fwd = {}
     rng = np.random.default_rng(0)
     for t in range(len(days)):
@@ -111,6 +138,9 @@ def main():
         rnd = rng.choice(np.where(okc)[0], K, replace=False)
         sr = sel_series[r]
         sr["cond"].append(P[t, top_c].mean())
+        if r == 0:
+            for j in top_c:
+                sel_hist.setdefault(book.names[j], []).append(P[t, j])
         sr["uncond"].append(P[t, top_u].mean())
         sr["random"].append(P[t, rnd].mean())
         sr["ll0"].append(ll_res["ll0"].get(int(days[t]), (0.0, False))[0])
@@ -129,14 +159,40 @@ def main():
         rep["forward"][names_r[r]] = {k: summ(v) for k, v in sr.items() if k != "day"}
         ll_lose = np.array(sr["ll0"]) <= 0
         cond = np.array(sr["cond"])
-        rep["forward"][names_r[r]]["ll0が負ける日にcondが勝つ割合"] = {"n": int(ll_lose.sum()), "win": round(float((cond[ll_lose] > 0).mean()), 3) if ll_lose.any() else None}
+        rep["forward"][names_r[r]]["ll0が負ける日にcondが勝つ割合"] = {
+            "n": int(ll_lose.sum()),
+            "win": round(float((cond[ll_lose & (cond != 0)] > 0).mean()), 3)
+            if (ll_lose & (cond != 0)).any()
+            else None,
+            "n_active": int((ll_lose & (cond != 0)).sum()),
+        }
         ll_lose1 = np.array(sr["ll100"]) <= 0
-        rep["forward"][names_r[r]]["ll100が負ける日にcondが勝つ割合"] = {"n": int(ll_lose1.sum()), "win": round(float((cond[ll_lose1] > 0).mean()), 3) if ll_lose1.any() else None}
+        rep["forward"][names_r[r]]["ll100が負ける日にcondが勝つ割合"] = {
+            "n": int(ll_lose1.sum()),
+            "win": round(float((cond[ll_lose1 & (cond != 0)] > 0).mean()), 3)
+            if (ll_lose1 & (cond != 0)).any()
+            else None,
+            "n_active": int((ll_lose1 & (cond != 0)).sum()),
+        }
     rep["family_forward_lowvol"] = {f: summ(v) for (r, f), v in sorted(fam_fwd.items()) if r == 0}
     rep["family_forward_all_regimes"] = {}
     for f in sorted(set(fam)):
         v = [x for (r, ff), xs in fam_fwd.items() if ff == f for x in xs]
         rep["family_forward_all_regimes"][f] = summ(v)
+    rep["selected_lowvol"] = {
+        k: summ(v) | {"times": len(v)}
+        for k, v in sorted(sel_hist.items(), key=lambda kv: -len(kv[1]))[:15]
+    }
+    fam_cnt = {}
+    for k, v in sel_hist.items():
+        fam_cnt[
+            k.split("|")[0] + (":" + k.split("|")[1].split(":")[0] if k.startswith("flow_") else "")
+        ] = fam_cnt.get(
+            k.split("|")[0]
+            + (":" + k.split("|")[1].split(":")[0] if k.startswith("flow_") else ""),
+            0,
+        ) + len(v)
+    rep["selected_lowvol_by_family"] = dict(sorted(fam_cnt.items(), key=lambda kv: -kv[1])[:12])
     outp.write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=float))
     print(json.dumps(rep["forward"], ensure_ascii=False, indent=1))
     print("--- 系統の事後の記述")

@@ -80,7 +80,9 @@ def hourly_to_stream(name, group, ts_ms, pnl, ntr, valid, start_day=None, end_da
 #   "引数": {"con": "sqlite接続", "source": "bars.source", "symbol": "銘柄", "price_types": "価格の種類(為替はbidとask、暗号はtrade)", "since_ms": "開始", "ffill_min": "0超なら、足が無い分(取引の無い分)を直前の終値で最大この分数まで引き継ぐ(暗号資産用)"},
 #   "戻り値": {"s": "pandas.DataFrame(index=格子の時刻ms, 列 sig・ent)。価格が無い所はnan"}
 # }
-def load_hourly(con, source: str, symbol: str, price_types: tuple[str, ...], since_ms: int, ffill_min: int = 0):
+def load_hourly(
+    con, source: str, symbol: str, price_types: tuple[str, ...], since_ms: int, ffill_min: int = 0
+):
     cols = []
     for pt in price_types:
         q = (
@@ -99,7 +101,9 @@ def load_hourly(con, source: str, symbol: str, price_types: tuple[str, ...], sin
         # 取引の無い分は足が無いので、直前の終値を最大ffill_min分だけ引き継ぐ(未来は使わない)
         tol = pd.Timedelta(minutes=ffill_min)
         mid.index = pd.to_datetime(mid.index, unit="ms")
-        sig = mid.reindex(pd.to_datetime(grid - 60_000, unit="ms"), method="ffill", tolerance=tol).to_numpy()
+        sig = mid.reindex(
+            pd.to_datetime(grid - 60_000, unit="ms"), method="ffill", tolerance=tol
+        ).to_numpy()
         ent = mid.reindex(pd.to_datetime(grid, unit="ms"), method="ffill", tolerance=tol).to_numpy()
     else:
         sig = mid.reindex(grid - 60_000).to_numpy()
@@ -192,7 +196,12 @@ def bucket_forecast(ret, bucket, half_life: float):
     f = np.full(len(ret), np.nan)
     for b in np.unique(bucket):
         idx = np.where(bucket == b)[0]
-        m = pd.Series(ret[idx]).ewm(halflife=half_life, ignore_na=True, min_periods=30).mean().shift(1)
+        m = (
+            pd.Series(ret[idx])
+            .ewm(halflife=half_life, ignore_na=True, min_periods=30)
+            .mean()
+            .shift(1)
+        )
         f[idx] = m.to_numpy()
     return f
 
@@ -212,7 +221,9 @@ def quarter_ids(ts_ms):
 #   "引数": {"X": "(T,K)特徴(時刻Hまでで決まる)", "y": "(T,)先読み収益(bp)", "ts_ms": "(T,)", "horizon": "先読みの格子数", "half_life_h": "半減期(時間)", "lam": "リッジの強さ", "min_train": "学習に要る最小の標本数"},
 #   "戻り値": {"pred": "(T,)予想(bp)。学習が足りない所はnan"}
 # }
-def ridge_walk_forward(X, y, ts_ms, horizon: int, half_life_h: float, lam: float = 10.0, min_train: int = 2000):
+def ridge_walk_forward(
+    X, y, ts_ms, horizon: int, half_life_h: float, lam: float = 10.0, min_train: int = 2000
+):
     X = np.asarray(X, dtype=float)
     y = np.asarray(y, dtype=float)
     q = quarter_ids(ts_ms)

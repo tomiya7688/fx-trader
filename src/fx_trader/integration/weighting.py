@@ -301,3 +301,42 @@ def _pool_scores(x, act, policy, meta) -> np.ndarray:
         if vv > 1e-12 and mm > 0 and mm / vv**0.5 >= policy.min_sharpe:
             out[j] = mm / vv
     return out
+
+
+# {
+#   "責務": {"eb_topk_weights": "流れが多い時の選びの多重性を抑える上位k追従。各流れのシャープを仲間(系統)の平均へ縮め、候補数に応じた厳しさ(√(2ln N)×標準誤差)を引いて、正の流れだけを上位k本持つ"},
+#   "引数": {"x": "直近の日損益(日×流れ)", "act": "稼働(日×流れ)", "groups": "流れごとの仲間名", "policy": "方針(halflife_days, min_active, top_k, shrink_k)"},
+#   "戻り値": {"w": "重み(上位k本だけ1、他は0)"}
+# }
+def eb_topk_weights(x, act, groups, policy) -> np.ndarray:
+    n = x.shape[1]
+    dw = decay_weights(len(x), policy.halflife_days)
+    sh = np.zeros(n)
+    se = np.full(n, np.inf)
+    ok = np.zeros(n, dtype=bool)
+    for j in range(n):
+        a = act[:, j]
+        if a.sum() < policy.min_active:
+            continue
+        m, sd, ne = _wstats(x[a, j], dw[a])
+        if sd > 1e-9:
+            sh[j] = m / sd
+            se[j] = 1.0 / max(ne, 1.0) ** 0.5
+            ok[j] = True
+    if ok.sum() == 0:
+        return np.zeros(n)
+    g = np.asarray(groups)
+    shrunk = np.zeros(n)
+    for name in np.unique(g[ok]):
+        idx = ok & (g == name)
+        prior = sh[idx].mean()  # 仲間の平均(同じ系統の流れは似た優位を持つ、という事前)
+        k = policy.shrink_k
+        ne = 1.0 / np.maximum(se[idx], 1e-9) ** 2
+        shrunk[idx] = (ne * sh[idx] + k * prior) / (ne + k)
+    pen = (2.0 * np.log(max(ok.sum(), 2))) ** 0.5 * se  # 候補数に応じた、偶然の高成績の見積もり
+    score = np.where(ok, shrunk - pen, -9.0)
+    out = np.zeros(n)
+    for i in np.argsort(-score)[: max(1, policy.top_k)]:
+        if score[i] > 0:
+            out[i] = 1.0
+    return out
