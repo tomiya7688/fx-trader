@@ -61,6 +61,22 @@ _MLP_SETTINGS = {
     "early_stopping": False,
 }
 _MLP_BATCH_ROWS = 512
+# 模型の設定の組。defaultは従来の値、regularizedは独立な標本が少ない時のための強い正則化
+MODEL_PROFILES: tuple[str, ...] = ("default", "regularized")
+# 確率の較正の方法。較正の実体は calibration.Calibrator(既定はPlatt)
+CALIBRATIONS: tuple[str, ...] = ("platt", "isotonic")
+# regularizedの値。学習率を下げて回数を増やし、葉を減らし、葉の最小の行とL2を大きくする
+_REGULARIZED_BOOSTING = {
+    "learning_rate": 0.03,
+    "max_iter": 300,
+    "max_leaf_nodes": 8,
+    "min_samples_leaf": 400,
+    "l2_regularization": 10.0,
+}
+_REGULARIZED_FOREST = {"n_estimators": 200, "max_depth": 5, "min_samples_leaf": 400, "n_jobs": 4}
+_REGULARIZED_MLP_ALPHA = 1e-1
+_REGULARIZED_RIDGE_ALPHA = 100.0
+_REGULARIZED_LOGISTIC_C = 0.05
 
 
 # {
@@ -86,15 +102,20 @@ class DirectionModel:
     #   "処理": ["種類を検査する", "値を保持する"],
     #   "引数": {
     #     "kind": "BASE_METHODSのどれか", "seed": "乱数の種",
+    #     "profile": "模型の設定の組(MODEL_PROFILES)",
     #     "calibration": "確率の較正の方法(plattかisotonic)。既定はplatt"
     #   },
     #   "戻り値": [],
-    #   "エラー": {"ValueError": "知らない種類"}
+    #   "エラー": {"ValueError": "知らない種類、設定の組、補正の方式"}
     # }
-    def __init__(self, kind: str, seed: int = 0, calibration: str = DEFAULT_KIND) -> None:
+    def __init__(
+        self, kind: str, seed: int = 0, profile: str = "default", calibration: str = DEFAULT_KIND
+    ) -> None:
         _check_kind(kind)
+        _check_options(profile, calibration)
         self.kind = kind
         self.seed = seed
+        self.profile = profile
         self.calibration = calibration
         self._classifier = None
         self._calibrator = None
@@ -130,7 +151,11 @@ class DirectionModel:
         x_calibrate, up_calibrate = _moved_rows(x_calibrate, direction_calibrate, "補正")
         # 時間減衰の標本重み(timeweight.decay_weights)。変化なしの行を除いた行に合わせる
         w = None if sample_weight is None else np.asarray(sample_weight)[direction != 0]
-        classifier = _fitted(self.kind, _classifier(self.kind, self.seed, len(up)), x, up, w)
+        # 以前に保存した模型には設定の組がないので、従来の値にする
+        profile = getattr(self, "profile", "default")
+        classifier = _fitted(
+            self.kind, _classifier(self.kind, self.seed, len(up), profile), x, up, w
+        )
         kind = getattr(self, "calibration", DEFAULT_KIND)
         if calibrate_weight is None:
             calibrator = Calibrator.fit(kind, _raw_up(classifier, x_calibrate), up_calibrate)
@@ -236,14 +261,19 @@ class MoveModel:
     # {
     #   "責務": {"__init__": "模型の種類と乱数の種を決める"},
     #   "処理": ["種類を検査する", "値を保持する"],
-    #   "引数": {"kind": "BASE_METHODSのどれか", "seed": "乱数の種"},
+    #   "引数": {
+    #     "kind": "BASE_METHODSのどれか", "seed": "乱数の種",
+    #     "profile": "模型の設定の組(MODEL_PROFILES)"
+    #   },
     #   "戻り値": [],
-    #   "エラー": {"ValueError": "知らない種類"}
+    #   "エラー": {"ValueError": "知らない種類か設定の組"}
     # }
-    def __init__(self, kind: str, seed: int = 0) -> None:
+    def __init__(self, kind: str, seed: int = 0, profile: str = "default") -> None:
         _check_kind(kind)
+        _check_options(profile, "isotonic")
         self.kind = kind
         self.seed = seed
+        self.profile = profile
         self._size = None
         self._change = None
 
@@ -268,7 +298,7 @@ class MoveModel:
         size, signed = (
             _fitted(
                 self.kind,
-                _regressor(self.kind, self.seed, len(change)),
+                _regressor(self.kind, self.seed, len(change), getattr(self, "profile", "default")),
                 x,
                 _clipped(target),
                 sample_weight,
@@ -473,22 +503,46 @@ def _check_kind(kind: str) -> None:
 
 
 # {
+#   "責務": {"_check_options": "模型の設定の組と補正の方式を検査する"},
+#   "処理": ["一覧にない値なら失敗にする"],
+#   "引数": {"profile": "設定の組", "calibration": "補正の方式"},
+#   "戻り値": [],
+#   "エラー": {"ValueError": "知らない値"}
+# }
+def _check_options(profile: str, calibration: str) -> None:
+    if profile not in MODEL_PROFILES:
+        raise ValueError(f"模型の設定の組が不明です: {profile}")
+    if calibration not in CALIBRATIONS:
+        raise ValueError(f"補正の方式が不明です: {calibration}")
+
+
+# {
 #   "責務": {"_classifier": "指定の手法の、学習前の分類器を作る"},
 #   "処理": ["手法ごとの設定で作り、乱数の種を渡す"],
-#   "引数": {"kind": "BASE_METHODSのどれか", "seed": "乱数の種", "rows": "学習する行の数"},
+#   "引数": {
+#     "kind": "BASE_METHODSのどれか", "seed": "乱数の種", "rows": "学習する行の数",
+#     "profile": "模型の設定の組。regularizedは強い正則化"
+#   },
 #   "戻り値": {"classifier": "学習前の分類器"}
 # }
-def _classifier(kind: str, seed: int, rows: int):
+def _classifier(kind: str, seed: int, rows: int, profile: str = "default"):
+    strong = profile == "regularized"
     if kind == "logistic":
-        return make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000, random_state=seed))
+        c = _REGULARIZED_LOGISTIC_C if strong else 1.0
+        return make_pipeline(
+            StandardScaler(), LogisticRegression(C=c, max_iter=1000, random_state=seed)
+        )
     if kind == "boosting":
         # 早期終了は検証用の行を乱数で抜き出すので、使わない
-        return HistGradientBoostingClassifier(early_stopping=False, random_state=seed)
+        extra = _REGULARIZED_BOOSTING if strong else {}
+        return HistGradientBoostingClassifier(early_stopping=False, random_state=seed, **extra)
     if kind in _FORESTS:
-        return _FORESTS[kind][0](**_FOREST_SETTINGS, random_state=seed)
+        settings = _REGULARIZED_FOREST if strong else _FOREST_SETTINGS
+        return _FORESTS[kind][0](**settings, random_state=seed)
+    mlp = {**_MLP_SETTINGS, "alpha": _REGULARIZED_MLP_ALPHA} if strong else _MLP_SETTINGS
     return make_pipeline(
         StandardScaler(),
-        MLPClassifier(**_MLP_SETTINGS, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed),
+        MLPClassifier(**mlp, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed),
     )
 
 
@@ -498,21 +552,27 @@ def _classifier(kind: str, seed: int, rows: int):
 #     "手法ごとの設定で作り、乱数の種を渡す",
 #     "mlpは、特徴に加えて目標も標準化する"
 #   ],
-#   "引数": {"kind": "BASE_METHODSのどれか", "seed": "乱数の種", "rows": "学習する行の数"},
+#   "引数": {
+#     "kind": "BASE_METHODSのどれか", "seed": "乱数の種", "rows": "学習する行の数",
+#     "profile": "模型の設定の組。regularizedは強い正則化"
+#   },
 #   "戻り値": {"regressor": "学習前の回帰"}
 # }
-def _regressor(kind: str, seed: int, rows: int):
+def _regressor(kind: str, seed: int, rows: int, profile: str = "default"):
+    strong = profile == "regularized"
     if kind == "logistic":
-        return make_pipeline(StandardScaler(), Ridge(alpha=1.0, random_state=seed))
+        alpha = _REGULARIZED_RIDGE_ALPHA if strong else 1.0
+        return make_pipeline(StandardScaler(), Ridge(alpha=alpha, random_state=seed))
     if kind == "boosting":
-        return HistGradientBoostingRegressor(early_stopping=False, random_state=seed)
+        extra = _REGULARIZED_BOOSTING if strong else {}
+        return HistGradientBoostingRegressor(early_stopping=False, random_state=seed, **extra)
     if kind in _FORESTS:
+        settings = _REGULARIZED_FOREST if strong else _FOREST_SETTINGS
         return _FORESTS[kind][1](
-            **_FOREST_SETTINGS, max_features=_FOREST_REGRESSION_FEATURES, random_state=seed
+            **settings, max_features=_FOREST_REGRESSION_FEATURES, random_state=seed
         )
-    network = MLPRegressor(
-        **_MLP_SETTINGS, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed
-    )
+    mlp = {**_MLP_SETTINGS, "alpha": _REGULARIZED_MLP_ALPHA} if strong else _MLP_SETTINGS
+    network = MLPRegressor(**mlp, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed)
     return TransformedTargetRegressor(
         regressor=make_pipeline(StandardScaler(), network), transformer=StandardScaler()
     )

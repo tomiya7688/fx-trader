@@ -25,7 +25,8 @@ START_MS = to_ms(datetime(2026, 3, 2, tzinfo=UTC))
 HOUR_MS = 3_600_000
 DAY_MS = 24 * HOUR_MS
 # macroは外部市場の系列が要るので、この試験の対象に含めない(tests/predict/test_macro_features.py)
-ALL_GROUPS = tuple(group for group in FEATURE_GROUPS if group != "macro")
+# dailyは21日分の完了した日が要るので、短い合成の系列の試験からは外し、専用の試験で確かめる
+ALL_GROUPS = tuple(group for group in FEATURE_GROUPS if group not in ("macro", "daily"))
 BASE_NAMES = (
     "ret_5",
     "ret_15",
@@ -555,6 +556,10 @@ def test_feature_groups_match_the_design():
             ("sess_tokyo", "sess_europe", "sess_us", "to_fixing", "gotobi", "month_end"),
         ),
         ("events", ("nfp_day",)),
+        (
+            "daily",
+            ("d_ret_1", "d_ret_5", "d_ret_20", "d_vol_5", "d_vol_20", "d_range_20", "d_z_5"),
+        ),
         ("macro", ()),
     ]
 

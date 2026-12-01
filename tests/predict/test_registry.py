@@ -1096,7 +1096,8 @@ def test_save_rejects_unknown_feature_groups(trained, root, groups):
 #   "戻り値": []
 # }
 def test_feature_groups_round_trip(store, root):
-    count = 30_000
+    # 日足の群は21日分の完了した日が要るので、約35日分にする
+    count = 50_000
     end_ms = START_MS + count * MINUTE_MS
     store.upsert_bars(fx_bars(range(count)))
     series = load_series(store, "gmo_fx", "USD_JPY", START_MS, end_ms)

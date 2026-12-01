@@ -20,7 +20,7 @@ FIXTURE = Path(__file__).resolve().parent / "fixtures" / "features_v2.npz"
 # 日本時間の月曜日7時(取引日の始まり)
 DAY_START_MS = to_ms(datetime(2026, 3, 1, 22, tzinfo=UTC))
 DAY_MS = 86_400_000
-ALL_GROUPS = tuple(group for group in FEATURE_GROUPS if group != "macro")
+ALL_GROUPS = tuple(group for group in FEATURE_GROUPS if group not in ("macro", "daily"))
 
 
 def make_series(close, start_ms=DAY_START_MS, noise=0.0):
@@ -75,11 +75,13 @@ def test_v2_columns_unchanged():
 def test_group_names_follow_the_definition_order():
     names = feature_names(["b", "a"], ["events", "trend"])
     assert names[-4:] == ("ret_240", "ret_1440", "vol_ratio", "nfp_day")
-    assert feature_names([], ALL_GROUPS)[-len(sum(FEATURE_GROUPS.values(), ())) :] == sum(
-        FEATURE_GROUPS.values(), ()
-    )
     features = build_features(walk(3000), step_min=15, others={}, groups=["events", "trend"])
     assert features.names == feature_names([], ["trend", "events"])
+    # 全部の群の名前の順と、列を作る順が同じ
+    every = tuple(group for group in FEATURE_GROUPS if group != "macro")
+    assert feature_names([], every)[-len(sum(FEATURE_GROUPS.values(), ())) :] == sum(
+        FEATURE_GROUPS.values(), ()
+    )
 
 
 def test_unknown_group_is_rejected():
@@ -283,3 +285,55 @@ def test_vol_ratio_is_zero_when_prices_never_move():
     series = make_series(np.full(29_500, 150.0))
     features = build_features(series, step_min=60, others={}, groups=["trend"])
     assert len(features.ts_ms) == 0 or (column(features, "vol_ratio") == 0).all()
+
+
+# {
+#   "責務": {"test_daily_group_uses_only_finished_days": "日足の群が、完了した前の日と今の終値だけを使うことを確かめる"},
+#   "処理": [
+#     "30日分の1分足で、日足の群の列を作る",
+#     "ある時刻より後の足を変えても、その時刻までの行の値が変わらない",
+#     "d_ret_1が、今の終値と前の日の最後の終値から求めた値と同じ"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_daily_group_uses_only_finished_days() -> None:
+    count = 30 * 1440
+    series = walk(count, seed=5)
+    full = build_features(series, step_min=60, others={}, groups=("daily",))
+    assert len(full.ts_ms) > 50
+    names = list(full.names)
+    cut_ms = DAY_START_MS + 27 * DAY_MS + 5 * 3_600_000
+    later = series.ts_ms >= cut_ms
+    changed = replace(
+        series,
+        **{
+            name: np.where(later, getattr(series, name) * 1.3, getattr(series, name))
+            for name in ("open", "high", "low", "close")
+        },
+    )
+    after = build_features(changed, step_min=60, others={}, groups=("daily",))
+    keep = full.ts_ms <= cut_ms
+    assert keep.sum() > 10
+    np.testing.assert_array_equal(full.matrix[keep], after.matrix[: keep.sum()])
+    # 前の日の最後の終値との変化率
+    row = len(full.ts_ms) - 1
+    index = full.index[row]
+    days = trading_day(series.ts_ms)
+    previous_close = series.close[np.flatnonzero(days < days[index])[-1]]
+    expected = series.close[index] / previous_close - 1
+    assert full.matrix[row, names.index("d_ret_1")] == pytest.approx(expected, rel=1e-5)
+    # 今の値は過去20日の幅の外に出ることがある(抜けた時)ので、範囲は決めず有限であることだけ見る
+    assert np.isfinite(full.matrix).all()
+    # 他の群と一緒に作っても、列の名前と値の組が同じ
+    both = build_features(series, step_min=60, others={}, groups=("session", "events", "daily"))
+    events = build_features(series, step_min=60, others={}, groups=("session", "events"))
+    rows = np.isin(events.ts_ms, both.ts_ms)
+    for name in ("nfp_day", "gotobi", "to_fixing"):
+        np.testing.assert_array_equal(
+            both.matrix[:, both.names.index(name)], events.matrix[rows, events.names.index(name)]
+        )
+    np.testing.assert_array_equal(
+        both.matrix[:, both.names.index("d_ret_5")],
+        full.matrix[np.isin(full.ts_ms, both.ts_ms), names.index("d_ret_5")],
+    )
