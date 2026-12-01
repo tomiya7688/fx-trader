@@ -23,7 +23,6 @@ FREEZE_KIND = "freeze"
 CHECK_KIND = "forward_check"
 # 通過に必要な、日ごとの損益のt値
 PASS_T = 2.0
-_DAY_MS = 86_400_000
 
 
 # {
@@ -70,7 +69,7 @@ def _found(store: Store, kind: str, version: str) -> dict[str, Any] | None:
 #   "責務": {"freeze_version": "版と、確かめる開始と、必要な取引の数を記録して固定する"},
 #   "処理": [
 #     "版が読めることと、固定していないことを調べる",
-#     "開始が、版の最終確認の境目以後で、固定する日の0時(UTC)以後であることを調べる",
+#     "開始が、版の最終確認の境目以後で、固定する時刻以後であることを調べる",
 #     "試行として記録する"
 #   ],
 #   "引数": {
@@ -100,9 +99,9 @@ def freeze_version(
         raise ForwardCheckRejected("判定に必要な取引の数は1以上にします")
     if since_ms < int(meta["holdout_start"]):
         raise ForwardCheckRejected("開始は、版の最終確認の境目以後にします")
-    # 結果を見てから開始を選べないように、固定する日より前の価格は使わない
-    if since_ms < now_ms - now_ms % _DAY_MS:
-        raise ForwardCheckRejected("開始は、固定する日より前にできません")
+    # 結果を見てから開始を選べないように、固定する時点で見えている価格は使わない
+    if since_ms < now_ms:
+        raise ForwardCheckRejected("開始は、固定する時刻より後にします(翌日以降の日を指定します)")
     record = {
         "kind": FREEZE_KIND,
         "status": "ok",

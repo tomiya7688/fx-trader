@@ -61,7 +61,9 @@ def test_freeze_records_the_conditions_once(trained):
     ("changes", "message"),
     [
         # 固定する日より前の価格は、見てから選べるので使えない
-        ({"now_ms": END_MS}, "固定する日より前"),
+        ({"now_ms": END_MS}, "固定する時刻より後"),
+        # 同じ日でも、固定する前の時間の価格は見えているので使えない
+        ({"now_ms": HOLDOUT_MS + 1}, "固定する時刻より後"),
         # 版の学習と検証に使った期間は使えない
         ({"since_ms": HOLDOUT_MS - DAY_MS, "now_ms": HOLDOUT_MS - 2 * DAY_MS}, "最終確認の境目"),
         ({"min_trades": 0}, "取引の数"),
