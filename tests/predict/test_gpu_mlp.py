@@ -110,3 +110,12 @@ def test_an_unknown_device_setting_is_an_error(monkeypatch):
     monkeypatch.setenv("FX_TRADER_DEVICE", "gpu2")
     with pytest.raises(ValueError):
         gpu_mlp.production_device()
+
+
+@pytest.mark.parametrize("profile, alpha", [("default", 1e-3), ("regularized", 1e-1)])
+def test_the_profile_reaches_the_gpu_network(monkeypatch, profile, alpha):
+    monkeypatch.setattr(models, "production_device", lambda: "cuda")
+    classifier = models._classifier("mlp", 0, 1000, profile).steps[-1][1]
+    regressor = models._regressor("mlp", 0, 1000, profile).regressor.steps[-1][1]
+    assert isinstance(classifier, GpuMLPClassifier) and isinstance(regressor, GpuMLPRegressor)
+    assert classifier.alpha == regressor.alpha == alpha
