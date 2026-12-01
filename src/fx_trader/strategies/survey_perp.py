@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"survey_perp": "調査で見つけた暗号資産の短期の手法を、Binance先物の公開アーカイブ(資金調達率、プレミアム、建玉、買い手主導の出来高、売買比率)とGMOの約定価格で試す"},
 #   "補足": [
@@ -57,7 +58,9 @@ def funding_contrarian(g: pd.DataFrame, z_thr=2.0, hold=480, sign=1) -> Signal:
     # 精算の時刻(値が変わった足)だけを取り、直近30回で標準化する
     change = f.ne(f.shift()) & f.notna()
     fs = f[change]
-    z = (fs - fs.rolling(30, min_periods=15).mean()) / fs.rolling(30, min_periods=15).std().replace(0, np.nan)
+    z = (fs - fs.rolling(30, min_periods=15).mean()) / fs.rolling(30, min_periods=15).std().replace(
+        0, np.nan
+    )
     z = z[np.abs(z) > z_thr]
     return Signal(z.index.to_numpy(), -sign * z.to_numpy(), hold, f"資金調達率z>{z_thr}の逆張り")
 
@@ -71,7 +74,9 @@ def premium_lead(g: pd.DataFrame, z_thr=3.0, hold=15, sign=1) -> Signal:
     d = g["prem"].diff(3)
     z = _z(d, 1440)
     z = z[np.abs(z) > z_thr]
-    return Signal(z.index.to_numpy(), sign * z.to_numpy(), hold, f"プレミアムの3分変化z>{z_thr}の順張り")
+    return Signal(
+        z.index.to_numpy(), sign * z.to_numpy(), hold, f"プレミアムの3分変化z>{z_thr}の順張り"
+    )
 
 
 # {
@@ -105,7 +110,9 @@ def taker_flow(g: pd.DataFrame, z_thr=3.0, hold=5, sign=1) -> Signal:
     imb = (2 * tb - vol) / vol
     z = _z(imb, 1440)
     z = z[np.abs(z) > z_thr]
-    return Signal(z.index.to_numpy(), sign * z.to_numpy(), hold, f"買い手主導の偏りz>{z_thr}、sign={sign}")
+    return Signal(
+        z.index.to_numpy(), sign * z.to_numpy(), hold, f"買い手主導の偏りz>{z_thr}、sign={sign}"
+    )
 
 
 # {
@@ -130,12 +137,16 @@ def ls_contrarian(g: pd.DataFrame, z_thr=2.5, hold=240) -> Signal:
 def residual_move(g: pd.DataFrame, btc: pd.DataFrame, z_thr=3.0, hold=15, sign=1) -> Signal:
     r = np.log(g["close"]).diff(15)
     b = np.log(btc["close"].reindex(g.index)).diff(15)
-    cov = (r * b).rolling(1440 * 7, min_periods=1440).mean() - r.rolling(1440 * 7, min_periods=1440).mean() * b.rolling(1440 * 7, min_periods=1440).mean()
+    cov = (r * b).rolling(1440 * 7, min_periods=1440).mean() - r.rolling(
+        1440 * 7, min_periods=1440
+    ).mean() * b.rolling(1440 * 7, min_periods=1440).mean()
     beta = cov / b.rolling(1440 * 7, min_periods=1440).var().replace(0, np.nan)
     res = r - beta.shift(1) * b
     z = _z(res, 1440 * 3)
     z = z[np.abs(z) > z_thr]
-    return Signal(z.index.to_numpy(), -sign * z.to_numpy(), hold, f"BTC残差z>{z_thr}の逆張り sign={sign}")
+    return Signal(
+        z.index.to_numpy(), -sign * z.to_numpy(), hold, f"BTC残差z>{z_thr}の逆張り sign={sign}"
+    )
 
 
 # {
@@ -153,7 +164,7 @@ def time_of_day(close: pd.Series, hold=60, t_thr=2.0) -> Signal:
     df = pd.DataFrame({"ts": ts[sel], "h": hour[sel], "f": fwd.to_numpy()[sel]}).dropna()
     df["day"] = df["ts"] // 86_400_000
     out_ts, out_sc = [], []
-    for h, d in df.groupby("h"):
+    for _h, d in df.groupby("h"):
         v = d["f"].to_numpy()
         days = d["day"].to_numpy()
         ts_h = d["ts"].to_numpy()

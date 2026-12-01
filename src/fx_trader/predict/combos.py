@@ -257,3 +257,53 @@ def walk_forward_pick(
         out[cur] = daily[j, cur]
         cnt[cur] = count[j, cur]
     return out, cnt, picks
+
+
+# {
+#   "責務": {"wilson_lower": "日勝率のWilson下限(片側95%)を、配列のまま求める"},
+#   "引数": {"wins": "勝った日数(配列可)", "days": "稼働日数(配列可)", "z": "正規分布の点(既定1.645)"},
+#   "戻り値": {"lower": "下限。稼働日数が0なら0"}
+# }
+def wilson_lower(wins, days, z: float = 1.645):
+    n = np.asarray(days, dtype=float)
+    nn = np.maximum(n, 1.0)
+    p = np.asarray(wins, dtype=float) / nn
+    d = 1 + z * z / nn
+    r = (p + z * z / (2 * nn) - z * np.sqrt(p * (1 - p) / nn + z * z / (4 * nn * nn))) / d
+    return np.where(n < 1, 0.0, r)
+
+
+# {
+#   "責務": {"forward_select": "個数に上限を置かない前向き貪欲選択。日勝率のWilson下限が最大になるように、流れを1本ずつ足す"},
+#   "処理": ["各流れを過去の標準偏差で割って、リスクをそろえる", "合計の日損益が正の日の割合(稼働日だけ)の下限が、最も上がる流れを足す", "下限が最大だった個数までを返す(個数は自動)"],
+#   "引数": {"daily": "流れ×日の損益", "count": "流れ×日の取引数", "kmax": "試す個数の上限(計算量のため)"},
+#   "戻り値": {"(chosen, scores)": "選んだ流れの番号(足した順、最良の個数まで)と、各個数での下限"},
+#   "補足": ["選択に使う日は、呼び出し側が過去の日だけに切って渡します"]
+# }
+def forward_select(daily: np.ndarray, count: np.ndarray, kmax: int = 40):
+    sd = np.array(
+        [
+            np.std(r[c > 0], ddof=1) if (c > 0).sum() > 1 else np.nan
+            for r, c in zip(daily, count, strict=True)
+        ]
+    )
+    ok = np.isfinite(sd) & (sd > 0)
+    pm = np.where(ok[:, None], daily / np.where(ok, sd, 1.0)[:, None], 0.0).T
+    am = (count > 0).T.astype(float)
+    cur_p = np.zeros(pm.shape[0])
+    cur_a = np.zeros(pm.shape[0])
+    chosen: list[int] = []
+    scores: list[float] = []
+    for _ in range(min(kmax, int(ok.sum()))):
+        tot = cur_p[:, None] + pm
+        act = (cur_a[:, None] + am) > 0
+        sc = wilson_lower(((tot > 0) & act).sum(0), act.sum(0))
+        sc[~ok] = -1.0
+        sc[chosen] = -1.0
+        j = int(np.argmax(sc))
+        chosen.append(j)
+        scores.append(float(sc[j]))
+        cur_p = cur_p + pm[:, j]
+        cur_a = cur_a + am[:, j]
+    best = int(np.argmax(scores)) + 1 if scores else 0
+    return chosen[:best], scores

@@ -80,3 +80,19 @@ def test_walk_forward_pick_does_not_use_future():
     out2, _, picks2 = C.walk_forward_pick(d2, cnt, period, min_days=20, warm=2)
     assert np.allclose(base[:300], out2[:300])
     assert picks2[7] != -1
+
+
+def test_forward_select_prefers_streams_that_win_on_complementary_days():
+    rng = np.random.default_rng(3)
+    n = 300
+    good = rng.normal(1.0, 1.0, n)
+    noise = rng.normal(0.0, 1.0, n)
+    daily = np.vstack([noise, good, rng.normal(0.0, 1.0, n)])
+    cnt = np.ones_like(daily)
+    chosen, scores = C.forward_select(daily, cnt, kmax=3)
+    assert chosen[0] == 1 and len(chosen) >= 1 and scores[0] > 0.6
+
+
+def test_wilson_lower_is_below_point_estimate():
+    assert C.wilson_lower(60, 100) < 0.6
+    assert C.wilson_lower(0, 0) == 0.0

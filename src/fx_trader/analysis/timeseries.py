@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"timeseries": "時系列と構造の統計手法の集まり。長期記憶(Hurst/DFA)、分散比、自己相関、単位根・共和分、GARCH系、HAR-RV、Hawkes、HMM/Markov-switching、変化点(PELT/CUSUM/Bai-Perron)、Kalman、スペクトルとウェーブレット、主成分/ICA、Granger、転送エントロピー、相互情報量を提供する"},
 #   "補足": [
@@ -24,7 +25,9 @@ from scipy.spatial import cKDTree
 def hurst_rs(x, min_chunk: int = 8) -> float:
     x = np.asarray(x, float)
     n = len(x)
-    sizes = np.unique(np.floor(np.logspace(math.log10(min_chunk), math.log10(n // 2), 15)).astype(int))
+    sizes = np.unique(
+        np.floor(np.logspace(math.log10(min_chunk), math.log10(n // 2), 15)).astype(int)
+    )
     rs = []
     for s in sizes:
         k = n // s
@@ -47,7 +50,9 @@ def hurst_dfa(x, order: int = 1, scales=None) -> float:
     y = np.cumsum(x - x.mean())
     n = len(y)
     if scales is None:
-        scales = np.unique(np.floor(np.logspace(math.log10(10), math.log10(n // 4), 16)).astype(int))
+        scales = np.unique(
+            np.floor(np.logspace(math.log10(10), math.log10(n // 4), 16)).astype(int)
+        )
     f = []
     for s in scales:
         k = n // s
@@ -249,6 +254,7 @@ def hawkes_fit(times, t_end: float | None = None) -> dict:
     end = float(t[-1]) if t_end is None else float(t_end - times[0])
     rate = len(t) / end
 
+    # {"責務": {"nll": "最適化の目的関数(負の対数尤度)"}}
     def nll(p):
         mu, al, be = math.exp(p[0]), 1 / (1 + math.exp(-p[1])), math.exp(p[2])
         return -hawkes_loglik(t, mu, al, be, end)
@@ -256,7 +262,9 @@ def hawkes_fit(times, t_end: float | None = None) -> dict:
     best = None
     for b0 in (0.5 * rate, 2.0 * rate, 10.0 * rate):
         x0 = [math.log(rate * 0.5), 0.0, math.log(b0)]
-        r = optimize.minimize(nll, x0, method="Nelder-Mead", options={"xatol": 1e-6, "fatol": 1e-8, "maxiter": 2000})
+        r = optimize.minimize(
+            nll, x0, method="Nelder-Mead", options={"xatol": 1e-6, "fatol": 1e-8, "maxiter": 2000}
+        )
         if best is None or r.fun < best.fun:
             best = r
     mu, al, be = math.exp(best.x[0]), 1 / (1 + math.exp(-best.x[1])), math.exp(best.x[2])
@@ -274,7 +282,7 @@ def gaussian_hmm(x, k: int = 2, n_init: int = 5, n_iter: int = 200, seed: int = 
     n = len(x)
     rng = np.random.default_rng(seed)
     best = None
-    for init in range(n_init):
+    for _init in range(n_init):
         # 初期値: 分位で分けた平均と分散に少し揺らぎを足す
         qs = np.quantile(x, np.linspace(0.1, 0.9, k))
         mu = qs + rng.normal(0, x.std() * 0.1, k)
@@ -301,17 +309,28 @@ def gaussian_hmm(x, k: int = 2, n_init: int = 5, n_iter: int = 200, seed: int = 
                 beta[t] = (a @ (b[t + 1] * beta[t + 1])) / c[t + 1]
             gamma = alpha * beta
             gamma /= gamma.sum(1, keepdims=True)
-            xi = (alpha[:-1, :, None] * a[None] * (b[1:] * beta[1:])[:, None, :] / c[1:, None, None]).sum(0)
+            xi = (
+                alpha[:-1, :, None] * a[None] * (b[1:] * beta[1:])[:, None, :] / c[1:, None, None]
+            ).sum(0)
             pi = gamma[0]
             a = xi / xi.sum(1, keepdims=True)
             w = gamma.sum(0)
             mu = (gamma * x[:, None]).sum(0) / w
-            var = np.maximum((gamma * (x[:, None] - mu) ** 2).sum(0) / w, 1e-12 * max(x.var(), 1e-300))
+            var = np.maximum(
+                (gamma * (x[:, None] - mu) ** 2).sum(0) / w, 1e-12 * max(x.var(), 1e-300)
+            )
             if abs(ll - prev) < 1e-7 * max(1.0, abs(ll)):
                 break
             prev = ll
         if best is None or ll > best["loglik"]:
-            best = {"means": mu, "vars": var, "trans": a, "start": pi, "loglik": ll, "smoothed": gamma}
+            best = {
+                "means": mu,
+                "vars": var,
+                "trans": a,
+                "start": pi,
+                "loglik": ll,
+                "smoothed": gamma,
+            }
     order = np.argsort(best["vars"])
     for key in ("means", "vars", "start"):
         best[key] = best[key][order]
@@ -320,7 +339,9 @@ def gaussian_hmm(x, k: int = 2, n_init: int = 5, n_iter: int = 200, seed: int = 
     npar = k * k - 1 + 2 * k
     best["bic"] = float(-2 * best["loglik"] + npar * math.log(n))
     # Viterbi
-    logb = -0.5 * (np.log(2 * np.pi * best["vars"]) + (x[:, None] - best["means"]) ** 2 / best["vars"])
+    logb = -0.5 * (
+        np.log(2 * np.pi * best["vars"]) + (x[:, None] - best["means"]) ** 2 / best["vars"]
+    )
     la = np.log(np.maximum(best["trans"], 1e-300))
     dp = np.log(np.maximum(best["start"], 1e-300)) + logb[0]
     back = np.zeros((n, k), dtype=int)
@@ -344,7 +365,9 @@ def gaussian_hmm(x, k: int = 2, n_init: int = 5, n_iter: int = 200, seed: int = 
 def markov_switching(x, k: int = 2) -> dict:
     from statsmodels.tsa.regime_switching.markov_regression import MarkovRegression
 
-    res = MarkovRegression(np.asarray(x, float), k_regimes=k, switching_variance=True).fit(disp=False)
+    res = MarkovRegression(np.asarray(x, float), k_regimes=k, switching_variance=True).fit(
+        disp=False
+    )
     return {"smoothed": np.asarray(res.smoothed_marginal_probabilities), "params": np.asarray(res.params),
             "loglik": float(res.llf), "bic": float(res.bic),
             "expected_duration": np.asarray(res.expected_durations)}  # fmt: skip
@@ -363,6 +386,7 @@ def pelt(x, penalty: float | None = None, min_size: int = 2) -> list[int]:
         penalty = 2.0 * sig**2 * math.log(n)
     c1, c2 = np.r_[0.0, np.cumsum(x)], np.r_[0.0, np.cumsum(x**2)]
 
+    # {"責務": {"cost": "区間の二乗誤差(累積和から出す)"}}
     def cost(a, b):
         return c2[b] - c2[a] - (c1[b] - c1[a]) ** 2 / (b - a)
 
@@ -417,17 +441,21 @@ def bai_perron_mean(x, max_breaks: int = 5, min_size: int = 30) -> dict:
     c1, c2 = np.r_[0.0, np.cumsum(x)], np.r_[0.0, np.cumsum(x**2)]
     a = np.arange(n + 1)
     # cost[a,b]: 区間[a,b)の二乗誤差。長さがmin_size未満は無限大
-    cost = (c2[None, :] - c2[:, None]) - (c1[None, :] - c1[:, None]) ** 2 / np.maximum(a[None, :] - a[:, None], 1)
+    cost = (c2[None, :] - c2[:, None]) - (c1[None, :] - c1[:, None]) ** 2 / np.maximum(
+        a[None, :] - a[:, None], 1
+    )
     cost = np.where(a[None, :] - a[:, None] >= min_size, cost, np.inf)
     best = [cost[0]]  # 分割数0: [0,b)
     arg = [None]
-    for m in range(1, max_breaks + 1):
+    for _m in range(1, max_breaks + 1):
         prev = best[-1]
         cand = prev[:, None] + cost  # prev[a]+cost[a,b]
         best.append(cand.min(0))
         arg.append(cand.argmin(0))
     ssr = np.array([b[n] for b in best])
-    bic = n * np.log(np.maximum(ssr, 1e-300) / n) + (np.arange(max_breaks + 1) * 2 + 1) * math.log(n)
+    bic = n * np.log(np.maximum(ssr, 1e-300) / n) + (np.arange(max_breaks + 1) * 2 + 1) * math.log(
+        n
+    )
     m = int(np.nanargmin(np.where(np.isfinite(ssr), bic, np.nan)))
     cps, t = [], n
     for j in range(m, 0, -1):
@@ -445,6 +473,7 @@ def kalman_local_level(y) -> dict:
     y = np.asarray(y, float)
     v0 = float(np.var(np.diff(y)))
 
+    # {"責務": {"run": "フィルタを走らせて対数尤度と水準を返す"}}
     def run(s_e, s_h):
         a, p = y[0], 1e7 * max(v0, 1e-12)
         ll, lev = 0.0, np.empty(len(y))
@@ -459,10 +488,13 @@ def kalman_local_level(y) -> dict:
             p = p + s_h
         return ll, lev
 
+    # {"責務": {"nll": "最適化の目的関数(負の対数尤度)"}}
     def nll(p):
         return -run(math.exp(p[0]), math.exp(p[1]))[0]
 
-    r = optimize.minimize(nll, [math.log(v0 / 2 + 1e-12), math.log(v0 / 4 + 1e-12)], method="Nelder-Mead")
+    r = optimize.minimize(
+        nll, [math.log(v0 / 2 + 1e-12), math.log(v0 / 4 + 1e-12)], method="Nelder-Mead"
+    )
     se, sh = math.exp(r.x[0]), math.exp(r.x[1])
     ll, lev = run(se, sh)
     return {"level": lev, "sigma_obs2": se, "sigma_level2": sh, "q": sh / se, "loglik": ll}
@@ -558,7 +590,9 @@ def currency_strength(r, pairs, currencies) -> dict:
 def ica_components(r, n_components: int = 3, seed: int = 0) -> dict:
     from sklearn.decomposition import FastICA
 
-    ica = FastICA(n_components=n_components, random_state=seed, whiten="unit-variance", max_iter=1000)
+    ica = FastICA(
+        n_components=n_components, random_state=seed, whiten="unit-variance", max_iter=1000
+    )
     s = ica.fit_transform(np.asarray(r, float))
     return {"sources": s, "mixing": ica.mixing_, "kurtosis": stats.kurtosis(s, axis=0)}
 
@@ -578,6 +612,7 @@ def granger_causality(y, x, lags: int = 1) -> dict:
     r = np.hstack([ones, ylag])
     u = np.hstack([ones, ylag, xlag])
 
+    # {"責務": {"ssr": "回帰の残差二乗和"}}
     def ssr(a):
         b = np.linalg.lstsq(a, yt, rcond=None)[0]
         e = yt - a @ b
@@ -607,6 +642,7 @@ def _quantile_bins(x: np.ndarray, q: int) -> np.ndarray:
 def transfer_entropy(x, y, q: int = 3, n_perm: int = 200, seed: int = 0) -> dict:
     xb, yb = _quantile_bins(np.asarray(x, float), q), _quantile_bins(np.asarray(y, float), q)
 
+    # {"責務": {"te": "離散化した遷移から転送エントロピーを出す"}}
     def te(xs):
         y1, y0, x0 = yb[1:], yb[:-1], xs[:-1]
         idx = (y1 * q + y0) * q + x0
@@ -622,7 +658,11 @@ def transfer_entropy(x, y, q: int = 3, n_perm: int = 200, seed: int = 0) -> dict
     obs = te(xb)
     rng = np.random.default_rng(seed)
     null = np.array([te(rng.permutation(xb)) for _ in range(n_perm)])
-    return {"te": obs, "p": float((1 + np.sum(null >= obs)) / (n_perm + 1)), "null_mean": float(null.mean())}
+    return {
+        "te": obs,
+        "p": float((1 + np.sum(null >= obs)) / (n_perm + 1)),
+        "null_mean": float(null.mean()),
+    }
 
 
 # {
@@ -646,6 +686,14 @@ def mutual_information(x, y, method: str = "ksg", k: int = 5, bins: int = 10) ->
     d, _ = tree.query(pts, k=k + 1, p=np.inf)
     eps = d[:, -1]
     tx, ty = cKDTree(pts[:, :1]), cKDTree(pts[:, 1:])
-    nx = np.array([len(tx.query_ball_point(pts[i, :1], eps[i] - 1e-15, p=np.inf)) - 1 for i in range(n)])
-    ny = np.array([len(ty.query_ball_point(pts[i, 1:], eps[i] - 1e-15, p=np.inf)) - 1 for i in range(n)])
-    return float(special.digamma(k) + special.digamma(n) - np.mean(special.digamma(nx + 1) + special.digamma(ny + 1)))
+    nx = np.array(
+        [len(tx.query_ball_point(pts[i, :1], eps[i] - 1e-15, p=np.inf)) - 1 for i in range(n)]
+    )
+    ny = np.array(
+        [len(ty.query_ball_point(pts[i, 1:], eps[i] - 1e-15, p=np.inf)) - 1 for i in range(n)]
+    )
+    return float(
+        special.digamma(k)
+        + special.digamma(n)
+        - np.mean(special.digamma(nx + 1) + special.digamma(ny + 1))
+    )

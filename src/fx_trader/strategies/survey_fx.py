@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"survey_fx": "調査で見つけた為替(円クロス)の手法を、FXCMの1分足の買値・売値で試す。費用は実際の売買の価格差(買いはask、売りはbid)で入る"},
 #   "補足": [
@@ -29,7 +30,12 @@ def _px(s: pd.Series, t: np.ndarray) -> np.ndarray:
 #   "戻り値": {"trades": "Trades"}
 # }
 def fix_trades(
-    fx: pd.DataFrame, in_min: int, out_min: int, side: int, gotobi: bool | None = None, shift: int = 0
+    fx: pd.DataFrame,
+    in_min: int,
+    out_min: int,
+    side: int,
+    gotobi: bool | None = None,
+    shift: int = 0,
 ) -> Trades:
     day0 = (fx.index[0] // 86_400_000) * 86_400_000
     days = np.arange(day0, fx.index[-1], 86_400_000)

@@ -1,1 +1,794 @@
-[]
+[
+ {
+  "sym": "BTC",
+  "sig": [
+   "flow",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "flow",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "flow",
+   "multi",
+   10,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 15
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "flow",
+   "multi",
+   10,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 15
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "bn_spot",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "bn_spot",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "bybit",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "bybit",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "multi",
+   10,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "multi",
+   10,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "okx",
+   5,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 15
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jump",
+   "okx",
+   5,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 15
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jumpbook",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jumpbook",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jumpbook",
+   "multi",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "BTC",
+  "sig": [
+   "jumpbook",
+   "multi",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "flow",
+   "bn_perp",
+   30,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "flow",
+   "bn_perp",
+   30,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "flow",
+   "multi",
+   30,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "flow",
+   "multi",
+   30,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "bn_perp",
+   20,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "bn_perp",
+   20,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "bn_spot",
+   20,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "bn_spot",
+   20,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "bybit",
+   20,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "bybit",
+   20,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "multi",
+   20,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "multi",
+   20,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "okx",
+   20,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jump",
+   "okx",
+   20,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jumpbook",
+   "bn_perp",
+   10,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 15
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jumpbook",
+   "bn_perp",
+   10,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 15
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jumpbook",
+   "multi",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 15
+ },
+ {
+  "sym": "ETH",
+  "sig": [
+   "jumpbook",
+   "multi",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 15
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "flow",
+   "bn_perp",
+   30,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "flow",
+   "bn_perp",
+   30,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "flow",
+   "multi",
+   30,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "flow",
+   "multi",
+   30,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "bn_perp",
+   20,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "bn_perp",
+   20,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "bn_spot",
+   20,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "bn_spot",
+   20,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "bybit",
+   20,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "bybit",
+   20,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "multi",
+   20,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "multi",
+   20,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "okx",
+   20,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jump",
+   "okx",
+   20,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 30
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jumpbook",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 15
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jumpbook",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 15
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jumpbook",
+   "multi",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 15
+ },
+ {
+  "sym": "SOL",
+  "sig": [
+   "jumpbook",
+   "multi",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 15
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "flow",
+   "bn_perp",
+   30,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 15
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "flow",
+   "bn_perp",
+   30,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 15
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "flow",
+   "multi",
+   30,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 15
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "flow",
+   "multi",
+   30,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 15
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "bn_spot",
+   20,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "bn_spot",
+   20,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "bybit",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "bybit",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "multi",
+   20,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "multi",
+   20,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "okx",
+   20,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jump",
+   "okx",
+   20,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jumpbook",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jumpbook",
+   "bn_perp",
+   10,
+   3.0
+  ],
+  "lag": 3,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jumpbook",
+   "multi",
+   10,
+   4.0
+  ],
+  "lag": 1,
+  "hold": 60
+ },
+ {
+  "sym": "XRP",
+  "sig": [
+   "jumpbook",
+   "multi",
+   10,
+   4.0
+  ],
+  "lag": 3,
+  "hold": 60
+ }
+]

@@ -32,6 +32,7 @@ from fx_trader.macro import spec_to_dict
 from fx_trader.market_hours import Exchange, is_open
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Carry, Costs, EdgeWeight, InstrumentCarry, Trade, simulate
+from fx_trader.predict.calibration import ece, slope
 from fx_trader.predict.config import GuardConfig, PredictConfig, guard_config, periods_for, rate_of
 from fx_trader.predict.decision import (
     DECISIONS,
@@ -66,7 +67,6 @@ from fx_trader.predict.metrics import (
     coverage,
     daily_performance,
     daily_totals,
-    expected_calibration_error,
     meets_criteria,
     pinball_loss,
     selective_accuracy,
@@ -1686,6 +1686,8 @@ def _fit(
         moves[kind] = move
     values = RangeModel()
     values.fit(x, change)
+    # 補正の期間の実績で、範囲の被覆を名目(80%)にそろえる
+    values.conformalize(x_calibrate, change_calibrate)
     median = values.predict(x_calibrate)[1]
     bundles = {}
     for method in methods:
@@ -1768,6 +1770,24 @@ def _predict(
         size,
         expected_change,
     )
+
+
+# {
+#   "責務": {"_ece": "上がる確率の較正の誤差(ECE)を返す。行がなければNone"},
+#   "引数": {"prob_up": "上がる確率", "up": "上がったか(真偽)"},
+#   "戻り値": {"ece": "0以上の値。小さいほど較正されている"}
+# }
+def _ece(prob_up: np.ndarray, up: np.ndarray) -> float | None:
+    return ece(prob_up, up) if len(up) else None
+
+
+# {
+#   "責務": {"_slope": "予測の対数オッズに対する、実際の上げの傾きを返す(1が較正済み)"},
+#   "引数": {"prob_up": "上がる確率", "up": "上がったか(真偽)"},
+#   "戻り値": {"slope": "傾き。上と下の片方しかなければNone"}
+# }
+def _slope(prob_up: np.ndarray, up: np.ndarray) -> float | None:
+    return slope(prob_up, up) if 0 < int(up.sum()) < len(up) else None
 
 
 # {
@@ -1940,7 +1960,9 @@ def _score(data: _Evaluation) -> dict[str, Any]:
         # 上げ率だけで答える基準より良いか(正なら良い)。基準の0.25との比較より厳しい
         "brier_skill": brier_skill(predicted.prob_up[valid], truth[valid]),
         "calibration": calibration_table(predicted.confidence[moved], correct),
-        "calibration_error": expected_calibration_error(predicted.confidence[moved], correct),
+        # 上がる確率の較正の誤差(ECE)と傾き(1が較正済み、1未満は自信過剰)
+        "calibration_error": _ece(predicted.prob_up[moved], truth[moved] > 0),
+        "calibration_slope": _slope(predicted.prob_up[moved], truth[moved] > 0),
         "selective_accuracy": selective_accuracy(predicted.confidence[moved], correct),
         # 値幅の下側10%と上側90%の予想の、ピンボール損失。範囲の外れ方を測る
         "pinball": {

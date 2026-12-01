@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"survey_gbdt": "[S08]『Explainable Patterns in Cryptocurrency Microstructure』とKaggleの上位解法の型。取引所の買い手主導の偏り、プレミアム、資金調達率、建玉、時間帯、直近の動きを特徴にした勾配ブースティングを、四半期ごとに学び直す逐次で試す"},
 #   "補足": [
@@ -31,7 +32,9 @@ def build_features(g: pd.DataFrame, gmo: pd.Series, hold=15):
         vol = g["volume"].rolling(w, min_periods=w).sum().replace(0, np.nan)
         f[f"imb{w}"] = (2 * tb - vol) / vol
     f["vol60"] = np.log(c).diff().rolling(60, min_periods=30).std() * 1e4
-    f["volratio"] = g["volume"].rolling(5, min_periods=3).mean() / g["volume"].rolling(1440, min_periods=720).mean().replace(0, np.nan)
+    f["volratio"] = g["volume"].rolling(5, min_periods=3).mean() / g["volume"].rolling(
+        1440, min_periods=720
+    ).mean().replace(0, np.nan)
     if "prem" in g:
         f["prem"] = g["prem"] * 1e4
         f["dprem15"] = g["prem"].diff(15) * 1e4

@@ -128,3 +128,82 @@ def test_trade_mask_keeps_only_high_vol_rows():
     late = ts >= 35 * 86_400_000
     # 取引にした行の変動の平均は、選別しない時より高い
     assert vol[both & late].mean() > vol[only & late].mean() + 0.1
+
+
+def _signed_frame(seed=0, n=6000, signal=True):
+    from diagnose_data import NAMES
+
+    from fx_trader.models import MINUTE_MS
+    from fx_trader.predict.diagnose_frame import Frame
+
+    rng = np.random.default_rng(seed)
+    ts = np.arange(n, dtype=np.int64) * 3_600_000 + 1_500_000_000_000
+    matrix = rng.standard_normal((n, len(NAMES)))
+    ret = rng.standard_normal(n) * 10.0
+    # 裾の大きい外れ値を混ぜる(符号の回帰・ランク特徴が強い場面)
+    ret[rng.uniform(size=n) < 0.01] *= 30
+    if signal:
+        ret = ret + 2.0 * np.sign(matrix[:, 1])
+    return Frame.make(
+        ts, NAMES, matrix, ret, np.full(n, 0.8), ts + 60 * MINUTE_MS, horizon_min=60, step_min=60
+    )
+
+
+def test_improved_methods_are_registered_and_find_signal_and_noise():
+    from fx_trader.predict.diagnose_methods import IMPROVED_METHODS, default_registry, resolve_names
+
+    assert set(IMPROVED_METHODS) <= set(default_registry().names())
+    assert resolve_names(["logit_rank"]) == ["logit_rank"]
+    for signal, expect in ((True, True), (False, False)):
+        frame = _signed_frame(signal=signal)
+        train, test = np.arange(4000), np.arange(4000, 6000)
+        used, _ = default_registry().build(frame, list(IMPROVED_METHODS))
+        for name, fit in used.items():
+            score = fit(frame, train)(test)
+            auc_like = np.mean(np.sign(score) == np.sign(frame.ret_bp[test]))
+            assert (auc_like > 0.53) == expect, (name, signal, auc_like)
+
+
+def test_logit_rank_uses_only_training_rows():
+    from dataclasses import replace
+
+    from fx_trader.predict.diagnose_methods import default_registry
+
+    frame = _signed_frame(seed=2)
+    train = np.arange(4000)
+    changed = replace(frame, ret_bp=np.concatenate([frame.ret_bp[:4000], frame.ret_bp[4000:] * -9]))
+    rows = np.arange(len(frame.ts_ms))
+    for name in ("logit_rank", "ridge_sign"):
+        a = default_registry().build(frame, [name])[0][name](frame, train)(rows)
+        b = default_registry().build(changed, [name])[0][name](changed, train)(rows)
+        assert np.array_equal(a, b)
+
+
+def test_expected_value_ranks_by_probability_times_move():
+    from fx_trader.predict.expected_value import ExpectedValueModel
+
+    rng = np.random.default_rng(8)
+    n = 20000
+    x = rng.normal(size=(n, 4))
+    # x[:,1]が大きいと値幅が大きい。向きは x[:,0] で弱く決まる
+    scale = np.exp(0.8 * x[:, 1])
+    up = rng.uniform(size=n) < 1 / (1 + np.exp(-0.5 * x[:, 0]))
+    ret = np.where(up, 1.0, -1.0) * rng.exponential(5.0, n) * scale
+    model = ExpectedValueModel.fit(x[:12000], ret[:12000])
+    test = slice(12000, n)
+    ev = model.score(x[test])
+    prob = model.probability(x[test]) - 0.5
+
+    def top_mean(score):
+        keep = np.abs(score) >= np.quantile(np.abs(score), 0.9)
+        return float((np.sign(score[keep]) * ret[test][keep]).mean())
+
+    assert top_mean(ev) > top_mean(prob) + 1.0
+    assert np.sign(ev[np.abs(prob) > 0.1]).tolist() == np.sign(prob[np.abs(prob) > 0.1]).tolist()
+
+
+def test_expected_value_needs_both_directions():
+    from fx_trader.predict.expected_value import ExpectedValueModel
+
+    with pytest.raises(ValueError):
+        ExpectedValueModel.fit(np.ones((10, 2)), np.ones(10))

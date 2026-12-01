@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 import numpy as np
 import pytest
 
@@ -60,12 +61,14 @@ def test_garch_and_har():
     f = ts.garch_fit(r, "GARCH", "normal")
     assert f["persistence"] == pytest.approx(0.95, abs=0.04)
     assert ts.garch_fit(r, "EGARCH", "t")["persistence"] < 1.0
-    assert ts.garch_fit(r, "GJR", "t")["loglik"] < 0 or True
+    assert ts.garch_fit(r, "GJR", "t")["persistence"] < 1.0
     # HAR: 真の係数を合成で戻せるか
     e = rng.normal(0, 0.1, 6000)
     rv = np.full(6000, 1.0)
     for i in range(22, 6000):
-        rv[i] = 0.1 + 0.3 * rv[i - 1] + 0.3 * rv[i - 5:i].mean() + 0.3 * rv[i - 22:i].mean() + e[i]
+        rv[i] = (
+            0.1 + 0.3 * rv[i - 1] + 0.3 * rv[i - 5 : i].mean() + 0.3 * rv[i - 22 : i].mean() + e[i]
+        )
     out = ts.har_rv(rv)
     assert out["r2"] > 0.3 and out["coef"][1:].sum() == pytest.approx(0.9, abs=0.1)
 
@@ -107,7 +110,9 @@ def test_hmm_recovers_regimes():
         state[i] = state[i - 1] if rng.uniform() < stay else 1 - state[i - 1]
     x = rng.normal(0, np.where(state == 0, 1.0, 3.0))
     h = ts.gaussian_hmm(x, 2, n_init=3)
-    assert h["vars"][0] == pytest.approx(1.0, rel=0.2) and h["vars"][1] == pytest.approx(9.0, rel=0.25)
+    assert h["vars"][0] == pytest.approx(1.0, rel=0.2) and h["vars"][1] == pytest.approx(
+        9.0, rel=0.25
+    )
     assert (h["viterbi"] == state).mean() > 0.9
     assert h["trans"][0, 0] == pytest.approx(0.97, abs=0.02)
     assert ts.gaussian_hmm(x, 1, n_init=1)["bic"] > h["bic"]
@@ -123,7 +128,11 @@ def test_change_points_match_ruptures():
     import ruptures as rpt
 
     sig = np.median(np.abs(np.diff(x))) / 0.6745 / np.sqrt(2)
-    ref = rpt.Pelt(model="l2", min_size=2, jump=1).fit(x[:, None]).predict(pen=2 * sig**2 * np.log(len(x)))[:-1]
+    ref = (
+        rpt.Pelt(model="l2", min_size=2, jump=1)
+        .fit(x[:, None])
+        .predict(pen=2 * sig**2 * np.log(len(x)))[:-1]
+    )
     assert cps == ref
     bp = ts.bai_perron_mean(x, 4, 30)
     assert bp["n_breaks"] == 2 and abs(bp["breaks"][0] - 300) <= 5
@@ -154,7 +163,14 @@ def test_pca_ica_strength():
     cur = ["USD", "EUR", "JPY", "GBP"]
     s = rng.normal(size=(2000, 4))
     s -= s.mean(1, keepdims=True)
-    pairs = [("USD", "JPY"), ("EUR", "JPY"), ("GBP", "JPY"), ("EUR", "USD"), ("GBP", "USD"), ("GBP", "EUR")]
+    pairs = [
+        ("USD", "JPY"),
+        ("EUR", "JPY"),
+        ("GBP", "JPY"),
+        ("EUR", "USD"),
+        ("GBP", "USD"),
+        ("GBP", "EUR"),
+    ]
     r = np.column_stack([s[:, cur.index(b)] - s[:, cur.index(q)] for b, q in pairs])
     out = ts.currency_strength(r, pairs, cur)
     assert out["fit_r2"] > 0.999

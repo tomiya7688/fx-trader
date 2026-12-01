@@ -53,11 +53,11 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("kind", choices=["cr", "fx"]); ap.add_argument("cmd", choices=["compare", "groups", "binance"])
     ap.add_argument("--h", type=int, default=12); ap.add_argument("--cap", type=int, default=0)
-    ap.add_argument("--fold-q", type=int, default=1); ap.add_argument("--methods", default=",".join(ALL))
+    ap.add_argument("--fold-q", type=int, default=1); ap.add_argument("--methods", default="")
     ap.add_argument("--shuffle", action="store_true"); ap.add_argument("--tag", default="")
     ap.add_argument("--groups", default=""); ap.add_argument("--retune", type=int, default=4)
     a = ap.parse_args()
-    cost = B.COST_BP[a.kind]; methods = a.methods.split(",")
+    cost = B.COST_BP[a.kind]; methods = a.methods.split(",") if a.methods else (ALL if a.cmd == "compare" else ["logit", "gbm_d5"])
     log = lambda s: print(s, flush=True)
     t0 = time.time()
     if a.cmd == "compare":
@@ -81,7 +81,7 @@ def main():
         out = {}
         for g in [()] + [(g,) for g in gl] + [tuple(gl)]:
             X, Y, T, S, Z, names = prepare(a.kind, a.h, g)
-            P, Yu, stats = B.walk_forward(X, Y, T, S, Z, a.h, cost, ["logit", "gbm_tuned"], cap=a.cap, fold_q=a.fold_q, retune_every=a.retune, log=lambda s: None)
+            P, Yu, stats = B.walk_forward(X, Y, T, S, Z, a.h, cost, methods, cap=a.cap, fold_q=a.fold_q, retune_every=a.retune, log=lambda s: None)
             out["+".join(g) or "base"] = (P, Yu, T, len(names))
             log(f"done {g} {time.time()-t0:.0f}s")
         n_tried = len(out) * 2 * 2 * 2

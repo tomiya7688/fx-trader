@@ -114,3 +114,82 @@ def test_days_without_trades_of_selected_streams_are_not_active():
     s = Stream("a", "g", np.arange(100, 191), pnl, trades)
     res = run_combiner(build_book([s]), Policy(warmup_days=30, min_sharpe=-9, abstain_floor_bp=-9))
     assert not res.active[60] and res.active[59] and res.active[61]
+
+
+def test_adaptive_methods_downweight_bad_stream_and_do_not_use_future():
+    from fx_trader.integration.streams import with_vol_regime
+
+    rng = np.random.default_rng(7)
+    good, bad = rng.normal(2, 1, 300), rng.normal(0.0, 1, 300)
+    book = with_vol_regime(build_book([_stream("good", good, "a"), _stream("bad", bad, "b")]))
+    for method in ("ewma", "hedge", "mv", "ctx"):
+        pol = Policy(method=method, min_sharpe=-9, max_weight=1.0, group_cap=1.0, warmup_days=60)
+        res = run_combiner(book, pol)
+        assert res.weights[100:, 0].mean() > res.weights[100:, 1].mean(), method
+        g2 = good.copy()
+        g2[-1] = -1e6
+        b2 = with_vol_regime(build_book([_stream("good", g2, "a"), _stream("bad", bad, "b")]))
+        r2 = run_combiner(b2, pol)
+        assert np.allclose(res.weights[:-1], r2.weights[:-1]), method
+
+
+def test_meta_selects_method_by_performance_and_keeps_floor():
+    from fx_trader.integration.combiner import run_meta
+    from fx_trader.integration.streams import with_vol_regime
+
+    rng = np.random.default_rng(11)
+    s = [_stream(f"s{i}", rng.normal(0.5 + 0.3 * (i % 2), 1, 400), f"g{i}") for i in range(6)]
+    book = with_vol_regime(build_book(s))
+    pol = Policy(min_sharpe=-9, max_weight=1.0, group_cap=1.0, warmup_days=40)
+    res, lam = run_meta(book, pol, methods=("select", "ewma", "hedge"), floor=0.09)
+    assert lam.shape == (len(book.days), 3)
+    assert np.allclose(lam.sum(1), 1.0) and lam[100:].min() >= 0.09 / 3 - 1e-9
+    assert res.active.any()
+
+
+def test_hierarchical_budget_moves_to_the_better_group_automatically():
+    from fx_trader.integration.combiner import group_shares
+
+    rng = np.random.default_rng(21)
+    # 前半は仲間Aが強く、後半は仲間Bが強い。予算の割合が自動で移る
+    a = np.r_[rng.normal(3, 1, 200), rng.normal(0, 1, 200)]
+    b = np.r_[rng.normal(0, 1, 200), rng.normal(3, 1, 200)]
+    a2 = a + rng.normal(0, 0.5, 400)
+    b2 = b + rng.normal(0, 0.5, 400)
+    book = build_book(
+        [
+            _stream("a1", a, "A"),
+            _stream("a2", a2, "A"),
+            _stream("b1", b, "B"),
+            _stream("b2", b2, "B"),
+        ]
+    )
+    pol = Policy(
+        method="ewma",
+        hierarchical=True,
+        halflife_days=30,
+        min_sharpe=0.0,
+        max_weight=1.0,
+        group_cap=1.0,
+        warmup_days=40,
+    )
+    res = run_combiner(book, pol)
+    sh = group_shares(book, res)
+    assert sh["A"][80:180].mean() > 0.7 and sh["B"][300:].mean() > 0.7
+
+
+def test_every_method_weights_recent_evidence_more_than_old():
+    # 古い期間だけ良く、直近が悪い流れ(old)と、直近だけ良い流れ(new)。全期間を同じ重みで見る実装は落ちる
+    from fx_trader.integration.streams import with_vol_regime
+
+    rng = np.random.default_rng(5)
+    old = np.r_[rng.normal(3, 1, 150), rng.normal(-2, 1, 100)]
+    new = np.r_[rng.normal(-2, 1, 150), rng.normal(3, 1, 100)]
+    book = with_vol_regime(build_book([_stream("old", old, "a"), _stream("new", new, "b")]))
+    for method in ("select", "ewma", "hedge", "mv", "ctx"):
+        pol = Policy(
+            method=method, min_sharpe=-9, max_weight=1.0, group_cap=1.0,
+            lookback_days=250, halflife_days=20, warmup_days=40, min_active=5,
+        )  # fmt: skip
+        w = run_combiner(book, pol).weights
+        assert w[230:, 1].mean() > w[230:, 0].mean(), method

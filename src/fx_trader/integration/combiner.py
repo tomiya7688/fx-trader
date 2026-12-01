@@ -15,6 +15,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from fx_trader.integration.streams import StreamBook
+from fx_trader.integration.weighting import decay_weights, raw_scores
 
 
 # {
@@ -24,12 +25,12 @@ from fx_trader.integration.streams import StreamBook
 #     "min_sharpe": "選ぶのに必要な日のシャープ", "max_weight": "1流れの重みの上限(合計1に対して)",
 #     "group_cap": "同じ仲間の重みの合計の上限", "vol_target_bp": "合算の日の標準偏差の目標(bp)。Noneは使わない",
 #     "max_leverage": "目標に合わせる時の倍率の上限", "abstain_lookback": "評価モードの判定の日数",
-#     "abstain_floor_bp": "評価モードに入る、直近の平均の上限(これ以下で見送り)", "warmup_days": "最初に見送る日数"
+#     "abstain_floor_bp": "評価モードに入る、直近の平均の上限(これ以下で見送り)", "warmup_days": "最初に見送る日数", "method": "重みの方式(select/ewma/hedge/mv/ctx。weighting.py)", "halflife_days": "成績の半減期", "eta": "hedgeの学習率", "shrink_k": "平均を0へ縮める有効日数", "ctx_k": "場面別の成績を全体へ縮める日数", "mv_shrink": "共分散を対角へ縮める割合", "hierarchical": "Trueなら、仲間(商品の種類)ごとの予算の割合を、仲間の成績で自動に決め、その中で流れへ配分する"
 #   }
 # }
 @dataclass(frozen=True)
 class Policy:
-    lookback_days: int = 90
+    lookback_days: int = 250
     min_active: int = 20
     min_sharpe: float = 0.05
     max_weight: float = 0.5
@@ -39,6 +40,13 @@ class Policy:
     abstain_lookback: int = 20
     abstain_floor_bp: float = 0.0
     warmup_days: int = 30
+    method: str = "select"
+    halflife_days: float = 45.0
+    eta: float = 2.0
+    shrink_k: float = 20.0
+    ctx_k: float = 20.0
+    mv_shrink: float = 0.5
+    hierarchical: bool = False
 
     # {
     #   "責務": {"validate": "値の範囲を確かめる"},
@@ -95,27 +103,60 @@ def _cap_weights(w: np.ndarray, groups: tuple[str, ...], policy: Policy) -> np.n
 
 
 # {
+#   "責務": {"_group_budget": "仲間(商品の種類)ごとの予算の割合を、仲間の直近の成績で決め、その中を流れの素点の比で配分する"},
+#   "処理": [
+#     "仲間ごとに、流れの素点の比で合成した日損益(仲間の流れ)を作る",
+#     "仲間の流れに、流れと同じ方式を当てて、仲間の素点を出す(成績が悪い商品は割合が自動で減る)",
+#     "重み = 仲間の割合 × 仲間の中の素点の比"
+#   ],
+#   "戻り値": {"w": "重み(合計1)"}
+# }
+def _group_budget(book, x, act, s, policy, ctx, lo, t) -> np.ndarray:
+    names = sorted(set(book.groups))
+    idx = {g: [j for j, gg in enumerate(book.groups) if gg == g] for g in names}
+    inner = np.zeros_like(s)
+    series, flags = [], []
+    for g in names:
+        js = idx[g]
+        tot = s[js].sum()
+        if tot > 0:
+            inner[js] = s[js] / tot
+        series.append(x[:, js] @ inner[js])
+        flags.append(act[:, js].any(1) & (tot > 0))
+    A, F = np.stack(series, 1), np.stack(flags, 1)
+    gs = raw_scores(
+        policy.method, A, F, policy,
+        None if ctx is None else ctx[lo:t], None if ctx is None else ctx[t],
+    )  # fmt: skip
+    if gs.sum() <= 0:
+        return np.zeros_like(s)
+    gs = gs / gs.sum()
+    w = np.zeros_like(s)
+    for k, g in enumerate(names):
+        w[idx[g]] = gs[k] * inner[idx[g]]
+    return w
+
+
+# {
 #   "責務": {"weights_for_day": "第t日の重みを、第t日より前の履歴だけから決める"},
 #   "引数": {"book": "表", "t": "日の位置", "policy": "方針"},
 #   "戻り値": {"w": "重み(選ばれなければ全部0)"}
 # }
 def weights_for_day(book: StreamBook, t: int, policy: Policy) -> np.ndarray:
-    n = book.pnl.shape[1]
     lo = max(0, t - policy.lookback_days)
     x = book.pnl[lo:t]
     act = book.active[lo:t]
-    cnt = act.sum(0)
-    w = np.zeros(n)
-    for j in range(n):
-        if cnt[j] < policy.min_active:
-            continue
-        v = x[act[:, j], j]
-        sd = v.std()
-        if sd <= 1e-9 or v.mean() / sd < policy.min_sharpe:
-            continue
-        w[j] = 1.0 / sd
+    ctx = book.context
+    w = raw_scores(
+        policy.method, x, act, policy,
+        None if ctx is None else ctx[lo:t], None if ctx is None else ctx[t],
+    )  # fmt: skip
     if w.sum() <= 0:
         return w
+    if policy.hierarchical:
+        w = _group_budget(book, x, act, w, policy, ctx, lo, t)
+        if w.sum() <= 0:
+            return w
     w = _cap_weights(w / w.sum(), book.groups, policy)
     if policy.vol_target_bp is not None and w.sum() > 0:
         port = x @ w
@@ -126,30 +167,97 @@ def weights_for_day(book: StreamBook, t: int, policy: Policy) -> np.ndarray:
 
 
 # {
+#   "責務": {"weight_matrix": "方式の重みを全期間について出す(見送りの判定の前の、素の重み)"},
+#   "引数": {"book": "表", "policy": "方針"},
+#   "戻り値": {"W": "日×流れの重み"}
+# }
+def weight_matrix(book: StreamBook, policy: Policy) -> np.ndarray:
+    t_n, n = book.pnl.shape
+    out = np.zeros((t_n, n))
+    for t in range(policy.warmup_days, t_n):
+        out[t] = weights_for_day(book, t, policy)
+    return out
+
+
+# {
+#   "責務": {"_finish": "素の重みの行列から、評価モード(見送り)をかけて結果にまとめる"},
+#   "引数": {"book": "表", "W": "日×流れの素の重み", "policy": "方針"},
+#   "戻り値": {"result": "CombinerResult"}
+# }
+def _finish(book: StreamBook, W: np.ndarray, policy: Policy) -> CombinerResult:
+    t_n, n = W.shape
+    weights = np.zeros((t_n, n))
+    virtual = np.einsum("tn,tn->t", book.pnl, W)
+    active = np.zeros(t_n, dtype=bool)
+    selected = (W > 0).sum(1)
+    k = policy.abstain_lookback
+    for t in range(policy.warmup_days, t_n):
+        if selected[t] == 0:
+            continue
+        if t >= k and virtual[t - k : t].mean() <= policy.abstain_floor_bp:
+            continue
+        weights[t] = W[t]
+        # 選んだ流れのどれかが実際に取引をした日だけを、稼働日として数える(取引の無い日は勝ちにも負けにも数えない)
+        active[t] = bool((book.active[t] & (W[t] > 0)).any())
+    pnl = np.where(active, virtual, 0.0)
+    return CombinerResult(book.days, weights, pnl, virtual, active, selected)
+
+
+# {
 #   "責務": {"run_combiner": "全期間を日ごとに進めて、重み・損益・見送りを出す"},
 #   "引数": {"book": "StreamBook", "policy": "方針"},
 #   "戻り値": {"result": "CombinerResult"}
 # }
 def run_combiner(book: StreamBook, policy: Policy) -> CombinerResult:
     policy.validate()
-    t_n, n = book.pnl.shape
-    weights = np.zeros((t_n, n))
-    virtual = np.zeros(t_n)
-    active = np.zeros(t_n, dtype=bool)
-    selected = np.zeros(t_n, dtype=int)
-    for t in range(t_n):
-        if t < policy.warmup_days:
-            continue
-        w = weights_for_day(book, t, policy)
-        selected[t] = int((w > 0).sum())
-        virtual[t] = float(book.pnl[t] @ w)
-        if selected[t] == 0:
-            continue
-        k = policy.abstain_lookback
-        if t >= k and virtual[t - k : t].mean() <= policy.abstain_floor_bp:
-            continue
-        weights[t] = w
-        # 選んだ流れのどれかが実際に取引をした日だけを、稼働日として数える(取引の無い日は勝ちにも負けにも数えない)
-        active[t] = bool((book.active[t] & (w > 0)).any())
-    pnl = np.where(active, virtual, 0.0)
-    return CombinerResult(book.days, weights, pnl, virtual, active, selected)
+    return _finish(book, weight_matrix(book, policy), policy)
+
+
+# {
+#   "責務": {"run_meta": "重みの方式そのものを、統合システムが直近の成績で選ぶ(方式の重み付け)"},
+#   "処理": [
+#     "各方式の重みの行列を出し、各方式が『建てていたら』の日損益を求める",
+#     "第t日の方式の重みは、直前の日までの、基準化した損益の減衰つき累積のsoftmax(eta倍)。方式が悪くても0にせず、参考として小さく残す(下限floor)",
+#     "最終の重み = Σ 方式の重み × その方式の流れの重み。そのあと評価モードをかける"
+#   ],
+#   "引数": {"book": "表", "policy": "基準の方針", "methods": "方式の一覧", "eta": "方式の選びの強さ", "floor": "各方式の重みの下限(合計1に対して)"},
+#   "戻り値": {"result": "CombinerResult", "method_weights": "日×方式の重み"}
+# }
+def run_meta(
+    book: StreamBook,
+    policy: Policy,
+    methods=("select", "ewma", "hedge", "mv", "ctx"),
+    eta: float = 3.0,
+    floor: float = 0.05,
+):
+    from dataclasses import replace
+
+    policy.validate()
+    mats = [weight_matrix(book, replace(policy, method=m)) for m in methods]
+    virt = np.stack([np.einsum("tn,tn->t", book.pnl, W) for W in mats], axis=1)
+    t_n, k = virt.shape
+    lam = np.full((t_n, k), 1.0 / k)
+    for t in range(policy.warmup_days + 10, t_n):
+        lo = max(0, t - policy.lookback_days)
+        v = virt[lo:t]
+        dws = decay_weights(len(v), policy.halflife_days)
+        score = eta * ((v / (v.std(0) + 1e-9)) * dws[:, None]).sum(0) / dws.sum()
+        e = np.exp(score - score.max())
+        p = e / e.sum()
+        lam[t] = floor / k + (1 - floor) * p
+    W = sum(lam[:, [j]] * mats[j] for j in range(k))
+    return _finish(book, W, policy), lam
+
+
+# {
+#   "責務": {"group_shares": "仲間(商品の種類)ごとの予算の割合の推移を返す(状態の画面・報告用)"},
+#   "引数": {"book": "表", "result": "CombinerResult"},
+#   "戻り値": {"shares": "{仲間の名前: 日ごとの割合の配列}"}
+# }
+def group_shares(book: StreamBook, result: CombinerResult) -> dict[str, np.ndarray]:
+    out = {}
+    for g in sorted(set(book.groups)):
+        m = np.array([x == g for x in book.groups])
+        tot = result.weights.sum(1)
+        out[g] = np.where(tot > 0, result.weights[:, m].sum(1) / np.maximum(tot, 1e-12), 0.0)
+    return out

@@ -2,6 +2,7 @@
 # 使い方: python method_streams.py 研究フォルダ 出力CSV 手法1,手法2 [--tag base] [--share 0.1] [--lag-hours]
 # 取引: 自信が直前30日の分布の上位 share の行を、1本遅れで入り h本後に出る(未来を使わない閾値)。費用は暗号資産2bp、為替1bp
 import argparse
+import os
 import sys
 
 import numpy as np
@@ -25,6 +26,8 @@ COST = {"cr": 2.0, "fx": 1.0}
 def make_streams(folder, methods, tag, share, cells, vol_share=0.0):
     out = []
     for kind, h in cells:
+        if not os.path.exists(f"{folder}mr_{kind}_{h}_{tag}.npz"):
+            continue
         z = np.load(f"{folder}mr_{kind}_{h}_{tag}.npz")
         Y, T, S = z["Y"], z["T"], z["S"]
         sg = None

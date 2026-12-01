@@ -451,11 +451,19 @@ def m_ev_net(c):
     return np.sign(v) * np.maximum(np.abs(v) - cost, 0.0)
 
 
+def m_ev_et(c):
+    # 期待値の順位: ExtraTreesの上がる確率 × 予想される値幅(Ridge)。向きの模型だけを木の組に替える
+    m = ExtraTreesClassifier(n_estimators=100, min_samples_leaf=400, max_features=0.33, n_jobs=2, random_state=0)
+    p = m.fit(c.Xtr, c.yb).predict_proba(c.Xte)[:, 1]
+    mag = Ridge(alpha=0.03 * len(c.Ytr)).fit(c.Xs, np.log(np.abs(c.Ytr) * 1e4 + 1.0)).predict(c.Xts)
+    return (2 * p - 1) * np.exp(mag)
+
+
 METHODS = {
     "reversal": (m_reversal, False), "logit": (m_logit, True), "ridge": (m_ridge, False),
     "ridge_y": (m_ridge_y, False), "ridge_t": (m_ridge_t, False), "enet": (m_enet, False), "logit_qt": (m_logit_qt, True),
     "logit_platt": (m_logit_platt, True), "logit_iso": (m_logit_iso, True), "et": (m_et, True),
-    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False), "ridge_sign": (m_ridge_sign, False), "ridge_rank": (m_ridge_rank, False), "ridge_w": (m_ridge_w, False), "ridge_sign_qt": (m_ridge_sign_qt, False), "logit_qt_c": (m_logit_qt_c, True), "ev": (m_ev, False), "ev_net": (m_ev_net, False), "logit_qt_platt": (m_logit_qt_platt, True),
+    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False), "ridge_sign": (m_ridge_sign, False), "ridge_rank": (m_ridge_rank, False), "ridge_w": (m_ridge_w, False), "ridge_sign_qt": (m_ridge_sign_qt, False), "logit_qt_c": (m_logit_qt_c, True), "ev": (m_ev, False), "ev_et": (m_ev_et, False), "ev_net": (m_ev_net, False), "logit_qt_platt": (m_logit_qt_platt, True),
 }
 
 
@@ -465,11 +473,11 @@ METHODS = {
 #   "引数": {"X,Y,Z,T": "行", "names": "列名", "h": "先の幅", "methods": "手法名", "cap": "学習の最大行数", "q_skip": "学習だけの四半期数"},
 #   "戻り値": {"P": "手法名→スコア(検証外はnan)"}
 # }
-def walk(X, Y, Z, T, names, h, methods, cap=60000, q_skip=6):
-    q = T // (86400000 * 91)
+def walk(X, Y, Z, T, names, h, methods, cap=60000, q_skip=6, qstep=1):
+    q = T // (86400000 * 91 * qstep)
     P = {m: np.full(len(Y), np.nan) for m in methods}
     for fq in np.unique(q):
-        if fq < q.min() + q_skip:
+        if fq < q.min() + q_skip // qstep:
             continue
         te = q == fq
         tr = T < T[te].min() - h * BAR * 2
@@ -595,6 +603,7 @@ def main():
     ap.add_argument("--methods", default="reversal,logit,ridge")
     ap.add_argument("--tag", default="")
     ap.add_argument("--cap", type=int, default=60000)
+    ap.add_argument("--qstep", type=int, default=1, help="1回の検証に含む四半期数(為替は長いので2)")
     a = ap.parse_args()
     tag = a.tag or a.fs
     path = f"{OUT}mr_{a.kind}_{a.h}_{tag}.npz"
@@ -605,7 +614,7 @@ def main():
         t0 = time.time()
         X, Y, T, S, Z, names, Y0 = prepare(a.kind, a.h, a.fs)
         print(f"{a.kind} h={a.h} fs={a.fs} 行{len(Y)} 特徴{len(names)} ({time.time()-t0:.0f}s)", flush=True)
-        P = walk(X, Y, Z, T, names, a.h, methods, cap=a.cap)
+        P = walk(X, Y, Z, T, names, a.h, methods, cap=a.cap, qstep=a.qstep)
         old = dict(np.load(path)) if os.path.exists(path) else {}
         old.update({"Y": Y, "T": T, "S": S, "Y0": Y0}); old.update({f"s_{m}": v for m, v in P.items()})
         np.savez(path, **old)

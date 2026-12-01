@@ -12,7 +12,8 @@ from collections.abc import Callable, Iterable, Sequence
 
 import numpy as np
 from sklearn.ensemble import HistGradientBoostingRegressor
-from sklearn.linear_model import Ridge
+from sklearn.linear_model import LogisticRegression, Ridge
+from sklearn.preprocessing import QuantileTransformer
 
 from fx_trader.external.experts import external_inputs, external_names, fit_external_experts
 from fx_trader.external.signals import SignalSettings
@@ -27,6 +28,7 @@ from fx_trader.predict.diagnose_capitulation import (
 )
 from fx_trader.predict.diagnose_extra import calendar_columns, lag_columns, range_change_column
 from fx_trader.predict.diagnose_frame import Frame
+from fx_trader.predict.expected_value import ExpectedValueModel
 
 # 学習の行から作る予測関数。行の番号を受け取り、行ごとの予測(float64)を返す
 Predict = Callable[[np.ndarray], np.ndarray]
@@ -51,8 +53,10 @@ _MIN_FEW = 3
 NEW_METHODS = ("calm_reversal", "reversal_tail", "pooled_ridge", "ridge_lags", "ridge_crypto")
 # 暗号資産専用の手法の名前(既存の新手法の一覧は変えない)。診断の鍵と試した数は、指定した時だけ増える
 CRYPTO_METHODS = (CAPITULATION,)
+# 2026-12の改善で足した手法(既存の一覧は変えない)。診断の鍵と試した数は、指定した時だけ増える
+IMPROVED_METHODS = ("logit_rank", "ridge_sign", "ev_rank")
 # 予測が「上がる確率-0.5」の手法。較正(予測と実際の上げ率)を表に出す
-PROBABILITY_METHODS = (CAPITULATION,)
+PROBABILITY_METHODS = (CAPITULATION, "logit_rank")
 # 予測0が「建てられない行」の手法。予測0の行を、分布と評価の対象から除く
 ABSTAINING_METHODS = (CAPITULATION,)
 # 反転の合図に使う特徴(標準化の平均に-1を掛ける)
@@ -150,7 +154,7 @@ class MethodRegistry:
 # }
 def resolve_names(names: Iterable[str]) -> list[str]:
     known = {
-        *DEFAULT_METHODS, *NEW_METHODS, *CRYPTO_METHODS,
+        *DEFAULT_METHODS, *NEW_METHODS, *CRYPTO_METHODS, *IMPROVED_METHODS,
         *(EXTERNAL_PREFIX + name for name in external_names())
     }  # fmt: skip
     resolved: list[str] = []
@@ -181,6 +185,9 @@ def default_registry() -> MethodRegistry:
     registry.register("ridge_lags", _extra_ridge(lag_columns))
     registry.register("ridge_crypto", _extra_ridge(_crypto_columns))
     registry.register(CAPITULATION, _capitulation_pool)
+    registry.register("logit_rank", _logit_rank)
+    registry.register("ridge_sign", _ridge_sign)
+    registry.register("ev_rank", _ev_rank)
     for name in external_names():
         registry.register(EXTERNAL_PREFIX + name, _external(name))
     return registry
@@ -275,6 +282,85 @@ def _boost(frame: Frame) -> Fit:
         )  # fmt: skip
         model.fit(standardize(rows), _target(frame, rows))
         return lambda selected: model.predict(standardize(selected))
+
+    return fit
+
+
+# {
+#   "責務": {"_logit_rank": "ランク特徴(正規分布に変換)のロジスティック回帰の手法の作り方"},
+#   "処理": [
+#     "学習の行だけで、特徴を正規分布に変換する(分位変換)。外れ値の影響を減らす",
+#     "上がるか(1/0)をロジスティック回帰(C=0.05)で学び、上がる確率-0.5を予測にする"
+#   ],
+#   "引数": {"frame": "行"},
+#   "戻り値": {"fit": "学習の関数"},
+#   "補足": [
+#     "5分格子の歩進で、基準のロジットより正解率とAUCが少し高かった",
+#     "docs/features/method-improvements.md"
+#   ]
+# }
+def _logit_rank(frame: Frame) -> Fit:
+    def fit(_frame: Frame, rows: np.ndarray) -> Predict:
+        train = np.nan_to_num(frame.matrix[rows])
+        transform = QuantileTransformer(
+            n_quantiles=min(200, len(rows)), output_distribution="normal",
+            subsample=60_000, random_state=0,
+        ).fit(train)  # fmt: skip
+
+        def ranked(selected: np.ndarray) -> np.ndarray:
+            return np.clip(transform.transform(np.nan_to_num(frame.matrix[selected])), -4, 4)
+
+        up = (frame.ret_bp[rows] > 0).astype(int)
+        if up.min() == up.max():
+            return lambda selected: np.zeros(len(selected))
+        model = LogisticRegression(C=0.05, max_iter=300).fit(ranked(rows), up)
+        return lambda selected: model.predict_proba(ranked(selected))[:, 1] - 0.5
+
+    return fit
+
+
+# {
+#   "責務": {"_ridge_sign": "目標を向き(+1/-1)にしたRidgeの手法の作り方"},
+#   "処理": ["標準化した全特徴で、先のリターンの符号を回帰する。大きな動きに引かれない"],
+#   "引数": {"frame": "行"},
+#   "戻り値": {"fit": "学習の関数"},
+#   "補足": [
+#     "既存のridge_all等は先のリターンそのもの(4σで切る)を回帰し、裾に引かれて順位が弱かった"
+#   ]
+# }
+def _ridge_sign(frame: Frame) -> Fit:
+    columns = list(range(len(frame.names)))
+
+    def fit(_frame: Frame, rows: np.ndarray) -> Predict:
+        standardize = _standardizer(frame, rows, columns)
+        sign = np.where(frame.ret_bp[rows] > 0, 1.0, -1.0)
+        model = Ridge(alpha=RIDGE_PER_ROW * len(rows)).fit(standardize(rows), sign)
+        return lambda selected: model.predict(standardize(selected))
+
+    return fit
+
+
+# {
+#   "責務": {"_ev_rank": "期待値(上がる確率×予想される値幅)で順位を付ける手法の作り方"},
+#   "処理": [
+#     "学習の行だけで、向き(順位変換のロジット)と値幅(Ridge)を学ぶ",
+#     "予測は期待値の大きさ(bp、符号が向き)"
+#   ],
+#   "引数": {"frame": "行"},
+#   "戻り値": {"fit": "学習の関数"},
+#   "補足": [
+#     "暗号資産の4時間先で、確率だけの順位より上位10%の費用後が+4.7bp(-1.0bpから)",
+#     "docs/features/method-improvements.md"
+#   ]
+# }
+def _ev_rank(frame: Frame) -> Fit:
+    def fit(_frame: Frame, rows: np.ndarray) -> Predict:
+        train = np.nan_to_num(frame.matrix[rows])
+        try:
+            model = ExpectedValueModel.fit(train, frame.ret_bp[rows])
+        except ValueError:
+            return lambda selected: np.zeros(len(selected))
+        return lambda selected: model.score(np.nan_to_num(frame.matrix[selected]))
 
     return fit
 

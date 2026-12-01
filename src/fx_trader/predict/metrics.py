@@ -104,41 +104,6 @@ def coverage(low: ArrayLike, high: ArrayLike, change: ArrayLike) -> float | None
 
 
 # {
-#   "責務": {"expected_calibration_error": "自信と的中の割合のずれを、件数の重みで平均する"},
-#   "処理": [
-#     "自信を等幅の区間に分ける(最後の区間は上端を含む)",
-#     "区間ごとに、自信の平均と的中の割合の差の大きさを求める",
-#     "区間の件数で重みを付けた平均にする"
-#   ],
-#   "引数": {
-#     "confidence": "行ごとの自信(0.5から1)",
-#     "correct": "行ごとの的中の有無。変化なしの行は入れない", "bins": "区間の数"
-#   },
-#   "戻り値": {"ece": "0以上の値。小さいほど較正されている。行がなければNone"},
-#   "補足": ["0.5未満の自信は、区間の外として数えません"]
-# }
-def expected_calibration_error(
-    confidence: ArrayLike, correct: ArrayLike, bins: int = 10
-) -> float | None:
-    confidence = np.asarray(confidence, dtype=np.float64)
-    correct = np.asarray(correct, dtype=bool)
-    edges = np.linspace(0.5, 1.0, bins + 1)
-    # 区間の番号。1.0ちょうどは最後の区間に入れる
-    position = np.clip(np.searchsorted(edges, confidence, side="right") - 1, 0, bins - 1)
-    counted = confidence >= 0.5
-    total = int(counted.sum())
-    if not total:
-        return None
-    error = 0.0
-    for number in range(bins):
-        inside = counted & (position == number)
-        if inside.any():
-            gap = abs(float(confidence[inside].mean()) - float(correct[inside].mean()))
-            error += gap * int(inside.sum()) / total
-    return error
-
-
-# {
 #   "責務": {"brier_skill": "ブライアスコアが、上げ率だけで答える基準より良いかを返す"},
 #   "処理": [
 #     "変化なしの行を除く", "上げ率を一定の確率で答えた場合のブライアスコアを求める",

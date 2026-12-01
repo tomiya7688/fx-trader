@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"survey_run": "調査の上位10手法を実データで測るランナー。python -m fx_trader.strategies.survey_run --raw 取得先 --out 出力先 で、結果のJSONと、統合用の日の損益の流れのCSVを作る"},
 #   "補足": [
@@ -10,7 +11,6 @@ import argparse
 import json
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from fx_trader.integration.streams import save_streams
@@ -40,7 +40,7 @@ def _sig_trades(sig: sp.Signal, gmo: pd.Series, cost: float):
 #   "引数": {"raw": "Binanceのzipの場所", "only": "手法の接頭辞の集合(空なら全部)"},
 #   "戻り値": {"trades": "{名前: Trades}"}
 # }
-def run_crypto(raw: Path, only: set[str]):
+def run_crypto(raw: Path, only: set[str], syms: set[str] | None = None):
     out = {}
     grids = {}
     gmo = {}
@@ -52,6 +52,8 @@ def run_crypto(raw: Path, only: set[str]):
         return not only or any(k.startswith(o) for o in only)
 
     for bs, gs in PAIRS.items():
+        if syms and gs not in syms:
+            continue
         g, c = grids[bs], gmo[bs]
         sigs = {}
         if want("S01"):
@@ -97,14 +99,20 @@ def run_fx():
     for s in FX_PAIRS:
         fx = load_fx(s)
         # 仲値(00:55 UTC)の前にドル(円安)が上がり、後に戻る
-        out[f"S09_prefix_long_{s}"] = fx_mod.fix_trades(fx, 23 * 60 + 30 - 1440 + 1440, 24 * 60 + 55, 1)  # 前日23:30UTC→当日00:55
+        out[f"S09_prefix_long_{s}"] = fx_mod.fix_trades(
+            fx, 23 * 60 + 30 - 1440 + 1440, 24 * 60 + 55, 1
+        )  # 前日23:30UTC→当日00:55
         out[f"S09g_gotobi_long_{s}"] = fx_mod.fix_trades(fx, 1410, 1495, 1, gotobi=True, shift=1)
-        out[f"S09n_nongotobi_long_{s}"] = fx_mod.fix_trades(fx, 1410, 1495, 1, gotobi=False, shift=1)
+        out[f"S09n_nongotobi_long_{s}"] = fx_mod.fix_trades(
+            fx, 1410, 1495, 1, gotobi=False, shift=1
+        )
         out[f"S09_postfix_short_{s}"] = fx_mod.fix_trades(fx, 55 + 1, 55 + 60, -1)
         if s == "USD_JPY":
             for k, e in ev.items():
                 for sign, nm in ((1, "cont"), (-1, "rev")):
-                    out[f"S10_{k}_{nm}_{s}"] = fx_mod.event_trades(fx, e, first=5, hold=30, sign=sign)
+                    out[f"S10_{k}_{nm}_{s}"] = fx_mod.event_trades(
+                        fx, e, first=5, hold=30, sign=sign
+                    )
     return out
 
 
@@ -118,6 +126,8 @@ def main() -> int:
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--only", default="", help="例 S01,S02")
     ap.add_argument("--fx", action="store_true")
+    ap.add_argument("--syms", default="", help="例 BTC,ETH")
+    ap.add_argument("--tag", default="")
     a = ap.parse_args()
     only = {x for x in a.only.split(",") if x}
     a.out.mkdir(parents=True, exist_ok=True)
@@ -125,10 +135,10 @@ def main() -> int:
     if a.fx:
         trades.update(run_fx())
     else:
-        trades.update(run_crypto(a.raw, only))
+        trades.update(run_crypto(a.raw, only, {x for x in a.syms.split(",") if x}))
     n_trials = len(trades)
     rows = [evaluate(k, v, n_trials) for k, v in trades.items()]
-    tag = "fx" if a.fx else (a.only.replace(",", "_") or "crypto")
+    tag = a.tag or ("fx" if a.fx else (a.only.replace(",", "_") or "crypto"))
     (a.out / f"result_{tag}.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1))
     streams = [to_stream(k, v, group=k.split("_")[0]) for k, v in trades.items() if len(v.ts) >= 30]
     if streams:

@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"inference_overfit": "過学習と多重検定を扱う統計手法の集まり。シャープの確率的評価(PSR/DSR/MinTRL)、バックテスト過学習確率(CSCV)、多重比較の検定(Reality Check/SPA/Romano-Wolf/FDR)、時系列の再抽出と頑健な分散を、純粋関数で提供する"},
 #   "補足": [
@@ -113,6 +114,7 @@ def cscv_pbo(m, n_splits: int = 16, metric: str = "sharpe") -> dict:
     combos = np.array(list(combinations(range(n_splits), n_splits // 2)))
     full = np.arange(n_splits)
 
+    # {"責務": {"perf": "組合せごとの標本内(外)の成績を、ブロックの和から出す"}}
     def perf(idx: np.ndarray) -> np.ndarray:
         cnt = idx.shape[1] * size
         a, b = s1[idx].sum(1), s2[idx].sum(1)

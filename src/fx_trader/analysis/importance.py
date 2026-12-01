@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"importance": "特徴の重要度と選択の手法の集まり。順列重要度、MDI/MDA/SFI(Lopez de Prado)、Shapley値(標本法)、特徴のクラスタリングと群単位の重要度、Boruta を提供する"},
 #   "補足": [
@@ -79,7 +80,11 @@ def mda_importance(x, y, make_model: Callable, n_splits: int = 5, label_end=None
         imps.append(pi["mean"])
         base.append(pi["base"])
     imps = np.array(imps)
-    return {"mean": imps.mean(0), "se": imps.std(0, ddof=1) / np.sqrt(len(imps)), "cv_score": float(np.mean(base))}
+    return {
+        "mean": imps.mean(0),
+        "se": imps.std(0, ddof=1) / np.sqrt(len(imps)),
+        "cv_score": float(np.mean(base)),
+    }
 
 
 # {
@@ -87,7 +92,9 @@ def mda_importance(x, y, make_model: Callable, n_splits: int = 5, label_end=None
 #   "引数": {"x": "特徴", "y": "0/1", "make_model": "未学習のモデルを作る関数", "n_splits": "折り数", "label_end": "ラベル終了の行番号", "embargo": "エンバーゴ"},
 #   "戻り値": {"result": "mean(特徴ごとの検証スコアの平均)、se"}
 # }
-def sfi_importance(x, y, make_model: Callable, n_splits: int = 5, label_end=None, embargo: int = 0) -> dict:
+def sfi_importance(
+    x, y, make_model: Callable, n_splits: int = 5, label_end=None, embargo: int = 0
+) -> dict:
     x, y = np.asarray(x, float), np.asarray(y)
     sc = np.zeros((x.shape[1], n_splits))
     for k, (tr, te) in enumerate(purged_kfold(len(x), n_splits, label_end, embargo)):
@@ -102,7 +109,9 @@ def sfi_importance(x, y, make_model: Callable, n_splits: int = 5, label_end=None
 #   "引数": {"predict": "n×d→n の予測関数", "x_row": "説明する1行(d)", "background": "背景データ(m×d)", "n_perm": "並べ替えの回数", "seed": "乱数の種"},
 #   "戻り値": {"phi": "各特徴の寄与(d)。合計はほぼ 予測(x)-平均予測(背景)"}
 # }
-def shapley_values(predict: Callable, x_row, background, n_perm: int = 200, seed: int = 0) -> np.ndarray:
+def shapley_values(
+    predict: Callable, x_row, background, n_perm: int = 200, seed: int = 0
+) -> np.ndarray:
     x_row = np.asarray(x_row, float)
     bg = np.asarray(background, float)
     d = len(x_row)
@@ -127,7 +136,10 @@ def shapley_values(predict: Callable, x_row, background, n_perm: int = 200, seed
 # }
 def mean_abs_shap(predict: Callable, x, background, n_perm: int = 50, seed: int = 0) -> np.ndarray:
     x = np.asarray(x, float)
-    return np.mean([np.abs(shapley_values(predict, r, background, n_perm, seed + i)) for i, r in enumerate(x)], 0)
+    return np.mean(
+        [np.abs(shapley_values(predict, r, background, n_perm, seed + i)) for i, r in enumerate(x)],
+        0,
+    )
 
 
 # {
@@ -148,7 +160,9 @@ def cluster_features(x, threshold: float = 0.5) -> list[list[int]]:
 #   "引数": {"x": "特徴", "y": "0/1", "n_iter": "反復数", "alpha": "有意水準", "n_estimators": "木の数", "seed": "乱数の種"},
 #   "戻り値": {"result": "confirmed、tentative、rejected(特徴の添字)、hits(各特徴が影の最大を超えた回数)"}
 # }
-def boruta_selection(x, y, n_iter: int = 30, alpha: float = 0.05, n_estimators: int = 100, seed: int = 0) -> dict:
+def boruta_selection(
+    x, y, n_iter: int = 30, alpha: float = 0.05, n_estimators: int = 100, seed: int = 0
+) -> dict:
     from sklearn.ensemble import RandomForestClassifier
 
     x, y = np.asarray(x, float), np.asarray(y)
@@ -157,7 +171,9 @@ def boruta_selection(x, y, n_iter: int = 30, alpha: float = 0.05, n_estimators: 
     hits = np.zeros(d, dtype=int)
     for it in range(n_iter):
         shadow = np.column_stack([rng.permutation(x[:, j]) for j in range(d)])
-        rf = RandomForestClassifier(n_estimators=n_estimators, min_samples_leaf=5, random_state=seed + it, n_jobs=1)
+        rf = RandomForestClassifier(
+            n_estimators=n_estimators, min_samples_leaf=5, random_state=seed + it, n_jobs=1
+        )
         rf.fit(np.hstack([x, shadow]), y)
         imp = rf.feature_importances_
         hits += imp[:d] > imp[d:].max()
