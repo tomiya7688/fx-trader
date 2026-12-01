@@ -107,8 +107,17 @@ def raw_scores(method, x, act, policy, ctx_hist=None, ctx_now=None, meta=None) -
             s[j] = _hier_score(x[:, j], a, dw, ctx_hist, ctx_now, policy)
         elif method == "multi":
             s[j] = _multi_score(v, w, policy)
+        elif method == "topk":
+            # 減衰つきシャープ。あとで上位k本だけを同じ重みで持つ(重みの付け方で薄まらない、素直な追従)
+            m, sd, _ = _wstats(v, w)
+            s[j] = m / sd if sd > 1e-9 else 0.0
         else:
             raise ValueError(f"未知の方式: {method}")
+    if method == "topk":
+        order = np.argsort(-s)[: max(1, policy.top_k)]
+        keep = np.zeros(n)
+        keep[[i for i in order if s[i] > 0]] = 1.0
+        return keep
     return s
 
 
