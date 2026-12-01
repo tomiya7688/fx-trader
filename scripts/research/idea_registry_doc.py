@@ -42,9 +42,8 @@ def row(i: dict, after: dict) -> str:
 def main() -> None:
     ideas, pre, runs = R.load_ideas(), R.load_prereg(), R.read_runs()
     doc = R.export_json(ideas, pre, runs)
-    after = {}
-    for r in runs:
-        after[r["exp"]] = r.get("short", r.get("summary", ""))[:700]
+    concl = json.loads((ROOT / "results" / "ideas" / "conclusions.json").read_text())
+    after = {e: c["after"][:260] + ("…" if len(c["after"]) > 260 else "") for e, c in concl.items()}
     byfile: dict[str, list] = {}
     for i in doc["ideas"]:
         byfile.setdefault(i["file"], []).append(i)
@@ -58,6 +57,11 @@ def main() -> None:
     out += ["## 優先度（期待される上積み×試しやすさ）の上位", "", "| 順位 | 案 | 上積み | 試しやすさ | 積 | 試験 |", "| --- | --- | --- | --- | --- | --- |"]
     top = sorted(doc["ideas"], key=lambda i: -i["ua"] * i["ez"])[:40]
     out += [f"| {n} | {i['id']} {esc(i['name'])} | {i['ua']} | {i['ez']} | {i['ua'] * i['ez']} | {', '.join(i.get('exp', [])) or '-'} |" for n, i in enumerate(top, 1)]
+    out += ["", "## 再検討の結果（before→after）", "", "before は登録簿に書いていた従来の結果、after は今回の新しい仕様・期間での結果。数値の全指標は `results/ideas/metrics.csv`、補正（FDR）は `results/ideas/fdr.csv`、実行記録は `results/ideas_runs.jsonl`。", "",
+            "| 試験 | 対象の案 | before | after | 結論は変わったか |", "| --- | --- | --- | --- | --- |"]
+    for e in sorted(concl, key=lambda x: (x[0], int(x[1:]))):
+        c = concl[e]
+        out.append(f"| {e} | {', '.join(pre[e]['ideas']) if e in pre else ''} | {esc(c['before'])} | {esc(c['after'])} | {esc(c['changed'])} |")
     out += ["", "## 登録簿（全件）", "", "列: 案と出典／試した内容／結果／なぜ勝てなかったか（原因の分類）／まだ試していないやり方／再検討の条件／状態（試験の結果）。"]
     for f, items in byfile.items():
         out += ["", f"### {titles.get(f, f)}", "", "| 案と出典 | 試した内容 | 結果 | なぜ勝てなかったか | まだ試していないやり方 | 再検討の条件 | 状態 |", "| --- | --- | --- | --- | --- | --- | --- |"]

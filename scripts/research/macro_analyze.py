@@ -186,7 +186,7 @@ for name in ("BTC", "ETH", "USD_JPY", "EUR_JPY"):
     # 特徴群ごとの追加(半減期180)
     abl = {}
     pb = walk_forward_logit(Xb, y, days, half_life=180)
-    for g, names in (GROUPS.items() if name in ("BTC", "USD_JPY") else ()):
+    for g, names in GROUPS.items() if name in ("BTC", "USD_JPY") else ():
         Xg, ug = mats(feat, names)
         if not ug:
             continue

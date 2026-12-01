@@ -5,8 +5,30 @@ from fx_trader.sources.yahoo_daily import have_symbols, parse_chart, save_daily
 
 
 def _body():
-    return json.dumps({"chart": {"result": [{"meta": {"gmtoffset": -18000}, "timestamp": [1767623400, 1767709800, 1767796200],
-        "indicators": {"quote": [{"open": [1, 2, None], "high": [2, 3, None], "low": [1, 1, None], "close": [1.5, None, 2.5], "volume": [10, 20, None]}]}}], "error": None}})
+    return json.dumps(
+        {
+            "chart": {
+                "result": [
+                    {
+                        "meta": {"gmtoffset": -18000},
+                        "timestamp": [1767623400, 1767709800, 1767796200],
+                        "indicators": {
+                            "quote": [
+                                {
+                                    "open": [1, 2, None],
+                                    "high": [2, 3, None],
+                                    "low": [1, 1, None],
+                                    "close": [1.5, None, 2.5],
+                                    "volume": [10, 20, None],
+                                }
+                            ]
+                        },
+                    }
+                ],
+                "error": None,
+            }
+        }
+    )
 
 
 def test_parse_skips_missing_close():

@@ -23,6 +23,8 @@ BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 BACKOFF_S = (20.0, 60.0, 120.0, 240.0)
 # 銘柄の間にあける秒数
 GAP_S = 3.0
+# 取れなかった扱いにする例外(整形ツールが括弧を外すため、定数にする)
+_PARSE_ERRORS = (ValueError, KeyError, OSError)
 
 
 # {
@@ -71,7 +73,7 @@ def fetch_daily(symbol: str, range_: str = "20y"):
                 return None  # 記号が無い
             if e.code != 429:
                 return None
-        except (ValueError, KeyError, OSError):
+        except _PARSE_ERRORS:
             return None
     return None
 
