@@ -44,3 +44,17 @@ def test_orders_below_minimum_are_not_possible():
 def test_multiple_above_limit_is_rejected():
     with pytest.raises(ValueError):
         capital.yen_summary(np.array([1]), np.array([1.0]), 100_000, multiple=25, limit=20)
+
+
+# {
+#   "責務": {"test_empty_or_broken_input_is_rejected": "空の入力と0以下の価格は計算しない"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_empty_or_broken_input_is_rejected():
+    with pytest.raises(ValueError):
+        capital.yen_summary(np.array([]), np.array([]), 100_000, multiple=1)
+    with pytest.raises(ValueError):
+        capital.orders(100_000, 1, {}, min_units=100)
+    with pytest.raises(ValueError):
+        capital.orders(100_000, 1, {"USD_JPY": 0.0}, min_units=100)

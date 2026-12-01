@@ -16,7 +16,7 @@ import numpy as np
 #     "multiple": "建玉÷元手", "limit": "倍率の上限"
 #   },
 #   "戻り値": {"found": "円の成績の辞書"},
-#   "エラー": {"ValueError": "倍率が0以下か上限超えの時"}
+#   "エラー": {"ValueError": "倍率が0以下か上限超え、入力が空の時"}
 # }
 def yen_summary(
     days: np.ndarray,
@@ -27,6 +27,8 @@ def yen_summary(
 ) -> dict:
     if not 0 < multiple <= limit:
         raise ValueError("倍率が範囲外です")
+    if days.size == 0 or days.size != net_bp.size:
+        raise ValueError("日と損益の列が空か、長さが違います")
     notional = capital_jpy * multiple
     order = np.argsort(days, kind="stable")
     day, yen = days[order], net_bp[order] * notional * 1e-4
@@ -49,9 +51,12 @@ def yen_summary(
 #     "capital_jpy": "元手(円)", "multiple": "建玉÷元手", "prices": "銘柄ごとの円の価格",
 #     "min_units": "最小の注文数量(通貨)"
 #   },
-#   "戻り値": {"found": "銘柄ごとの数量と、全部の銘柄が建てられるか"}
+#   "戻り値": {"found": "銘柄ごとの数量と、全部の銘柄が建てられるか"},
+#   "エラー": {"ValueError": "銘柄が無いか、価格が0以下の時"}
 # }
 def orders(capital_jpy: float, multiple: float, prices: dict[str, float], min_units: int) -> dict:
+    if not prices or min(prices.values()) <= 0:
+        raise ValueError("価格が空か0以下です")
     each = capital_jpy * multiple / len(prices)
     units = {name: int(each // price) for name, price in prices.items()}
     return {"units": units, "possible": all(u >= min_units for u in units.values())}

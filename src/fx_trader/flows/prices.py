@@ -67,6 +67,7 @@ def asof_index(quotes: Quotes, times: np.ndarray, max_stale_min: int) -> np.ndar
 #     "買値と売値を別々に読み、両方にある分を残す",
 #     "控えを書く"
 #   ],
+#   "補足": ["控えは取得元、銘柄、期間で見分けます。中身を後から直した時は控えを消します"],
 #   "引数": {
 #     "db": "価格の保存先", "source": "取得元", "symbol": "銘柄",
 #     "start_ms": "開始(含む)", "end_ms": "終了(含まない)", "cache": "控えのフォルダ。無ければNone"

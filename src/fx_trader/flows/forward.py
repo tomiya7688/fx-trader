@@ -39,11 +39,14 @@ class Frozen:
 
 # {
 #   "責務": {"target_days": "決まりの対象の日を返す"},
-#   "処理": ["登録日より後の営業日のうち、月末、または五十日と月末を選ぶ"],
+#   "処理": ["日の種類を確かめる", "登録日より後の営業日のうち、月末、または五十日と月末を選ぶ"],
 #   "引数": {"spec": "Frozen", "until": "最後の日(含む)"},
-#   "戻り値": {"days": "対象の日の列"}
+#   "戻り値": {"days": "対象の日の列"},
+#   "エラー": {"ValueError": "知らない日の種類の時"}
 # }
 def target_days(spec: Frozen, until: dt.date) -> list[dt.date]:
+    if spec.days not in ("settlement", "month_end"):
+        raise ValueError(f"知らない日の種類です: {spec.days}")
     start = spec.registered + dt.timedelta(days=1)
     if until < start:
         return []
@@ -55,7 +58,10 @@ def target_days(spec: Frozen, until: dt.date) -> list[dt.date]:
 
 # {
 #   "責務": {"_standing": "指定の時刻に出ている気配を返す"},
-#   "処理": ["時刻以前の最後の気配を引き、古すぎれば無しにする"],
+#   "処理": [
+#     "時刻以前の最後の気配を引き、古すぎれば無しにする",
+#     "買値が0以下か、売値より高い気配は無しにする"
+#   ],
 #   "引数": {"link": "接続", "pair": "組", "at_ms": "時刻"},
 #   "戻り値": {"quote": "(買値, 売値)かNone"}
 # }
@@ -65,7 +71,9 @@ def _standing(link: sqlite3.Connection, pair: str, at_ms: int) -> tuple[float, f
         "AND symbol=? AND ts_ms<=? AND ts_ms>=? ORDER BY ts_ms DESC LIMIT 1",
         (pair, at_ms, at_ms - MAX_AGE_MS),
     ).fetchone()
-    return None if row is None else (row[0], row[1])
+    if row is None or not 0 < row[0] <= row[1]:
+        return None
+    return row[0], row[1]
 
 
 # {
@@ -73,10 +81,13 @@ def _standing(link: sqlite3.Connection, pair: str, at_ms: int) -> tuple[float, f
 #   "処理": [
 #     "入りと出の時刻に遅れを足し、その時刻の気配で約定する",
 #     "買いは売値で建てて買値で閉じる。売りは逆にする",
+#     "中値の損益を粗利にし、約定の損益との差を価格差の費用にする",
 #     "片道の手数料の2回分を引く。気配が無ければ数えない"
 #   ],
 #   "引数": {"db": "気配の保存先", "spec": "Frozen", "until": "最後の日(含む)"},
-#   "戻り値": {"found": "name、day、pair、latency_ms、net_bp、spread_bpの列"}
+#   "戻り値": {
+#     "found": "name、day、pair、latency_ms、gross_bp、spread_cost_bp、net_bp、入りのspread_bp"
+#   }
 # }
 def evaluate(db: Path, spec: Frozen, until: dt.date) -> list[dict]:
     days = target_days(spec, until)
@@ -92,9 +103,12 @@ def evaluate(db: Path, spec: Frozen, until: dt.date) -> list[dict]:
                     leave = _standing(link, pair, anchor + spec.exit_s * 1000 + late)
                     if enter is None or leave is None:
                         continue
+                    mid_in, mid_out = sum(enter) / 2, sum(leave) / 2
                     if spec.side > 0:
+                        gross = mid_out / mid_in - 1
                         done = leave[0] / enter[1] - 1
                     else:
+                        gross = mid_in / mid_out - 1
                         done = enter[0] / leave[1] - 1
                     found.append(
                         {
@@ -102,6 +116,8 @@ def evaluate(db: Path, spec: Frozen, until: dt.date) -> list[dict]:
                             "day": day.isoformat(),
                             "pair": pair,
                             "latency_ms": late,
+                            "gross_bp": gross * 1e4,
+                            "spread_cost_bp": (gross - done) * 1e4,
                             "net_bp": done * 1e4 - 2 * spec.fee_bp,
                             "spread_bp": (enter[1] - enter[0]) / enter[0] * 1e4,
                         }

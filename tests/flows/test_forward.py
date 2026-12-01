@@ -1,9 +1,11 @@
 """固定した決まりを、秒の気配の記録で前向きに確かめる部品のテストです。"""
 
+import dataclasses
 import datetime as dt
 import sqlite3
 
 import numpy as np
+import pytest
 
 from fx_trader.flows import calendar, forward
 
@@ -76,3 +78,34 @@ def test_stale_quotes_are_not_filled(tmp_path):
     ]
     make_db(tmp_path / "q.sqlite3", rows)
     assert forward.evaluate(tmp_path / "q.sqlite3", SPEC, until=day) == []
+
+
+def test_broken_quotes_are_not_filled(tmp_path):
+    day = dt.date(2026, 12, 4)
+    start = at(day, "09:55")
+    rows = [
+        ("USD_JPY", start - 100, "150.02", "150.01"),  # 買値が売値より高い
+        ("EUR_JPY", start - 100, "0", "170.00"),
+        ("USD_JPY", start + 900_000 - 100, "149.9", "149.91"),
+        ("EUR_JPY", start + 900_000 - 100, "169.9", "169.91"),
+    ]
+    make_db(tmp_path / "q.sqlite3", rows)
+    assert forward.evaluate(tmp_path / "q.sqlite3", SPEC, until=day) == []
+
+
+def test_gross_and_cost_add_up(tmp_path):
+    day = dt.date(2026, 12, 4)
+    start = at(day, "09:55")
+    rows = [
+        ("USD_JPY", start - 100, "150.00", "150.02"),
+        ("USD_JPY", start + 900_000 - 100, "149.80", "149.82"),
+    ]
+    make_db(tmp_path / "q.sqlite3", rows)
+    first = forward.evaluate(tmp_path / "q.sqlite3", SPEC, until=day)[0]
+    assert np.isclose(first["gross_bp"], (150.01 / 149.81 - 1) * 1e4)
+    assert np.isclose(first["net_bp"], first["gross_bp"] - first["spread_cost_bp"] - 0.4)
+
+
+def test_unknown_day_kind_is_rejected():
+    with pytest.raises(ValueError):
+        forward.target_days(dataclasses.replace(SPEC, days="gotobi"), dt.date(2026, 12, 30))
