@@ -94,7 +94,7 @@ def calendar_features(days) -> np.ndarray:
     dt = d.astype("datetime64[D]")
     month = dt.astype("datetime64[M]")
     dom = (dt - month.astype("datetime64[D]")).astype(int)
-    dim = ((month + 1).astype("datetime64[D]") - month.astype("datetime64[D]")).astype(int)
+    dim = ((month + np.timedelta64(1, "M")).astype("datetime64[D]") - month.astype("datetime64[D]")).astype(int)
     wd = (d + 3) % 7
     mnum = month.astype(int) % 12
     cols = [(wd == k).astype(float) for k in range(6)]
@@ -390,7 +390,9 @@ def shift_placebo(pnl, size, oos, n_shifts: int = 300, seed: int = 0) -> dict:
         return {"z": 0.0, "p": 1.0, "null_sd": 0.0}
     rng = np.random.default_rng(seed)
     obs = float((p * s).mean() - s.mean() * p.mean())
-    lags = rng.integers(20, max(n - 20, 21), n_shifts)
+    lags = rng.integers(20, max(n - 20, 21), n_shifts * 2)
+    # 週の周期で元と重なる(7の倍数の)ずらしは除く
+    lags = lags[lags % 7 != 0][:n_shifts]
     idx = (np.arange(n)[None, :] + lags[:, None]) % n
     sh = s[idx]
     null = (sh * p[None, :]).mean(1) - sh.mean(1) * p.mean()

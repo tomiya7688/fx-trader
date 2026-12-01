@@ -491,6 +491,7 @@ def main(argv=None) -> int:
     ap.add_argument("--integrate", default="", help="例 pool,multi,meta,hier")
     ap.add_argument("--trades", action="store_true")
     ap.add_argument("--trades-only", action="store_true")
+    ap.add_argument("--cache", type=Path, default=None, help="ゲートの結果のpickle(あれば再計算しない)")
     ap.add_argument("--shifts", type=int, default=300)
     a = ap.parse_args(argv)
     cfg = GateConfig(refit_days=a.refit, soft=a.soft, models=tuple(a.models.split(",")))
@@ -505,7 +506,16 @@ def main(argv=None) -> int:
         book = build_book(streams)
         out["n_streams"] = len(streams)
         print(f"流れ {len(streams)}本 日{len(book.days)}", flush=True)
-        results, names, missing = gate_book(book, cfg, a.data_dir, log=True)
+        if a.cache and a.cache.exists():
+            import pickle
+
+            results, names, missing = pickle.loads(a.cache.read_bytes())
+        else:
+            results, names, missing = gate_book(book, cfg, a.data_dir, log=True)
+            if a.cache:
+                import pickle
+
+                a.cache.write_bytes(pickle.dumps((results, names, missing)))
         out["features"], out["missing_series"] = names, missing
         rows, summ = evaluate_gates(book, results, a.shifts)
         out["summary"], out["streams"] = summ, rows
