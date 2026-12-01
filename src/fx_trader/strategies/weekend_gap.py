@@ -57,7 +57,11 @@ class WeekendGapDecider:
     #   "戻り値": {"decision": "GapDecision。標本不足・入力がnanなら見送り"}
     # }
     def decide(self, x_bp: float, gap_bp: float) -> GapDecision:
-        if self._n < self.settings.min_n or self._sxx <= 0 or not (np.isfinite(x_bp) and np.isfinite(gap_bp)):
+        if (
+            self._n < self.settings.min_n
+            or self._sxx <= 0
+            or not (np.isfinite(x_bp) and np.isfinite(gap_bp))
+        ):
             return GapDecision(0, float("nan"), float("nan"), 0.0)
         beta = self._sxy / self._sxx
         e = beta * x_bp - gap_bp

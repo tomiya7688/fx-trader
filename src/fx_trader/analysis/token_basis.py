@@ -38,7 +38,11 @@ def lagged_corr(x, y, lags) -> tuple[np.ndarray, np.ndarray]:
         ok = np.isfinite(a) & np.isfinite(b)
         n = int(ok.sum())
         ns.append(n)
-        cs.append(float(np.corrcoef(a[ok], b[ok])[0, 1]) if n >= 30 and a[ok].std() > 0 and b[ok].std() > 0 else np.nan)
+        cs.append(
+            float(np.corrcoef(a[ok], b[ok])[0, 1])
+            if n >= 30 and a[ok].std() > 0 and b[ok].std() > 0
+            else np.nan
+        )
     return np.array(cs), np.array(ns)
 
 
@@ -66,7 +70,9 @@ def wilson_low(k: int, n: int) -> float:
     if n <= 0:
         return float("nan")
     z, p = 1.96, k / n
-    return float((p + z * z / (2 * n) - z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n))
+    return float(
+        (p + z * z / (2 * n) - z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
+    )
 
 
 # {

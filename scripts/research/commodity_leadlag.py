@@ -40,19 +40,35 @@ def summarize(tmin, net, correct, conf, n_trials=1):
 
     def win_stats(sel):
         x = dp[sel]
-        return {"days": int(len(x)), "mean_bp_day": float(x.mean()) if len(x) else None, "winrate": float((x > 0).mean()) if len(x) else None}
+        return {
+            "days": int(len(x)),
+            "mean_bp_day": float(x.mean()) if len(x) else None,
+            "winrate": float((x > 0).mean()) if len(x) else None,
+        }
 
     out = {
-        "n": int(len(net)), "mean_bp": float(net.mean()), "acc": float(np.mean(correct)) if correct is not None else None,
-        "days": nd, "winrate": win / nd, "win_low": float(tb.wilson_low(win, nd)), "sharpe_day": float(dp.mean() / sd) if sd and sd > 0 else None,
-        "worst_day": float(dp.min()), "mean_bp_day": float(dp.mean()), "p_adj": float(min(1.0, p * n_trials)),
-        "first": win_stats(np.arange(nd) < half), "second": win_stats(np.arange(nd) >= half),
-        "last365": win_stats(ud > last - 365), "last180": win_stats(ud > last - 180), "last90": win_stats(ud > last - 90),
+        "n": int(len(net)),
+        "mean_bp": float(net.mean()),
+        "acc": float(np.mean(correct)) if correct is not None else None,
+        "days": nd,
+        "winrate": win / nd,
+        "win_low": float(tb.wilson_low(win, nd)),
+        "sharpe_day": float(dp.mean() / sd) if sd and sd > 0 else None,
+        "worst_day": float(dp.min()),
+        "mean_bp_day": float(dp.mean()),
+        "p_adj": float(min(1.0, p * n_trials)),
+        "first": win_stats(np.arange(nd) < half),
+        "second": win_stats(np.arange(nd) >= half),
+        "last365": win_stats(ud > last - 365),
+        "last180": win_stats(ud > last - 180),
+        "last90": win_stats(ud > last - 90),
     }
     if conf is not None and correct is not None:
         o = np.argsort(-np.asarray(conf, float))
         c = np.asarray(correct, float)[o]
-        out["acc_by_cov"] = {str(cv): float(c[: max(1, int(len(c) * cv))].mean()) for cv in (0.5, 0.2, 0.1, 0.05)}
+        out["acc_by_cov"] = {
+            str(cv): float(c[: max(1, int(len(c) * cv))].mean()) for cv in (0.5, 0.2, 0.1, 0.05)
+        }
     return out
 
 
@@ -76,7 +92,12 @@ def leadlag(mg, g, mt, t, step=1):
     # 先行遅行は『金の動いた分』だけでなく、遅れた分も要るので、重ならない格子に間引く
     lags = [-3, -2, -1, 0, 1, 2, 3]
     wins = {"all": np.ones(len(minute), bool)}
-    for name, lo_h, hi_h in (("asia_0-7UTC", 0, 7), ("europe_7-13UTC", 7, 13), ("us_13-21UTC", 13, 21), ("late_21-24UTC", 21, 24)):
+    for name, lo_h, hi_h in (
+        ("asia_0-7UTC", 0, 7),
+        ("europe_7-13UTC", 7, 13),
+        ("us_13-21UTC", 13, 21),
+        ("late_21-24UTC", 21, 24),
+    ):
         wins[name] = (hour >= lo_h) & (hour < hi_h)
     n = len(minute)
     wins["first_half"] = np.arange(n) < n // 2
@@ -118,7 +139,22 @@ def deviation(mg, g, mt, t):
     phi1, hl1 = tb.half_life(full)
     sub5 = full[::5]
     phi5, hl5 = tb.half_life(sub5)
-    return {"n": int(len(m)), "raw_median_bp": float(np.median(dev)), "dev_q_bp": [round(float(x), 2) for x in q], "dev_std_bp": float(dd[ok].std()), "phi_1m": phi1, "half_life_min_1m": hl1, "phi_5m": phi5, "half_life_min_5m": hl5 * 5}, m, dd, gg, tt
+    return (
+        {
+            "n": int(len(m)),
+            "raw_median_bp": float(np.median(dev)),
+            "dev_q_bp": [round(float(x), 2) for x in q],
+            "dev_std_bp": float(dd[ok].std()),
+            "phi_1m": phi1,
+            "half_life_min_1m": hl1,
+            "phi_5m": phi5,
+            "half_life_min_5m": hl5 * 5,
+        },
+        m,
+        dd,
+        gg,
+        tt,
+    )
 
 
 # {
@@ -173,7 +209,11 @@ def walk_forward(tr, mmin, mmax):
 if __name__ == "__main__":
     out = {}
     gold = L.gold_spot_1m()
-    pairs = {"PAXGUSDT": L.binance_1m("spot", "PAXGUSDT"), "XAUTUSDT": L.binance_1m("spot", "XAUTUSDT"), "XAUUSDT_perp": L.binance_1m("futures_um", "XAUUSDT")}
+    pairs = {
+        "PAXGUSDT": L.binance_1m("spot", "PAXGUSDT"),
+        "XAUTUSDT": L.binance_1m("spot", "XAUTUSDT"),
+        "XAUUSDT_perp": L.binance_1m("futures_um", "XAUUSDT"),
+    }
     for name, (mt, t) in pairs.items():
         r = {}
         for step in (1, 5):
@@ -195,9 +235,17 @@ if __name__ == "__main__":
                         a = revert_trades(m, dd, gg, tt, thr, hold, cost, delay)
                         cand[(thr, hold)] = a
                         if (thr, hold) in ((5, 15), (12, 15)):
-                            res[f"d{delay}_{cost_name}_thr{thr}_h{hold}"] = summarize(a[:, 0], a[:, 1], a[:, 2], a[:, 3], trials) if len(a) else {"n": 0}
+                            res[f"d{delay}_{cost_name}_thr{thr}_h{hold}"] = (
+                                summarize(a[:, 0], a[:, 1], a[:, 2], a[:, 3], trials)
+                                if len(a)
+                                else {"n": 0}
+                            )
                 wf = walk_forward(cand, int(m[0]), int(m[-1]))
-                res[f"d{delay}_{cost_name}_walkforward"] = summarize(wf[:, 0], wf[:, 1], wf[:, 2], wf[:, 3], trials) if len(wf) else {"n": 0}
+                res[f"d{delay}_{cost_name}_walkforward"] = (
+                    summarize(wf[:, 0], wf[:, 1], wf[:, 2], wf[:, 3], trials)
+                    if len(wf)
+                    else {"n": 0}
+                )
                 # 手数料0・スプレッドのみ(cost2)で全体が良い構成を、全期間当てはめの参考として
         r["revert"] = res
         out[name] = r

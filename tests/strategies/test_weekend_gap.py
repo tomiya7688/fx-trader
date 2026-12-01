@@ -26,7 +26,7 @@ def test_no_trade_before_min_n_and_matches_expanding_forecast() -> None:
     xs = [10.0, -5.0, 8.0, 3.0, -2.0, 7.0, 4.0]
     gs = [4.0, -2.0, 4.5, 1.0, -1.0, 3.0, 2.5]
     preds = []
-    for x, g in zip(xs, gs):
+    for x, g in zip(xs, gs, strict=True):
         dec = d.decide(x, g)
         preds.append(dec.beta * x if dec.side != 0 or np.isfinite(dec.beta) else np.nan)
         d.settle(x, g, dec, 0.0)

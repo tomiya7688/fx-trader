@@ -40,7 +40,9 @@ def test_gap_events_and_last_at() -> None:
     assert e.tolist() == [[3, 100, 97], [101, 400, 299]]
     v = np.arange(6, dtype=float)
     out = tb.last_at(m, v, [0, 3, 50, 99, 1000], max_stale=60)
-    assert np.isnan(out[0]) and out[1] == 2 and out[2] == 2 and np.isnan(out[3]) and np.isnan(out[4])
+    assert (
+        np.isnan(out[0]) and out[1] == 2 and out[2] == 2 and np.isnan(out[3]) and np.isnan(out[4])
+    )
 
 
 def test_wilson_low_and_dense() -> None:

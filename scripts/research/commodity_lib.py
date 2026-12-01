@@ -1,7 +1,7 @@
 # ruff: noqa: E501
 # {
 #   "責務": {"commodity_lib": "金・連動トークン・ドル円・DAI・暗号資産の分足を、UTCの分(整数)と終値の組へそろえて読む研究用の部品(キャッシュつき)"},
-#   "補足": ["時刻は『UTCのエポック分』。Binanceの2025年以降の現物は時刻がマイクロ秒なので桁で見分ける", "HistDataはEST固定(UTC-5)なので+5時間してUTCにする", "GMOの約定CSVの時刻はUTC", "欠けた分は補間しない(取引の無い時間は『存在しない』)"]
+#   "補足": ["時刻は『UTCのエポック分』。Binanceの2025年以降の現物は時刻がマイクロ秒なので桁で見分ける", "HistDataの時刻は実測でニューヨーク現地時間(夏時間あり)なので、UTCに直す(冬+5時間・夏+4時間)", "GMOの約定CSVの時刻はUTC", "欠けた分は補間しない(取引の無い時間は『存在しない』)"]
 # }
 import glob
 import gzip
@@ -70,6 +70,25 @@ def binance_1m(kind: str, sym: str):
 
 
 # {
+#   "責務": {"_in_dst": "ニューヨークの現地の日付・時が、夏時間(3月の第2日曜2時〜11月の第1日曜2時)か"},
+#   "引数": {"days": "現地の日付のエポック日", "hour": "現地の時", "year": "年"},
+#   "戻り値": {"flag": "夏時間ならTrue"}
+# }
+def _in_dst(days: int, hour: int, year: int) -> bool:
+    key = year
+    if key not in _DST:
+        mar1 = int(np.datetime64(f"{year}-03-01", "D").astype("int64"))
+        nov1 = int(np.datetime64(f"{year}-11-01", "D").astype("int64"))
+        first_sun = lambda d: d + (6 - (d + 3) % 7) % 7  # noqa: E731
+        _DST[key] = (first_sun(mar1) + 7, first_sun(nov1))
+    a, b = _DST[key]
+    return (days > a or (days == a and hour >= 2)) and (days < b or (days == b and hour < 1))
+
+
+_DST: dict = {}
+
+
+# {
 #   "責務": {"gold_spot_1m": "HistDataのXAUUSD(ドル/オンス)の1分足終値をUTC分で返す"},
 #   "戻り値": {"pair": "(UTC分, 終値)"}
 # }
@@ -85,9 +104,10 @@ def gold_spot_1m():
                 if len(p) < 5:
                     continue
                 s = p[0]
-                # EST固定の時刻を、UTCのエポック分へ(日付は暦の計算で直す)
-                days = np.datetime64(f"{s[0:4]}-{s[4:6]}-{s[6:8]}", "D").astype("int64")
-                mins = days * 1440 + int(s[9:11]) * 60 + int(s[11:13]) + 300
+                # 時刻はニューヨークの現地時間(夏時間あり。実測で、夏は固定ESTだと1時間ずれる)。UTCのエポック分へ直す
+                days = int(np.datetime64(f"{s[0:4]}-{s[4:6]}-{s[6:8]}", "D").astype("int64"))
+                loc = days * 1440 + int(s[9:11]) * 60 + int(s[11:13])
+                mins = loc + (240 if _in_dst(days, int(s[9:11]), int(s[0:4])) else 300)
                 ms.append(mins)
                 cs.append(float(p[4]))
         return _dedupe(np.array(ms, dtype=np.int64), np.array(cs))
@@ -103,7 +123,10 @@ def gold_spot_1m():
 def db_1m(source: str, sym: str):
     def make():
         c = sqlite3.connect(f"file:{DB}?mode=ro&immutable=1", uri=True)
-        rows = c.execute("select start_ms, close from bars where source=? and symbol=? and timeframe='1m' order by start_ms", (source, sym)).fetchall()
+        rows = c.execute(
+            "select start_ms, close from bars where source=? and symbol=? and timeframe='1m' order by start_ms",
+            (source, sym),
+        ).fetchall()
         a = np.array(rows, dtype=np.float64)
         return _dedupe((a[:, 0] // 60000).astype(np.int64), a[:, 1])
 

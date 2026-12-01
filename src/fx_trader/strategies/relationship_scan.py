@@ -175,7 +175,8 @@ def evaluate(name, sig, ret_bp, cost_bp, direction=1.0, thr=0.0, k_tests=1, per_
     bar = pos != 0
     hit = float((pos[bar] * np.sign(np.nan_to_num(ret[bar])) > 0).mean())
     pt = normal_p(x)
-    ps = shift_p(pos, ret, cost_bp, days=days)
+    # 平均が正でない関係は、検定の計算を省く(p=1)。正の時だけ、補正後に届く細かさの回数(3000)で調べる
+    ps = shift_p(pos, ret, cost_bp, runs=3000, days=days) if m["mean_bp"] > 0 else 1.0
     rep = Report(
         name, n, m["mean_bp"], gross, m["win_rate"], m["win_low"], m["sharpe"],
         m["sharpe"] * sqrt(per_year), m["worst_bp"], m["max_dd_bp"], float(x[:h].mean()),

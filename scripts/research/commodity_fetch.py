@@ -24,7 +24,25 @@ def get(url: str, path: Path, extra=()) -> int:
         return 0
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(path.suffix + ".part")
-    r = subprocess.run(["curl", "-s", "-L", "-A", UA, "-m", "60", "-o", str(tmp), "-w", "%{http_code}", *extra, url], capture_output=True, text=True)
+    r = subprocess.run(
+        [
+            "curl",
+            "-s",
+            "-L",
+            "-A",
+            UA,
+            "-m",
+            "60",
+            "-o",
+            str(tmp),
+            "-w",
+            "%{http_code}",
+            *extra,
+            url,
+        ],
+        capture_output=True,
+        text=True,
+    )
     code = int(r.stdout or 0)
     if code == 200:
         tmp.rename(path)
@@ -73,20 +91,47 @@ def binance(out: Path, kind: str, sym: str, start) -> None:
 #   "副作用": {"ファイル": "zipを保存する"}
 # }
 def histdata(out: Path, pair: str, start) -> None:
-    jobs = [(y, None) for y in range(start[0], date.today().year)] + [(date.today().year, m) for m in range(1, date.today().month + 1)]
+    jobs = [(y, None) for y in range(start[0], date.today().year)] + [
+        (date.today().year, m) for m in range(1, date.today().month + 1)
+    ]
     for y, m in jobs:
         tag = f"{y}" if m is None else f"{y}{m:02d}"
         path = out / "histdata" / pair / f"{tag}.zip"
         if path.exists():
             continue
-        page = f"https://www.histdata.com/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/{pair}/{y}" + ("" if m is None else f"/{m}")
-        html = subprocess.run(["curl", "-s", "-L", "-A", UA, "-m", "60", page], capture_output=True, text=True).stdout
+        page = (
+            f"https://www.histdata.com/download-free-forex-historical-data/?/ascii/1-minute-bar-quotes/{pair}/{y}"
+            + ("" if m is None else f"/{m}")
+        )
+        html = subprocess.run(
+            ["curl", "-s", "-L", "-A", UA, "-m", "60", page], capture_output=True, text=True
+        ).stdout
         tk = re.search(r'name="tk" id="tk" value="([0-9a-f]+)"', html)
         if not tk:
             print("NOTK", tag, flush=True)
             continue
         path.parent.mkdir(parents=True, exist_ok=True)
-        r = subprocess.run(["curl", "-s", "-A", UA, "-m", "120", "-e", page, "-o", str(path) + ".part", "-w", "%{http_code}", "-d", f"tk={tk.group(1)}&date={y}&datemonth={tag}&platform=ASCII&timeframe=M1&fxpair={pair.upper()}", "https://www.histdata.com/get.php"], capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "curl",
+                "-s",
+                "-A",
+                UA,
+                "-m",
+                "120",
+                "-e",
+                page,
+                "-o",
+                str(path) + ".part",
+                "-w",
+                "%{http_code}",
+                "-d",
+                f"tk={tk.group(1)}&date={y}&datemonth={tag}&platform=ASCII&timeframe=M1&fxpair={pair.upper()}",
+                "https://www.histdata.com/get.php",
+            ],
+            capture_output=True,
+            text=True,
+        )
         p = Path(str(path) + ".part")
         if r.stdout == "200" and p.exists() and p.read_bytes()[:2] == b"PK":
             p.rename(path)
@@ -112,7 +157,17 @@ def gmo_dai(out: Path, sym: str, start: date) -> None:
 if __name__ == "__main__":
     o, what = Path(sys.argv[1]), sys.argv[2]
     if what == "binance":
-        for kind, sym, st in [("spot", "PAXGUSDT", (2020, 8)), ("spot", "XAUTUSDT", (2026, 3)), ("futures/um", "XAUUSDT", (2025, 12)), ("futures/um", "XAGUSDT", (2026, 1)), ("futures/um", "CLUSDT", (2026, 4)), ("futures/um", "TSLAUSDT", (2026, 1)), ("spot", "BTCUSDT", (2020, 8)), ("spot", "ETHUSDT", (2020, 8)), ("spot", "USDCUSDT", (2020, 8))]:
+        for kind, sym, st in [
+            ("spot", "PAXGUSDT", (2020, 8)),
+            ("spot", "XAUTUSDT", (2026, 3)),
+            ("futures/um", "XAUUSDT", (2025, 12)),
+            ("futures/um", "XAGUSDT", (2026, 1)),
+            ("futures/um", "CLUSDT", (2026, 4)),
+            ("futures/um", "TSLAUSDT", (2026, 1)),
+            ("spot", "BTCUSDT", (2020, 8)),
+            ("spot", "ETHUSDT", (2020, 8)),
+            ("spot", "USDCUSDT", (2020, 8)),
+        ]:
             binance(o, kind, sym, st)
             print("done", sym, flush=True)
     elif what == "histdata":

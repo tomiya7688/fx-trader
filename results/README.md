@@ -25,6 +25,7 @@
 | `analysis/groups/` | グループ分けの測定（説明力、予測・統合の前後、季節） | `scripts/research/groups_*.py` | 目録の複数 |
 | `analysis/stat_methods/` | 統計手法の適用（HY、試行へのDSR・FDR、レジーム、統合） | `scripts/research/stat_apply_*.py` | 同上 |
 | `analysis/discovery/trials.jsonl` | データ探索の試行の記録（試した数の補正に使う） | `src/fx_trader/discovery/` | 同上 |
+| `streams/commodity_streams.csv`、`streams/gap_streams.csv`、`commodity_tokens/` | 金トークンの乖離の収れん、週末ギャップ追随の流れと結果 | `scripts/research/commodity_*.py` | HISTDATA、BINANCE-KLINES、GMO-TRADES |
 | `review/` | 統合の方式比較の出力 | `scripts/research/integrate_methods.py` | 上の流れ |
 
 ## 再現と更新

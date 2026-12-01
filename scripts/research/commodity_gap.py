@@ -30,7 +30,12 @@ from fx_trader.analysis import token_basis as tb  # noqa: E402
 # }
 def events_minute(tm, tv, km, kv, kind, delay, hold, max_stale=120):
     e = tb.gap_events(tm, 30)
-    sel = {"weekend": e[:, 2] >= 2400, "holiday": (e[:, 2] >= 720) & (e[:, 2] < 2400), "break": e[:, 2] < 720, "all": e[:, 2] >= 0}[kind]
+    sel = {
+        "weekend": e[:, 2] >= 2400,
+        "holiday": (e[:, 2] >= 720) & (e[:, 2] < 2400),
+        "break": e[:, 2] < 720,
+        "all": e[:, 2] >= 0,
+    }[kind]
     e = e[sel]
     rows = []
     for c, o, gapmin in e:
@@ -55,13 +60,24 @@ def events_minute(tm, tv, km, kv, kind, delay, hold, max_stale=120):
 #   "戻り値": {"ev": "列: 月曜の始値の分, ギャップbp, X bp, 月曜の始値→終値bp"}
 # }
 def events_daily(sym, km, kv, tokyo):
-    c = sqlite3.connect("file:/home/user/fx-trader/data/yahoo_aux.sqlite3?mode=ro&immutable=1", uri=True)
-    r = c.execute("select start_ms, open, close from bars where symbol=? and timeframe='1m' order by start_ms", (sym,)).fetchall()
+    c = sqlite3.connect(
+        "file:/home/user/fx-trader/data/yahoo_aux.sqlite3?mode=ro&immutable=1", uri=True
+    )
+    r = c.execute(
+        "select start_ms, open, close from bars where symbol=? and timeframe='1m' order by start_ms",
+        (sym,),
+    ).fetchall()
     t = np.array([x[0] // 60000 for x in r], dtype=np.int64)
     o = np.array([float(x[1]) for x in r])
     cl = np.array([float(x[2]) for x in r])
     # 閉じる時刻(UTC分): 東京は始値+6h(2024-11以降は+6.5h)、米国は+6.5h(夏冬とも始値から)
-    dur = np.where(t * 60 >= np.datetime64("2024-11-05").astype("datetime64[s]").astype("int64"), 390, 360) if tokyo else np.full(len(t), 390)
+    dur = (
+        np.where(
+            t * 60 >= np.datetime64("2024-11-05").astype("datetime64[s]").astype("int64"), 390, 360
+        )
+        if tokyo
+        else np.full(len(t), 390)
+    )
     cm = t + dur
     rows = []
     for i in range(1, len(t)):
@@ -86,7 +102,11 @@ def evaluate(ev, cost, min_n=30, n_trials=1):
     t, gap, x, post = ev.T
     pred, beta = tb.expanding_forecast(x, gap, min_n)
     ok = np.isfinite(pred) & np.isfinite(gap)
-    corr = float(np.corrcoef(x[np.isfinite(x) & np.isfinite(gap)], gap[np.isfinite(x) & np.isfinite(gap)])[0, 1])
+    corr = float(
+        np.corrcoef(x[np.isfinite(x) & np.isfinite(gap)], gap[np.isfinite(x) & np.isfinite(gap)])[
+            0, 1
+        ]
+    )
     b_all = float(np.sum(x[np.isfinite(x)] * gap[np.isfinite(x)]) / np.sum(x[np.isfinite(x)] ** 2))
     acc_all = float(np.mean(np.sign(pred[ok]) == np.sign(gap[ok])))
     order = np.argsort(-np.abs(pred[ok]))
@@ -94,7 +114,16 @@ def evaluate(ev, cost, min_n=30, n_trials=1):
     byc = {str(c): float(cor[: max(1, int(len(cor) * c))].mean()) for c in (0.5, 0.2, 0.1)}
     # 予測力の説明量: 1 - 分散(ギャップ - 予測)/分散(ギャップ)
     r2 = float(1 - np.var(gap[ok] - pred[ok]) / np.var(gap[ok]))
-    out = {"n_events": int(len(ev)), "corr_x_gap": corr, "beta_full": b_all, "dir_acc_walkforward": acc_all, "acc_by_cov": byc, "r2_walkforward": r2, "n_pred": int(ok.sum()), "gap_abs_mean_bp": float(np.nanmean(np.abs(gap)))}
+    out = {
+        "n_events": int(len(ev)),
+        "corr_x_gap": corr,
+        "beta_full": b_all,
+        "dir_acc_walkforward": acc_all,
+        "acc_by_cov": byc,
+        "r2_walkforward": r2,
+        "n_pred": int(ok.sum()),
+        "gap_abs_mean_bp": float(np.nanmean(np.abs(gap))),
+    }
     # 未解消分の取引: e = beta*X - gap(傾きは過去だけ)。betaが無い所は見送り
     e = pred - gap
     okp = np.isfinite(e) & np.isfinite(post)
@@ -105,7 +134,9 @@ def evaluate(ev, cost, min_n=30, n_trials=1):
             res[f"thr{thr}"] = {"n": int(s.sum())}
             continue
         net = np.sign(e[s]) * post[s] - cost
-        res[f"thr{thr}"] = summarize(t[s], net, (np.sign(e[s]) * post[s] > 0).astype(float), np.abs(e[s]), n_trials)
+        res[f"thr{thr}"] = summarize(
+            t[s], net, (np.sign(e[s]) * post[s] > 0).astype(float), np.abs(e[s]), n_trials
+        )
         res[f"thr{thr}"]["corr_e_post"] = float(np.corrcoef(e[s], post[s])[0, 1])
     out["resid_trade"] = res
     return out
@@ -116,11 +147,20 @@ if __name__ == "__main__":
     gold = L.gold_spot_1m()
     usdjpy = L.db_1m("fxcm", "USD_JPY")
     audjpy = L.db_1m("fxcm", "AUD_JPY")
-    toks = {"PAXGUSDT": L.binance_1m("spot", "PAXGUSDT"), "XAUTUSDT": L.binance_1m("spot", "XAUTUSDT"), "BTCUSDT": L.binance_1m("spot", "BTCUSDT"), "ETHUSDT": L.binance_1m("spot", "ETHUSDT")}
+    toks = {
+        "PAXGUSDT": L.binance_1m("spot", "PAXGUSDT"),
+        "XAUTUSDT": L.binance_1m("spot", "XAUTUSDT"),
+        "BTCUSDT": L.binance_1m("spot", "BTCUSDT"),
+        "ETHUSDT": L.binance_1m("spot", "ETHUSDT"),
+    }
     dm, dp = L.last_per_minute(*L.dai_ticks())
     toks["DAI_JPY"] = (dm, dp)
     targets = {"GOLD": gold, "USDJPY": usdjpy, "AUDJPY": audjpy}
-    plan = {"GOLD": ["PAXGUSDT", "XAUTUSDT", "BTCUSDT", "ETHUSDT"], "USDJPY": ["DAI_JPY", "BTCUSDT", "ETHUSDT"], "AUDJPY": ["BTCUSDT", "ETHUSDT"]}
+    plan = {
+        "GOLD": ["PAXGUSDT", "XAUTUSDT", "BTCUSDT", "ETHUSDT"],
+        "USDJPY": ["DAI_JPY", "BTCUSDT", "ETHUSDT"],
+        "AUDJPY": ["BTCUSDT", "ETHUSDT"],
+    }
     costs = {"GOLD": 3.0, "USDJPY": 1.0, "AUDJPY": 2.0}
     for tg, names in plan.items():
         for nm in names:
@@ -128,10 +168,18 @@ if __name__ == "__main__":
                 for delay, hold in ((1, 60), (5, 60), (1, 240)):
                     ev = events_minute(*targets[tg], *toks[nm], kind, delay, hold)
                     # 試した数: 対象・トークン・種類・遅れ・閾値の組(この表の全部)
-                    out[f"{tg}<-{nm}|{kind}|d{delay}h{hold}"] = evaluate(ev, costs[tg], 30 if kind == "weekend" else 60, 120)
+                    out[f"{tg}<-{nm}|{kind}|d{delay}h{hold}"] = evaluate(
+                        ev, costs[tg], 30 if kind == "weekend" else 60, 120
+                    )
         print("done", tg, flush=True)
     # 日足の対象(BTC・ETHの週末の動き→月曜の始値のギャップ。月曜の始値→終値の取引)
-    for sym, tokyo, cost in (("^N225", True, 5.0), ("1321.T", True, 5.0), ("^GSPC", False, 3.0), ("^IXIC", False, 3.0), ("QQQ", False, 3.0)):
+    for sym, tokyo, cost in (
+        ("^N225", True, 5.0),
+        ("1321.T", True, 5.0),
+        ("^GSPC", False, 3.0),
+        ("^IXIC", False, 3.0),
+        ("QQQ", False, 3.0),
+    ):
         for nm in ("BTCUSDT", "ETHUSDT"):
             ev = events_daily(sym, *toks[nm], tokyo)
             out[f"{sym}<-{nm}|weekend|daily"] = evaluate(ev, cost, 30, 120)
