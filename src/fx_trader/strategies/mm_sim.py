@@ -31,7 +31,7 @@ _DAY_MS = 86_400_000
 #     "maker_fee": "メイカーの手数料率(負=還元)", "taker_fee": "テイカーの手数料率",
 #     "queue_mult": "先頭でない指値の前の待ち(平均の約定数量の倍)。infで同価格は約定しない", "ttl_s": "指値の寿命(秒)。0なら無し。過ぎたら出し直す",
 #     "tox_thr": "毒性の閾値z。0なら回避なし", "tox_pull_s": "引いたまま待つ秒数", "tox_shift": "両側を動かす量(bp/z)。0なら無し",
-#     "tox_unwind_thr": "危険な向きの在庫を成行で縮める閾値z。0なら無し", "stale_s": "在庫を持ち続ける上限(秒)。過ぎたら成行で縮める。0なら無し"
+#     "tox_unwind_thr": "危険な向きの在庫を成行で縮める閾値z。0なら無し", "stale_s": "在庫を持ち続ける上限(秒)。過ぎたら成行で縮める。0なら無し", "min_spread_bp": "直近の買い手主導と売り手主導の約定価格の差(スプレッドの代理、bp)がこれ未満なら両側を引く。0なら無し"
 #   }
 # }
 @dataclass(frozen=True)
@@ -51,6 +51,7 @@ class MMParams:
     tox_shift: float = 0.0
     tox_unwind_thr: float = 0.0
     stale_s: float = 0.0
+    min_spread_bp: float = 0.0
 
     # {
     #   "責務": {"to_array": "numba用の数値配列にする(フィールドの順)"},
@@ -115,7 +116,7 @@ def bn_toxicity(close, windows=(1, 5, 10, 30), vol_window=3600) -> np.ndarray:
 @njit(cache=True)
 def quote_at(lbv, lsv, lot, iv, z, g, pull_b, pull_a, p, tick):
     delta, skew, inv_max = p[0], p[1], p[2]
-    tthr, tpull, tshift = p[10], p[11], p[12]
+    tthr, tpull, tshift, min_sp = p[10], p[11], p[12], p[15]
     ref = 0.5 * (lbv + lsv)
     capq = inv_max * lot
     x = iv / capq
@@ -139,6 +140,11 @@ def quote_at(lbv, lsv, lot, iv, z, g, pull_b, pull_a, p, tick):
         bpx = 0.0
         bq = 0.0
     if aq < 0.01 * lot or g < pull_a:
+        apx = 0.0
+        aq = 0.0
+    if min_sp > 0 and (lbv - lsv) / ref * 1e4 < min_sp:  # スプレッドが狭い時は、取り分が薄いので出さない
+        bpx = 0.0
+        bq = 0.0
         apx = 0.0
         aq = 0.0
     return ref, bpx, bq, apx, aq, pull_b, pull_a

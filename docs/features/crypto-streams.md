@@ -114,6 +114,6 @@ python scripts/research/cx_eval.py wf jun_full.pkl jul_full.pkl ... --fee 0   # 
 | SOL_JPY | 3bp | 0 | 0.1 |
 | DOGE_JPY | 3bp | 0 | 10 |
 
-- 手数料0の仮定は、BTC・ETH・XRPで正しいことが確認できました。SOLは片道3bp（往復6bp）なので、上の表の「6bp」の行が当てはまり、日勝率は崩れます。SOLの流れは外します。
+- 手数料0の仮定は、BTC・ETH・XRPで正しいことが確認できました。SOLは片道3bp（往復6bp）なので、手数料を入れると単独では勝てなくなります。ただし外しません。SOLの流れも計算して統合システムに渡し、使うかどうかは選択システムが手数料込みの成績で決めます。
 - 現物のTakerは5bp（BTC/ETH/XRP）、9bp（SOL/DOGE）、Makerは-1bp、-3bpです。
 - 残る費用は板のスプレッドです。実測は下の節に書きます。

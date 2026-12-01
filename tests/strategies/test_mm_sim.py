@@ -136,3 +136,30 @@ def test_daily_result_and_markouts():
     assert d["fills"].sum() == len(r.fills)
     mo = markouts(r, t, (1,))
     assert len(mo[1]) == (r.fills[:, 4] == 1).sum()
+
+
+def test_engine_matches_simulator_quotes_and_tracker_matches_batch():
+    # 運用の部品(MMEngine)と研究(run_mm)が、同じ関数 quote_at で同じ指値を出すこと、逐次の毒性が一括と同じ値であることを確かめる
+    from fx_trader.strategies.mm_engine import MMEngine, ToxicityTracker
+    from fx_trader.strategies.mm_sim import MMParams, quote_at
+
+    close = np.cumprod(1 + np.random.default_rng(3).normal(0, 2e-4, 3000)) * 100
+    batch = bn_toxicity(close)
+    tr = ToxicityTracker()
+    for i, c in enumerate(close):
+        tr.on_trade(T0 + i + 0.5, float(c))
+    # 秒iの終値は、秒i+1に最初の約定が来た時に確定する。最後に確定した秒は2998
+    assert abs(tr.z - batch[2998]) < 1e-9
+
+    p = MMParams(delta_bp=3.0, skew_bp=1.0, inv_max=3.0, tox_thr=2.0, tox_pull_s=10.0, requote_bp=0.0)
+    eng = MMEngine(p, tick=1.0, lot=1.0)
+    eng.on_gmo(10010.0, 1)
+    eng.on_gmo(9990.0, -1)
+    acts = eng.decide(T0 + 10)
+    ref, bpx, bq, apx, aq, _, _ = quote_at(10010.0, 9990.0, 1.0, 0.0, 0.0, T0 + 10, -1e18, -1e18, p.to_array(), 1.0)
+    placed = {a.side: a.price for a in acts if a.kind == "place"}
+    assert placed == {1: bpx, -1: apx}
+    eng.on_own_fill(1, 1.0)
+    assert eng.inv == 1.0
+    again = eng.decide(T0 + 10.2)
+    assert any(a.kind == "place" for a in again)  # 約定があったので出し直す

@@ -25,6 +25,8 @@ from fx_trader.engine.registry import (
 FOLLOWERS = ("BTC", "ETH", "DOGE", "XRP")
 MONTHS = ("2025-01", "2025-02", "2025-03", "2025-04", "2025-05")
 MAXWAIT = 10
+# 全期間のデータで選んだ規則・組み合わせ(後知恵を含む)の流れ。主要な流れ系の試験では除き、感度の確認でだけ入れる
+ACAUSAL = ("combo_combinations", "combo_singles", "discovery_rules")
 OUT_DIR = ROOT / "results" / "ideas"
 
 
@@ -411,7 +413,7 @@ def _maker(m, f, B, sym, info):
         seg = pp[a:b]
         hit = np.where(seg <= lim)[0] if dr > 0 else np.where(seg >= lim)[0]
         if not len(hit):
-            p += 1
+            p = int(np.searchsorted(ct, t_sig + MAXWAIT, "right"))  # 指値の待ちの間の候補は同じ試行として数える
             continue
         nfill += 1
         t_in = int(tt[a + hit[0]])
@@ -527,22 +529,26 @@ def meta_label(df: pd.DataFrame, alpha: float = 10.0, warm: int = 21, thr: float
 
 
 # {
-#   "責務": {"load_streams": "results/streams の全流れCSV(列 stream,day,pnl_bp)を、日×流れの表にする。無い日はNaN"},
-#   "引数": {"stream_dir": "流れのフォルダ"},
-#   "戻り値": {"X": "DataFrame(index=連続した日, columns=流れ名)"}
+#   "責務": {"load_streams": "results/streams の全流れCSV(列 stream,day,pnl_bp,trades)を、日×流れの表(損益・取引数)にする。無い日はNaN"},
+#   "引数": {"stream_dir": "流れのフォルダ", "exclude": "除くファイル名の接頭辞(全期間で選んだ流れ=後知恵を含むものを除く時)"},
+#   "戻り値": {"(X, N)": "損益と取引数のDataFrame(index=連続した日, columns=流れ名)"}
 # }
-def load_streams(stream_dir: Path = STREAM_DIR) -> pd.DataFrame:
+def load_streams(stream_dir: Path = STREAM_DIR, exclude: tuple = ()) -> tuple[pd.DataFrame, pd.DataFrame]:
     parts = []
     for f in sorted(stream_dir.glob("*.csv*")):
+        if any(f.name.startswith(x) for x in exclude):
+            continue
         try:
-            d = pd.read_csv(f, usecols=["stream", "day", "pnl_bp"])
+            d = pd.read_csv(f, usecols=["stream", "day", "pnl_bp", "trades"])
         except ValueError:
             continue
         d["stream"] = f.name.split(".")[0] + "|" + d["stream"].astype(str)
         parts.append(d)
     d = pd.concat(parts, ignore_index=True)
-    X = d.groupby(["day", "stream"])["pnl_bp"].sum().unstack("stream")
-    return X.reindex(np.arange(X.index.min(), X.index.max() + 1))
+    g = d.groupby(["day", "stream"])
+    X, N = g["pnl_bp"].sum().unstack("stream"), g["trades"].sum().unstack("stream")
+    ix = np.arange(X.index.min(), X.index.max() + 1)
+    return X.reindex(ix), N.reindex(ix)
 
 
 # {
@@ -572,10 +578,10 @@ def _stats(W: np.ndarray, hl: float | None = None) -> dict:
 
 # {
 #   "責務": {"walk_forward": "月ごと(21日)に、直近win日の窓だけで流れの重みを決め、次の21日の日損益を作る(未来を使わない)"},
-#   "引数": {"X": "日×流れ(NaN=稼働なし)", "choose": "関数(stats, W)->重みベクトル(符号つき、絶対値の和が1)", "start": "評価の開始位置", "step": "再選択の間隔", "win": "窓"},
+#   "引数": {"X": "日×流れ(NaN=稼働なし)", "N": "取引数の表(反転の費用用)", "c": "1取引あたりの片道費用bp(反転した流れだけ払う)", "choose": "関数(stats, W)->重みベクトル(符号つき、絶対値の和が1)", "start": "評価の開始位置", "step": "再選択の間隔", "win": "窓"},
 #   "戻り値": {"(agg, act)": "日損益の配列と稼働のマスク(開始前はNaN/False)"}
 # }
-def walk_forward(X: np.ndarray, choose, start: int, step: int = 21, win: int = 250, hl: float | None = None):
+def walk_forward(X: np.ndarray, choose, start: int, step: int = 21, win: int = 250, hl: float | None = None, N=None, c: float = 0.0):
     n = X.shape[0]
     agg, act = np.full(n, np.nan), np.zeros(n, bool)
     X0 = np.nan_to_num(X)
@@ -586,6 +592,8 @@ def walk_forward(X: np.ndarray, choose, start: int, step: int = 21, win: int = 2
         w = choose(st, W)
         e = min(n, t0 + step)
         agg[t0:e] = X0[t0:e] @ w
+        if c and N is not None:  # 反転した流れは、反対売買の費用(往復2×c×取引数)を払う
+            agg[t0:e] -= 2 * c * (np.nan_to_num(N[t0:e]) @ np.where(w < 0, -w, 0.0))
         act[t0:e] = (A[t0:e] & (w != 0)).any(1)
     return agg, act
 
@@ -681,7 +689,7 @@ def stream_specs() -> dict:
         return w
 
     sp = {
-        "BASE": ("walk", base, None), "S1a": ("walk", flip, None), "S1b": ("walk", dropneg, None),
+        "BASE": ("walk", base, None), "S1a": ("walk", flip, None), "S1b": ("walk", dropneg, None), "S1c1": ("walk", flip, None, 1.0), "S1c5": ("walk", flip, None, 5.0),
         "S2a": ("walk", by("m0"), None), "S2b": ("walk", by("win"), None), "S2c": ("walk", by("sortino"), None),
         "S2d": ("walk", by("wl"), None), "S2e": ("walk", s2e, None),
         "S3hl30": ("walk", by("mean"), 30), "S3hl90": ("walk", by("mean"), 90), "S3hl180": ("walk", by("mean"), 180), "S3hl365": ("walk", by("mean"), 365),
@@ -692,15 +700,17 @@ def stream_specs() -> dict:
 
 # {
 #   "責務": {"stream_all": "S系の全仕様を計算して、日損益(Series)の辞書を返す。S5・S6・S11はS2aの後処理"},
-#   "引数": {"X": "load_streams の結果"}, "戻り値": {"series": "{仕様名: (日損益Series, 稼働マスクSeries)}"}
+#   "引数": {"X": "損益の表", "N": "取引数の表"}, "戻り値": {"series": "{仕様名: (日損益Series, 稼働マスクSeries)}"}
 # }
-def stream_all(X: pd.DataFrame) -> dict:
+def stream_all(X: pd.DataFrame, N: pd.DataFrame | None = None) -> dict:
     days = X.index.to_numpy()
     M = X.to_numpy()
     start = 600
     res = {}
-    for name, (kind, fn, hl) in stream_specs().items():
-        agg, act = walk_forward(M, fn, start, hl=hl)
+    Nm = None if N is None else N.to_numpy()
+    for name, spec in stream_specs().items():
+        fn, hl, c = spec[1], spec[2], (spec[3] if len(spec) > 3 else 0.0)
+        agg, act = walk_forward(M, fn, start, hl=hl, N=Nm, c=c)
         res[name] = (pd.Series(agg, index=days), pd.Series(act, index=days))
     a, act = res["S2a"]
     v = a.to_numpy()
@@ -761,8 +771,19 @@ def _ticks():
 # }
 def _streams():
     if "v" not in _STREAM_CACHE:
-        _STREAM_CACHE["v"] = stream_all(load_streams())
+        X, N = load_streams(exclude=ACAUSAL)
+        _STREAM_CACHE["v"] = stream_all(X, N)
     return _STREAM_CACHE["v"]
+
+
+# {
+#   "責務": {"_streams_all": "感度の確認: 全期間で選んだ流れ(後知恵を含む)も入れた全流れでの結果"}, "戻り値": {"res": "stream_all の結果"}
+# }
+def _streams_all():
+    if "u" not in _STREAM_CACHE:
+        X, N = load_streams()
+        _STREAM_CACHE["u"] = stream_all(X, N)
+    return _STREAM_CACHE["u"]
 
 
 # {
@@ -904,10 +925,14 @@ def _s_exp(exp, names, days, slast):
     res = _streams()
     m = stream_metrics(res)
     sel = {k: m[k] for k in ["BASE", "S2a"] + list(names) if k in m}
+    if exp in ("S1", "S2"):  # 感度: 後知恵を含む流れも入れた全流れ
+        mu = stream_metrics(_streams_all())
+        for k in ("BASE", "S1a", "S2a"):
+            sel["Uall:" + k] = mu[k]
     return _pack(exp, sel, data_state("S", days, slast))
 
 
-for _e, _n in (("S1", ("S1a", "S1b")), ("S2", ("S2b", "S2c", "S2d", "S2e")), ("S3", ("S3hl30", "S3hl90", "S3hl180", "S3hl365")), ("S4", ("S4",)),
+for _e, _n in (("S1", ("S1a", "S1b", "S1c1", "S1c5")), ("S2", ("S2b", "S2c", "S2d", "S2e")), ("S3", ("S3hl30", "S3hl90", "S3hl180", "S3hl365")), ("S4", ("S4",)),
                ("S5", ("S5a", "S5b")), ("S6", ("S6",)), ("S7", ("S7",)), ("S8", ("S8",)), ("S11", ("S11",))):
     retest(_e)(lambda pre, days, slast, _e=_e, _n=_n: _s_exp(_e, _n, days, slast))
 
