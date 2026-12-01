@@ -94,7 +94,82 @@ def prepare(kind, h, fs):
     if "new" in fs:
         rows = add_new(rows)
     base_cols = [c for c in rows[0][2].columns if not c.startswith(B.EXT_RE[:0]) and not __import__("re").match(B.EXT_RE, c) and c not in NEW_COLS]
-    return stack1(rows, h, base_cols)
+    X, Y, T, S, Z, names, Y0 = stack1(rows, h, base_cols)
+    if "mac" in fs:
+        M, mn = mac_feats(T, S, kind)
+        X = np.hstack([X, M]); names = names + mn
+    return X, Y, T, S, Z, names, Y0
+
+
+DAY = 86_400_000
+_MAC_SERIES = {"vix": "^VIX", "spx": "^GSPC", "ixic": "^IXIC", "n225": "^N225", "dxy": "DX-Y.NYB", "tnx": "^TNX", "gold": "GC=F", "oil": "CL=F"}
+_COT_BASE = {"EUR_JPY": "099741", "GBP_JPY": "096742", "AUD_JPY": "232741", "CAD_JPY": "090741", "NZD_JPY": "112741", "USD_JPY": "098662"}
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+# {
+#   "責務": {"_daily_table": "日足の系列を(確定の時刻, 値の列)の表にする。確定は日の開始から2日後(保守的)"},
+#   "引数": {"name": "特徴名の接頭", "t": "日の開始ms", "close": "終値", "kinds": "作る列の種類(1d,5d,z20,d1)"},
+#   "戻り値": {"avail": "使える時刻ms", "cols": "列名→値"}
+# }
+def _daily_table(name, t, close, kinds):
+    c = pd.Series(close, dtype=float)
+    cols = {}
+    for k in kinds:
+        if k == "1d": cols[f"{name}_1d"] = np.log(c / c.shift(1))
+        if k == "5d": cols[f"{name}_5d"] = np.log(c / c.shift(5))
+        if k == "z20": cols[f"{name}_z20"] = (c - c.rolling(20).mean()) / (c.rolling(20).std() + 1e-12)
+        if k == "d1": cols[f"{name}_d1"] = c.diff()
+    return t + 2 * DAY, {a: b.values for a, b in cols.items()}
+
+
+# {
+#   "責務": {"mac_feats": "マクロ(株価指数・VIX・ドル・金利・金・原油)、COT(為替の建玉の偏り)、暗号資産の恐怖指数を、行の時刻で引いた特徴にする"},
+#   "引数": {"T": "行の時刻ms", "S": "銘柄", "kind": "cr/fx"},
+#   "戻り値": ["特徴の行列", "列名"],
+#   "補足": ["確定の2日後から使う(COTは公表の遅れを見て日付+5日後)。行の時刻より後の値は引かない"]
+# }
+def mac_feats(T, S, kind):
+    import sqlite3
+    cx = sqlite3.connect(f"file:{ROOT}/data/yahoo_aux.sqlite3?mode=ro", uri=True)
+    tables = []
+    for nm, sym in _MAC_SERIES.items():
+        r = cx.execute("select start_ms, close from bars where symbol=? order by start_ms", (sym,)).fetchall()
+        a = np.array([(x, float(y)) for x, y in r])
+        kinds = ("1d", "z20") if nm == "vix" else ("d1", "z20") if nm == "tnx" else ("1d", "5d")
+        tables.append(_daily_table(nm, a[:, 0].astype(np.int64), a[:, 1], kinds))
+    ex = sqlite3.connect(f"file:{ROOT}/data/external.sqlite3?mode=ro", uri=True)
+    cols, names = [], []
+
+    def lookup(avail, vals, T_):
+        i = np.searchsorted(avail, T_, side="right") - 1
+        out = np.where(i >= 0, vals[np.maximum(i, 0)], np.nan)
+        return out
+
+    for avail, d in tables:
+        for k, v in d.items():
+            cols.append(lookup(avail, v, T)); names.append(k)
+    if kind == "cr":
+        r = ex.execute("select date, value from series where series_id='crypto_fng' order by date").fetchall()
+        t = np.array([np.datetime64(d, "ms").astype(np.int64) for d, _ in r]); v = np.array([x for _, x in r]) / 100.0
+        cols.append(lookup(t + 2 * DAY, v, T)); names.append("fng")
+        cols.append(lookup(t + 2 * DAY, np.r_[np.full(7, np.nan), v[7:] - v[:-7]], T)); names.append("fng_d7")
+    else:
+        def cot_net(code):
+            r = ex.execute("select date, lev_long, lev_short, oi from cot where code=? order by date", (code,)).fetchall()
+            t = np.array([np.datetime64(d, "ms").astype(np.int64) for d, *_ in r])
+            net = pd.Series([(a - b) / o for _, a, b, o in r])
+            z = ((net - net.rolling(52).mean()) / (net.rolling(52).std() + 1e-12)).values
+            return t + 5 * DAY, z
+        ja, jz = cot_net("097741")
+        cols.append(lookup(ja, jz, T)); names.append("cot_jpy")
+        rel = np.full(len(T), np.nan)
+        for sname in set(S):
+            ba, bz = cot_net(_COT_BASE[sname]); m = S == sname
+            rel[m] = lookup(ba, bz, T[m]) - lookup(ja, jz, T[m])
+        cols.append(rel); names.append("cot_rel")
+    M = np.column_stack(cols)
+    return np.nan_to_num(M, nan=0.0), names
 
 
 class Ctx:

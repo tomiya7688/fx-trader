@@ -344,7 +344,9 @@ def fam_equity(delay=1):
         own_prev[1:] = ((c - pc) / pc * 1e4)[:-1]
         vix_ch = np.full(len(days), np.nan)
         vc = pd.Series(C["^VIX"]).ffill().values
-        vix_ch[1:] = (vc[1:] - vc[:-1])[:-1] / vc[:-1] * 1e4
+        ch = np.full(len(vc), np.nan)
+        ch[1:] = (vc[1:] - vc[:-1]) / vc[:-1] * 1e4
+        vix_ch[1:] = ch[:-1]
         for tn, g in tg.items():
             for cn, m in cal.items():
                 x = g.copy()
