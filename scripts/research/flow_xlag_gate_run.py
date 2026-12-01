@@ -25,6 +25,32 @@ _hist = _latency._hist
 
 
 # {
+#   "責務": {"_breakdown": "束の日ごとの値から、偏りの内訳を作る(結果を見た後の分解。合否には使わない)"},
+#   "引数": {"merged": "取引", "keys": "束の条件", "days": "日の番号", "cost": "手数料と滑り(bp)"},
+#   "戻り値": {"found": "上位の日、月、銘柄の内訳"}
+# }
+def _breakdown(merged: dict, keys: list, days: np.ndarray, cost: float) -> dict:
+    table = np.stack([_hist._daily(merged[k][0], merged[k][1] - cost, days) for k in keys])
+    daily = table.mean(axis=0)
+    ordered = np.sort(daily)
+    month = np.array([(dt.date(1970, 1, 1) + dt.timedelta(days=int(d))).month for d in days])
+    names = sorted({k[0] for k in keys})
+    return {
+        "top10_days_bp": float(ordered[-10:].sum()),
+        "without_best10_bp": float(ordered[:-10].sum()),
+        "positive_days": int((daily > 0).sum()),
+        "negative_days": int((daily < 0).sum()),
+        "months": {str(m): float(daily[month == m].sum()) for m in np.unique(month)},
+        "symbols": {
+            n: float(
+                np.mean([r for k, r in zip(keys, table, strict=True) if k[0] == n], axis=0).sum()
+            )
+            for n in names
+        },
+    }
+
+
+# {
 #   "責務": {"main": "閾値と遅れと滑りごとに、束の合計、1取引の値幅、口座の円を書く"},
 #   "引数": {},
 #   "戻り値": [],
@@ -69,7 +95,9 @@ def main() -> None:
                     merged, {**base, "account": account_rule}, latency, slip, days
                 )
                 yen = capital.yen_summary(days, held[0], rule["capital_jpy"], multiple)
+                spread = _breakdown(merged, keys, days, fee + slip)
                 result["rows"][f"th{threshold:g}_lat{latency}_slip{slip:g}"] = {
+                    **spread,
                     "cells": len(keys),
                     "trades": int(pooled.size),
                     "mean_bp_per_trade": float(pooled.mean()),

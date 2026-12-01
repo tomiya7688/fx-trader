@@ -130,3 +130,48 @@ def test_spawn_uses_same_command(monkeypatch):
     assert command[0] == respawn.sys.executable
     assert command[-3:] == ["-m", "fx_trader", "record"]
     assert options["stdin"] == respawn.subprocess.DEVNULL
+
+
+# {
+#   "責務": {"test_probe_cleanup_failure_does_not_block": "消せなくても、書けたなら待ちを終える"},
+#   "引数": {"tmp_path": "作業フォルダ", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_probe_cleanup_failure_does_not_block(tmp_path, monkeypatch):
+    def broken_unlink(self, *args, **kwargs):
+        raise PermissionError("locked by another program")
+
+    monkeypatch.setattr(Path, "unlink", broken_unlink)
+    waits = []
+
+    def sleep(seconds):
+        waits.append(seconds)
+        # 待ちが終わらない不具合でも、試験が止まらないようにします
+        assert len(waits) < 3, "書けるのに待ち続けています"
+
+    respawn.wait_until_writable(tmp_path, sleep=sleep)
+    assert waits == []
+
+
+# {
+#   "責務": {"test_spawn_logs_when_job_breakaway_is_refused": "切り離せない時は、ログに残す"},
+#   "引数": {"monkeypatch": "差し替え", "caplog": "ログの捕捉"},
+#   "戻り値": []
+# }
+def test_spawn_logs_when_job_breakaway_is_refused(monkeypatch, caplog):
+    calls = []
+
+    def popen(command, **options):
+        calls.append(options["creationflags"])
+        if len(calls) == 1:
+            raise PermissionError("breakaway refused")
+
+    monkeypatch.setattr(respawn.sys, "platform", "win32")
+    monkeypatch.setattr(respawn.subprocess, "Popen", popen)
+    monkeypatch.setattr(respawn.subprocess, "CREATE_NO_WINDOW", 1, raising=False)
+    monkeypatch.setattr(respawn.subprocess, "CREATE_NEW_PROCESS_GROUP", 2, raising=False)
+    monkeypatch.setattr(respawn.subprocess, "CREATE_BREAKAWAY_FROM_JOB", 4, raising=False)
+    with caplog.at_level("WARNING", logger="fx_trader"):
+        respawn.spawn_replacement(["record"])
+    assert calls == [7, 3]
+    assert any("ジョブ" in r.message for r in caplog.records)
