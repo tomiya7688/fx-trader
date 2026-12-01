@@ -9,6 +9,7 @@
 #   ]
 # }
 import csv
+import gzip
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -125,14 +126,17 @@ def save_streams(streams: Sequence[Stream], path: Path) -> None:
 
 
 # {
-#   "責務": {"load_streams": "CSVから流れを読む"},
+#   "責務": {"load_streams": "CSV(.gz圧縮も可)から流れを読む"},
 #   "引数": {"path": "CSVのパス"},
 #   "戻り値": {"streams": "Streamの一覧(出現順)"},
 #   "エラー": {"ValueError": "列が足りない時"}
 # }
 def load_streams(path: Path) -> list[Stream]:
     rows: dict[str, tuple[str, list]] = {}
-    with Path(path).open(newline="", encoding="utf-8") as f:
+    path = Path(path)
+    # .gz(圧縮CSV)もそのまま読む
+    opener = gzip.open if path.suffix == ".gz" else Path.open
+    with opener(path, "rt", newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
         need = {"stream", "group", "day", "pnl_bp", "trades"}
         if not need <= set(reader.fieldnames or ()):
