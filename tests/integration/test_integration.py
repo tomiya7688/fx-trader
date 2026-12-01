@@ -211,3 +211,28 @@ def test_multi_method_penalizes_fat_tail_stream_and_extended_metrics_exist():
     assert w[100:, 0].mean() > w[100:, 1].mean()
     ex = extended_metrics(tail)
     assert ex["cvar5_bp"] < -10 and ex["max_losing_streak"] >= 1 and "sortino" in ex
+
+
+def test_regime_labels_use_only_past_and_hier_separates_global_and_regime_reliability():
+    from fx_trader.integration.regime import causal_labels
+    from fx_trader.integration.streams import with_context
+
+    rng = np.random.default_rng(9)
+    n = 500
+    rv = np.abs(rng.normal(1, 0.3, n))
+    rv[250:] *= 1.0
+    eff = rng.random(n)
+    lab, rough = causal_labels(rv, eff, history=200, min_days=40)
+    rv2 = rv.copy()
+    rv2[-1] = 99.0  # 最後の日を変えても、それより前の場面は変わらない
+    lab2, _ = causal_labels(rv2, eff, history=200, min_days=40)
+    assert np.array_equal(lab[:-1], lab2[:-1])
+    # 荒い日(場面が荒い)だけ負ける流れ: 全体では正でも、荒い日の信頼度は低い
+    days = np.arange(100, 100 + n)
+    pnl = np.where(rough, -3.0, 1.0) + rng.normal(0, 0.5, n)
+    book = with_context(build_book([Stream("s", "g", days, pnl, np.ones(n, dtype=int))]), days, lab)
+    pol = Policy(
+        method="hier", min_sharpe=-9, max_weight=1.0, group_cap=1.0, warmup_days=80, min_active=5
+    )
+    w = run_combiner(book, pol).weights[:, 0]
+    assert w[rough & (np.arange(n) > 120)].mean() < w[~rough & (np.arange(n) > 120)].mean()

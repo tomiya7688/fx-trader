@@ -90,7 +90,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
 def run(args: argparse.Namespace) -> int:
     streams = load_streams(args.streams)
     book = build_book(streams)
-    if args.method == "ctx":
+    if args.method in ("ctx", "hier"):
         book = with_vol_regime(book)
     policy = Policy(
         lookback_days=args.lookback, min_active=args.min_active, min_sharpe=args.min_sharpe,

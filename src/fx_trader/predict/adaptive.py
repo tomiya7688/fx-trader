@@ -493,7 +493,10 @@ def _select(meta_w, meta_x, meta_q, now, origin, lam_sel, settings, conservative
     variance = np.maximum(_ratio(meta_q, meta_w) - mean**2, 0.0)
     error = np.sqrt(variance / np.where(weight > 0, weight, 1.0))
     score = np.where(ready, mean - settings.select_z * error, -np.inf)
-    best = int(score.argmax())
+    # 信頼下限だけでなく、平均・取引ごとのシャープ・標本の重みも合わせ、順位の集約で選ぶ。足切りは下限が正
+    sharpe = mean / np.sqrt(variance + _VAR_FLOOR)
+    matrix = np.column_stack([score, mean, sharpe, weight])
+    best = criteria.select_multi(matrix, score > 0)[0]
     return best if score[best] > 0 else -1
 
 

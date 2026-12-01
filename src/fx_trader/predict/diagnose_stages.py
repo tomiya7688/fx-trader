@@ -19,6 +19,7 @@ import numpy as np
 from scipy.stats import t as student_t
 
 from fx_trader.external.evaluate import rank_ic
+from fx_trader.predict import criteria
 from fx_trader.predict.config import GuardConfig
 from fx_trader.predict.diagnose_frame import Frame
 from fx_trader.predict.diagnose_methods import Fit
@@ -693,7 +694,17 @@ def scene_stage(frame, scored, folds, options: DiagnoseOptions, judge: Judge) ->
             )
             total["net_mean"] = total["net_bp"]
             total["lower"] = total["lower_bp"]
-    chosen.sort(key=lambda row: -(row["select"]["t"] or 0.0))
+    # 並びも、t値だけでなく、費用後の平均・正解率・補正した下限の順位の集約で決める
+    order = criteria.select_multi(
+        criteria.to_matrix(
+            [
+                {k: row["select"].get(k) for k in ("t", "net_bp", "hit", "lower_bp")}
+                for row in chosen
+            ],
+            ("t", "net_bp", "hit", "lower_bp"),
+        )
+    )
+    chosen[:] = [chosen[k] for k in order]
     return {
         "select_years": select_years, "eval_years": eval_years, "tested": tested,
         "chosen": chosen, "eval_total": total, "overall": overall,

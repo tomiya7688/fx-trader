@@ -98,6 +98,8 @@ def raw_scores(method, x, act, policy, ctx_hist=None, ctx_now=None) -> np.ndarra
                 ss = ((nc * sdc**2 + k * sd**2) / (nc + k)) ** 0.5
                 mm *= ne / (ne + policy.shrink_k)
                 s[j] = max(0.0, mm) / ss**2 if ss > 1e-9 and mm / ss >= policy.min_sharpe else 0.0
+        elif method == "hier":
+            s[j] = _hier_score(x[:, j], a, dw, ctx_hist, ctx_now, policy)
         elif method == "multi":
             s[j] = _multi_score(v, w, policy)
         else:
@@ -164,3 +166,41 @@ def _multi_score(v: np.ndarray, w: np.ndarray, policy) -> float:
     half = n // 2
     f_half = 1.0 if np.sign(v[:half].mean()) == np.sign(v[half:].mean()) else 0.5
     return float(m / sd**2 * (0.25 + 0.75 * f_win) * (0.25 + 0.75 * f_ratio) * f_tail * f_half)
+
+
+# {
+#   "責務": {"_hier_score": "全体・直近の期間・今日と同じ場面の3層の信頼度を、縮めて重ね、ケリー型の素点にする"},
+#   "処理": [
+#     "全体: 履歴すべてを、長い半減期(期間の半減期の6倍)で減衰して平均・分散を出す",
+#     "期間: 直近の短い半減期(policy.halflife_days)で、全体へ縮める",
+#     "場面: 今日と同じ場面だった日だけ(中ほどの半減期)で、期間の推定へ縮める。場面の件数が少ないほど、期間の推定に近づく"
+#   ],
+#   "引数": {"col": "1流れの履歴の損益", "a": "稼働の印", "dw": "短い半減期の重み", "ctx_hist": "履歴の場面", "ctx_now": "今日の場面", "policy": "方針"},
+#   "戻り値": {"score": "素点(0以上)"}
+# }
+def _hier_score(col, a, dw, ctx_hist, ctx_now, policy) -> float:
+    v = col[a]
+    if len(v) < max(policy.min_active, 10):
+        return 0.0
+    n_all = len(col)
+    long_w = decay_weights(n_all, policy.halflife_days * 6.0)[a]
+    mg, sg, ng = _wstats(v, long_w)
+    mp, sp, npp = _wstats(v, dw[a])
+    if sg <= 1e-9 or sp <= 1e-9:
+        return 0.0
+    k = policy.shrink_k
+    # 期間の推定を、全体へ縮める
+    m1 = (npp * mp + k * mg) / (npp + k)
+    s1 = ((npp * sp**2 + k * sg**2) / (npp + k)) ** 0.5
+    m2, s2 = m1, s1
+    if ctx_hist is not None and ctx_now is not None and ctx_now != 0:
+        same = ctx_hist[a] == ctx_now
+        if same.sum() >= 5:
+            mid_w = decay_weights(n_all, policy.halflife_days * 3.0)[a]
+            mc, sc, nc = _wstats(v[same], mid_w[same])
+            if sc > 1e-9:
+                m2 = (nc * mc + policy.ctx_k * m1) / (nc + policy.ctx_k)
+                s2 = ((nc * sc**2 + policy.ctx_k * s1**2) / (nc + policy.ctx_k)) ** 0.5
+    ne = npp
+    m2 *= ne / (ne + k)
+    return max(0.0, m2) / s2**2 if s2 > 1e-9 and m2 / s2 >= policy.min_sharpe else 0.0

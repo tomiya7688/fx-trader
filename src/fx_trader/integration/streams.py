@@ -175,3 +175,18 @@ def regroup(streams: Sequence[Stream], fn) -> list[Stream]:
     from dataclasses import replace
 
     return [replace(s, group=fn(s.name)) for s in streams]
+
+
+# {
+#   "責務": {"with_context": "市場から判定した場面(日の番号→場面)を、表の日付に合わせて付ける(場面が無い日は0=不明)"},
+#   "引数": {"book": "StreamBook", "days": "場面の日の番号", "label": "場面の番号"},
+#   "戻り値": {"book": "contextを付けたStreamBook"}
+# }
+def with_context(book: StreamBook, days, label) -> StreamBook:
+    from dataclasses import replace
+
+    ctx = np.zeros(len(book.days), dtype=int)
+    pos = np.searchsorted(days, book.days)
+    ok = (pos < len(days)) & (days[np.minimum(pos, len(days) - 1)] == book.days)
+    ctx[ok] = np.asarray(label)[pos[ok]]
+    return replace(book, context=ctx)

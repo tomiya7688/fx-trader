@@ -1985,12 +1985,12 @@ def select(
         better = [number for number, (key, _) in enumerate(trials) if key > best_key]
         if not better:
             break
-        rows = [
+        scored = [
             {"win_capped": trials[n][0][0], "worst_ok": float(trials[n][0][1])}
             | _variant_metrics(trials[n][1].daily)
             for n in better
         ]
-        matrix = criteria.to_matrix(rows, ("win_capped", "worst_ok", *_VARIANT_COLUMNS))
+        matrix = criteria.to_matrix(scored, ("win_capped", "worst_ok", *_VARIANT_COLUMNS))
         number = better[criteria.select_multi(matrix)[0]]
         key, trial = trials[number]
         best_key, result = key, trial

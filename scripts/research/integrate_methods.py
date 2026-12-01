@@ -7,7 +7,9 @@ import pandas as pd
 
 from fx_trader.integration.combiner import Policy, group_shares, run_combiner, run_meta
 from fx_trader.integration.metrics import daily_metrics, format_row
+from fx_trader.integration.regime import causal_labels, daily_features
 from fx_trader.integration.streams import (
+    with_context,
     regroup,
     build_book, load_streams, streams_from_trades, with_vol_regime,
 )  # fmt: skip
@@ -43,10 +45,13 @@ def asset_of(name: str) -> str:
 
 
 others = regroup(others, asset_of)
+z = np.load('/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/BTC.npz')
+rd, rrv, _, reff = daily_features(int(z['t0']), 300_000, z['close'], z['volume'])
+rlab, rrough = causal_labels(rrv, reff)
 for label, sset in (("60%級の流れだけ", others), ("先行遅行だけ", ll), ("全部", others + ll)):
-    book = with_vol_regime(build_book(sset))
+    book = with_context(build_book(sset), rd, rlab)
     keep = book.days >= t0
-    for method in ("select", "ewma", "hedge", "mv", "ctx"):
+    for method in ("select", "ewma", "ctx", "multi", "hier"):
         pol = Policy(method=method, lookback_days=90, warmup_days=30, min_sharpe=0.05,
                      max_weight=0.6, group_cap=0.8, abstain_lookback=10)  # fmt: skip
         res = run_combiner(book, pol)
