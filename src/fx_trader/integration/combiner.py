@@ -236,13 +236,15 @@ def run_combiner(book: StreamBook, policy: Policy) -> CombinerResult:
 def run_meta(
     book: StreamBook,
     policy: Policy,
-    methods=("select", "ewma", "hedge", "mv", "ctx", "multi"),
+    methods=("equal", "select", "ewma", "hedge", "mv", "ctx", "multi", "adaptive"),
     eta: float = 3.0,
     floor: float = 0.05,
 ):
     from dataclasses import replace
 
     policy.validate()
+    if book.context is None:
+        methods = tuple(m for m in methods if m != "ctx")  # 場面が無い表では、場面が要る方式を候補から外す
     mats = [weight_matrix(book, replace(policy, method=m)) for m in methods]
     virt = np.stack([np.einsum("tn,tn->t", book.pnl, W) for W in mats], axis=1)
     t_n, k = virt.shape

@@ -231,7 +231,9 @@ def hedged_daily(sym, kw, period=FULL, h=10, lot_jpy=30000.0):
     i = f[:, 0].astype(int)
     j = np.minimum(np.searchsorted(t, t[i] + h), len(t) - 1)
     notional = f[:, 2] * f[:, 3]
-    pnl = f[:, 1] * (r.ref[j] - f[:, 2]) * f[:, 3] - p.maker_fee * notional  # 約定価格との差+手数料(負=還元)
+    pnl = (
+        f[:, 1] * (r.ref[j] - f[:, 2]) * f[:, 3] - p.maker_fee * notional
+    )  # 約定価格との差+手数料(負=還元)
     day = (ts[i] + 2 * 3_600_000) // 86_400_000
     days = np.unique((ts + 2 * 3_600_000) // 86_400_000)
     pj = np.zeros(len(days))
@@ -240,10 +242,18 @@ def hedged_daily(sym, kw, period=FULL, h=10, lot_jpy=30000.0):
     np.add.at(pj, ix, pnl)
     np.add.at(nf, ix, 1)
     cap = p.inv_max * lot_jpy
-    return pd.DataFrame({"day": days, "pnl_jpy": pj, "pnl_bp": pj / cap * 1e4, "fills": nf, "active": nf > 0})
+    return pd.DataFrame(
+        {"day": days, "pnl_jpy": pj, "pnl_bp": pj / cap * 1e4, "fills": nf, "active": nf > 0}
+    )
 
 
-LEV_FEE = {"BTC": 0.0, "ETH": 0.0, "XRP": 0.0, "DOGE": 0.0003, "SOL": 0.0003}  # GMOレバレッジ取引のテイカー手数料率(公式のsymbols、2026-12-01)
+LEV_FEE = {
+    "BTC": 0.0,
+    "ETH": 0.0,
+    "XRP": 0.0,
+    "DOGE": 0.0003,
+    "SOL": 0.0003,
+}  # GMOレバレッジ取引のテイカー手数料率(公式のsymbols、2026-12-01)
 
 
 # {
@@ -277,7 +287,9 @@ def load_lev(sym):
 #   "戻り値": "DataFrame(day, pnl_jpy, pnl_bp, fills, active)",
 #   "補足": "ヘッジ後の損益=現物の(現金+在庫×基準価格)+ヘッジの(現金+建玉×レバレッジ側の中値)-日のレバレッジ手数料。現物の基準価格とレバレッジの価格のずれ(基底)は損益に入る。ヘッジの最小数量・証拠金は見ていない"
 # }
-def hedged_equity_daily(sym, kw, lh=1.0, slip_bp=0.0, fee_day=0.0004, period=FULL, lot_jpy=30000.0):
+def hedged_equity_daily(
+    sym, kw, lh=1.0, slip_bp=0.0, fee_day=0.0004, period=FULL, lot_jpy=30000.0, band_lots=0.0
+):
     import numpy as np
 
     from mm_lib import load_bn, load_gmo, lot_per_row, period_slice
@@ -300,17 +312,32 @@ def hedged_equity_daily(sym, kw, lh=1.0, slip_bp=0.0, fee_day=0.0004, period=FUL
     f = r.fills
     i = f[:, 0].astype(int)
     side, q = f[:, 1], f[:, 3]
-    th = np.ceil(t[i] + lh)
-    price = np.empty(len(f))
-    for s_, nm in ((1.0, "sell"), (-1.0, "buy")):  # 現物を買ったらレバレッジで売る(売り手主導の価格)
-        m = side == s_
+    # ヘッジの操作の列: (反映の時刻, 建玉の変化(負=売り))。band_lots=0なら、約定ごとに反対売買。band_lots>0なら、(相対在庫+建玉)が帯を超えた時だけ、在庫と同じ量にそろえる
+    th_l, dq_l = [], []
+    inv_s, hold = 0.0, 0.0
+    for a in range(len(f)):
+        inv_s += f[a, 1] * f[a, 3]
+        if band_lots <= 0:
+            th_l.append(np.ceil(t[i[a]] + lh))
+            dq_l.append(-f[a, 1] * f[a, 3])
+        elif abs(inv_s + hold) > band_lots * lot[i[a]]:
+            th_l.append(np.ceil(t[i[a]] + lh))
+            dq_l.append(-inv_s - hold)
+            hold = -inv_s
+    th, dq = np.array(th_l), np.array(dq_l)
+    price = np.empty(len(th))
+    for sgn, nm in (
+        (-1.0, "sell"),
+        (1.0, "buy"),
+    ):  # 建玉を減らす(売る)なら売り手主導の価格、増やすなら買い手主導の価格
+        m = np.sign(dq) == sgn
         k = np.minimum(np.searchsorted(L[f"{nm}_t"], th[m]), len(L[f"{nm}_t"]) - 1)
         price[m] = L[f"{nm}_p"][k]
-    price = price * (1 - side * slip_bp / 1e4)
+    price = price * (1 + np.sign(dq) * slip_bp / 1e4)
     o = np.argsort(th, kind="stable")
-    th, side, q, price = th[o], side[o], q[o], price[o]
-    cash_h = np.cumsum(side * q * price - LEV_FEE[sym] * q * price)
-    pos_h = -np.cumsum(side * q)
+    th, dq, price = th[o], dq[o], price[o]
+    cash_h = np.cumsum(-dq * price - LEV_FEE[sym] * np.abs(dq) * price)
+    pos_h = np.cumsum(dq)
     # 日末の時刻
     day = (ts + 2 * 3_600_000) // 86_400_000
     ud, first = np.unique(day, return_index=True)
@@ -328,4 +355,6 @@ def hedged_equity_daily(sym, kw, lh=1.0, slip_bp=0.0, fee_day=0.0004, period=FUL
     nf = np.zeros(len(ud))
     np.add.at(nf, np.searchsorted(ud, day[i]), 1)
     cap = p.inv_max * lot_jpy
-    return pd.DataFrame({"day": ud, "pnl_jpy": pnl, "pnl_bp": pnl / cap * 1e4, "fills": nf, "active": nf > 0})
+    return pd.DataFrame(
+        {"day": ud, "pnl_jpy": pnl, "pnl_bp": pnl / cap * 1e4, "fills": nf, "active": nf > 0}
+    )

@@ -13,6 +13,7 @@ from fx_trader.integration.streams import build_book, load_streams  # noqa: E402
 
 BASE = "results/streams/base_cr_fx_20.csv"
 MM = "results/streams/mm_streams.csv"
+MMH = "results/streams/mm_hedged_streams.csv"
 
 
 # {
@@ -39,19 +40,33 @@ def window(book, res, d0, d1):
 def main():
     base = load_streams(BASE)
     mm = load_streams(MM)
-    print("| 方式 | 構成 | 期間 | 稼働日 | 日勝率 | 下限 | 平均bp/日 | 日シャープ | 最悪の日bp |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    mmh = load_streams(MMH)
+    print(
+        "| 方式 | 構成 | 期間 | 稼働日 | 日勝率 | 下限 | 平均bp/日 | 日シャープ | 最悪の日bp |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    )
     for method in ("select", "ewma"):
-        for name, st in (("既存のみ", base), ("既存+板貼り(5本)", base + mm)):
+        for name, st in (
+            ("既存のみ", base),
+            ("既存+板貼り(5本)", base + mm),
+            ("既存+板貼り(ヘッジあり5本)", base + mmh),
+        ):
             book, res = run_book(st, method)
-            for per_name, (d0, d1) in (("2025-03〜11", ("2025-03-01", "2025-11-30")), ("2025-06〜11(期間B)", ("2025-06-01", "2025-11-30"))):
+            for per_name, (d0, d1) in (
+                ("2025-03〜11", ("2025-03-01", "2025-11-30")),
+                ("2025-06〜11(期間B)", ("2025-06-01", "2025-11-30")),
+            ):
                 m = window(book, res, d0, d1)
                 if not m["days"]:
                     continue
-                print(f"| {method} | {name} | {per_name} | {m['days']} | {m['win_rate'] * 100:.1f}% | {m['win_low'] * 100:.1f}% | {m['mean_bp']:+.1f} | {m['sharpe']:+.3f} | {m['worst_bp']:+.0f} |")
+                print(
+                    f"| {method} | {name} | {per_name} | {m['days']} | {m['win_rate'] * 100:.1f}% | {m['win_low'] * 100:.1f}% | {m['mean_bp']:+.1f} | {m['sharpe']:+.3f} | {m['worst_bp']:+.0f} |"
+                )
             if "板貼り" in name:
-                idx = [i for i, n in enumerate(book.names) if n.startswith("mm:")]
+                idx = [i for i, n in enumerate(book.names) if n.startswith("mm")]
                 sel = (res.days >= day_no("2025-03-01")) & (res.days <= day_no("2025-11-30"))
-                print(f"<!-- {method} 板貼りの重みの平均(2025-03〜11): {res.weights[sel][:, idx].sum(1).mean():.4f} -->")
+                print(
+                    f"<!-- {method} 板貼りの重みの平均(2025-03〜11): {res.weights[sel][:, idx].sum(1).mean():.4f} -->"
+                )
 
 
 if __name__ == "__main__":

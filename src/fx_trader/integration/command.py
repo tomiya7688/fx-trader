@@ -8,7 +8,7 @@ from pathlib import Path
 
 import numpy as np
 
-from fx_trader.integration.combiner import Policy, run_combiner
+from fx_trader.integration.combiner import Policy, run_combiner, run_meta
 from fx_trader.integration.metrics import (
     block_bootstrap_win,
     daily_metrics,
@@ -69,8 +69,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--abstain-lookback", type=int, default=d.abstain_lookback)
     parser.add_argument("--warmup", type=int, default=d.warmup_days)
     parser.add_argument(
-        "--method", default=d.method, choices=("select", "ewma", "hedge", "mv", "ctx", "adaptive")
+        "--method", default=d.method, choices=("equal", "select", "ewma", "hedge", "mv", "ctx", "adaptive", "multi", "hier", "pool")
     )
+    parser.add_argument("--meta", action="store_true", help="方式そのものを統合システムが選ぶ(等配分も候補)")
     parser.add_argument("--halflife", type=float, default=d.halflife_days, help="成績の半減期(日)")
     parser.add_argument(
         "--hierarchical", action="store_true", help="商品の種類ごとの予算の割合を自動で決める"
@@ -124,7 +125,7 @@ def run(args: argparse.Namespace) -> int:
         abstain_lookback=args.abstain_lookback, warmup_days=args.warmup, method=args.method, hierarchical=args.hierarchical,
         halflife_days=args.halflife,
     )  # fmt: skip
-    res = run_combiner(book, policy)
+    res = run_meta(book, policy)[0] if args.meta else run_combiner(book, policy)
     warm = np.arange(len(book.days)) >= policy.warmup_days
     out = {"policy": policy.key(), "streams": {}}
     for j, name in enumerate(book.names):

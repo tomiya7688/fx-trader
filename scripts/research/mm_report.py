@@ -231,13 +231,24 @@ def streams(syms, path="results/streams/mm_streams.csv"):
 # }
 def hedge_table(syms):
     h = pd.read_csv("results/mm/hedged_equity.csv.gz")
-    print("| 銘柄 | 実行 | 窓 | 稼働日 | 日勝率 | 下限 | 平均bp/日 | 日シャープ | 最悪の日bp | 最大DD bp | 約定/日 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
+    print(
+        "| 銘柄 | 実行 | 窓 | 稼働日 | 日勝率 | 下限 | 平均bp/日 | 日シャープ | 最悪の日bp | 最大DD bp | 約定/日 |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"
+    )
     for (sym, run), g in h.groupby(["sym", "run"], sort=False):
         if syms and sym not in syms:
             continue
         for nm, s in windows(g.reset_index(drop=True)).items():
-            if nm in ("全期間", "期間A(1〜5月)", "期間B(6〜11月)", "B前半(6〜8月)", "B後半(9〜11月)", "直近90稼働日"):
-                print(f"| {sym} | {run} | {nm} | {s['days']} | {pct(s['win'])} | {pct(s['win_low'])} | {num(s['mean_bp'])} | {num(s['sharpe'], '{:+.2f}')} | {num(s['worst_bp'], '{:+.0f}')} | {num(s['max_dd_bp'], '{:.0f}')} | {num(s['fills_day'], '{:.0f}')} |")
+            if nm in (
+                "全期間",
+                "期間A(1〜5月)",
+                "期間B(6〜11月)",
+                "B前半(6〜8月)",
+                "B後半(9〜11月)",
+                "直近90稼働日",
+            ):
+                print(
+                    f"| {sym} | {run} | {nm} | {s['days']} | {pct(s['win'])} | {pct(s['win_low'])} | {num(s['mean_bp'])} | {num(s['sharpe'], '{:+.2f}')} | {num(s['worst_bp'], '{:+.0f}')} | {num(s['max_dd_bp'], '{:.0f}')} | {num(s['fills_day'], '{:.0f}')} |"
+                )
 
 
 # {
@@ -252,7 +263,15 @@ def streams_hedged(syms, path="results/streams/mm_hedged_streams.csv"):
     for sym in syms:
         x = h[(h.sym == sym) & (h.run == "P")].sort_values("day")
         if len(x):
-            out.append(Stream(f"mmh:P:{sym}", "mmh", x.day.values.astype(np.int64), x.pnl_bp.values, x.fills.values.astype(np.int64)))
+            out.append(
+                Stream(
+                    f"mmh:P:{sym}",
+                    "mmh",
+                    x.day.values.astype(np.int64),
+                    x.pnl_bp.values,
+                    x.fills.values.astype(np.int64),
+                )
+            )
     save_streams(out, path)
     print("saved", path, len(out))
 

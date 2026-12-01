@@ -65,7 +65,10 @@ def raw_scores(method, x, act, policy, ctx_hist=None, ctx_now=None, meta=None) -
         if a.sum() < policy.min_active:
             continue
         v, w = x[a, j], dw[a]
-        if method == "select":
+        if method == "equal":
+            # 選ばない候補(基準)。稼働の足りる流れを同じ重みで持つ。統合が等配分に負けないよう、メタ選択の腕に入れる
+            s[j] = 1.0
+        elif method == "select":
             # 新しい日ほど重く(半減期つき)。全期間を同じ重みで見ない
             m, sd, _ = _wstats(v, w)
             if sd > 1e-9 and m / sd >= policy.min_sharpe:

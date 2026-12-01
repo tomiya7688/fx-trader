@@ -23,6 +23,7 @@
 | GMO-FX | GMO外貨の足 | GMOの公開API | 直近、1分 | `python -m fx_trader backfill`、記録 | `data/fx_trader.sqlite3` |
 | GMO-CRYPTO | GMOコインの足（BTC・ETH・XRP・SOL・DOGE・LTC） | GMOコインの公開API | 2021〜2026、1分〜 | `python -m fx_trader backfill` | `data/fx_trader.sqlite3` |
 | GMO-CRYPTO-5M | 上の5分格子（研究用の加工） | 上から作成 | 5分 | `scripts/research/grid_crypto.py` | 作業用のnpz |
+| MM-TICKS | 板貼りの測定用。GMO現物（BTC・ETH・XRP・DOGE・SOL）の約定1件ずつ（時刻ms・価格・数量・向き）と、Binance現物の1秒足の終値 | 上の GMO-TRADES と、`data.binance.vision/data/spot/daily/klines/{銘柄}USDT/1s/` | 2025-01〜2025-11、約定ごと・1秒 | `scripts/collect/mm_ticks.py`（再開できる。UAは fx-trader-research） | `data/mm/gmo/{銘柄}/{日}.npz`、`data/mm/bn/{銘柄}USDT/{日}.npz` |
 | GMO-TRADES | GMOコインの約定（現物とレバレッジ `_JPY`。数量・売買の向き・時刻） | `api.coin.z.com/data/trades/{銘柄}/{年}/{月}/{日}_{銘柄}.csv.gz` | 2018〜、約定ごと | `scripts/research/ll6.py`（1日ずつ取って捨てる） | 作業用（保存しない） |
 | BINANCE-KLINES | Binanceの現物・先物の1分足、買い手主導の出来高つき | `data.binance.vision` | 2021〜、1分 | `python -m fx_trader.sources.binance_vision` | `data/binance.sqlite3` |
 | BINANCE-AGGTRADES | Binanceの約定（現物・先物） | `data.binance.vision` の aggTrades | 日ごと、約定ごと | `scripts/research/ll6.py` | 作業用（保存しない） |

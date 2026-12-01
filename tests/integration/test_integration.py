@@ -322,3 +322,25 @@ def test_review_record_is_complete_and_saved_as_json_lines(tmp_path):
     lines = (tmp_path / "r.jsonl").read_text().splitlines()
     assert len(lines) == 2 and json.loads(lines[-1])["policy"] == "k"
     assert format_review(rec)
+
+
+def test_メタ選択は等配分を候補に持ち_等配分に大きくは負けない():
+    # 全流れが同じ程度に良い表では、選ぶ意味が無いので、メタ統合は等配分と近い成績になる
+    import numpy as np
+
+    from fx_trader.integration.combiner import Policy, run_combiner, run_meta
+    from fx_trader.integration.streams import StreamBook
+
+    rng = np.random.default_rng(3)
+    t_n, n = 200, 6
+    pnl = rng.normal(5.0, 8.0, (t_n, n))
+    book = StreamBook(
+        days=np.arange(t_n), names=[f"s{i}" for i in range(n)], groups=["g"] * n,
+        pnl=pnl, active=np.ones((t_n, n), dtype=bool),
+    )  # fmt: skip
+    pol = Policy(warmup_days=20, min_active=10, lookback_days=60, group_cap=1.0, max_weight=1.0)
+    eq = run_combiner(book, Policy(**{**pol.__dict__, "method": "equal"}))
+    meta, lam = run_meta(book, pol)
+    assert lam.shape[1] >= 6
+    a, b = eq.pnl[eq.active], meta.pnl[meta.active]
+    assert b.mean() > 0.7 * a.mean()

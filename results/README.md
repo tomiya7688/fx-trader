@@ -28,6 +28,7 @@
 | `streams/commodity_streams.csv`、`streams/gap_streams.csv`、`commodity_tokens/` | 金トークンの乖離の収れん、週末ギャップ追随の流れと結果 | `scripts/research/commodity_*.py` | HISTDATA、BINANCE-KLINES、GMO-TRADES |
 | `streams/relationships.csv`、`relationships/` | 関係の洗い出し22件の測定（寄り→引け、仲値、精算、ペグ、円建てBTC、ETF乖離など） | `scripts/research/rel_*.py` | YAHOO-DAILY、BINANCE-KLINES、HYPERLIQUID(公開) |
 | `ideas.json`、`ideas_runs.jsonl`、`ideas/`（metrics.csv・fdr.csv） | 再検討の登録簿の機械可読版、試験の実行記録（追記のみ）、全試験の指標表と補正（FDR）表 | `src/fx_trader/engine/registry.py`、`scripts/research/idea_retest_all.py`（登録元は `config/ideas/*.toml`） | BINANCE-AGGTRADES・GMO-TRADES（ticks1s、`scripts/collect/bulk_ticks.py`）、上の流れ（`streams/`） |
+| `streams/mm_streams.csv`、`streams/mm_hedged_streams.csv`、`mm/` | 板貼り（GMO現物5銘柄、2025-01〜11、保守的な約定モデル）の日損益の流れ（主設定P。`mm_hedged` は在庫をGMOレバレッジで反対売買した事後の版）と、探索・感度・診断の結果 | `scripts/research/mm_study.py`・`mm_report.py`・`mm_integrate.py`（約定の取得は `scripts/collect/mm_ticks.py`） | MM-TICKS、TICKS-1S（ヘッジの価格） |
 | `review/` | 統合の方式比較の出力 | `scripts/research/integrate_methods.py` | 上の流れ |
 
 ## 再現と更新
