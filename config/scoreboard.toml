@@ -1,0 +1,63 @@
+# 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
+# 設計は docs/features/prediction-scoreboard.md。
+version = 1
+registered = "2026-12-01"
+horizon_min = 240
+step_min = 60
+end = "2026-12-01"
+groups = ["trend", "levels", "round", "events"]
+
+[markets.fx]
+source = "fxcm"
+symbols = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "EUR_USD"]
+start = "2012-01-01"
+train_days = 1460
+calibrate_days = 90
+test_days = 90
+fee_per_side = 0.00002
+slippage_spreads = 0.25
+holding_per_day = 0.0
+spread_percentile = 0  # 0なら足の買値と売値を使う
+
+[markets.crypto]
+source = "gmo_crypto"
+symbols = ["BTC_JPY", "ETH_JPY", "XRP_JPY", "SOL_JPY"]
+start = "2021-04-15"
+train_days = 730
+calibrate_days = 90
+test_days = 90
+fee_per_side = 0.0
+slippage_spreads = 0.25
+holding_per_day = 0.0004
+spread_percentile = 50  # 約定の足だけなので、気配の時間帯別の中央値を仮定する
+
+# 版は上から順に、その時点の今の版と比べる。targets は改善を狙う指標
+[[variants]]
+name = "v0_current"
+targets = []
+
+[[variants]]
+name = "v1_scaled"
+scale = true
+targets = ["size_err", "pinball"]
+
+[[variants]]
+name = "v2_vol"
+scale = true
+vol_features = true
+targets = ["size_err", "pinball"]
+
+[[variants]]
+name = "v3_pooled"
+scale = true
+vol_features = true
+pooled = true
+targets = ["size_err", "pinball", "brier"]
+
+[[variants]]
+name = "v4_cost"
+scale = true
+vol_features = true
+pooled = true
+label_spreads = 2.0
+targets = ["brier", "money"]

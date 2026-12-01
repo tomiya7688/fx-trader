@@ -3,6 +3,7 @@
 #   "補足": ["data/とネットワークは使いません"]
 # }
 import pytest
+
 pytest.importorskip("numba")
 
 from fx_trader.runtime.mm_paper import MMPaper  # noqa: E402

@@ -1,7 +1,7 @@
 # 再検定の部品のテスト: 未来を使わないこと、約定の探索、指標、選択の逐次性
 import numpy as np
-
 import pytest
+
 pd = pytest.importorskip("pandas")
 
 from fx_trader.engine import retests as X  # noqa: E402
@@ -68,7 +68,17 @@ def test_meta_label_causal():
     rng = np.random.default_rng(3)
     n = 3000
     t = 1_735_700_000 + np.sort(rng.integers(0, 60 * 86400, n))
-    df = pd.DataFrame({"t_in": t, "pnl": rng.normal(0.5, 5, n), "z": rng.uniform(3, 8, n), "r_bp": rng.uniform(1, 9, n), "vol10": rng.uniform(1, 50, n), "nt": rng.integers(0, 30, n), "hour": rng.integers(0, 24, n)})
+    df = pd.DataFrame(
+        {
+            "t_in": t,
+            "pnl": rng.normal(0.5, 5, n),
+            "z": rng.uniform(3, 8, n),
+            "r_bp": rng.uniform(1, 9, n),
+            "vol10": rng.uniform(1, 50, n),
+            "nt": rng.integers(0, 30, n),
+            "hour": rng.integers(0, 24, n),
+        }
+    )
     k1 = X.meta_label(df)
     df2 = df.copy()
     cut = t[2000]

@@ -3,8 +3,8 @@
 #   "補足": ["data/とネットワークは使いません。価格10000円、刻み1円、1個=1の合成データです"]
 # }
 import numpy as np
-
 import pytest
+
 pytest.importorskip("numba")
 
 from fx_trader.strategies.mm_sim import MMParams, bn_toxicity, daily_result, markouts, run_mm  # noqa: E402

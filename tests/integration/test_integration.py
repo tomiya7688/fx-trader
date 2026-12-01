@@ -319,7 +319,7 @@ def test_review_record_is_complete_and_saved_as_json_lines(tmp_path):
         assert key in rec
     save_review(rec, tmp_path / "r.jsonl")
     save_review(rec, tmp_path / "r.jsonl")
-    lines = (tmp_path / "r.jsonl").read_text().splitlines()
+    lines = (tmp_path / "r.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2 and json.loads(lines[-1])["policy"] == "k"
     assert format_review(rec)
 

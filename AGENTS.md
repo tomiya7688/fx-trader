@@ -1,5 +1,9 @@
 # AGENTS.md（リンク集）
 
+- 作業の前に: `python scripts/knowledge.py brief` と `python scripts/knowledge.py find <言葉>`（[知見の積み上げと参照](docs/workflow/knowledge.md)）
+- 恒常の指示: [目標と恒常の指示](docs/requirements.md)
+- 予想を変える時: [予想の物差し](docs/features/prediction-scoreboard.md)（手順は [prediction-work](.claude/skills/prediction-work/SKILL.md)）
+- 次の仕事: [次の仕事](docs/workflow/next.md)
 - 設計書の入口: [docs/README.md](docs/README.md)（変更対象の行の設計書を読む）
 - 設計書の検査: [docs/README.md の検証](docs/README.md#検証)
 - 設計書ルール: [DESIGN_DOCS_RULES.md](../templates/design-docs/DESIGN_DOCS_RULES.md)
