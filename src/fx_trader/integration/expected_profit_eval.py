@@ -406,6 +406,27 @@ def compare_arms(gross, net, policy: Policy, yen_cfg=None, meta: bool = True) ->
 
 
 # {
+#   "責務": {"default_grid": "四半期ごとの選び直しの候補(半減期3×縮め3×期待損益への偏り3×集中3=81通り)を返す。先頭が基準"},
+#   "戻り値": {"grid": "Policyの上書き(辞書)の一覧"},
+#   "補足": ["集中(ep_power)を4まで入れると、歩進の単体上位に近い配分も候補に入る(A: 54通り+31.3万円 → 81通り+34.9万円)"]
+# }
+def default_grid() -> list[dict]:
+    base = (45.0, 20.0, 0.5, 1.0)
+    allc = [
+        (h, k, r, p)
+        for h in (20.0, 45.0, 90.0)
+        for k in (10.0, 20.0, 40.0)
+        for r in (0.0, 0.5, 1.0)
+        for p in (1.0, 2.0, 4.0)
+    ]
+    allc.remove(base)
+    return [
+        {"halflife_days": h, "shrink_k": k, "ep_risk": r, "ep_power": p}
+        for h, k, r, p in [base, *allc]
+    ]
+
+
+# {
 #   "責務": {"quarterly_refit": "層の設定(半減期・縮め・期待損益への偏り)を、四半期ごとに、その四半期より前の成績だけで選び直した前向きの系列を返す"},
 #   "処理": [
 #     "設定の全組み合わせで、方式epの統合を全期間走らせる(各日の重みは履歴だけなので、設定ごとの系列は前向き)",
@@ -602,3 +623,329 @@ def trade_level_study(
         "layer": summ(dl), "always_trade": summ(db), "notional_jpy": notional_jpy,
         "mean_net_all_bp": float(real[ok].mean()) if ok.any() else None,
     }  # fmt: skip
+
+
+# {
+#   "責務": {"build_events": "複数手法(遅れ・窓・先行側の違う設定)の取引の表を、同じ銘柄・同じ時刻(許容秒)の『出来事』に束ね、手法ごとの評価(合図の強さz・向き)と、実際に建てた1件の損益・滑りを持たせる"},
+#   "処理": ["手法(method列)ごとの取引を、銘柄×時刻で束ねる(tol秒以内は同じ出来事)", "実現は、手法の優先順(methodsの先頭から)で最初に取引のある手法の損益・滑りを使う"],
+#   "引数": {"trades": "列 sym,method,ts_s,pnl_bp,z,side,slip の表(pandas)", "methods": "手法名の順(実現に使う優先順)", "tol": "同じ出来事とみなす秒"},
+#   "戻り値": {"ev": "辞書。sym,ts_s,Z(出来事×手法、無ければnan),S(向き、無ければ0),pnl,slip,exec_method"}
+# }
+def build_events(trades, methods, tol: float = 1.0) -> dict:
+    rows = []
+    for sym, g in trades.groupby("sym"):
+        g = g.sort_values("ts_s")
+        t = g["ts_s"].to_numpy(float)
+        cluster = np.concatenate([[0], np.cumsum(np.diff(t) > tol)])
+        for c in np.unique(cluster):
+            r = g.iloc[np.where(cluster == c)[0]]
+            z = np.full(len(methods), np.nan)
+            sd = np.zeros(len(methods))
+            ex = None
+            for k, m in enumerate(methods):
+                h = r[r["method"] == m]
+                if len(h):
+                    z[k], sd[k] = float(h["z"].iloc[0]), float(h["side"].iloc[0])
+                    if ex is None:
+                        ex = h.iloc[0]
+            rows.append((sym, float(r["ts_s"].iloc[0]), z, sd, ex))
+    rows.sort(key=lambda x: x[1])
+    return {
+        "sym": np.array([r[0] for r in rows]), "ts_s": np.array([r[1] for r in rows]),
+        "Z": np.array([r[2] for r in rows]), "S": np.array([r[3] for r in rows]),
+        "pnl": np.array([float(r[4]["pnl_bp"]) for r in rows]),
+        "slip": np.array([float(r[4]["slip"]) for r in rows]),
+        "exec_method": np.array([r[4]["method"] for r in rows]),
+    }  # fmt: skip
+
+
+# {
+#   "責務": {"stack_features": "出来事ごとの、複数手法の評価を合成した特徴(一致度・割れ・強さ)を返す"},
+#   "処理": ["向き = 強さで重み付けた向きの符号", "一致数 = 同じ向きの手法の数、割れ = 逆向きの手法の数", "特徴 = 一致数・割れ・強さの平均と最大・手法ごとのz(無ければ0)・銘柄のダミー"],
+#   "引数": {"ev": "build_eventsの結果"},
+#   "戻り値": {"X": "特徴行列", "side": "出来事の向き", "agree": "一致数", "against": "割れ(逆向きの数)"}
+# }
+def stack_features(ev: dict):
+    Z, S = ev["Z"], ev["S"]
+    zz = np.nan_to_num(Z)
+    side = np.sign((S * zz).sum(1))
+    side = np.where(side == 0, 1.0, side)
+    same = (S == side[:, None]) & (S != 0)
+    opp = (S == -side[:, None]) & (S != 0)
+    agree, against = same.sum(1), opp.sum(1)
+    n_same = np.maximum(agree, 1)
+    zmean = (zz * same).sum(1) / n_same
+    zmax = (zz * same).max(1)
+    syms = sorted(set(ev["sym"]))
+    dummies = np.stack([(ev["sym"] == s).astype(float) for s in syms], 1)
+    # 直近の成績: 同じ銘柄の、1時間以上前に終わった直近100出来事の粗利の平均(未来を使わない)
+    recent = np.zeros(len(side))
+    ts = ev["ts_s"]
+    for sname in syms:
+        idx = np.where(ev["sym"] == sname)[0]
+        tt, pp = ts[idx], ev["pnl"][idx]
+        cs = np.concatenate([[0.0], np.cumsum(pp)])
+        hi = np.searchsorted(tt, tt - 3600.0, side="right")
+        lo = np.maximum(hi - 100, 0)
+        cnt = hi - lo
+        recent[idx] = np.where(cnt > 0, (cs[hi] - cs[lo]) / np.maximum(cnt, 1), 0.0)
+    extra = ev.get("extra")
+    cols = [agree, against, zmean, zmax, zz, dummies, recent]
+    if extra is not None:
+        cols.append(extra)
+    X = np.column_stack(cols)
+    return X, side, agree, against
+
+
+# {
+#   "責務": {"stack_forecast": "複数手法の評価を特徴にして、取引の粗利(bp)を前向き・時間減衰で学習し、出来事ごとの期待損益と下限を返す(スタッキング)"},
+#   "処理": [
+#     "refit_sごとに、それより前の出来事だけで、減衰の重み(半減期halflife_s)つきのリッジ回帰(標準化した特徴)を学習する",
+#     "期待損益(純) = 予測の粗利 - 費用の予測(往復の手数料 + 過去の滑りの中央値)",
+#     "標準誤差 = 残差の標準偏差 × √(x'(X'WX+λI)^-1 x)。下限 = 期待損益 - z×標準誤差"
+#   ],
+#   "引数": {"ev": "出来事", "X": "特徴", "fee_rt": "出来事ごとの往復手数料(bp)", "refit_s": "更新の間隔(秒)", "halflife_s": "減衰の半減期(秒)", "min_n": "学習に必要な過去の出来事数", "lam": "リッジの強さ"},
+#   "戻り値": {"mu": "期待損益(純、nanは予測なし)", "lower": "下限", "cost": "費用の予測"}
+# }
+def stack_forecast(
+    ev, X, fee_rt, refit_s=14 * 86400.0, halflife_s=45 * 86400.0, min_n=200, lam=5.0
+):
+    n = len(X)
+    ts = ev["ts_s"]
+    mu, low, cost = (np.full(n, np.nan) for _ in range(3))
+    t0 = ts[0]
+    blk = np.floor((ts - t0) / refit_s).astype(int)
+    for b in np.unique(blk):
+        cur = np.where(blk == b)[0]
+        past = np.where(blk < b)[0]
+        if len(past) < min_n:
+            continue
+        m, s = X[past].mean(0), X[past].std(0) + 1e-9
+        A = np.column_stack([np.ones(len(past)), (X[past] - m) / s])
+        w = 0.5 ** ((ts[cur[0]] - ts[past]) / halflife_s)
+        reg = lam * np.eye(A.shape[1])
+        reg[0, 0] = 1e-6
+        M = A.T @ (A * w[:, None]) + reg
+        beta = np.linalg.solve(M, A.T @ (w * ev["pnl"][past]))
+        resid = ev["pnl"][past] - A @ beta
+        sd = float(np.sqrt((w * resid**2).sum() / w.sum()))
+        Ac = np.column_stack([np.ones(len(cur)), (X[cur] - m) / s])
+        lev = np.einsum("ij,jk,ik->i", Ac, np.linalg.inv(M), Ac)
+        se = sd * np.sqrt(lev)
+        cp = float(np.median(ev["slip"][past])) + fee_rt[cur]
+        mu[cur] = Ac @ beta - cp
+        low[cur] = mu[cur] - EP_Z * se
+        cost[cur] = cp
+    return mu, low, cost
+
+
+# {
+#   "責務": {"_flow_weights": "手法×銘柄の日の流れの表と、未来を使わない重み(adaptive・ep)を作り、出来事ごとに『その日のその流れの重み』を特徴として返す(流れの統合の評価も合成の入力にする)"},
+#   "引数": {"trades": "取引の表(net列を作る)", "ev": "build_eventsの結果", "model": "CostModel"},
+#   "戻り値": {"out": "book・W(方式→日×流れ)・didx(日→行)・extra(出来事×1: 実際に建てた流れの重み×流れ数)"}
+# }
+def _flow_weights(trades, ev, model) -> dict:
+    from fx_trader.integration.streams import Stream, build_book, trading_day
+
+    t2 = trades.copy()
+    t2["net"] = t2["pnl_bp"] - t2["slip"] - 2.0 * t2["sym"].map(model.fee_bp).fillna(0.0)
+    t2["day"] = trading_day((t2["ts_s"].to_numpy() * 1000).astype(np.int64))
+    st = []
+    for (s_, m), g in t2.groupby(["sym", "method"]):
+        gd = g.groupby("day").agg(p=("net", "sum"), n=("net", "size"))
+        st.append(
+            Stream(f"{s_}_{m}", s_, gd.index.to_numpy(), gd["p"].to_numpy(), gd["n"].to_numpy())
+        )
+    book = build_book(st)
+    pol = Policy(warmup_days=10, min_active=10, max_weight=1.0, group_cap=1.0)
+    W = {m: run_combiner(book, replace(pol, method=m)).weights for m in ("adaptive", "ep")}
+    didx = {d: i for i, d in enumerate(book.days)}
+    day = trading_day((ev["ts_s"] * 1000).astype(np.int64))
+    col = {n: j for j, n in enumerate(book.names)}
+    extra = np.zeros((len(day), 1))
+    for i in range(len(day)):
+        j = col.get(f"{ev['sym'][i]}_{ev['exec_method'][i]}")
+        if j is not None and day[i] in didx:
+            extra[i, 0] = min(W["adaptive"][didx[day[i]], j] * len(col), 1.0)
+    return {"book": book, "W": W, "didx": didx, "extra": extra}
+
+
+# {
+#   "責務": {"stack_study": "取引ごとに複数手法の評価を合成した1つの期待損益で建てる/見送る/金額を決める層(スタッキング)を、単体・日損益の流れの重みづけ統合と同じ日・同じ前向きで比べる"},
+#   "処理": [
+#     "stack_featuresとstack_forecastで、出来事ごとの期待損益(純)と下限を出す。割れ(逆向きの手法がある)・一致数が割れ以下の出来事は見送り",
+#     "size_fractionで金額の割合を決め、建玉 = 基準の建玉 × 割合(最小注文に届かなければ見送り)。実現 = 実際に建てた手法の損益 - 実測の滑り - 手数料",
+#     "比べる腕: 合成(層あり)、各手法の単体(全部建てる)、日損益の流れの重みづけ統合(手法×銘柄の日の流れを adaptive / ep で重み付け。各流れの重みは等配分で基準の建玉になるよう流れ数倍、1流れは基準の建玉が上限)",
+#     "全部、予想のある出来事の日(合成が判断できる日)だけで、取引のない日も分母に入れた日勝率・Wilson下限・円の損益・最悪日"
+#   ],
+#   "引数": {"trades": "build_eventsの入力表", "methods": "手法名", "notional_jpy": "基準の建玉", "model": "CostModel", "tol": "同じ出来事の秒"},
+#   "戻り値": {"study": "arms(名前→円・日勝率・下限・日数・最悪日)、stack(見送りの内訳・較正)"},
+#   "補足": ["流れの重みづけ統合の各流れの損益は、同じ滑り・手数料を引いた日の合計。重みの方式は未来を使わない(combinerの履歴のみ)"]
+# }
+def stack_study(trades, methods, notional_jpy=100_000.0, model=None, tol=1.0) -> dict:
+    from fx_trader.integration.streams import trading_day
+
+    model = model or CostModel()
+    ev = build_events(trades, methods, tol)
+    n = len(ev["ts_s"])
+    flow = _flow_weights(trades, ev, model)
+    # 流れの重みを特徴に足すと悪化した(30万円で+12,257→+10,162円、日勝率61.5→57.7%)ので、特徴には入れない
+    fee_rt = np.array([2.0 * model.fee_bp.get(s, 0.0) for s in ev["sym"]])
+    X, side, agree, against = stack_features(ev)
+    mu_raw, low_raw, cost = stack_forecast(ev, X, fee_rt)
+    real = ev["pnl"] - ev["slip"] - fee_rt
+    ok = np.isfinite(mu_raw)
+    # 自信と結果を合わせる: 予測を、過去の実現だけで前向きに較正してから決める
+    mu, low, fitted = walkforward_recalibrate(mu_raw, low_raw, real, ev["ts_s"])
+    ok &= fitted
+    frac = np.where(ok, size_fraction(np.nan_to_num(mu), np.nan_to_num(low), cost), 0.0)
+    split = against >= agree
+    frac = np.where(split, 0.0, frac)
+    floor = np.array([MIN_ORDER_JPY.get(s, 0.0) for s in ev["sym"]])
+    notional = np.where(frac * notional_jpy >= floor, frac * notional_jpy, 0.0)
+    day = trading_day((ev["ts_s"] * 1000).astype(np.int64))
+    days_ok = np.unique(day[ok])
+    didx = {d: i for i, d in enumerate(days_ok)}
+
+    def daily(per_event, mask):
+        d = np.zeros(len(days_ok))
+        for i in np.where(mask)[0]:
+            d[didx[day[i]]] += per_event[i]
+        return d
+
+    def summ(d):
+        w = int((d > 0).sum())
+        return {
+            "total_yen": float(d.sum()), "days": int(len(d)), "win_all": w / max(len(d), 1),
+            "win_low": wilson(w, len(d))[0], "worst_yen": float(d.min()) if len(d) else 0.0,
+            "sharpe": float(d.mean() / d.std()) if len(d) > 1 and d.std() > 0 else 0.0,
+        }  # fmt: skip
+
+    arms = {"合成(層あり)": summ(daily(notional * real * 1e-4, ok))}
+    ex = ev["exec_method"]
+    for m in methods:
+        mask = ok & (ex == m)
+        arms[f"単体:{m}(全部建てる)"] = summ(daily(notional_jpy * real * 1e-4, mask))
+    arms["全出来事を全部建てる"] = summ(daily(notional_jpy * real * 1e-4, ok))
+    # 日損益の流れの重みづけ統合(同じ滑り・手数料を引いた手法×銘柄の日の流れ)
+    book, k = flow["book"], len(flow["book"].names)
+    for meth in ("adaptive", "ep"):
+        W = flow["W"][meth]
+        # 流れ数倍して等配分で各流れが基準の建玉になるようにそろえ、1流れは基準の建玉を超えない(合成の割合の上限と同じ)
+        yen = (np.minimum(W * k, 1.0) * book.pnl * notional_jpy * 1e-4).sum(1)
+        d = np.array([yen[flow["didx"][x]] if x in flow["didx"] else 0.0 for x in days_ok])
+        arms[f"流れの重みづけ統合:{meth}"] = summ(d)
+    skip = ok & (notional == 0)
+    take = ok & (notional > 0)
+    return {
+        "n_events": int(n), "n_forecast": int(ok.sum()), "arms": arms,
+        "stack": {
+            "calibration": calibration_summary(mu[ok], real[ok]),
+            "calibration_before": calibration_summary(mu_raw[ok], real[ok]),
+            "win_prob": win_probability_report(mu[ok], real[ok], ev["ts_s"][ok]),
+            "win_prob_uncalibrated_input": win_probability_report(mu_raw[ok], real[ok], ev["ts_s"][ok]),
+            "split_events": int((split & ok).sum()),
+            "skip_n": int(skip.sum()),
+            "skip_mean_real_bp": float(real[skip].mean()) if skip.any() else None,
+            "skip_share_negative": float((real[skip] <= 0).mean()) if skip.any() else None,
+            "taken_n": int(take.sum()),
+            "taken_mean_real_bp": float(real[take].mean()) if take.any() else None,
+        },
+    }  # fmt: skip
+
+
+# {
+#   "責務": {"walkforward_recalibrate": "期待損益の予測を、過去の実現だけで前向きに較正する(線形の傾き・切片を時間減衰で学習)。自信のある予測が結果と合うようにする"},
+#   "処理": [
+#     "refit_sごとに、それより前の(予測, 実現)で、実現 = a + b×予測 を減衰つき最小二乗で当てはめる(bは0以上に切る)",
+#     "較正後 = a + b×予測。区間の下限は、予測との幅(予測-下限)にbを掛けて縮める/広げる",
+#     "過去の件数が足りない間は、予測をそのまま返す(較正済みの印 fitted=False)"
+#   ],
+#   "引数": {"pred": "期待損益(純)", "lower": "下限", "real": "実現(純)", "ts": "時刻(秒、昇順)", "refit_s": "更新の間隔", "halflife_s": "半減期", "min_n": "必要な過去の件数"},
+#   "戻り値": {"mu": "較正後の期待損益", "lower": "較正後の下限", "fitted": "較正を当てはめた行(bool)"},
+#   "補足": ["ゲート工場など他の層が出した較正済みの予測(mu・lower・費用)は、size_fraction / decide_from_forecast にそのまま渡せる(この関数は通さない)"]
+# }
+def walkforward_recalibrate(
+    pred, lower, real, ts, refit_s=14 * 86400.0, halflife_s=45 * 86400.0, min_n=300
+):
+    pred, lower, real, ts = (np.asarray(v, dtype=float) for v in (pred, lower, real, ts))
+    mu, lo = pred.copy(), lower.copy()
+    fitted = np.zeros(len(pred), bool)
+    blk = np.floor((ts - ts[0]) / refit_s).astype(int)
+    for b in np.unique(blk):
+        cur = np.where(blk == b)[0]
+        past = np.where((blk < b) & np.isfinite(pred) & np.isfinite(real))[0]
+        if len(past) < min_n:
+            continue
+        w = 0.5 ** ((ts[cur[0]] - ts[past]) / halflife_s)
+        xm = (w * pred[past]).sum() / w.sum()
+        ym = (w * real[past]).sum() / w.sum()
+        sxx = (w * (pred[past] - xm) ** 2).sum()
+        bb = max((w * (pred[past] - xm) * (real[past] - ym)).sum() / sxx, 0.0) if sxx > 0 else 0.0
+        a = ym - bb * xm
+        mu[cur] = a + bb * pred[cur]
+        lo[cur] = mu[cur] - bb * (pred[cur] - lower[cur])
+        fitted[cur] = True
+    return mu, lo, fitted
+
+
+# {
+#   "責務": {"win_probability_report": "『実現が正になる確率』の予測の、較正前後のBrier・ECE・十分位表を返す(自信と結果が合うことの合格判定用)"},
+#   "処理": [
+#     "較正前の確率 = 正規近似 Φ(期待損益÷過去の残差の標準偏差)。較正後 = 過去だけで学習したPlatt(ロジット回帰)で前向きに補正",
+#     "Brier・ECE(predict.calibration.ece)・信頼度の十分位ごとの(予測の確率, 実現の勝ち率, 件数)を出す",
+#     "合格 = 較正後の十分位表の最大の乖離が許容(0.1)以内、かつECEが較正前以下か0.02以下"
+#   ],
+#   "引数": {"mu": "期待損益(純)", "real": "実現(純)", "ts": "時刻(秒)", "refit_s": "更新の間隔", "min_n": "必要な過去の件数"},
+#   "戻り値": {"report": "before/after それぞれ brier・ece・deciles・max_gap、passed"}
+# }
+def win_probability_report(mu, real, ts, refit_s=14 * 86400.0, min_n=300) -> dict:
+    from statistics import NormalDist
+
+    from sklearn.linear_model import LogisticRegression
+
+    from fx_trader.predict.calibration import ece
+
+    mu, real, ts = (np.asarray(v, dtype=float) for v in (mu, real, ts))
+    win = (real > 0).astype(float)
+    cdf = np.vectorize(NormalDist().cdf)
+    blk = np.floor((ts - ts[0]) / refit_s).astype(int)
+    p0, p1 = np.full(len(mu), np.nan), np.full(len(mu), np.nan)
+    for b in np.unique(blk):
+        cur = np.where(blk == b)[0]
+        past = np.where((blk < b) & np.isfinite(mu))[0]
+        if len(past) < min_n or len(set(win[past])) < 2:
+            continue
+        sd = float(np.std(real[past] - mu[past])) + 1e-9
+        p0[cur] = cdf(mu[cur] / sd)
+        lr = LogisticRegression(C=1e3, max_iter=300).fit(mu[past, None] / sd, win[past])
+        p1[cur] = lr.predict_proba(mu[cur, None] / sd)[:, 1]
+    ok = np.isfinite(p0) & np.isfinite(p1)
+
+    def rep(p):
+        q, y = p[ok], win[ok]
+        edges = np.unique(np.quantile(q, np.linspace(0, 1, 11)))
+        idx = np.clip(np.searchsorted(edges, q, side="right") - 1, 0, max(len(edges) - 2, 0))
+        rows = [
+            {
+                "pred": float(q[idx == k].mean()),
+                "real": float(y[idx == k].mean()),
+                "n": int((idx == k).sum()),
+            }
+            for k in range(len(edges) - 1)
+            if (idx == k).any()
+        ]
+        return {
+            "brier": float(((q - y) ** 2).mean()), "ece": ece(q, y),
+            "deciles": rows, "max_gap": float(max(abs(r["pred"] - r["real"]) for r in rows)),
+        }  # fmt: skip
+
+    if ok.sum() < 50:
+        return {"n": int(ok.sum())}
+    b, a = rep(p0), rep(p1)
+    return {
+        "n": int(ok.sum()),
+        "before": b,
+        "after": a,
+        "passed": bool(a["max_gap"] <= 0.1 and a["ece"] <= max(b["ece"], 0.02)),
+    }

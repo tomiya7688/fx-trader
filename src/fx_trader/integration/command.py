@@ -72,7 +72,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--abstain-lookback", type=int, default=d.abstain_lookback)
     parser.add_argument("--warmup", type=int, default=d.warmup_days)
     parser.add_argument(
-        "--method", default=d.method, choices=("equal", "select", "ewma", "hedge", "mv", "ctx", "adaptive", "multi", "hier", "pool", "ep"),
+        "--method", default=d.method, choices=("equal", "topk", "select", "ewma", "hedge", "mv", "ctx", "adaptive", "multi", "hier", "pool", "ep"),
         help="重みの方式。epは期待損益(費用後・区間・最小注文)の層",
     )
     parser.add_argument(

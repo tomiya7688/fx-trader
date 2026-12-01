@@ -24,6 +24,7 @@ from fx_trader.integration.expected_profit import (
 from fx_trader.integration.expected_profit_eval import (
     DEFAULT_YEN,
     compare_arms,
+    default_grid,
     expected_profit_review,
     quarterly_refit,
     yen_metrics,
@@ -36,20 +37,7 @@ OUT = ROOT / "results" / "expected_profit"
 FEE0 = "crypto_leadlag_multi_fee0.csv.gz"
 
 
-def _grid():
-    base = (45.0, 20.0, 0.5, 1.0)
-    allc = [
-        (h, k, r, p)
-        for h in (20.0, 45.0, 90.0)
-        for k in (10.0, 20.0, 40.0)
-        for r in (0.0, 0.5, 1.0)
-        for p in (1.0, 2.0)
-    ]
-    allc.remove(base)
-    return [
-        {"halflife_days": h, "shrink_k": k, "ep_risk": r, "ep_power": p}
-        for h, k, r, p in [base, *allc]
-    ]
+_grid = default_grid
 
 
 def prefixed(streams, prefix):
@@ -313,6 +301,44 @@ def main():
                 )
             print(f"  見送り{st['skip']} / 建てた{st['taken']}")
             print(f"  層あり{st['layer']} / 全部建てる{st['always_trade']}")
+    if a.only in ("", "S"):
+        import pandas as pd
+
+        from fx_trader.integration.expected_profit_eval import stack_study
+        from fx_trader.integration.sizing import GRID_JPY, interp_slip_bp
+
+        tr = pd.read_csv(ROOT / "results" / "trades" / "leadlag_leverage_2025-06_08_strength.csv")
+        im = pd.read_csv(ROOT / "results" / "sizing" / "leadlag_impact_per_trade.csv.gz")
+        tr = tr.merge(
+            im.drop(columns=["pnl_bp", "z", "entry_px"]), on=["sym", "lag", "ts_s"], how="inner"
+        )
+        cols = [f"slip_w1_{g}" for g in GRID_JPY]
+        results["S"] = {}
+        for n_jpy in (30_000.0, 100_000.0, 1_000_000.0):
+            t = tr.copy()
+            t["slip"] = [interp_slip_bp([n_jpy], r)[0] for r in t[cols].to_numpy()]
+            t["method"] = "lag" + t["lag"].astype(str)
+            t["side"] = np.where(t["buy"] == 1, 1.0, -1.0)
+            r = stack_study(t, ["lag1", "lag3"], notional_jpy=n_jpy)
+            results["S"][f"{n_jpy:.0f}"] = r
+            print(
+                f"\nS 評価の合成(建玉{n_jpy:,.0f}円): 出来事{r['n_events']} 予想あり{r['n_forecast']}"
+            )
+            for k, v in r["arms"].items():
+                print(
+                    f"  {k}: 円{v['total_yen']:+,.0f} 日勝率{v['win_all'] * 100:.1f}%(下限{v['win_low'] * 100:.0f}%) {v['days']}日 最悪{v['worst_yen']:+,.0f} シャープ{v['sharpe']:.2f}"
+                )
+            st = r["stack"]
+            for nm in ("calibration_before", "calibration"):
+                c = st[nm]
+                if c.get("slope") is not None:
+                    print(f"  期待損益の較正[{'前' if nm.endswith('before') else '後'}]: 傾き{c['slope']:.2f} 順位相関{c['spearman']:+.2f} 偏り{c['bias']:+.2f}bp 十分位(予測→実現) " + " ".join(f"{d['pred_mean']:+.1f}→{d['real_mean']:+.1f}" for d in c["deciles"]))
+            for nm in ("win_prob_uncalibrated_input", "win_prob"):
+                w = st[nm]
+                if "before" in w:
+                    print(f"  勝つ確率[{nm}]: 較正前 Brier{w['before']['brier']:.4f} ECE{w['before']['ece']:.4f} 最大乖離{w['before']['max_gap']:.3f} → 後 Brier{w['after']['brier']:.4f} ECE{w['after']['ece']:.4f} 最大乖離{w['after']['max_gap']:.3f} 合格{w['passed']}")
+                    print("    後の十分位(予測→実現): " + " ".join(f"{d['pred']:.2f}→{d['real']:.2f}" for d in w["after"]["deciles"]))
+            print(f"  内訳: 割れ{st['split_events']} 見送り{st['skip_n']}(実現平均{st['skip_mean_real_bp']}) 建てた{st['taken_n']}(実現平均{st['taken_mean_real_bp']})")
     (OUT / f"result_{a.only or 'all'}.json").write_text(
         json.dumps(
             results,

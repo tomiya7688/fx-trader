@@ -344,3 +344,26 @@ def test_メタ選択は等配分を候補に持ち_等配分に大きくは負�
     assert lam.shape[1] >= 6
     a, b = eq.pnl[eq.active], meta.pnl[meta.active]
     assert b.mean() > 0.7 * a.mean()
+
+
+def test_topkは良い流れだけを拾い_メタ統合は等配分より良い():
+    # 一部の流れだけ平均が高い表で、上位k本の追従と、方式を選ぶ統合が、等配分を上回る
+    import numpy as np
+
+    from fx_trader.integration.combiner import Policy, run_combiner, run_meta
+    from fx_trader.integration.streams import StreamBook
+
+    rng = np.random.default_rng(5)
+    t_n, n = 260, 20
+    mu = np.r_[np.full(4, 12.0), np.full(n - 4, -1.0)]
+    pnl = rng.normal(mu, 10.0, (t_n, n))
+    book = StreamBook(
+        days=np.arange(t_n), names=[f"s{i}" for i in range(n)], groups=["g"] * n,
+        pnl=pnl, active=np.ones((t_n, n), dtype=bool),
+    )  # fmt: skip
+    pol = Policy(warmup_days=30, min_active=10, lookback_days=60, group_cap=1.0, max_weight=1.0, top_k=4)
+    eq = run_combiner(book, Policy(**{**pol.__dict__, "method": "equal"}))
+    tk = run_combiner(book, Policy(**{**pol.__dict__, "method": "topk"}))
+    meta, _ = run_meta(book, pol)
+    assert tk.pnl[tk.active].mean() > eq.pnl[eq.active].mean()
+    assert meta.pnl[meta.active].mean() > eq.pnl[eq.active].mean()
