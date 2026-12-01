@@ -624,6 +624,17 @@ class PaperStore:
         )
 
     # {
+    #   "責務": {"trades_between": "口座の決済した取引を、決済の取引日の範囲で返す(停止ルールの判定用)"},
+    #   "引数": {"account": "口座", "first_day": "最初の取引日", "last_day": "最後の取引日"},
+    #   "戻り値": {"rows": "取引の行(保存した順)。金額はDecimal"}
+    # }
+    def trades_between(self, account: str, first_day: int, last_day: int) -> list[dict]:
+        return self._select(
+            "SELECT * FROM trades WHERE account=? AND exit_day>=? AND exit_day<=? ORDER BY rowid",
+            (account, first_day, last_day),
+        )
+
+    # {
     #   "責務": {"daily_for_day": "1つの取引日の、全部の口座の記録を返す"},
     #   "処理": ["保存した順に読み出す"],
     #   "引数": {"day": "取引日"},

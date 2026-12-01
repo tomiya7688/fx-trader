@@ -1,0 +1,108 @@
+# 暗号資産の分類。キーは基準の銘柄コード(BTC_JPY・BTCUSDTは taxonomy.py が BTC へ寄せる)
+# traded=false は、取引先のデータは無いが、分類の参照用に入れた銘柄(ミームの題材など)。分類は2025年末の概況で、時価総額帯は概数
+
+[axes.purpose]
+class = "crypto"
+kind = "static"
+multi = true
+description = "目的(価値保存・スマートコントラクト・決済・プライバシー・DeFi・取引所トークン・ステーブル・AI・ゲーム/メタバース・インフラ/オラクル・ミーム)"
+source = "各プロジェクトの公式の説明文(ホワイトペーパー)と、CoinGecko・CoinMarketCapの分類の共通部分"
+confidence = 0.8
+
+[axes.ecosystem]
+class = "crypto"
+kind = "static"
+multi = false
+description = "エコシステム(Bitcoin系・Ethereum系・Ethereum L2・Solana・BNB Chain・Cosmos・Polkadot・Avalanche・Cardano・XRP Ledger・Stellar・Sui・独立のL1)"
+source = "各チェーンの公式の資料。トークンがどのチェーンで発行・稼働しているか(客観)"
+confidence = 0.9
+
+[axes.consensus]
+class = "crypto"
+kind = "static"
+multi = false
+description = "合意アルゴリズム(pow・pos・dpos・bft・federated・dag・none=他チェーン上のトークン)"
+source = "各チェーンの公式の資料(客観)。L2とトークンは none"
+confidence = 0.9
+
+[axes.mcap_band]
+class = "crypto"
+kind = "static"
+multi = false
+description = "時価総額帯(mega=上位2、large=上位3〜10、mid=11〜50、small=51以下)。2025年末の概数。動的な出来高の帯で補う"
+source = "CoinMarketCap・CoinGeckoの時価総額順位の概数(2025年)"
+confidence = 0.7
+
+[axes.supply]
+class = "crypto"
+kind = "static"
+multi = false
+description = "発行(fixed_cap=上限が固定、inflationary=継続発行、deflationary=焼却で減る、pegged=法定通貨に連動)"
+source = "各プロジェクトの公式の発行計画(客観)"
+confidence = 0.85
+
+[axes.venue]
+class = "crypto"
+kind = "static"
+multi = true
+description = "上場先(gmo=GMOコイン現物、gmo_margin=GMOコイン証拠金、bitflyer、binance_data=本リポジトリにBinanceのデータがある)"
+source = "config/default.toml の銘柄表(2026-11-28取得)と data/binance.sqlite3"
+confidence = 0.99
+
+[axes.meme_theme]
+class = "crypto"
+kind = "static"
+multi = false
+description = "ミームコインの題材(dog・frog・cat・politics・ai_origin・other)。ミーム以外にはつけない"
+source = "各トークンの公式の説明と由来(公開情報)"
+confidence = 0.85
+
+[assets]
+BTC = { class = "crypto", name = "Bitcoin", traded = true, data = ["gmo:BTC", "gmo:BTC_JPY", "binance:BTCUSDT", "binance:um:BTCUSDT"], g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["store_of_value", "payment"], ecosystem = "bitcoin", consensus = "pow", mcap_band = "mega", supply = "fixed_cap", venue = ["gmo", "gmo_margin", "bitflyer", "binance_data"] } }
+ETH = { class = "crypto", name = "Ethereum", traded = true, data = ["gmo:ETH", "gmo:ETH_JPY", "binance:ETHUSDT"], g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract", "defi"], ecosystem = "ethereum", consensus = "pos", mcap_band = "mega", supply = "deflationary", venue = ["gmo", "gmo_margin", "bitflyer", "binance_data"] } }
+BCH = { class = "crypto", name = "Bitcoin Cash", traded = true, data = ["gmo:BCH"], g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["payment"], ecosystem = "bitcoin", consensus = "pow", mcap_band = "mid", supply = "fixed_cap", venue = ["gmo", "gmo_margin", "bitflyer"] } }
+LTC = { class = "crypto", name = "Litecoin", traded = true, data = ["gmo:LTC"], g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["payment"], ecosystem = "bitcoin", consensus = "pow", mcap_band = "mid", supply = "fixed_cap", venue = ["gmo", "gmo_margin"] } }
+XRP = { class = "crypto", name = "XRP", traded = true, data = ["gmo:XRP", "binance:XRPUSDT"], g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["payment"], ecosystem = "xrpl", consensus = "federated", mcap_band = "large", supply = "fixed_cap", venue = ["gmo", "gmo_margin", "bitflyer", "binance_data"] } }
+XLM = { class = "crypto", name = "Stellar", traded = true, data = ["gmo:XLM"], g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["payment"], ecosystem = "stellar", consensus = "federated", mcap_band = "mid", supply = "inflationary", venue = ["gmo", "bitflyer"] } }
+DOT = { class = "crypto", name = "Polkadot", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract", "infra"], ecosystem = "polkadot", consensus = "pos", mcap_band = "mid", supply = "inflationary", venue = ["gmo", "gmo_margin"] } }
+ATOM = { class = "crypto", name = "Cosmos", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["infra", "smart_contract"], ecosystem = "cosmos", consensus = "bft", mcap_band = "mid", supply = "inflationary", venue = ["gmo", "gmo_margin"] } }
+ADA = { class = "crypto", name = "Cardano", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract"], ecosystem = "cardano", consensus = "pos", mcap_band = "large", supply = "fixed_cap", venue = ["gmo", "gmo_margin"] } }
+LINK = { class = "crypto", name = "Chainlink", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["oracle", "infra"], ecosystem = "ethereum", consensus = "none", mcap_band = "mid", supply = "fixed_cap", venue = ["gmo", "gmo_margin"] } }
+DOGE = { class = "crypto", name = "Dogecoin", traded = true, data = ["gmo:DOGE"], g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme", "payment"], ecosystem = "bitcoin", consensus = "pow", mcap_band = "large", supply = "inflationary", venue = ["gmo", "gmo_margin"], meme_theme = "dog" } }
+SOL = { class = "crypto", name = "Solana", traded = true, data = ["gmo:SOL", "binance:SOLUSDT"], g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract", "defi"], ecosystem = "solana", consensus = "pos", mcap_band = "large", supply = "inflationary", venue = ["gmo", "gmo_margin", "binance_data"] } }
+ASTR = { class = "crypto", name = "Astar", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract"], ecosystem = "polkadot", consensus = "dpos", mcap_band = "small", supply = "inflationary", venue = ["gmo"] } }
+SUI = { class = "crypto", name = "Sui", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract"], ecosystem = "sui", consensus = "dpos", mcap_band = "mid", supply = "fixed_cap", venue = ["gmo", "gmo_margin"] } }
+MNT = { class = "crypto", name = "Mantle", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract", "infra"], ecosystem = "ethereum_l2", consensus = "none", mcap_band = "mid", supply = "fixed_cap", venue = ["gmo", "gmo_margin"] } }
+BNB = { class = "crypto", name = "BNB", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["exchange_token", "smart_contract"], ecosystem = "bnb_chain", consensus = "pos", mcap_band = "large", supply = "deflationary", venue = ["gmo", "gmo_margin"] } }
+WILD = { class = "crypto", name = "Wilder World", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["gaming_metaverse"], ecosystem = "ethereum", consensus = "none", mcap_band = "small", supply = "fixed_cap", venue = ["gmo"] }, conf = 0.7 }
+# 以下2銘柄は公開情報の確認が不十分。確信度を下げ、purpose を other にしている(要確認)
+FCR = { class = "crypto", name = "FCR", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["other"], ecosystem = "independent", consensus = "none", mcap_band = "small", supply = "fixed_cap", venue = ["gmo"] }, conf = 0.3 }
+NAC = { class = "crypto", name = "NAC", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["other"], ecosystem = "independent", consensus = "none", mcap_band = "small", supply = "fixed_cap", venue = ["gmo"] }, conf = 0.3 }
+MONA = { class = "crypto", name = "Monacoin", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["payment", "meme"], ecosystem = "bitcoin", consensus = "pow", mcap_band = "small", supply = "fixed_cap", venue = ["bitflyer"], meme_theme = "other" } }
+ELF = { class = "crypto", name = "aelf", traded = true, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["infra", "smart_contract"], ecosystem = "independent", consensus = "dpos", mcap_band = "small", supply = "fixed_cap", venue = ["bitflyer"] } }
+USDT = { class = "crypto", name = "Tether", traded = false, g = { asset_class = "stable", risk_role = "hedge", purpose = ["stable"], ecosystem = "multi_chain", consensus = "none", mcap_band = "large", supply = "pegged" } }
+USDC = { class = "crypto", name = "USD Coin", traded = false, g = { asset_class = "stable", risk_role = "hedge", purpose = ["stable"], ecosystem = "multi_chain", consensus = "none", mcap_band = "large", supply = "pegged" } }
+# ミームコインの題材(データ無し。分類の参照用)
+SHIB = { class = "crypto", name = "Shiba Inu", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme"], ecosystem = "ethereum", consensus = "none", mcap_band = "mid", supply = "inflationary", meme_theme = "dog" } }
+FLOKI = { class = "crypto", name = "Floki", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme"], ecosystem = "ethereum", consensus = "none", mcap_band = "small", supply = "fixed_cap", meme_theme = "dog" } }
+BONK = { class = "crypto", name = "Bonk", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme"], ecosystem = "solana", consensus = "none", mcap_band = "small", supply = "deflationary", meme_theme = "dog" } }
+WIF = { class = "crypto", name = "dogwifhat", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme"], ecosystem = "solana", consensus = "none", mcap_band = "small", supply = "fixed_cap", meme_theme = "dog" } }
+PEPE = { class = "crypto", name = "Pepe", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme"], ecosystem = "ethereum", consensus = "none", mcap_band = "mid", supply = "fixed_cap", meme_theme = "frog" } }
+POPCAT = { class = "crypto", name = "Popcat", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme"], ecosystem = "solana", consensus = "none", mcap_band = "small", supply = "fixed_cap", meme_theme = "cat" } }
+MEW = { class = "crypto", name = "cat in a dogs world", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme"], ecosystem = "solana", consensus = "none", mcap_band = "small", supply = "fixed_cap", meme_theme = "cat" } }
+TRUMP = { class = "crypto", name = "Official Trump", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme"], ecosystem = "solana", consensus = "none", mcap_band = "small", supply = "fixed_cap", meme_theme = "politics" } }
+GOAT = { class = "crypto", name = "Goatseus Maximus", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["meme", "ai"], ecosystem = "solana", consensus = "none", mcap_band = "small", supply = "fixed_cap", meme_theme = "ai_origin" } }
+# 参照用の主要銘柄(データ無し)
+AVAX = { class = "crypto", name = "Avalanche", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract"], ecosystem = "avalanche", consensus = "pos", mcap_band = "mid", supply = "fixed_cap" } }
+POL = { class = "crypto", name = "Polygon", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract"], ecosystem = "ethereum_l2", consensus = "pos", mcap_band = "mid", supply = "inflationary" } }
+ARB = { class = "crypto", name = "Arbitrum", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract"], ecosystem = "ethereum_l2", consensus = "none", mcap_band = "mid", supply = "fixed_cap" } }
+UNI = { class = "crypto", name = "Uniswap", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["defi"], ecosystem = "ethereum", consensus = "none", mcap_band = "mid", supply = "fixed_cap" } }
+AAVE = { class = "crypto", name = "Aave", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["defi"], ecosystem = "ethereum", consensus = "none", mcap_band = "mid", supply = "fixed_cap" } }
+XMR = { class = "crypto", name = "Monero", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["privacy", "payment"], ecosystem = "independent", consensus = "pow", mcap_band = "mid", supply = "inflationary" } }
+ZEC = { class = "crypto", name = "Zcash", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["privacy", "payment"], ecosystem = "independent", consensus = "pow", mcap_band = "small", supply = "fixed_cap" } }
+TRX = { class = "crypto", name = "Tron", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["smart_contract", "payment"], ecosystem = "tron", consensus = "dpos", mcap_band = "large", supply = "inflationary" } }
+FET = { class = "crypto", name = "Fetch.ai / ASI", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["ai"], ecosystem = "ethereum", consensus = "none", mcap_band = "mid", supply = "fixed_cap" } }
+RENDER = { class = "crypto", name = "Render", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["ai", "infra"], ecosystem = "solana", consensus = "none", mcap_band = "mid", supply = "fixed_cap" } }
+SAND = { class = "crypto", name = "The Sandbox", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["gaming_metaverse"], ecosystem = "ethereum", consensus = "none", mcap_band = "small", supply = "fixed_cap" } }
+AXS = { class = "crypto", name = "Axie Infinity", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["gaming_metaverse"], ecosystem = "independent", consensus = "none", mcap_band = "small", supply = "fixed_cap" } }
+OKB = { class = "crypto", name = "OKB", traded = false, g = { asset_class = "crypto", risk_role = "risk_on", purpose = ["exchange_token"], ecosystem = "independent", consensus = "none", mcap_band = "mid", supply = "deflationary" } }

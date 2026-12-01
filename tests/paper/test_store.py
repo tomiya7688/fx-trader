@@ -226,6 +226,8 @@ def test_money_roundtrip_is_exact(paper):
     assert row["start_balance_yen"] == Decimal("100000")
     assert paper.open_state("judge").realized == {DAY: value}
     assert paper.daily("judge", DAY + 1, DAY + 2) == []
+    # 評価と費用の行がない日の損益は、確定損益と同じ
+    assert paper.day_pnls("judge", DAY, DAY + 2) == {DAY: value}
 
 
 # {

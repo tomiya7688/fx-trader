@@ -1890,6 +1890,33 @@ def _compare_adaptive(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_diagnose_options": "--sharesの文字列から診断の設定を作る"},
+#   "引数": {"shares": "割合の文字列の一覧かNone", "delays": "約定の遅れ(分)の文字列の一覧かNone"},
+#   "戻り値": {"options": "DiagnoseOptions。Noneなら既定(None)"},
+#   "エラー": {"ValueError": "数にできない、0から1の外"}
+# }
+def _diagnose_options(shares, delays=None):
+    from dataclasses import replace
+
+    from fx_trader.predict.diagnose import DiagnoseOptions
+
+    if not shares and not delays:
+        return None
+    options = DiagnoseOptions()
+    if shares:
+        values = tuple(float(item) for item in shares)
+        if not all(0 < value <= 1 for value in values):
+            raise ValueError("--shares は0より大きく1以下にします")
+        options = DiagnoseOptions(shares=values)
+    if delays:
+        late = tuple(int(item) for item in delays)
+        if any(value < 0 for value in late):
+            raise ValueError("--delays は0以上にします")
+        options = replace(options, delays=late)
+    return options
+
+
+# {
 #   "責務": {"_diagnose": "診断(IC、十分位、場面、適応運用)を過去データで行い、表とJSONで出す"},
 #   "処理": [
 #     "最終確認の境目より前の足で診断する。--recordの時だけ試した数を保存する",
@@ -1906,6 +1933,15 @@ def _diagnose(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.diagnose_command import run_diagnose
 
     config = load_predict_config(args.predict_config)
+    # 学習の標本重み(時間減衰)。診断の手法が参照する既定を設定する
+    from fx_trader.predict import timeweight
+
+    train_halflife = args.train_halflife
+    if train_halflife in ("none", "auto"):
+        halflife = None if train_halflife == "none" else train_halflife
+    else:
+        halflife = float(train_halflife)
+    timeweight.set_default_halflife(halflife)
     with Store(context.config.db_path) as store:
         try:
             result = run_diagnose(
@@ -1924,6 +1960,7 @@ def _diagnose(context: Context, args: argparse.Namespace) -> int:
                 exchanges=build_exchanges(context.config),
                 progress=print,
                 feature_groups=args.feature_groups,
+                options=_diagnose_options(args.shares, args.delays),
             )
         except ValueError as error:
             print(f"診断できません: {error}", file=sys.stderr)
@@ -2277,6 +2314,10 @@ def build_parser() -> argparse.ArgumentParser:
     )
     diagnose.add_argument("--hl-days", type=float, default=60.0, help="適応の半減期(日)")
     diagnose.add_argument(
+        "--train-halflife", default="none",
+        help="学習の標本重みの半減期。none(減衰なし)、日数、auto(内側の歩進で90/180/365/730日/なしから選ぶ)",
+    )  # fmt: skip
+    diagnose.add_argument(
         "--max-rows", type=int, default=None, help="新しい方から、行数をこれまでにする"
     )
     diagnose.add_argument(
@@ -2288,6 +2329,14 @@ def build_parser() -> argparse.ArgumentParser:
     diagnose.add_argument(
         "--feature-groups", type=_names, default=None, help="特徴の群。省略は設定のfeature_groups"
     )
+    diagnose.add_argument(
+        "--shares", type=_names, default=None,
+        help="十分位の段階で建てる両端の割合。カンマ区切り(例 0.05,0.1)。省略は0.1,0.2,0.5",
+    )  # fmt: skip
+    diagnose.add_argument(
+        "--delays", type=_names, default=None,
+        help="約定の遅れ(分)。カンマ区切り(例 0,5,15)。両端の損益を、遅れて入った場合も出す",
+    )  # fmt: skip
     diagnose.add_argument("--json", default=None, help="結果のJSONの書き出し先。-は標準出力")
     diagnose.add_argument("--record", action="store_true", help="試した数を保存する")
     diagnose.set_defaults(run=_diagnose)
@@ -2323,6 +2372,27 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compare_adaptive.add_argument("--record", action="store_true", help="試した数を保存する")
     compare_adaptive.set_defaults(run=_compare_adaptive)
+    integrate = commands.add_parser(
+        "integrate", help="手法×銘柄の日の損益の流れを選び合算し、日の勝率を測る"
+    )
+    from fx_trader.integration import command as integrate_command
+
+    integrate_command.add_arguments(integrate)
+    integrate.set_defaults(run=lambda _context, args: integrate_command.run(args))
+    engine = commands.add_parser(
+        "engine", help="全系列を横断して関連と特徴を自動で分析する(run・validate・catalog)"
+    )
+    from fx_trader.engine import command as engine_command
+
+    engine_command.add_arguments(engine)
+    engine.set_defaults(run=lambda _context, args: engine_command.run(args))
+    analyze = commands.add_parser(
+        "analyze", help="取引の一覧か予測のnpzを、あらゆる角度から分析する"
+    )
+    from fx_trader.analysis import command as analyze_command
+
+    analyze_command.add_arguments(analyze)
+    analyze.set_defaults(run=lambda _context, args: analyze_command.run(args))
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)
     ledger = commands.add_parser(

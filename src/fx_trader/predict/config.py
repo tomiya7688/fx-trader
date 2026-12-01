@@ -188,7 +188,8 @@ class OrchestrationConfig:
     rating_timeframe_min: dict[int, int] = field(
         default_factory=lambda: {15: 5, 60: 15, 240: 60, 1440: 60, 11440: 60}
     )
-    extra_experts: tuple[str, ...] = EXTRA_EXPERTS
+    # 既定は無効。追加の予想役(analog・rating・cot)は、測っていない手法なので、設定で明示して有効にする
+    extra_experts: tuple[str, ...] = ()
 
 
 # {
@@ -316,7 +317,7 @@ class CarryConfig:
 #     "spread_percentile": "仮定と取引先のスプレッドの表で、時ごとに取る百分位。既定90(厳しめ)",
 #     "adopt_min_traded_day_ratio": "勝ちの日を取引した日で数える時の、取引した日の割合の下限",
 #     "model_profile": "模型の設定の組。defaultかregularized(強い正則化)",
-#     "calibration": "確率の補正。isotonic(従来)かsigmoid(Platt)",
+#     "calibration": "確率の較正。platt(既定)かisotonic",
 #     "direction_floor_spreads": "向きの学習から除く小さな動きの、スプレッドの倍数。0は従来"
 #   }
 # }
@@ -352,7 +353,7 @@ class PredictConfig:
     spread_percentile: int = 90
     adopt_min_traded_day_ratio: float = 0.3
     model_profile: str = "default"
-    calibration: str = "isotonic"
+    calibration: str = "platt"
     direction_floor_spreads: float = 0.0
 
 
@@ -395,7 +396,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("spread_percentile", 90)
     raw.setdefault("adopt_min_traded_day_ratio", 0.3)
     raw.setdefault("model_profile", "default")
-    raw.setdefault("calibration", "isotonic")
+    raw.setdefault("calibration", "platt")
     raw.setdefault("direction_floor_spreads", 0.0)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")

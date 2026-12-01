@@ -19,10 +19,10 @@ from pathlib import Path
 from types import ModuleType
 
 import numpy as np
-from sklearn.isotonic import IsotonicRegression
 
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import preempt
+from fx_trader.predict.calibration import DEFAULT_KIND, Calibrator, apply_any
 from fx_trader.predict.models import SEQUENCE_METHOD, _clipped, _moved_rows
 from fx_trader.predict.series import Series
 
@@ -362,7 +362,7 @@ def _forward(
 @dataclass(frozen=True, eq=False)
 class SequenceDirection:
     model: SequenceModel
-    calibrator: IsotonicRegression
+    calibrator: object
     kind: str = SEQUENCE_METHOD
 
     # {
@@ -372,7 +372,7 @@ class SequenceDirection:
     #   "戻り値": {"probability": "行ごとの上がる確率"}
     # }
     def probability_up(self, x: SequenceInput) -> np.ndarray:
-        return np.clip(self.calibrator.predict(self.model.outputs(x)[0]), 0.0, 1.0)
+        return apply_any(self.calibrator, self.model.outputs(x)[0])
 
 
 # {
@@ -462,8 +462,7 @@ def fit_sequence(
         device,
         precision,
     )
-    calibrator = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
-    calibrator.fit(model.outputs(calibrate)[0][moved], up_calibrate)
+    calibrator = Calibrator.fit(DEFAULT_KIND, model.outputs(calibrate)[0][moved], up_calibrate)
     return SequenceDirection(model, calibrator), SequenceMove(model)
 
 

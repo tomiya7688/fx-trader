@@ -1,0 +1,53 @@
+# 株・ETF・指数・商品・金利の分類。キーは yahoo のシンボル(1321.T など)
+[axes.sector]
+class = "traditional"
+kind = "static"
+multi = true
+description = "セクター・資産の型(broad=市場全体、tech、semis、auto、financials、consumer、energy、precious_metal、industrial_metal、volatility、rates、fx_index)"
+source = "GICSの大分類と、各ETF・指数の公式の説明"
+confidence = 0.9
+
+[axes.equity_size]
+class = "traditional"
+kind = "static"
+multi = false
+description = "規模(mega=超大型、large=大型、small=小型、broad=全体指数)"
+source = "各ETF・指数の公式の説明(S&P500=大型、IWM=Russell2000=小型)"
+confidence = 0.9
+
+[axes.commodity_class]
+class = "traditional"
+kind = "static"
+multi = false
+description = "商品の分類(precious_metal、energy、industrial_metal、agri)"
+source = "CME・COMEXの商品分類"
+confidence = 0.95
+
+[assets]
+"1321.T" = { class = "traditional", name = "日経225連動ETF", traded = true, data = ["yahoo:1321.T"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["broad"], equity_size = "broad" } }
+"1306.T" = { class = "traditional", name = "TOPIX連動ETF", traded = true, data = ["yahoo:1306.T"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["broad"], equity_size = "broad" } }
+"7203.T" = { class = "traditional", name = "トヨタ自動車", traded = true, data = ["yahoo:7203.T"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["auto", "consumer"], equity_size = "mega" } }
+"6758.T" = { class = "traditional", name = "ソニーグループ", traded = true, data = ["yahoo:6758.T"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["tech", "consumer"], equity_size = "mega" } }
+"9984.T" = { class = "traditional", name = "ソフトバンクグループ", traded = true, data = ["yahoo:9984.T"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["tech"], equity_size = "mega" } }
+"8306.T" = { class = "traditional", name = "三菱UFJフィナンシャル・グループ", traded = true, data = ["yahoo:8306.T"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["financials"], equity_size = "mega" } }
+SPY = { class = "traditional", name = "S&P500連動ETF", traded = true, data = ["yahoo:SPY"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["broad"], equity_size = "large" } }
+QQQ = { class = "traditional", name = "NASDAQ100連動ETF", traded = true, data = ["yahoo:QQQ"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["tech"], equity_size = "large" } }
+IWM = { class = "traditional", name = "Russell2000連動ETF", traded = true, data = ["yahoo:IWM"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["broad"], equity_size = "small" } }
+AAPL = { class = "traditional", name = "Apple", traded = true, data = ["yahoo:AAPL"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["tech", "consumer"], equity_size = "mega" } }
+MSFT = { class = "traditional", name = "Microsoft", traded = true, data = ["yahoo:MSFT"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["tech"], equity_size = "mega" } }
+NVDA = { class = "traditional", name = "NVIDIA", traded = true, data = ["yahoo:NVDA"], g = { asset_class = "equity", risk_role = "risk_on", sector = ["tech", "semis"], equity_size = "mega" } }
+"^GSPC" = { class = "traditional", name = "S&P500指数", traded = false, data = ["yahoo:^GSPC"], g = { asset_class = "index", risk_role = "risk_on", sector = ["broad"], equity_size = "large" } }
+"^IXIC" = { class = "traditional", name = "NASDAQ総合指数", traded = false, data = ["yahoo:^IXIC"], g = { asset_class = "index", risk_role = "risk_on", sector = ["tech"], equity_size = "large" } }
+"^N225" = { class = "traditional", name = "日経平均", traded = false, data = ["yahoo:^N225"], g = { asset_class = "index", risk_role = "risk_on", sector = ["broad"], equity_size = "broad" } }
+"^VIX" = { class = "traditional", name = "VIX", traded = false, data = ["yahoo:^VIX"], g = { asset_class = "volatility", risk_role = "risk_off", sector = ["volatility"] } }
+"^TNX" = { class = "traditional", name = "米10年債利回り", traded = false, data = ["yahoo:^TNX"], g = { asset_class = "rate", risk_role = "hedge", sector = ["rates"] } }
+"DX-Y.NYB" = { class = "traditional", name = "ドル指数", traded = false, data = ["yahoo:DX-Y.NYB"], g = { asset_class = "fx", risk_role = "risk_off", sector = ["fx_index"] } }
+"GC=F" = { class = "traditional", name = "金先物", traded = false, data = ["yahoo:GC=F"], g = { asset_class = "commodity", risk_role = "risk_off", sector = ["precious_metal"], commodity_class = "precious_metal" } }
+"CL=F" = { class = "traditional", name = "WTI原油先物", traded = false, data = ["yahoo:CL=F"], g = { asset_class = "commodity", risk_role = "risk_on", sector = ["energy"], commodity_class = "energy" } }
+# データ無し(分類の参照用)
+"HG=F" = { class = "traditional", name = "銅先物", traded = false, g = { asset_class = "commodity", risk_role = "risk_on", sector = ["industrial_metal"], commodity_class = "industrial_metal" } }
+"SI=F" = { class = "traditional", name = "銀先物", traded = false, g = { asset_class = "commodity", risk_role = "risk_on", sector = ["precious_metal"], commodity_class = "precious_metal" } }
+"NG=F" = { class = "traditional", name = "天然ガス先物", traded = false, g = { asset_class = "commodity", risk_role = "risk_on", sector = ["energy"], commodity_class = "energy" } }
+"ZW=F" = { class = "traditional", name = "小麦先物", traded = false, g = { asset_class = "commodity", risk_role = "risk_on", sector = ["agri"], commodity_class = "agri" } }
+"ZC=F" = { class = "traditional", name = "トウモロコシ先物", traded = false, g = { asset_class = "commodity", risk_role = "risk_on", sector = ["agri"], commodity_class = "agri" } }
+"ZS=F" = { class = "traditional", name = "大豆先物", traded = false, g = { asset_class = "commodity", risk_role = "risk_on", sector = ["agri"], commodity_class = "agri" } }

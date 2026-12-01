@@ -4,6 +4,8 @@
 #     "約定の価格、すべり、手数料は、過去データの模擬(predict/backtest)と同じ関数と費用を使います",
 #     "買いは売値(Ask)、売りは買値(Bid)から不利な側へ、スプレッドの倍率のすべりを加えます",
 #     "注文は、判断の時刻より後に届いた価格で約定します。判断に使った価格では約定しません",
+#     "約定の遅れ(latency_ms)を指定すると、判断から遅れの時間が過ぎた後の最初の価格で約定します",
+#     "逆指値は業者側で動くので、遅れを足しません",
 #     "逆指値は、水準に届いた価格の次の価格で約定します",
 #     "価格が欠けた後の最初の価格が水準を超えていれば、その価格で約定します",
 #     "板の数量は考慮しません。損益は円で数え、円以外の通貨は、約定の時刻の円の値で直します",
@@ -53,14 +55,16 @@ def jpy_only(symbol: str, ts_ms: int) -> float | None:
 #   "責務": {"VirtualConfig": "仮想口座の費用と欠けの条件を保持する"},
 #   "フィールド": {
 #     "costs": "手数料の割合とすべりのスプレッド倍率(過去データの模擬と同じ型)",
-#     "gap_ms": "これより長く価格が届かなかった後の最初の価格を、欠けの後とみなす間隔(ミリ秒)"
+#     "gap_ms": "これより長く価格が届かなかった後の最初の価格を、欠けの後とみなす間隔(ミリ秒)",
+#     "latency_ms": "成行が約定するまでの遅れ(ミリ秒)。数秒保有の1から3秒を模擬する。0は遅れなし"
 #   },
-#   "エラー": {"ValueError": "手数料かすべりが負、または間隔が1未満"}
+#   "エラー": {"ValueError": "手数料かすべりが負、間隔が1未満、遅れが負"}
 # }
 @dataclass(frozen=True)
 class VirtualConfig:
     costs: Costs
     gap_ms: int = _DEFAULT_GAP_MS
+    latency_ms: int = 0
 
     # {
     #   "責務": {"__post_init__": "条件の範囲を確かめる"},
@@ -75,6 +79,8 @@ class VirtualConfig:
             raise ValueError("手数料とすべりは0以上にします")
         if self.gap_ms < 1:
             raise ValueError("欠けの間隔は1以上にします")
+        if self.latency_ms < 0:
+            raise ValueError("約定の遅れは0以上にします")
 
 
 # {
@@ -411,7 +417,11 @@ class VirtualAccount:
                 else:
                     self._triggered[order.client_id] = now
         for order in [o for o in self._orders.values() if _is_live(o, "market", quote.symbol)]:
-            if order.created_ms >= quote.ts_ms:
+            # 成行は、判断より後で、約定の遅れが過ぎた後に届いた最初の価格で約定する
+            if (
+                order.created_ms >= quote.ts_ms
+                or quote.ts_ms < order.created_ms + self.config.latency_ms
+            ):
                 continue
             if order.purpose == "entry":
                 fills.extend(self._fill_entry(order, quote))

@@ -20,11 +20,18 @@ from sklearn.ensemble import (
     RandomForestRegressor,
 )
 from sklearn.exceptions import ConvergenceWarning
-from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.neural_network import MLPClassifier, MLPRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+from fx_trader.predict.calibration import DEFAULT_KIND, Calibrator, apply_any
+from fx_trader.predict.metrics import conformal_margin
+from fx_trader.predict.timeweight import (
+    fit_calibrator_weighted,
+    sample_weight_kwargs,
+    weighted_conformal_margin,
+)
 
 # 表の特徴で単体で学習する手法と、その平均の組み合わせと時系列の手法を含む手法の全部
 BASE_METHODS = ("logistic", "boosting", "random_forest", "extra_trees", "mlp")
@@ -56,8 +63,8 @@ _MLP_SETTINGS = {
 _MLP_BATCH_ROWS = 512
 # 模型の設定の組。defaultは従来の値、regularizedは独立な標本が少ない時のための強い正則化
 MODEL_PROFILES: tuple[str, ...] = ("default", "regularized")
-# 確率の補正の方式。isotonicは従来の単調回帰、sigmoidはPlattの補正(端の過学習が少ない)
-CALIBRATIONS: tuple[str, ...] = ("isotonic", "sigmoid")
+# 確率の較正の方法。較正の実体は calibration.Calibrator(既定はPlatt)
+CALIBRATIONS: tuple[str, ...] = ("platt", "isotonic")
 # regularizedの値。学習率を下げて回数を増やし、葉を減らし、葉の最小の行とL2を大きくする
 _REGULARIZED_BOOSTING = {
     "learning_rate": 0.03,
@@ -70,53 +77,6 @@ _REGULARIZED_FOREST = {"n_estimators": 200, "max_depth": 5, "min_samples_leaf": 
 _REGULARIZED_MLP_ALPHA = 1e-1
 _REGULARIZED_RIDGE_ALPHA = 100.0
 _REGULARIZED_LOGISTIC_C = 0.05
-
-
-# {
-#   "責務": {"_Platt": "分類器の確率を、ロジスティック回帰(Platt)で補正する"},
-#   "フィールド": {"_model": "学習済みのロジスティック回帰"},
-#   "処理": ["確率をロジットにして1変数の回帰を学習する", "補正した確率を返す"],
-#   "補足": ["単調回帰と同じくpredictで補正した確率を返すので、置き換えて使えます"]
-# }
-class _Platt:
-    # {
-    #   "責務": {"__init__": "未学習の状態にする"},
-    #   "処理": ["回帰を作る"],
-    #   "引数": {},
-    #   "戻り値": []
-    # }
-    def __init__(self) -> None:
-        self._model = LogisticRegression(C=1.0, max_iter=1000)
-
-    # {
-    #   "責務": {"_logit": "確率をロジットの1列にする"},
-    #   "処理": ["0と1から少し離してからロジットにする"],
-    #   "引数": {"p": "確率"},
-    #   "戻り値": {"x": "1列の行列"}
-    # }
-    @staticmethod
-    def _logit(p: np.ndarray) -> np.ndarray:
-        q = np.clip(np.asarray(p, dtype=np.float64), 1e-6, 1 - 1e-6)
-        return np.log(q / (1 - q)).reshape(-1, 1)
-
-    # {
-    #   "責務": {"fit": "補正の期間の確率と実績で学習する"},
-    #   "処理": ["ロジットにして回帰を学習する"],
-    #   "引数": {"p": "分類器の確率", "up": "上がったら1、下がったら0"},
-    #   "戻り値": {"self": "自分"}
-    # }
-    def fit(self, p: np.ndarray, up: np.ndarray) -> _Platt:
-        self._model.fit(self._logit(p), np.asarray(up))
-        return self
-
-    # {
-    #   "責務": {"predict": "補正した上がる確率を返す"},
-    #   "処理": ["ロジットにして回帰の確率を返す"],
-    #   "引数": {"p": "分類器の確率"},
-    #   "戻り値": {"probability": "補正した確率"}
-    # }
-    def predict(self, p: np.ndarray) -> np.ndarray:
-        return self._model.predict_proba(self._logit(p))[:, 1]
 
 
 # {
@@ -142,13 +102,14 @@ class DirectionModel:
     #   "処理": ["種類を検査する", "値を保持する"],
     #   "引数": {
     #     "kind": "BASE_METHODSのどれか", "seed": "乱数の種",
-    #     "profile": "模型の設定の組(MODEL_PROFILES)", "calibration": "補正の方式(CALIBRATIONS)"
+    #     "profile": "模型の設定の組(MODEL_PROFILES)",
+    #     "calibration": "確率の較正の方法(plattかisotonic)。既定はplatt"
     #   },
     #   "戻り値": [],
     #   "エラー": {"ValueError": "知らない種類、設定の組、補正の方式"}
     # }
     def __init__(
-        self, kind: str, seed: int = 0, profile: str = "default", calibration: str = "isotonic"
+        self, kind: str, seed: int = 0, profile: str = "default", calibration: str = DEFAULT_KIND
     ) -> None:
         _check_kind(kind)
         _check_options(profile, calibration)
@@ -165,11 +126,13 @@ class DirectionModel:
     #     "学習と補正の両方から、変化なしの行を除く",
     #     "両方に上と下があることを調べる",
     #     "学習の行で分類器を学習する",
-    #     "補正の行の確率と実績から、単調回帰を作る"
+    #     "補正の行の確率と実績から、較正(既定はPlatt)を作る"
     #   ],
     #   "引数": {
     #     "x": "学習の特徴", "direction": "学習の方向(1、-1、0)",
-    #     "x_calibrate": "補正の特徴", "direction_calibrate": "補正の方向"
+    #     "x_calibrate": "補正の特徴", "direction_calibrate": "補正の方向",
+    #     "sample_weight": "学習の行ごとの時間減衰の重み(省略は全部同じ)",
+    #     "calibrate_weight": "補正の行ごとの重み(省略は全部同じ。新しい行を重くして直近で当てはめる)"
     #   },
     #   "戻り値": [],
     #   "副作用": {"self": "分類器と単調回帰を置き換える。失敗した場合は変えない"},
@@ -181,17 +144,25 @@ class DirectionModel:
         direction: np.ndarray,
         x_calibrate: np.ndarray,
         direction_calibrate: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+        calibrate_weight: np.ndarray | None = None,
     ) -> None:
         x, up = _moved_rows(x, direction, "学習")
         x_calibrate, up_calibrate = _moved_rows(x_calibrate, direction_calibrate, "補正")
-        # 以前に保存した模型には設定の組と補正の方式がないので、従来の値にする
+        # 時間減衰の標本重み(timeweight.decay_weights)。変化なしの行を除いた行に合わせる
+        w = None if sample_weight is None else np.asarray(sample_weight)[direction != 0]
+        # 以前に保存した模型には設定の組がないので、従来の値にする
         profile = getattr(self, "profile", "default")
-        classifier = _fitted(self.kind, _classifier(self.kind, self.seed, len(up), profile), x, up)
-        if getattr(self, "calibration", "isotonic") == "sigmoid":
-            calibrator = _Platt()
+        classifier = _fitted(
+            self.kind, _classifier(self.kind, self.seed, len(up), profile), x, up, w
+        )
+        kind = getattr(self, "calibration", DEFAULT_KIND)
+        if calibrate_weight is None:
+            calibrator = Calibrator.fit(kind, _raw_up(classifier, x_calibrate), up_calibrate)
         else:
-            calibrator = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
-        calibrator.fit(_raw_up(classifier, x_calibrate), up_calibrate)
+            wc = np.asarray(calibrate_weight)[direction_calibrate != 0]
+            raw = _raw_up(classifier, x_calibrate)
+            calibrator = fit_calibrator_weighted(kind, raw, up_calibrate, wc)
         self._classifier, self._calibrator = classifier, calibrator
 
     # {
@@ -202,7 +173,7 @@ class DirectionModel:
     #   "補足": ["学習した後に呼びます"]
     # }
     def probability_up(self, x: np.ndarray) -> np.ndarray:
-        return np.clip(self._calibrator.predict(_raw_up(self._classifier, x)), 0.0, 1.0)
+        return apply_any(self._calibrator, _raw_up(self._classifier, x))
 
 
 # {
@@ -220,25 +191,28 @@ class RangeModel:
     def __init__(self, seed: int = 0) -> None:
         self.seed = seed
         self._models = ()
+        self.margin = 0.0
 
     # {
     #   "責務": {"fit": "変化なしを含む全行で、3つの分位点を学習する"},
     #   "処理": ["分位点ごとに回帰を作って学習する"],
-    #   "引数": {"x": "学習の特徴", "change": "値の変化。有限の値"},
+    #   "引数": {"x": "学習の特徴", "change": "値の変化。有限の値", "sample_weight": "行ごとの時間減衰の重み(省略は全部同じ)"},
     #   "戻り値": [],
     #   "副作用": {"self": "学習済みの回帰を置き換える"}
     # }
-    def fit(self, x: np.ndarray, change: np.ndarray) -> None:
+    def fit(
+        self, x: np.ndarray, change: np.ndarray, sample_weight: np.ndarray | None = None
+    ) -> None:
         self._models = tuple(
             HistGradientBoostingRegressor(
                 loss="quantile", quantile=quantile, early_stopping=False, random_state=self.seed
-            ).fit(x, change)
+            ).fit(x, change, sample_weight=sample_weight)
             for quantile in _QUANTILES
         )
 
     # {
     #   "責務": {"predict": "行ごとの下側10%、中央、上側90%の値を返す"},
-    #   "処理": ["3つの回帰で予測する", "行ごとに小さい順に並べる"],
+    #   "処理": ["3つの回帰で予測する", "行ごとに小さい順に並べる", "共形化の広げ幅で下側と上側を広げる(中央は越えない)"],
     #   "引数": {"x": "特徴(1行以上)"},
     #   "戻り値": ["下側の値", "中央の値", "上側の値"],
     #   "補足": ["学習した後に呼びます"]
@@ -246,7 +220,32 @@ class RangeModel:
     def predict(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         values = np.sort(np.stack([model.predict(x) for model in self._models]), axis=0)
         low, mid, high = values
-        return low, mid, high
+        # 保存済みの古い版はmarginを持たないので、0として扱う
+        margin = getattr(self, "margin", 0.0)
+        return np.minimum(low - margin, mid), mid, np.maximum(high + margin, mid)
+
+    # {
+    #   "責務": {"conformalize": "補正の期間の実績で、範囲の被覆を名目にそろえる広げ幅を求めて保存する(CQR)"},
+    #   "処理": ["広げる前の範囲を求める", "metrics.conformal_marginで広げ幅を求める"],
+    #   "引数": {"x": "補正の特徴", "change": "補正の期間の実際の変化", "target": "名目の被覆(既定0.8)", "sample_weight": "行ごとの時間減衰の重み。渡すと重みつきの共形化(直近の行を重く見る)"},
+    #   "戻り値": [],
+    #   "副作用": {"self.margin": "広げ幅を置き換える。負なら範囲を狭める"},
+    #   "補足": ["補正の期間は学習に使っていない期間にします。方向と取引の判定は変わりません"]
+    # }
+    def conformalize(
+        self,
+        x: np.ndarray,
+        change: np.ndarray,
+        target: float = 0.8,
+        sample_weight: np.ndarray | None = None,
+    ) -> None:
+        self.margin = 0.0
+        low, _, high = self.predict(x)
+        if sample_weight is None:
+            margin = conformal_margin(low, high, change, target)
+        else:
+            margin = weighted_conformal_margin(low, high, change, target, sample_weight)
+        self.margin = 0.0 if margin is None else float(margin)
 
 
 # {
@@ -285,12 +284,14 @@ class MoveModel:
     #     "大きさの目標(変化の絶対値)と変化の目標を、それぞれの分位点で切る",
     #     "2つの回帰を学習する"
     #   ],
-    #   "引数": {"x": "学習の特徴", "change": "値の変化。有限の値"},
+    #   "引数": {"x": "学習の特徴", "change": "値の変化。有限の値", "sample_weight": "行ごとの時間減衰の重み(省略は全部同じ)"},
     #   "戻り値": [],
     #   "副作用": {"self": "2つの回帰を置き換える。失敗した場合は変えない"},
     #   "エラー": {"NotEnoughData": "学習の行がない"}
     # }
-    def fit(self, x: np.ndarray, change: np.ndarray) -> None:
+    def fit(
+        self, x: np.ndarray, change: np.ndarray, sample_weight: np.ndarray | None = None
+    ) -> None:
         change = np.asarray(change, dtype=np.float64)
         if not len(change):
             raise NotEnoughData("大きさと変化の学習の行がありません")
@@ -300,6 +301,7 @@ class MoveModel:
                 _regressor(self.kind, self.seed, len(change), getattr(self, "profile", "default")),
                 x,
                 _clipped(target),
+                sample_weight,
             )
             for target in (np.abs(change), change)
         )
@@ -584,16 +586,16 @@ def _regressor(kind: str, seed: int, rows: int, profile: str = "default"):
 #   ],
 #   "引数": {
 #     "kind": "BASE_METHODSのどれか", "estimator": "学習前の分類器か回帰",
-#     "x": "学習の特徴", "target": "学習の目標"
+#     "x": "学習の特徴", "target": "学習の目標", "sample_weight": "行ごとの重み(Noneは全部同じ)"
 #   },
 #   "戻り値": {"estimator": "学習済みの、渡したものと同じ分類器か回帰"},
 #   "副作用": {"estimator": "学習した状態にする"}
 # }
-def _fitted(kind: str, estimator, x: np.ndarray, target: np.ndarray):
+def _fitted(kind: str, estimator, x: np.ndarray, target: np.ndarray, sample_weight=None):
     with warnings.catch_warnings():
         if kind == "mlp":
             warnings.simplefilter("ignore", ConvergenceWarning)
-        estimator.fit(x, target)
+        estimator.fit(x, target, **sample_weight_kwargs(estimator, sample_weight))
     if kind in _FORESTS:
         # 並列の予測は足し算の順序が毎回変わり、同じ入力でも端の桁が変わる
         estimator.set_params(n_jobs=1)

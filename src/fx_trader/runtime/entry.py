@@ -18,6 +18,7 @@ from dataclasses import dataclass
 
 from fx_trader.ledger import records as led
 from fx_trader.models import Quote
+from fx_trader.modes.emergency import stale_quote
 from fx_trader.predict.backtest import Costs
 from fx_trader.predict.models import Prediction
 from fx_trader.predict.portfolio import _market_class, group_name, lot_for
@@ -28,6 +29,7 @@ from fx_trader.trading.risk import (
     EntryInput,
     SizeInput,
     allocate,
+    daily_loss_reached,
     decide_entry,
     risk_base,
     size_order,
@@ -134,6 +136,9 @@ def _check(
     prediction, target, quote = item.prediction, item.target, item.quote
     if prediction.entry == 0 or prediction.entry != prediction.direction:
         return "direction", None, None
+    # 気配が古い合図では建てない(緊急停止の60秒とは別の、短い基準)
+    if stale_quote(config.modes, quote.ts_ms, context.ts_ms):
+        return "stale_quote", None, None
     rate = _safe("rate", lambda: providers.rate(target.symbol, context.ts_ms))
     if rate is None or not rate > 0:
         return "no_rate", None, None
@@ -171,10 +176,47 @@ def _check(
 
 
 # {
+#   "責務": {"_rank_key": "候補の並びの鍵を返す(期待値÷費用の大きい順、次に自信の大きい順)"},
+#   "処理": [
+#     "予測の期待値(方向と大きさ、なければ変化の直接予測、なければ予想の変化の大きさ)を、費用で割る",
+#     "期待値が有限の候補を先にする。費用がなければ、期待値の大きさの順"
+#   ],
+#   "引数": {"item": "候補"},
+#   "戻り値": {"key": "(期待値が分からないか、-期待値÷費用)を並べ替えに使う2つの値。小さいほど先"}
+# }
+def _rank_key(item: Candidate) -> tuple[float, float]:
+    prediction = item.prediction
+    expected = next(
+        (
+            abs(value)
+            for value in (prediction.ev_direction_size, prediction.ev_change, prediction.expected)
+            if math.isfinite(value)
+        ),
+        None,
+    )
+    if expected is None:
+        # 期待値が分からない候補は、期待値が分かる候補の後ろ(大きい値)で、自信の順
+        return (math.inf, -prediction.confidence)
+    cost = prediction.cost
+    ratio = expected / cost if math.isfinite(cost) and cost > 0 else expected
+    return (-ratio, -prediction.confidence)
+
+
+# {
+#   "責務": {"_trust": "配分の順位に使う信頼度を返す(期待値÷費用。分からない候補は自信で、ずっと低い値)"},
+#   "引数": {"item": "候補"},
+#   "戻り値": {"trust": "大きいほど順位が高い有限の値"}
+# }
+def _trust(item: Candidate) -> float:
+    ratio, confidence = _rank_key(item)
+    return item.prediction.confidence - 1e6 if math.isinf(ratio) else -ratio
+
+
+# {
 #   "責務": {"plan_entries": "同じ時刻の予測を、建てるかどうかと注文の依頼にする"},
 #   "処理": [
 #     "候補ごとに条件を調べる",
-#     "通った候補を自信の高い順に並べ、同じ銘柄は1つだけにする",
+#     "通った候補を期待値÷費用の高い順に並べ(期待値が分からなければ自信の順)、同じ銘柄は1つだけにする",
 #     "使える証拠金を配分し、数量を決めて、注文の依頼と逆指値の価格を作る",
 #     "同時の損失の見込みは、今の建玉と、この時刻に作った注文の合計で数える"
 #   ],
@@ -199,7 +241,13 @@ def plan_entries(
             results[number] = Plan(item, reason)
         else:
             passed.append((number, item, width, rate))
-    passed.sort(key=lambda row: (-row[1].prediction.confidence, row[0]))
+    # 当日の確定損失が日の損失の上限に達していたら、新規は建てない(含み損は渡されないので数えない)
+    if passed and daily_loss_reached(risk, context.realized_today):
+        for number, item, _, _ in passed:
+            results[number] = Plan(item, "daily_loss")
+        passed = []
+    # 設計どおり、期待値÷費用の高い順(期待値が分からない候補は、その後ろで自信の順)
+    passed.sort(key=lambda row: (*_rank_key(row[1]), row[0]))
     taken: set[str] = set()
     chosen = []
     for number, item, width, rate in passed:
@@ -231,10 +279,7 @@ def plan_entries(
     allocations = {
         allocation.symbol: allocation
         for allocation in allocate(
-            [
-                AllocationCandidate(i.target.symbol, group_of(i), i.prediction.confidence)
-                for _, i, _, _ in chosen
-            ],
+            [AllocationCandidate(i.target.symbol, group_of(i), _trust(i)) for _, i, _, _ in chosen],
             risk,
             usable,
             used_symbol,

@@ -18,8 +18,19 @@ from collections.abc import Mapping, Sequence
 from fx_trader.ledger.analytics import Pair, confidence_of
 from fx_trader.ledger.records import Trade
 from fx_trader.modes.config import ModesConfig
+from fx_trader.predict.guard import wilson_lower
 from fx_trader.predict.metrics import accuracy
 from fx_trader.predict.sessions import trading_day
+
+
+# {
+#   "責務": {"wilson_upper": "勝ちの日の割合の、片側の信頼上限(ウィルソンの区間)を返す"},
+#   "引数": {"wins": "勝ちの日の数", "days": "日数(1以上)", "z": "標準偏差の倍数"},
+#   "戻り値": {"upper": "0から1の上限"},
+#   "補足": ["下限は predict.guard.wilson_lower。上限は、勝ちと負けを入れ替えた下限を1から引いて求める"]
+# }
+def wilson_upper(wins: int, days: int, z: float) -> float:
+    return 1.0 - float(wilson_lower(days - wins, days, z))
 
 
 # {
@@ -73,10 +84,11 @@ def global_live(config: ModesConfig, pnl: float) -> list[str]:
 
 # {
 #   "責務": {"global_pnl_day_end": "取引日の終わりに、G3、G4、G5に当てはまるかを調べる"},
+#   "補足": ["G3は、連続の負けでなく、直近g3_window日の日勝率のWilson上限がg3_target未満(日勝率80%が真なら約0.1%)の時"],
 #   "処理": [
 #     "取引があった日だけを、判定する日までの順に並べる",
 #     "判定する日に取引がなければ何も判定しない",
-#     "G3は直近のg3_days日がすべて損失(0未満)、",
+#     "G3は直近のg3_window日の勝ち日数のWilson上限が、g3_target(0.6)未満(二項検定。真の日勝率80%の誤発動は10日窓で約0.1%)、",
 #     "G4とG5は直近のg4_days日がすべて、G4は設定の金額以上、G5は基準予算の割合以上の損失"
 #   ],
 #   "引数": {"config": "設定", "daily": "取引があった日の損益", "day": "判定する取引日"},
@@ -87,9 +99,11 @@ def global_pnl_day_end(config: ModesConfig, daily: Mapping[int, float], day: int
         return []
     values = [daily[key] for key in sorted(daily) if key <= day]
     codes = []
-    last = values[-config.g3_days :]
-    if len(last) == config.g3_days and all(value < 0 for value in last):
-        codes.append("G3")
+    last = values[-config.g3_window :]
+    if len(last) == config.g3_window:
+        wins = sum(value > 0 for value in last)
+        if wilson_upper(wins, len(last), config.g3_z) < config.g3_target:
+            codes.append("G3")
     last = values[-config.g4_days :]
     if len(last) == config.g4_days:
         if all(-value >= config.g4_loss_yen for value in last):

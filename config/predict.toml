@@ -9,7 +9,7 @@ atr_multiple = 2.0
 slippage_spreads = 0.5  # 片道のすべり。スプレッドの何倍か
 edge_margin = 1.0  # 建てる判定の余裕。期待値の大きさが費用のこの倍率を超える時だけ建てる(1以上)。大きいほど取引が減る
 train_days = 365
-calibrate_days = 30
+calibrate_days = 90
 test_days = 30
 holdout_days = 90  # 最終確認用に残す最後の期間
 adopt_win_day_ratio = 0.8  # 版の採用に必要な勝ちの日の割合の下限。取引した日に対する割合(2026-12-01に利用者が決定)
@@ -214,8 +214,8 @@ analog_source = "fxcm"  # 類似チャートの過去の形の元にする、長
 analog_window = 40  # 類似チャートの形にする、予測の間隔で区切った終値の変化の本数
 analog_neighbors = 100  # 類似チャートで平均する、近い過去の形の数
 analog_library_step_min = 30  # 類似チャートの過去の形の間隔(分)。予測の間隔がより長ければその区切りだけ
-# 合算に足す追加の予想役。類似チャート、テクニカル総合、建玉の偏り。空なら足さない
-extra_experts = ["analog", "rating", "cot"]
+# 合算に足す追加の予想役。類似チャート、テクニカル総合、建玉の偏り。空なら足さない(既定は無効。有効にするなら ["analog", "rating", "cot"])
+extra_experts = []
 
 # テクニカル総合の指標を計算する足の長さ(分)。キーは予想の時間幅(分)
 [orchestration.rating_timeframe_min]

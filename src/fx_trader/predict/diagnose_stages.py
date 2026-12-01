@@ -19,10 +19,12 @@ import numpy as np
 from scipy.stats import t as student_t
 
 from fx_trader.external.evaluate import rank_ic
+from fx_trader.predict import criteria
 from fx_trader.predict.config import GuardConfig
 from fx_trader.predict.diagnose_frame import Frame
 from fx_trader.predict.diagnose_methods import Fit
 from fx_trader.predict.guard import corrected_lower, required_z
+from fx_trader.predict.timeweight import recency_report
 
 _DAY_MS = 86_400_000
 _NORMAL = NormalDist()
@@ -44,7 +46,8 @@ SCENE_COUNT = 16
 #     "min_year_trades": "年別の損益に必要な取引数", "hl_days": "適応の半減期(日)",
 #     "n0": "適応の期待値を0に縮める件数", "adaptive_z": "適応の信頼下限の倍率",
 #     "warmup_days": "適応で建て始めるまでの日数", "min_weight": "組を使う重みの下限",
-#     "from_year": "行の開始の年(条件の記録用)", "max_rows": "行数の上限(条件の記録用)"
+#     "from_year": "行の開始の年(条件の記録用)", "max_rows": "行数の上限(条件の記録用)",
+#     "delays": "約定の遅れ(分)。指定すると、両端の損益を、この分後に入った場合でも求める"
 #   }
 # }
 @dataclass(frozen=True)
@@ -72,6 +75,7 @@ class DiagnoseOptions:
     min_weight: float = 5.0
     from_year: int | None = None
     max_rows: int | None = None
+    delays: tuple[int, ...] = ()
 
     # {
     #   "責務": {"condition": "検定の鍵に付ける、行と学習の条件の文字列を返す"},
@@ -138,7 +142,8 @@ class Fold:
 #   "フィールド": {
 #     "score": "行ごとの予測。検証の年でない行はnan", "fold": "行の検証の年の番号。ない行は-1",
 #     "q": "年ごとの、学習の行の予測の0から100%点(101点)",
-#     "abs_q": "年ごとの、学習の行の予測の絶対値の0から100%点"
+#     "abs_q": "年ごとの、学習の行の予測の絶対値の0から100%点",
+#     "abstain_zero": "Trueなら、予測0の行は建てられない行(対象外)として、分布と評価から除く"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -147,6 +152,7 @@ class Scored:
     fold: np.ndarray
     q: np.ndarray
     abs_q: np.ndarray
+    abstain_zero: bool = False
 
     # {
     #   "責務": {"_row": "年ごとの表から、行ごとの値を引く"},
@@ -219,10 +225,15 @@ def make_folds(frame: Frame, options: DiagnoseOptions) -> list[Fold]:
 #     "年ごとに、学習の行で手法を学習する",
 #     "学習の行と検証の行を予測する。学習の行の予測の0から100%点を、閾値の元にする"
 #   ],
-#   "引数": {"frame": "行", "folds": "年ごとの分け方", "fit": "手法の学習の関数"},
+#   "引数": {
+#     "frame": "行", "folds": "年ごとの分け方", "fit": "手法の学習の関数",
+#     "abstain_zero": "Trueなら、予測0の行(対象外の行)を分布から除く"
+#   },
 #   "戻り値": {"scored": "予測と分布"}
 # }
-def score_method(frame: Frame, folds: Sequence[Fold], fit: Fit) -> Scored:
+def score_method(
+    frame: Frame, folds: Sequence[Fold], fit: Fit, abstain_zero: bool = False
+) -> Scored:
     size = len(frame.ts_ms)
     score = np.full(size, np.nan)
     fold_id = np.full(size, -1, dtype=int)
@@ -233,13 +244,15 @@ def score_method(frame: Frame, folds: Sequence[Fold], fit: Fit) -> Scored:
         predict = fit(frame, fold.train)
         trained = np.asarray(predict(fold.train), dtype=np.float64)
         trained = trained[np.isfinite(trained)]
+        if abstain_zero:
+            trained = trained[trained != 0]
         if not len(trained):
             continue
         q[number] = np.percentile(trained, levels)
         abs_q[number] = np.percentile(np.abs(trained), levels)
         score[fold.test] = np.asarray(predict(fold.test), dtype=np.float64)
         fold_id[fold.test] = number
-    return Scored(score, fold_id, q, abs_q)
+    return Scored(score, fold_id, q, abs_q, abstain_zero)
 
 
 # {
@@ -443,15 +456,39 @@ def decile_stage(frame, scored, folds, options: DiagnoseOptions, judge: Judge) -
 
 
 # {
+#   "責務": {"delayed_ret_bp": "delay分後に入り、同じ時間幅だけ持った時の結果(bp)を返す"},
+#   "引数": {"frame": "足を持つ行", "delay": "遅れ(分)"},
+#   "戻り値": {"values": "行ごとの結果。足が抜けた行、足がない行はnan"}
+# }
+def delayed_ret_bp(frame: Frame, delay: int) -> np.ndarray:
+    series, pos = frame.series, frame.pos
+    if series is None or pos is None:
+        return np.full(len(frame.ts_ms), np.nan)
+    last = len(series.ts_ms) - 1
+    start, end = pos + delay, pos + delay + frame.horizon_min
+    inside = end <= last
+    start, end = np.where(inside, start, 0), np.where(inside, end, 0)
+    aligned = inside & (
+        series.ts_ms[end] - series.ts_ms[pos] == (delay + frame.horizon_min) * 60_000
+    )
+    ratio = series.close[end] / series.close[start]
+    return np.where(aligned, np.log(ratio) * 1e4, np.nan)
+
+
+# {
 #   "責務": {"_decile_one": "手法1つの十分位の結果を作る"},
 #   "引数": {"frame": "行", "item": "予測", "folds": "分け方", "options": "設定", "judge": "判定"},
-#   "戻り値": {"result": "ic_by_year、ic_mean、t、same_sign、deciles、edges、edge"}
+#   "戻り値": {
+#     "result": "accuracy、base_up_rate、ic_by_year、ic_mean、t、same_sign、deciles、edges、edge"
+#   }
 # }
 def _decile_one(
     frame, item: Scored, folds, options: DiagnoseOptions, judge: Judge
 ) -> dict[str, Any]:
     score, ret = item.score, frame.ret_bp
     ok = np.isfinite(score) & np.isfinite(ret)
+    if item.abstain_zero:
+        ok &= score != 0
     ics = {}
     for fold in folds:
         rows = fold.test[ok[fold.test]]
@@ -470,10 +507,17 @@ def _decile_one(
             if (ok & (bucket == k)).any()
             else None,
             "n": int((ok & (bucket == k)).sum()),
+            "score_mean": float(score[ok & (bucket == k)].mean())
+            if (ok & (bucket == k)).any()
+            else None,
+            "up_rate": float((ret[ok & (bucket == k)] > 0).mean())
+            if (ok & (bucket == k)).any()
+            else None,
         }
         for k in range(10)
     ]
     edges = {}
+    ok_delay = {d: delayed_ret_bp(frame, d) for d in options.delays}
     for share in options.shares:
         low, high = item.row_quantile(share / 2), item.row_quantile(1 - share / 2)
         chosen = ok & (score != 0) & ((score <= low) | (score >= high))
@@ -484,14 +528,42 @@ def _decile_one(
         row = summarize(gross, cost, frame.month[chosen], judge, options.min_months)
         row["by_year"] = _by_year(frame.year[chosen], gross - cost, options.min_year_trades)
         years = [v["net_bp"] > 0 for v in row["by_year"].values()]
+        row["delayed"] = _delayed_rows(frame, chosen, score, ok_delay, options, judge)
+        # 全期間だけでなく、直近90/180/365日の窓と減衰つきの日勝率・日平均、変化点(timeweight)
+        row["recency"] = recency_report(frame.ts_ms[chosen], gross - cost)
         row["positive_year_share"] = float(np.mean(years)) if years else None
         row["edge"] = is_edge(row, options.min_trades) and bool(years) and np.mean(years) >= 0.5
         edges[f"{share:g}"] = row
+    live = ok & (score != 0) & (ret != 0)
     return {
+        "accuracy": float((np.sign(score[live]) == np.sign(ret[live])).mean())
+        if live.any()
+        else None,
+        "base_up_rate": float((ret[ok] > 0).mean()) if ok.any() else None,
         "ic_by_year": ics, "ic_mean": summary["ic_mean"], "t": summary["t"],
         "same_sign": summary["same_sign"], "deciles": deciles, "edges": edges,
         "edge": any(row["edge"] for row in edges.values()),
     }  # fmt: skip
+
+
+# {
+#   "責務": {"_delayed_rows": "約定の遅れごとに、建てた行の費用後の損益をまとめる"},
+#   "引数": {
+#     "frame": "行", "chosen": "建てた行の印", "score": "予測", "returns": "遅れから結果の表",
+#     "options": "設定", "judge": "判定"
+#   },
+#   "戻り値": {"rows": "遅れ(分)から、まとめ(n、gross_bp、net_bp、hit、lower_bp)。行がなければ空"}
+# }
+def _delayed_rows(frame, chosen, score, returns, options: DiagnoseOptions, judge: Judge):
+    rows = {}
+    for delay, ret in returns.items():
+        usable = chosen & np.isfinite(ret)
+        if usable.any():
+            gross = np.sign(score[usable]) * ret[usable]
+            rows[delay] = summarize(
+                gross, frame.cost_bp[usable], frame.month[usable], judge, options.min_months
+            )
+    return rows
 
 
 # {
@@ -622,7 +694,17 @@ def scene_stage(frame, scored, folds, options: DiagnoseOptions, judge: Judge) ->
             )
             total["net_mean"] = total["net_bp"]
             total["lower"] = total["lower_bp"]
-    chosen.sort(key=lambda row: -(row["select"]["t"] or 0.0))
+    # 並びも、t値だけでなく、費用後の平均・正解率・補正した下限の順位の集約で決める
+    order = criteria.select_multi(
+        criteria.to_matrix(
+            [
+                {k: row["select"].get(k) for k in ("t", "net_bp", "hit", "lower_bp")}
+                for row in chosen
+            ],
+            ("t", "net_bp", "hit", "lower_bp"),
+        )
+    )
+    chosen[:] = [chosen[k] for k in order]
     return {
         "select_years": select_years, "eval_years": eval_years, "tested": tested,
         "chosen": chosen, "eval_total": total, "overall": overall,

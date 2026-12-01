@@ -16,6 +16,7 @@ from itertools import product
 
 import numpy as np
 
+from fx_trader.predict import criteria
 from fx_trader.predict.blend import Blended
 
 _DAY_MS = 86_400_000
@@ -470,11 +471,11 @@ def _ratio(top, bottom):
 
 
 # {
-#   "責務": {"_select": "確定した成績の下限が最大の候補を選ぶ(内側の前向き検証)"},
+#   "責務": {"_select": "確定した成績を、下限・平均・シャープ・標本の重みの順位の集約で、最良の候補を選ぶ(内側の前向き検証)"},
 #   "処理": [
 #     "候補の損益(建てなければ0)の、半減期で薄めた平均から、select_z×標準誤差を引いた下限を求める",
 #     "確定した重みが足りない間は、最も保守的な候補を使う",
-#     "下限が最大の候補の下限が0以下なら、見送りにする"
+#     "下限が正の候補だけを足切りで残し、criteria.select_multiで選ぶ。選んだ候補の下限が0以下なら見送りにする"
 #   ],
 #   "引数": {
 #     "meta_w": "候補の成績の重みの合計", "meta_x": "損益の合計", "meta_q": "二乗の合計",
@@ -493,7 +494,10 @@ def _select(meta_w, meta_x, meta_q, now, origin, lam_sel, settings, conservative
     variance = np.maximum(_ratio(meta_q, meta_w) - mean**2, 0.0)
     error = np.sqrt(variance / np.where(weight > 0, weight, 1.0))
     score = np.where(ready, mean - settings.select_z * error, -np.inf)
-    best = int(score.argmax())
+    # 信頼下限だけでなく、平均・取引ごとのシャープ・標本の重みも合わせ、順位の集約で選ぶ。足切りは下限が正
+    sharpe = mean / np.sqrt(variance + _VAR_FLOOR)
+    matrix = np.column_stack([score, mean, sharpe, weight])
+    best = criteria.select_multi(matrix, score > 0)[0]
     return best if score[best] > 0 else -1
 
 
@@ -512,6 +516,7 @@ def _select(meta_w, meta_x, meta_q, now, origin, lam_sel, settings, conservative
 #     "min_count": "予想役を使うのに必要な、全場面の確定した件数"
 #   },
 #   "戻り値": {"blended": "合算した期待値と、合計1の重み"},
+#   "エラー": {"ValueError": "半減期が1日未満、または半減期に対して期間が長すぎる(指数が溢れる)"},
 #   "補足": [
 #     "的中率や順位相関は使いません。費用を引いた損益の平均の下限だけで決めます",
 #     "blend.performance_blendと同じ引数の形で、既存の関数は変えません"
@@ -531,6 +536,13 @@ def adaptive_blend(
     min_count: float = 10.0,
 ) -> Blended:
     rows, experts = forecasts.shape
+    if half_life_days < 1:
+        raise ValueError("半減期は1日以上にします")
+    if (
+        rows > 1
+        and (float(ts_ms[-1]) - float(ts_ms[0])) / (half_life_days * _DAY_MS) > _MAX_HALF_LIVES
+    ):
+        raise ValueError("半減期に対して期間が長すぎます")
     side = np.sign(forecasts)
     net = side * np.asarray(outcome)[:, None] - np.asarray(cost)[:, None]
     present = (side != 0) & np.isfinite(net)

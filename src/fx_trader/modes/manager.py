@@ -511,6 +511,24 @@ class ModeManager:
         return self._commit([ModeChange(now_ms, symbol, "practice", make_reason("approve"))])
 
     # {
+    #   "責務": {"start_practice": "仮想の運用(paper)の開始で、承認を省いて全体と全銘柄を実践にする"},
+    #   "処理": ["評価の対象だけを実践にする。すでに実践、または緊急停止の対象は変えない"],
+    #   "引数": {"now_ms": "時刻"},
+    #   "戻り値": {"changes": "保存した変更"},
+    #   "補足": [
+    #     "実際のお金の取引には使いません(承認の関門を通らないため)。仮想の運用に停止ルールの効果を入れる用です",
+    #     "一度も承認していない銘柄でも実践になるため、can_trade_realを実の注文の判定に使う側は、仮想の口座の識別子で分けます"
+    #   ]
+    # }
+    def start_practice(self, now_ms: int) -> list[ModeChange]:
+        changes = [
+            ModeChange(now_ms, scope, "practice", make_reason("approve", ["paper"]))
+            for scope in (SCOPE_ALL, *self.symbols)
+            if self.mode(scope) == "evaluation"
+        ]
+        return self._commit(changes)
+
+    # {
     #   "責務": {"approve_global": "利用者の承認で、全体を実践にする"},
     #   "処理": ["全体が評価で、実践の銘柄が1つ以上あるかを調べて、実践にする"],
     #   "引数": {"now_ms": "時刻"},

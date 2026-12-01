@@ -238,3 +238,20 @@ def test_adaptive_blend_weights_by_lower_bound_not_hit_rate():
     late = blended.weights[-1000:]
     assert late[:, 0].mean() > 0.9 and late[:, 1].mean() < 0.1
     assert np.allclose(late.sum(axis=1)[late.sum(axis=1) > 0], 1.0)
+
+
+# {
+#   "責務": {"test_adaptive_blend_rejects_overflowing_spans": "長すぎる期間は断る"}
+# }
+def test_adaptive_blend_rejects_overflowing_spans():
+    rows = 4
+    ts = START + np.arange(rows, dtype=np.int64) * 2_000 * 86_400_000
+    kwargs = dict(
+        ts_ms=ts, forecasts=np.ones((rows, 1)), cost=np.zeros(rows), outcome=np.ones(rows),
+        known_ms=ts + 1, scene=np.zeros(rows, dtype=int),
+    )  # fmt: skip
+    with pytest.raises(ValueError, match="長すぎ"):
+        adaptive_blend(half_life_days=1.0, **kwargs)
+    with pytest.raises(ValueError, match="半減期"):
+        adaptive_blend(half_life_days=0.5, **kwargs)
+    assert adaptive_blend(half_life_days=60.0, **kwargs).weights.shape == (rows, 1)

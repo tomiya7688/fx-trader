@@ -12,7 +12,9 @@ from fx_trader.ledger.analytics import (
     join_outcomes,
     period_pnl,
     pnl_by_symbol_day,
+    trade_day_pnls,
     trade_metrics,
+    traded_day_summary,
     trading_date,
 )
 from fx_trader.ledger.records import Decision, judge_outcome
@@ -203,3 +205,48 @@ def test_abstain_share_counts_declined_decisions_by_reason():
     assert result["by_reason"] == [("見送り: 基準未達", 2), ("見送り: データ不足", 1)]
     empty = abstain_share([])
     assert empty["total"] == 0 and empty["share"] is None and empty["by_reason"] == []
+
+
+def test_traded_day_summary_counts_win_loss_flat_and_streak():
+    pnls = {1: 300.0, 2: -100.0, 3: -50.0, 4: 0.0, 5: 20.0, 6: -10_000.0}
+    summary = traded_day_summary(pnls, open_days=8, loss_limit_yen=10_000.0)
+    assert (summary["days"], summary["win_days"], summary["loss_days"]) == (6, 2, 3)
+    assert summary["flat_days"] == 1
+    # 勝ち2、負け3。引き分けは分母に入れない
+    assert summary["win_rate"] == pytest.approx(2 / 5)
+    # 判定の正本(guard)と同じ定義(引き分けも分母)の割合は、勝ち2÷6日
+    from fx_trader.predict.guard import win_day_summary
+
+    assert summary["win_rate_all_days"] == pytest.approx(2 / 6)
+    assert summary["win_rate_all_days"] == pytest.approx(
+        win_day_summary(list(pnls.values()), 0.8, 1.645)["ratio"]
+    )
+    # 建てなかった2日は別に併記し、稼働日に対する割合は下がる
+    assert summary["idle_days"] == 2
+    assert summary["win_rate_open"] == pytest.approx(2 / 8)
+    assert summary["limit_breaches"] == 1
+    assert summary["worst_day"] == -10_000.0
+    assert summary["max_loss_streak"] == 2
+
+
+def test_traded_day_summary_empty_and_invalid():
+    empty = traded_day_summary({})
+    assert empty["days"] == 0 and empty["win_rate"] is None and empty["worst_day"] is None
+    assert empty["idle_days"] is None and empty["limit_breaches"] is None
+    with pytest.raises(ValueError):
+        traded_day_summary({1: 1.0, 2: 1.0}, open_days=1)
+    with pytest.raises(ValueError):
+        traded_day_summary({1: 1.0}, loss_limit_yen=0.0)
+    with pytest.raises(ValueError):
+        traded_day_summary({1: float("nan")})
+
+
+def test_trade_day_pnls_split_at_seven_jst_for_short_holds():
+    # 日本時間2026-12-01の6時59分59秒と7時0分1秒に決済した、数秒保有の取引
+    seven = to_ms(datetime(2026, 11, 30, 22, 0, tzinfo=UTC))
+    early = trade(trade_id="a", entry_ms=seven - 4000, exit_ms=seven - 1000, pnl=10.0)
+    late = trade(trade_id="b", entry_ms=seven - 1000, exit_ms=seven + 1000, pnl=-3.0)
+    pnls = trade_day_pnls([early, late])
+    assert pnls == {date(2026, 11, 30): 10.0, date(2026, 12, 1): -3.0}
+    with pytest.raises(ValueError):
+        trade_day_pnls([early, trade(trade_id="c", account="real")])

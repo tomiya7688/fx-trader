@@ -32,6 +32,7 @@ from fx_trader.macro import spec_to_dict
 from fx_trader.market_hours import Exchange, is_open
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.backtest import Carry, Costs, EdgeWeight, InstrumentCarry, Trade, simulate
+from fx_trader.predict.calibration import ece, slope
 from fx_trader.predict.config import GuardConfig, PredictConfig, guard_config, periods_for, rate_of
 from fx_trader.predict.decision import (
     DECISIONS,
@@ -61,11 +62,14 @@ from fx_trader.predict.metrics import (
     accuracy,
     bootstrap_interval,
     brier,
+    brier_skill,
     calibration_table,
     coverage,
     daily_performance,
     daily_totals,
     meets_criteria,
+    pinball_loss,
+    selective_accuracy,
     trade_summary,
     vote_signals,
 )
@@ -121,6 +125,7 @@ from fx_trader.predict.sessions import (
     venue_market,
 )
 from fx_trader.predict.splits import holdout_rows, walk_forward
+from fx_trader.predict.timeweight import recency_report, split_weights
 from fx_trader.predict.trials import holdout_start, use_holdout
 from fx_trader.quality import assess
 from fx_trader.reports import jst_text
@@ -1657,13 +1662,15 @@ def _fit(
     failed: Callable[[Exception], None] | None = None,
     *,
     profile: str = "default",
-    calibration: str = "isotonic",
+    calibration: str = "platt",
     floor_spreads: float = 0.0,
 ) -> dict[str, ModelBundle]:
     x = features.matrix[train_rows]
     x_calibrate = features.matrix[calibrate_rows]
     change = labels.change[train_rows]
     change_calibrate = labels.change[calibrate_rows]
+    # 時間減衰の標本重み(timeweight)。既定は減衰なし(None)で従来と同じ。較正と共形化も直近を重くする
+    w, w_calibrate = split_weights(features.ts_ms[train_rows], features.ts_ms[calibrate_rows])
     # 向きの学習の目標。費用に満たない動きは0にして、模型の側で除かせる
     up_down = _beyond(change, labels.spread[train_rows], floor_spreads)
     up_down_calibrate = _beyond(change_calibrate, labels.spread[calibrate_rows], floor_spreads)
@@ -1671,15 +1678,24 @@ def _fit(
     directions = {}
     for kind in kinds:
         direction = DirectionModel(kind, profile=profile, calibration=calibration)
-        direction.fit(x, up_down, x_calibrate, up_down_calibrate)
+        direction.fit(
+            x,
+            up_down,
+            x_calibrate,
+            up_down_calibrate,
+            sample_weight=w,
+            calibrate_weight=w_calibrate,
+        )
         directions[kind] = direction
     moves = {}
     for kind in kinds:
         move = MoveModel(kind, profile=profile)
-        move.fit(x, change)
+        move.fit(x, change, sample_weight=w)
         moves[kind] = move
     values = RangeModel()
-    values.fit(x, change)
+    values.fit(x, change, sample_weight=w)
+    # 補正の期間の実績で、範囲の被覆を名目(80%)にそろえる
+    values.conformalize(x_calibrate, change_calibrate, sample_weight=w_calibrate)
     median = values.predict(x_calibrate)[1]
     bundles = {}
     for method in methods:
@@ -1762,6 +1778,24 @@ def _predict(
         size,
         expected_change,
     )
+
+
+# {
+#   "責務": {"_ece": "上がる確率の較正の誤差(ECE)を返す。行がなければNone"},
+#   "引数": {"prob_up": "上がる確率", "up": "上がったか(真偽)"},
+#   "戻り値": {"ece": "0以上の値。小さいほど較正されている"}
+# }
+def _ece(prob_up: np.ndarray, up: np.ndarray) -> float | None:
+    return ece(prob_up, up) if len(up) else None
+
+
+# {
+#   "責務": {"_slope": "予測の対数オッズに対する、実際の上げの傾きを返す(1が較正済み)"},
+#   "引数": {"prob_up": "上がる確率", "up": "上がったか(真偽)"},
+#   "戻り値": {"slope": "傾き。上と下の片方しかなければNone"}
+# }
+def _slope(prob_up: np.ndarray, up: np.ndarray) -> float | None:
+    return slope(prob_up, up) if 0 < int(up.sum()) < len(up) else None
 
 
 # {
@@ -1931,7 +1965,18 @@ def _score(data: _Evaluation) -> dict[str, Any]:
         "direction_count": direction_count,
         "accuracy": share,
         "brier": brier(predicted.prob_up[valid], truth[valid]),
+        # 上げ率だけで答える基準より良いか(正なら良い)。基準の0.25との比較より厳しい
+        "brier_skill": brier_skill(predicted.prob_up[valid], truth[valid]),
         "calibration": calibration_table(predicted.confidence[moved], correct),
+        # 上がる確率の較正の誤差(ECE)と傾き(1が較正済み、1未満は自信過剰)
+        "calibration_error": _ece(predicted.prob_up[moved], truth[moved] > 0),
+        "calibration_slope": _slope(predicted.prob_up[moved], truth[moved] > 0),
+        "selective_accuracy": selective_accuracy(predicted.confidence[moved], correct),
+        # 値幅の下側10%と上側90%の予想の、ピンボール損失。範囲の外れ方を測る
+        "pinball": {
+            "low": pinball_loss(predicted.low[valid], data.change[valid], 0.1),
+            "high": pinball_loss(predicted.high[valid], data.change[valid], 0.9),
+        },
         "range_coverage": coverage(predicted.low[valid], predicted.high[valid], data.change[valid]),
         "trades": model,
         "baseline": {"direction_count": vote_count, "accuracy": vote_share} | baseline,
@@ -2190,7 +2235,7 @@ def _daily_results(
 #     "損益率の合計、取引があった日の数、日ごとの平均の90%の区間を求める"
 #   ],
 #   "引数": {"trades": "取引の一覧"},
-#   "戻り値": {"results": "取引の成績"},
+#   "戻り値": {"results": "取引の成績。recencyに、直近の窓と減衰つきの指標、日勝率の変化点を含む"},
 #   "補足": ["区間の日には、取引のない日を含みません"]
 # }
 def _trade_results(trades: Sequence[Trade], rule: SessionRule = FX_CRYPTO_RULE) -> dict[str, Any]:
@@ -2200,6 +2245,10 @@ def _trade_results(trades: Sequence[Trade], rule: SessionRule = FX_CRYPTO_RULE) 
         "total_pnl_rate": float(sum(item.pnl_rate for item in trades)),
         "trading_days": len(daily),
         "daily_interval": bootstrap_interval(daily),
+        # 全期間だけでなく、直近(90/180/365日)の窓と減衰つきの日勝率・日平均・日シャープ、変化点
+        "recency": recency_report(
+            [item.entry_ms for item in trades], [item.pnl_rate for item in trades]
+        ),
     }
 
 

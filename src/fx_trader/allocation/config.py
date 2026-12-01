@@ -23,7 +23,8 @@ from fx_trader.ledger.records import ACCOUNTS, valid_account_id
 #     "review_days": "見直しの周期(取引日)", "lookback_days": "成績に使う窓(取引日)",
 #     "half_life_days": "古い記録の重みが半分になる日数",
 #     "prior_count": "件数で0に近づける、仮想の件数",
-#     "prior_pnl_yen": "損益の成績で、仮想の件数1件あたりの損益の絶対値(円)",
+#     "prior_pnl_yen": "損益の成績で、仮想の件数1件あたりの損益の絶対値(円)。prior_scaleがfixedの時と、窓に取引がない時に使う",
+#     "prior_scale": "事前値の決め方。median(窓の中の1件の損益の絶対値の中央値。数十円の取引でも順位がつく)かfixed(prior_pnl_yen)",
 #     "pnl_weight": "信頼度に占める損益の成績の重み", "accuracy_weight": "同じく正解率の成績の重み",
 #     "min_count": "順位をつけるのに必要な、窓の中の取引の件数",
 #     "smoothing": "見直しごとに、目標へ近づく割合(1は平滑化なし)",
@@ -45,6 +46,7 @@ class AllocationConfig:
     half_life_days: float = 20.0
     prior_count: float = 10.0
     prior_pnl_yen: float = 2000.0
+    prior_scale: str = "median"
     pnl_weight: float = 0.7
     accuracy_weight: float = 0.3
     min_count: int = 10
@@ -84,6 +86,8 @@ class AllocationConfig:
             value = getattr(self, name)
             if not (math.isfinite(value) and value >= 0):
                 raise ConfigError(f"{name} は0以上にします: {value}")
+        if self.prior_scale not in ("median", "fixed"):
+            raise ConfigError(f"prior_scale はmedianかfixedにします: {self.prior_scale}")
         if self.pnl_weight + self.accuracy_weight <= 0:
             raise ConfigError("pnl_weight と accuracy_weight の合計は正にします")
         for name in ("smoothing", "symbol_share", "default_kind_cap"):
