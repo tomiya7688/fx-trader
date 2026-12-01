@@ -17,6 +17,7 @@
 | `streams/survey_*.csv(.gz)` | 世の中の手法の探索（資金調達率・建玉・仲値など）の流れ | `src/fx_trader/strategies/survey_run.py` | BINANCE-FUTURES、HISTDATA、GMO-CRYPTO |
 | `streams/flow_settlement.csv` | 決済日（五十日と月末）の仲値の直後の円クロス売りの日の流れ（費用後bp） | `scripts/research/flow_settlement_run.py` | FXCM-1M、GMOコインの為替の1分足 |
 | `flows/xlag.json` | 取引所間の価格差を追う形の2026年の追試と内訳 | `scripts/research/flow_xlag_run.py` | Binance現物の1秒足、GMOコインのレバレッジの約定（`scripts/collect/xlag_ticks.py`） |
+| `flows/xlag_network.json` | 銘柄をまたぐ追随（先行側3×追随側3）の全部の組 | `scripts/research/flow_xlag_network_run.py` | 上と同じ |
 | `flows/xlag_gate.json` | 偏差の閾値ごとの1取引の値幅と、滑りへの強さ | `scripts/research/flow_xlag_gate_run.py` | 上と同じ |
 | `flows/xlag_latency.json` | 同じ形を、ミリ秒の遅れ、帰無、PBOとDSRで測り直した結果 | `scripts/research/flow_xlag_latency_run.py` | 上と同じ |
 | `analysis/integration_scale.json` | 実際に取れる仮定の流れを、元手10万円で束ねた比較（変動をそろえる前後） | `scripts/research/integration_scale_run.py` | `results/streams/` |

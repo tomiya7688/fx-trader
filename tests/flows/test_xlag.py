@@ -170,7 +170,7 @@ def test_latency_takes_the_first_later_trade():
 
 
 # {
-#   "責務": {"test_relative_signals_follow_the_moves_not_the_levels": "水準の差でなく、直近の動きの差で合図を作る"},
+#   "責務": {"test_relative_signals_follow_the_moves_not_the_levels": "水準でなく動きの差で作る"},
 #   "引数": {},
 #   "戻り値": []
 # }
