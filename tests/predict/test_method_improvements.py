@@ -1,11 +1,13 @@
 import numpy as np
-import pandas as pd
 import pytest
 
-from fx_trader.predict import extra_features as xf
-from fx_trader.predict.calibration import Calibrator, ece, slope
-from fx_trader.predict.metalabel import MetaLabeler
-from fx_trader.predict.selection import trailing_share_mask
+# pandasは任意の依存。ない環境ではこのテストを飛ばす
+pd = pytest.importorskip("pandas")
+
+from fx_trader.predict import extra_features as xf  # noqa: E402
+from fx_trader.predict.calibration import Calibrator, ece, slope  # noqa: E402
+from fx_trader.predict.metalabel import MetaLabeler  # noqa: E402
+from fx_trader.predict.selection import trailing_share_mask  # noqa: E402
 
 
 def _overconfident(n=20000, seed=0):

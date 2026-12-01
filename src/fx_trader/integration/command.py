@@ -72,14 +72,34 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--abstain-lookback", type=int, default=d.abstain_lookback)
     parser.add_argument("--warmup", type=int, default=d.warmup_days)
     parser.add_argument(
-        "--method", default=d.method, choices=("equal", "topk", "ebtopk", "select", "ewma", "hedge", "mv", "ctx", "adaptive", "multi", "hier", "pool", "ep"),
+        "--method",
+        default=d.method,
+        choices=(
+            "equal",
+            "topk",
+            "ebtopk",
+            "select",
+            "ewma",
+            "hedge",
+            "mv",
+            "ctx",
+            "adaptive",
+            "multi",
+            "hier",
+            "pool",
+            "ep",
+        ),
         help="重みの方式。epは期待損益(費用後・区間・最小注文)の層",
     )
     parser.add_argument(
-        "--costs", choices=("none", "gmo"), default="none",
+        "--costs",
+        choices=("none", "gmo"),
+        default="none",
         help="gmo: 流れの名前の銘柄(BTC/ETH/XRP/SOL/DOGE)に、GMOの実測スプレッド・レバレッジ手数料・滑りの追加費用を引く(損益に費用が入っていない流れ用)",
     )
-    parser.add_argument("--meta", action="store_true", help="方式そのものを統合システムが選ぶ(等配分も候補)")
+    parser.add_argument(
+        "--meta", action="store_true", help="方式そのものを統合システムが選ぶ(等配分も候補)"
+    )
     parser.add_argument("--halflife", type=float, default=d.halflife_days, help="成績の半減期(日)")
     parser.add_argument(
         "--hierarchical", action="store_true", help="商品の種類ごとの予算の割合を自動で決める"

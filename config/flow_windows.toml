@@ -1,0 +1,135 @@
+# 実需の時刻の流れ。結果を見る前に固定します(docs/features/flow-windows.md)
+version = 1
+registered = "2026-12-01"
+warm_days = 1095
+step_days = 91
+path_offsets = [-120, 240, 5]   # 基準の前後の分(開始、終了、刻み)
+best_len = [15, 240]            # 発見の期間で選ぶ保有の長さ(分)
+
+[periods]
+discovery = ["2012-01-01", "2018-12-31"]
+confirm = ["2019-01-01", "2022-12-31"]
+recent = ["2023-01-01", "2026-11-30"]
+
+[history]
+source = "fxcm"
+fee_bp = 0.0
+start = "2012-01-01"
+end = "2026-12-01"
+
+[venue]
+source = "gmo_fx"
+fee_bp = 0.2                    # GMOコインのAPI注文の手数料(片道0.002%)
+start = "2023-10-28"
+end = "2026-12-01"
+
+# 同じ基準と向きの組。pairs は歴史の価格がある組、extra は取引する場だけにある初めて見る組
+[[rules]]
+name = "tokyo_pre"              # 仲値の前に外貨を買う
+anchor = "09:55"
+tz = "Asia/Tokyo"
+market = "JP"
+entry = -55
+exit = 0
+side = 1
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"]
+extra = ["CHF_JPY", "CAD_JPY", "NZD_JPY"]
+
+[[rules]]
+name = "tokyo_post60"           # 仲値の後60分、外貨を売る
+anchor = "09:55"
+tz = "Asia/Tokyo"
+market = "JP"
+entry = 0
+exit = 60
+side = -1
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"]
+extra = ["CHF_JPY", "CAD_JPY", "NZD_JPY"]
+
+[[rules]]
+name = "tokyo_post180"
+anchor = "09:55"
+tz = "Asia/Tokyo"
+market = "JP"
+entry = 0
+exit = 180
+side = -1
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"]
+extra = ["CHF_JPY", "CAD_JPY", "NZD_JPY"]
+
+[[rules]]
+name = "tokyo_day"              # 東京の午後は円が安くなる
+anchor = "12:00"
+tz = "Asia/Tokyo"
+market = "JP"
+entry = 0
+exit = 180
+side = 1
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"]
+extra = ["CHF_JPY", "CAD_JPY", "NZD_JPY"]
+
+[[rules]]
+name = "ecb_pre"                # 欧州の基準時刻の前にドルを買う
+anchor = "14:15"
+tz = "Europe/Berlin"
+market = "XECB"
+entry = -60
+exit = 0
+side = -1
+pairs = ["EUR_USD"]
+extra = ["GBP_USD", "AUD_USD", "NZD_USD"]
+
+[[rules]]
+name = "ecb_post"
+anchor = "14:15"
+tz = "Europe/Berlin"
+market = "XECB"
+entry = 0
+exit = 60
+side = 1
+pairs = ["EUR_USD"]
+extra = ["GBP_USD", "AUD_USD", "NZD_USD"]
+
+[[rules]]
+name = "london_pre"             # ロンドンの基準値の前にドルを買う
+anchor = "16:00"
+tz = "Europe/London"
+market = "GB"
+entry = -60
+exit = 0
+side = -1
+pairs = ["EUR_USD"]
+extra = ["GBP_USD", "AUD_USD", "NZD_USD"]
+
+[[rules]]
+name = "london_post"
+anchor = "16:00"
+tz = "Europe/London"
+market = "GB"
+entry = 0
+exit = 60
+side = 1
+pairs = ["EUR_USD"]
+extra = ["GBP_USD", "AUD_USD", "NZD_USD"]
+
+[[rules]]
+name = "europe_hours"           # 欧州の営業時間は欧州の通貨が安くなる
+anchor = "08:00"
+tz = "Europe/London"
+market = "GB"
+entry = 0
+exit = 240
+side = -1
+pairs = ["EUR_USD"]
+extra = ["GBP_USD"]
+
+[[rules]]
+name = "us_hours"               # 米国の営業時間はドルが安くなる
+anchor = "12:00"
+tz = "America/New_York"
+market = "XNYS"
+entry = 0
+exit = 240
+side = 1
+pairs = ["EUR_USD"]
+extra = ["GBP_USD", "AUD_USD", "NZD_USD"]

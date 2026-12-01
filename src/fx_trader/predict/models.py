@@ -5,9 +5,11 @@
 #   "補足": ["入力は行が時刻、列が特徴の行列です。正解が作れない行は呼ぶ側で除きます"]
 # }
 import math
+import os
 import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
+from importlib.util import find_spec
 
 import numpy as np
 from sklearn.compose import TransformedTargetRegressor
@@ -26,6 +28,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from fx_trader.predict.calibration import DEFAULT_KIND, Calibrator, apply_any
+from fx_trader.predict.gpu_mlp import GpuMLPClassifier, GpuMLPRegressor, production_device
 from fx_trader.predict.metrics import conformal_margin
 from fx_trader.predict.timeweight import (
     fit_calibrator_weighted,
@@ -63,8 +66,8 @@ _MLP_SETTINGS = {
 _MLP_BATCH_ROWS = 512
 # 模型の設定の組。defaultは従来の値、regularizedは独立な標本が少ない時のための強い正則化
 MODEL_PROFILES: tuple[str, ...] = ("default", "regularized")
-# 確率の較正の方法。較正の実体は calibration.Calibrator(既定はPlatt)
-CALIBRATIONS: tuple[str, ...] = ("platt", "isotonic")
+# 確率の補正の方式。plattとisotonicはcalibration.py、sigmoidは素のPlattの補正(_Platt)
+CALIBRATIONS: tuple[str, ...] = ("platt", "isotonic", "sigmoid")
 # regularizedの値。学習率を下げて回数を増やし、葉を減らし、葉の最小の行とL2を大きくする
 _REGULARIZED_BOOSTING = {
     "learning_rate": 0.03,
@@ -77,6 +80,56 @@ _REGULARIZED_FOREST = {"n_estimators": 200, "max_depth": 5, "min_samples_leaf": 
 _REGULARIZED_MLP_ALPHA = 1e-1
 _REGULARIZED_RIDGE_ALPHA = 100.0
 _REGULARIZED_LOGISTIC_C = 0.05
+
+
+# {
+#   "責務": {"_Platt": "分類器の確率を、ロジスティック回帰(Platt)で補正する"},
+#   "フィールド": {"_model": "学習済みのロジスティック回帰"},
+#   "処理": ["確率をロジットにして1変数の回帰を学習する", "補正した確率を返す"],
+#   "補足": ["単調回帰と同じくpredictで補正した確率を返すので、置き換えて使えます"]
+# }
+class _Platt:
+    # {
+    #   "責務": {"__init__": "未学習の状態にする"},
+    #   "処理": ["回帰を作る"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def __init__(self) -> None:
+        self._model = LogisticRegression(C=1.0, max_iter=1000)
+
+    # {
+    #   "責務": {"_logit": "確率をロジットの1列にする"},
+    #   "処理": ["0と1から少し離してからロジットにする"],
+    #   "引数": {"p": "確率"},
+    #   "戻り値": {"x": "1列の行列"}
+    # }
+    @staticmethod
+    def _logit(p: np.ndarray) -> np.ndarray:
+        q = np.clip(np.asarray(p, dtype=np.float64), 1e-6, 1 - 1e-6)
+        return np.log(q / (1 - q)).reshape(-1, 1)
+
+    # {
+    #   "責務": {"fit": "補正の期間の確率と実績で学習する"},
+    #   "処理": ["ロジットにして回帰を学習する"],
+    #   "引数": {
+    #     "p": "分類器の確率", "up": "上がったら1、下がったら0",
+    #     "weight": "行ごとの重み(Noneは全部同じ)"
+    #   },
+    #   "戻り値": {"self": "自分"}
+    # }
+    def fit(self, p: np.ndarray, up: np.ndarray, weight: np.ndarray | None = None) -> _Platt:
+        self._model.fit(self._logit(p), np.asarray(up), sample_weight=weight)
+        return self
+
+    # {
+    #   "責務": {"predict": "補正した上がる確率を返す"},
+    #   "処理": ["ロジットにして回帰の確率を返す"],
+    #   "引数": {"p": "分類器の確率"},
+    #   "戻り値": {"probability": "補正した確率"}
+    # }
+    def predict(self, p: np.ndarray) -> np.ndarray:
+        return self._model.predict_proba(self._logit(p))[:, 1]
 
 
 # {
@@ -103,7 +156,7 @@ class DirectionModel:
     #   "引数": {
     #     "kind": "BASE_METHODSのどれか", "seed": "乱数の種",
     #     "profile": "模型の設定の組(MODEL_PROFILES)",
-    #     "calibration": "確率の較正の方法(plattかisotonic)。既定はplatt"
+    #     "calibration": "確率の補正の方式(CALIBRATIONS)。既定はplatt"
     #   },
     #   "戻り値": [],
     #   "エラー": {"ValueError": "知らない種類、設定の組、補正の方式"}
@@ -153,15 +206,18 @@ class DirectionModel:
         w = None if sample_weight is None else np.asarray(sample_weight)[direction != 0]
         # 以前に保存した模型には設定の組がないので、従来の値にする
         profile = getattr(self, "profile", "default")
-        classifier = _fitted(
-            self.kind, _classifier(self.kind, self.seed, len(up), profile), x, up, w
-        )
+        estimator = _classifier(self.kind, self.seed, len(up), profile)
+        classifier = _fitted(self.kind, estimator, x, up, w)
         kind = getattr(self, "calibration", DEFAULT_KIND)
-        if calibrate_weight is None:
-            calibrator = Calibrator.fit(kind, _raw_up(classifier, x_calibrate), up_calibrate)
-        else:
+        wc = None
+        if calibrate_weight is not None:
             wc = np.asarray(calibrate_weight)[direction_calibrate != 0]
-            raw = _raw_up(classifier, x_calibrate)
+        raw = _raw_up(classifier, x_calibrate)
+        if kind == "sigmoid":
+            calibrator = _Platt().fit(raw, up_calibrate, wc)
+        elif wc is None:
+            calibrator = Calibrator.fit(kind, raw, up_calibrate)
+        else:
             calibrator = fit_calibrator_weighted(kind, raw, up_calibrate, wc)
         self._classifier, self._calibrator = classifier, calibrator
 
@@ -270,7 +326,7 @@ class MoveModel:
     # }
     def __init__(self, kind: str, seed: int = 0, profile: str = "default") -> None:
         _check_kind(kind)
-        _check_options(profile, "isotonic")
+        _check_options(profile, DEFAULT_KIND)
         self.kind = kind
         self.seed = seed
         self.profile = profile
@@ -503,6 +559,39 @@ def _check_kind(kind: str) -> None:
 
 
 # {
+#   "責務": {"_forest_class": "木の組の手法の、分類と回帰のクラスを返す"},
+#   "処理": [
+#     "指定がなければ、LightGBMがある環境では速いLightGBMの版、ない環境ではscikit-learnにする",
+#     "環境変数FX_TRADER_FORESTがlightgbmかsklearnなら、その版にする",
+#     "ExtraTreesは切り替えない"
+#   ],
+#   "引数": {"kind": "_FORESTSのどれか", "position": "0は分類、1は回帰"},
+#   "戻り値": {"model_class": "学習前の模型のクラス"},
+#   "エラー": {"ValueError": "知らない指定", "ImportError": "指定したLightGBMがない"}
+# }
+def _forest_class(kind: str, position: int):
+    setting = os.environ.get("FX_TRADER_FOREST", "").strip().lower()
+    if setting not in ("", "lightgbm", "sklearn"):
+        raise ValueError(f"FX_TRADER_FORESTはlightgbmかsklearnです: {setting}")
+    if not setting:
+        setting = "lightgbm" if find_spec("lightgbm") else "sklearn"
+    if kind != "random_forest" or setting != "lightgbm":
+        return _FORESTS[kind][position]
+    from fx_trader.predict import light_forest
+
+    return (light_forest.LightForestClassifier, light_forest.LightForestRegressor)[position]
+
+
+# {
+#   "責務": {"_gpu_mlp_settings": "GPUのニューラルネットに渡す、共通の設定を返す"},
+#   "引数": {"mlp": "小さなニューラルネットの設定"},
+#   "戻り値": {"settings": "層、罰、周回の上限"}
+# }
+def _gpu_mlp_settings(mlp: dict) -> dict:
+    return {k: mlp[k] for k in ("hidden_layer_sizes", "alpha", "max_iter")}
+
+
+# {
 #   "責務": {"_check_options": "模型の設定の組と補正の方式を検査する"},
 #   "処理": ["一覧にない値なら失敗にする"],
 #   "引数": {"profile": "設定の組", "calibration": "補正の方式"},
@@ -538,8 +627,13 @@ def _classifier(kind: str, seed: int, rows: int, profile: str = "default"):
         return HistGradientBoostingClassifier(early_stopping=False, random_state=seed, **extra)
     if kind in _FORESTS:
         settings = _REGULARIZED_FOREST if strong else _FOREST_SETTINGS
-        return _FORESTS[kind][0](**settings, random_state=seed)
+        return _forest_class(kind, 0)(**settings, random_state=seed)
     mlp = {**_MLP_SETTINGS, "alpha": _REGULARIZED_MLP_ALPHA} if strong else _MLP_SETTINGS
+    if production_device() == "cuda":
+        # GPUではまとめる行を大きくするので、まとまりの大きさは指定しない
+        return make_pipeline(
+            StandardScaler(), GpuMLPClassifier(**_gpu_mlp_settings(mlp), random_state=seed)
+        )
     return make_pipeline(
         StandardScaler(),
         MLPClassifier(**mlp, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed),
@@ -568,11 +662,14 @@ def _regressor(kind: str, seed: int, rows: int, profile: str = "default"):
         return HistGradientBoostingRegressor(early_stopping=False, random_state=seed, **extra)
     if kind in _FORESTS:
         settings = _REGULARIZED_FOREST if strong else _FOREST_SETTINGS
-        return _FORESTS[kind][1](
+        return _forest_class(kind, 1)(
             **settings, max_features=_FOREST_REGRESSION_FEATURES, random_state=seed
         )
     mlp = {**_MLP_SETTINGS, "alpha": _REGULARIZED_MLP_ALPHA} if strong else _MLP_SETTINGS
-    network = MLPRegressor(**mlp, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed)
+    if production_device() == "cuda":
+        network = GpuMLPRegressor(**_gpu_mlp_settings(mlp), random_state=seed)
+    else:
+        network = MLPRegressor(**mlp, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed)
     return TransformedTargetRegressor(
         regressor=make_pipeline(StandardScaler(), network), transformer=StandardScaler()
     )

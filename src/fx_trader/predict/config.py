@@ -12,6 +12,7 @@ from statistics import NormalDist
 from fx_trader.config import ConfigError
 from fx_trader.equities import VENUE_EXCHANGE
 from fx_trader.predict.backtest import Carry, EdgeWeight
+from fx_trader.predict.calibration import DEFAULT_KIND
 from fx_trader.predict.features import ordered_groups
 from fx_trader.predict.models import CALIBRATIONS, MODEL_PROFILES
 from fx_trader.predict.sessions import DAY_HORIZON, EOD_HORIZON
@@ -317,7 +318,7 @@ class CarryConfig:
 #     "spread_percentile": "仮定と取引先のスプレッドの表で、時ごとに取る百分位。既定90(厳しめ)",
 #     "adopt_min_traded_day_ratio": "勝ちの日を取引した日で数える時の、取引した日の割合の下限",
 #     "model_profile": "模型の設定の組。defaultかregularized(強い正則化)",
-#     "calibration": "確率の較正。platt(既定)かisotonic",
+#     "calibration": "確率の補正。platt(既定)、isotonic、sigmoid(素のPlatt)",
 #     "direction_floor_spreads": "向きの学習から除く小さな動きの、スプレッドの倍数。0は従来"
 #   }
 # }
@@ -353,7 +354,7 @@ class PredictConfig:
     spread_percentile: int = 90
     adopt_min_traded_day_ratio: float = 0.3
     model_profile: str = "default"
-    calibration: str = "platt"
+    calibration: str = DEFAULT_KIND
     direction_floor_spreads: float = 0.0
 
 
@@ -396,7 +397,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("spread_percentile", 90)
     raw.setdefault("adopt_min_traded_day_ratio", 0.3)
     raw.setdefault("model_profile", "default")
-    raw.setdefault("calibration", "platt")
+    raw.setdefault("calibration", DEFAULT_KIND)
     raw.setdefault("direction_floor_spreads", 0.0)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")

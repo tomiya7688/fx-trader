@@ -1,5 +1,7 @@
 # 歩進の予測の頑健性: 年別、銘柄別、荒れた日を除く、日ごとのブートストラップの信頼区間
-import numpy as np, sys
+import sys
+
+import numpy as np
 
 D = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/"
 kind = sys.argv[1]

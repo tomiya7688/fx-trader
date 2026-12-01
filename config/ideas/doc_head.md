@@ -27,7 +27,7 @@
 
 - `python -m fx_trader.engine.registry due` は、`data/ticks1s/manifest_*.jsonl` の完了日（Binance BTCUSDT と GMO 4銘柄の共通日数）と `results/streams/` の最大の日を数え、前回の実行より7日以上増えた試験、または未実行の試験を、案の番号つきで知らせる。
 - `... run <試験番号>` は再検定の関数（`engine/retests.py` に `@retest('T5')` で登録）を実行し、結果を `results/ideas_runs.jsonl` に追記する。`... export` は `results/ideas.json` を書き出す。`... validate` は登録簿を検査する。
-- 新しい案・新しい再検定の足し方: `config/ideas/*.toml` に `[[idea]]` と `[[prereg]]` を足し、`retests.py` に関数を足す（テスト `tests/engine/test_registry.py`）。
+- 新しい案・新しい再検定の足し方: `config/ideas/*.toml` に `[[idea]]` と `[[prereg]]` を足し、`retests.py` に関数を足す（テスト `tests/engine/test_idea_registry.py`）。
 
 ## 4. 今回の結論（2026-12-01、30試験・160仕様）
 

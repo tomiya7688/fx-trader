@@ -144,7 +144,11 @@ def stream_last_day(stream_dir: Path = STREAM_DIR) -> int:
 def data_state(exp: str, days: dict[str, set[str]], stream_last: int) -> dict:
     if exp.startswith("S"):
         return {"n": stream_last, "last": str(stream_last)}
-    keys = ["bn:BTCUSDT"] + [k for k in days if k.startswith("gmo:") and k.split(":")[1] in ("BTC_JPY", "ETH_JPY", "DOGE_JPY", "XRP_JPY")]
+    keys = ["bn:BTCUSDT"] + [
+        k
+        for k in days
+        if k.startswith("gmo:") and k.split(":")[1] in ("BTC_JPY", "ETH_JPY", "DOGE_JPY", "XRP_JPY")
+    ]
     common = set.intersection(*(days.get(k, set()) for k in keys)) if keys else set()
     return {"n": len(common), "last": max(common) if common else ""}
 
@@ -186,7 +190,14 @@ def append_run(rec: dict, prereg: dict, path: Path = RUNS_PATH) -> dict:
 #   "引数": {"prereg": "事前登録", "runs": "実行記録", "days": "manifest_days", "stream_last": "流れの最大の日", "min_new": "再検定を促す増加の最小(T系は日数、S系は日)"},
 #   "戻り値": {"items": "[{exp, ideas, reason, new}]"}
 # }
-def due(prereg: dict, runs: list[dict], days: dict, stream_last: int, min_new: int = 7, funcs: dict | None = None) -> list[dict]:
+def due(
+    prereg: dict,
+    runs: list[dict],
+    days: dict,
+    stream_last: int,
+    min_new: int = 7,
+    funcs: dict | None = None,
+) -> list[dict]:
     funcs = RETESTS if funcs is None else funcs
     items = []
     for exp, p in prereg.items():
@@ -199,7 +210,14 @@ def due(prereg: dict, runs: list[dict], days: dict, stream_last: int, min_new: i
             continue
         base = prev[-1].get("data", {}).get("n", 0)
         if cur - base >= min_new:
-            items.append({"exp": exp, "ideas": p["ideas"], "reason": f"データが{cur - base}増えた({base}→{cur})", "new": cur - base})
+            items.append(
+                {
+                    "exp": exp,
+                    "ideas": p["ideas"],
+                    "reason": f"データが{cur - base}増えた({base}→{cur})",
+                    "new": cur - base,
+                }
+            )
     return items
 
 
@@ -252,9 +270,21 @@ def export_json(ideas: list[dict], prereg: dict, runs: list[dict], path: Path = 
     for i in ideas:
         exps = [e for e in i.get("exp", []) if e in prereg]
         done = [e for e in exps if e in by_exp]
-        status = "再検討済み" if done and len(done) == len(exps) else ("再検討中" if done or i["status"] == "再検討中" else i["status"])
-        out.append({**i, "status": status, "runs": {e: by_exp[e][-1].get("summary", "") for e in done}})
-    doc = {"generated": dt.date.today().isoformat(), "n_ideas": len(out), "n_runs": len(runs), "ideas": out, "prereg": prereg}
+        status = (
+            "再検討済み"
+            if done and len(done) == len(exps)
+            else ("再検討中" if done or i["status"] == "再検討中" else i["status"])
+        )
+        out.append(
+            {**i, "status": status, "runs": {e: by_exp[e][-1].get("summary", "") for e in done}}
+        )
+    doc = {
+        "generated": dt.date.today().isoformat(),
+        "n_ideas": len(out),
+        "n_runs": len(runs),
+        "ideas": out,
+        "prereg": prereg,
+    }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
     return doc

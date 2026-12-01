@@ -2,9 +2,13 @@
 #   "責務": {"test_mm_paper": "板貼りのペーパー取引(runtime/mm_paper.py)を、合成の板・約定の再生で検査する: 反映の遅れ・待ち行列(queue)・3つの約定モデルの順序"},
 #   "補足": ["data/とネットワークは使いません"]
 # }
-from fx_trader.runtime.mm_paper import MMPaper
-from fx_trader.strategies.mm_engine import MMEngine
-from fx_trader.strategies.mm_sim import MMParams
+import pytest
+
+pytest.importorskip("numba")
+
+from fx_trader.runtime.mm_paper import MMPaper  # noqa: E402
+from fx_trader.strategies.mm_engine import MMEngine  # noqa: E402
+from fx_trader.strategies.mm_sim import MMParams  # noqa: E402
 
 T0 = 1_700_000_000.0
 

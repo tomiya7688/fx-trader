@@ -1,0 +1,2321 @@
+{
+ "registered": "2026-12-01",
+ "days": 334,
+ "coverage": {
+  "BTC": {
+   "lead_days": 334,
+   "spread_bp": [
+    0.6587589412976325,
+    1.4879268829948167,
+    1.3342742068678248,
+    0.8175666228837919,
+    0.4760348134291714,
+    0.6112077427911089,
+    0.5085402206717049,
+    0.30298311669008093,
+    -0.059713794725579916,
+    -0.12192356735107879,
+    0.7272489493825862
+   ],
+   "months": 11
+  },
+  "ETH": {
+   "lead_days": 334,
+   "spread_bp": [
+    2.135687335373948,
+    2.0414278155411747,
+    1.4007292820417128,
+    1.5144383714649212,
+    0.9520551001895861,
+    0.34558544268481484,
+    0.679444757742953,
+    0.9049136812899761,
+    0.8556719134777957,
+    -0.06999566026899551,
+    0.6654786640147847
+   ],
+   "months": 11
+  },
+  "XRP": {
+   "lead_days": 334,
+   "spread_bp": [
+    1.9466298514236868,
+    2.572594441085929,
+    1.5647532648599416,
+    0.7862184639040315,
+    1.0178446676500918,
+    1.6327847740904566,
+    0.44123324692613153,
+    1.7626802812742426,
+    1.3427860508508083,
+    -0.04963986585393432,
+    0.9625634355847623
+   ],
+   "months": 11
+  }
+ },
+ "cells": [
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 726,
+   "mean_bp": 6.119239580682738,
+   "total_bp": 4442.567935575667
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 725,
+   "mean_bp": 2.0093507388592404,
+   "total_bp": 1456.7792856729493
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 715,
+   "mean_bp": 1.5841777988098846,
+   "total_bp": 1132.6871261490676
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 711,
+   "mean_bp": 1.645972314907966,
+   "total_bp": 1170.2863158995638
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 610,
+   "mean_bp": 7.195959092511714,
+   "total_bp": 4389.5350464321455
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 606,
+   "mean_bp": 2.893596412946519,
+   "total_bp": 1753.5194262455905
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 596,
+   "mean_bp": 2.909186022959673,
+   "total_bp": 1733.874869683965
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 588,
+   "mean_bp": 1.078410865058032,
+   "total_bp": 634.1055886541228
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 330,
+   "mean_bp": 8.485729481496543,
+   "total_bp": 2800.2907288938595
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 330,
+   "mean_bp": 2.8341559372610363,
+   "total_bp": 935.271459296142
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 331,
+   "mean_bp": 1.859621070602809,
+   "total_bp": 615.5345743695298
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 321,
+   "mean_bp": 0.9128508620147405,
+   "total_bp": 293.0251267067317
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 291,
+   "mean_bp": 6.805858835252361,
+   "total_bp": 1980.504921058437
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 285,
+   "mean_bp": 0.2563778622229604,
+   "total_bp": 73.06769073354371
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 281,
+   "mean_bp": 0.19086977658807486,
+   "total_bp": 53.634407221249035
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 276,
+   "mean_bp": -0.6577683283583536,
+   "total_bp": -181.5440586269056
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 1038,
+   "mean_bp": 3.5168592018225993,
+   "total_bp": 3650.499851491858
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 1040,
+   "mean_bp": -0.008588499856830039,
+   "total_bp": -8.93203985110324
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 1020,
+   "mean_bp": -0.40281100976544887,
+   "total_bp": -410.86722996075787
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 1009,
+   "mean_bp": -0.29656455228268097,
+   "total_bp": -299.2336332532251
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 815,
+   "mean_bp": 5.970498965479412,
+   "total_bp": 4865.956656865721
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 821,
+   "mean_bp": 2.347094502345524,
+   "total_bp": 1926.9645864256754
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 805,
+   "mean_bp": 2.17052912748413,
+   "total_bp": 1747.2759476247247
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 795,
+   "mean_bp": 2.1907233367744223,
+   "total_bp": 1741.6250527356656
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 419,
+   "mean_bp": 5.925852549112915,
+   "total_bp": 2482.9322180783115
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 416,
+   "mean_bp": 0.14124274243588614,
+   "total_bp": 58.75698085332863
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 414,
+   "mean_bp": -0.5856391997583938,
+   "total_bp": -242.45462869997505
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 410,
+   "mean_bp": -0.12326221369610293,
+   "total_bp": -50.537507615402205
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 368,
+   "mean_bp": 7.725551959772017,
+   "total_bp": 2843.0031211961023
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 360,
+   "mean_bp": 1.7880381013372117,
+   "total_bp": 643.6937164813962
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 355,
+   "mean_bp": 2.2310229110419204,
+   "total_bp": 792.0131334198817
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 347,
+   "mean_bp": 2.1395081695860223,
+   "total_bp": 742.4093348463498
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 1443,
+   "mean_bp": 3.348784963889172,
+   "total_bp": 4832.296702892075
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 1433,
+   "mean_bp": 0.799190024814694,
+   "total_bp": 1145.2393055594566
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 1426,
+   "mean_bp": 0.5651671314327653,
+   "total_bp": 805.9283294231233
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 1408,
+   "mean_bp": 1.0670218251473798,
+   "total_bp": 1502.3667298075106
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 1023,
+   "mean_bp": 5.910956711625028,
+   "total_bp": 6046.908715992404
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 1033,
+   "mean_bp": 3.1820387243304724,
+   "total_bp": 3287.046002233378
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 1027,
+   "mean_bp": 3.5257305891158035,
+   "total_bp": 3620.92531502193
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 1016,
+   "mean_bp": 3.440427516407274,
+   "total_bp": 3495.4743566697903
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 523,
+   "mean_bp": 6.755037987526815,
+   "total_bp": 3532.884867476524
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 520,
+   "mean_bp": 1.967625196270099,
+   "total_bp": 1023.1651020604515
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 518,
+   "mean_bp": 1.3366157651209447,
+   "total_bp": 692.3669663326493
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 505,
+   "mean_bp": 1.7829897700210413,
+   "total_bp": 900.4098338606259
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 415,
+   "mean_bp": 8.204151726944911,
+   "total_bp": 3404.7229666821377
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 411,
+   "mean_bp": 2.988701745184801,
+   "total_bp": 1228.3564172709532
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 408,
+   "mean_bp": 2.05996867555914,
+   "total_bp": 840.4672196281292
+  },
+  {
+   "symbol": "BTC",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 406,
+   "mean_bp": 2.710566219358301,
+   "total_bp": 1100.4898850594702
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 4202,
+   "mean_bp": 1.1567147662810868,
+   "total_bp": 4860.515447913127
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 4040,
+   "mean_bp": -0.12426602279104598,
+   "total_bp": -502.0347320758258
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 3957,
+   "mean_bp": 0.7171631165484815,
+   "total_bp": 2837.8144521823415
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 3899,
+   "mean_bp": 0.4530353937791034,
+   "total_bp": 1766.3850003447242
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 2820,
+   "mean_bp": 1.5925937798301055,
+   "total_bp": 4491.114459120898
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 2709,
+   "mean_bp": 1.7452492932501897,
+   "total_bp": 4727.880335414764
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 2650,
+   "mean_bp": 1.520399564699336,
+   "total_bp": 4029.05884645324
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 2637,
+   "mean_bp": -1.1110515888438386,
+   "total_bp": -2929.843039781202
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 1606,
+   "mean_bp": 5.045910315642069,
+   "total_bp": 8103.731966921163
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 1572,
+   "mean_bp": 1.9447484842192198,
+   "total_bp": 3057.1446171926136
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 1553,
+   "mean_bp": 1.0839571744451975,
+   "total_bp": 1683.3854919133917
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 1519,
+   "mean_bp": 0.14190222725486698,
+   "total_bp": 215.54948320014296
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 1134,
+   "mean_bp": 3.8259623409448174,
+   "total_bp": 4338.641294631423
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 1086,
+   "mean_bp": 2.9659387113782145,
+   "total_bp": 3221.009440556741
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 1069,
+   "mean_bp": 3.0023060621194646,
+   "total_bp": 3209.4651804057075
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 1069,
+   "mean_bp": 3.720160611773702,
+   "total_bp": 3976.8516939860874
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 4958,
+   "mean_bp": 2.244270429575784,
+   "total_bp": 11127.092789836737
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 4796,
+   "mean_bp": 1.0531298905504984,
+   "total_bp": 5050.810955080191
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 4760,
+   "mean_bp": 0.8903737537959842,
+   "total_bp": 4238.179068068885
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 4657,
+   "mean_bp": 0.8343980632106948,
+   "total_bp": 3885.7917803722057
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 3272,
+   "mean_bp": 3.176748630717832,
+   "total_bp": 10394.321519708747
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 3180,
+   "mean_bp": 1.5996816294624834,
+   "total_bp": 5086.987581690697
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 3145,
+   "mean_bp": 1.060374383618648,
+   "total_bp": 3334.8774364806486
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 3095,
+   "mean_bp": -0.18226547876685167,
+   "total_bp": -564.1116567834059
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 2107,
+   "mean_bp": 3.7856423403268287,
+   "total_bp": 7976.348411068628
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 2028,
+   "mean_bp": 2.148685542425789,
+   "total_bp": 4357.5342800395
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 2020,
+   "mean_bp": 1.6984124467948762,
+   "total_bp": 3430.79314252565
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 2016,
+   "mean_bp": 1.8269822908117022,
+   "total_bp": 3683.1962982763916
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 1551,
+   "mean_bp": 7.450525369557614,
+   "total_bp": 11555.764848183859
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 1500,
+   "mean_bp": 5.479734328429809,
+   "total_bp": 8219.601492644713
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 1495,
+   "mean_bp": 4.864570753308745,
+   "total_bp": 7272.533276196573
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 1475,
+   "mean_bp": 6.909545299006795,
+   "total_bp": 10191.579316035022
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 5539,
+   "mean_bp": 2.5669840498888035,
+   "total_bp": 14218.524652334083
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 5341,
+   "mean_bp": 1.2021654076086448,
+   "total_bp": 6420.765442037771
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 5319,
+   "mean_bp": 1.073561845437492,
+   "total_bp": 5710.27545588202
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 5204,
+   "mean_bp": 1.0928932638070117,
+   "total_bp": 5687.416544851689
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 3707,
+   "mean_bp": 2.894498671567774,
+   "total_bp": 10729.906575501738
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 3603,
+   "mean_bp": 1.0052106654133268,
+   "total_bp": 3621.7740274842163
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 3553,
+   "mean_bp": 1.1175652547907746,
+   "total_bp": 3970.7093502716225
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 3477,
+   "mean_bp": 0.6384646170427143,
+   "total_bp": 2219.9414734575175
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 2434,
+   "mean_bp": 4.860265017023321,
+   "total_bp": 11829.885051434761
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 2358,
+   "mean_bp": 3.442085567543335,
+   "total_bp": 8116.437768267184
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 2319,
+   "mean_bp": 2.5144369806266416,
+   "total_bp": 5830.979358073182
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 2306,
+   "mean_bp": 1.6488270700568712,
+   "total_bp": 3802.1952235511453
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 1737,
+   "mean_bp": 7.140747333381297,
+   "total_bp": 12403.478118083312
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 1702,
+   "mean_bp": 6.149576979215843,
+   "total_bp": 10466.580018625365
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 1684,
+   "mean_bp": 5.362901039949936,
+   "total_bp": 9031.125351275692
+  },
+  {
+   "symbol": "ETH",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 1663,
+   "mean_bp": 6.201786171204118,
+   "total_bp": 10313.570402712448
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 5750,
+   "mean_bp": 0.7581651124791863,
+   "total_bp": 4359.449396755321
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 5542,
+   "mean_bp": -0.5998148025984853,
+   "total_bp": -3324.1736360008053
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 5429,
+   "mean_bp": -0.15883876732787053,
+   "total_bp": -862.3356678230091
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 5350,
+   "mean_bp": -0.3993579803114012,
+   "total_bp": -2136.5651946659964
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 3788,
+   "mean_bp": 1.4502364459444463,
+   "total_bp": 5493.495657237563
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 3616,
+   "mean_bp": 0.21848716081613037,
+   "total_bp": 790.0495735111274
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 3590,
+   "mean_bp": 0.27347348268084964,
+   "total_bp": 981.7698028242502
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 3536,
+   "mean_bp": 0.407110344423895,
+   "total_bp": 1439.5421778828927
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 2091,
+   "mean_bp": 3.66715432083426,
+   "total_bp": 7668.019684864438
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 2021,
+   "mean_bp": 2.0550436488182253,
+   "total_bp": 4153.2432142616335
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 2003,
+   "mean_bp": 0.8090262722225594,
+   "total_bp": 1620.4796232617864
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 2027,
+   "mean_bp": -0.053979932374966386,
+   "total_bp": -109.41732292405686
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 1560,
+   "mean_bp": 7.292726757784518,
+   "total_bp": 11376.653742143848
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 1508,
+   "mean_bp": 3.1455141889187472,
+   "total_bp": 4743.435396889471
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 1506,
+   "mean_bp": 3.234691485771368,
+   "total_bp": 4871.44537757168
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 60,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 1494,
+   "mean_bp": 1.2218602608877043,
+   "total_bp": 1825.4592297662302
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 7134,
+   "mean_bp": 0.8722659543076834,
+   "total_bp": 6222.745318031013
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 6883,
+   "mean_bp": 0.2100709053229351,
+   "total_bp": 1445.9180413377624
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 6819,
+   "mean_bp": 0.17326379243768905,
+   "total_bp": 1181.4858006326017
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 6803,
+   "mean_bp": -0.030349772517234825,
+   "total_bp": -206.4695024347485
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 4689,
+   "mean_bp": 0.9717093790384177,
+   "total_bp": 4556.345278311141
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 4525,
+   "mean_bp": 0.42682293958050105,
+   "total_bp": 1931.3738016017671
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 4469,
+   "mean_bp": 0.14306215972031008,
+   "total_bp": 639.3447917900658
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 4421,
+   "mean_bp": -0.27581391724270526,
+   "total_bp": -1219.37332813
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 2903,
+   "mean_bp": 3.5279231172220316,
+   "total_bp": 10241.560809295557
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 2826,
+   "mean_bp": 2.7462365609168025,
+   "total_bp": 7760.864521150884
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 2791,
+   "mean_bp": 1.9437441839874494,
+   "total_bp": 5424.9900175089715
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 2802,
+   "mean_bp": 1.7922566087152036,
+   "total_bp": 5021.90301762
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 2088,
+   "mean_bp": 4.767774787305391,
+   "total_bp": 9955.113755893655
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 2022,
+   "mean_bp": 3.4518834401231677,
+   "total_bp": 6979.708315929045
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 1998,
+   "mean_bp": 2.5336611038629915,
+   "total_bp": 5062.254885518257
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 1991,
+   "mean_bp": 1.4821865631530637,
+   "total_bp": 2951.03344723775
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 8302,
+   "mean_bp": 0.6547201485574097,
+   "total_bp": 5435.486673323615
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 8063,
+   "mean_bp": -0.12461406970277404,
+   "total_bp": -1004.7632440134671
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 7970,
+   "mean_bp": -0.5878949915795799,
+   "total_bp": -4685.523082889252
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 7930,
+   "mean_bp": -0.9158916895734532,
+   "total_bp": -7263.021098317484
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 5369,
+   "mean_bp": 0.9259717077788464,
+   "total_bp": 4971.542099064626
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 5190,
+   "mean_bp": 0.4687914948818592,
+   "total_bp": 2433.0278584368493
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 5112,
+   "mean_bp": 0.4258978619584539,
+   "total_bp": 2177.1898703316165
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 12.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 5086,
+   "mean_bp": 0.4855448707987192,
+   "total_bp": 2469.481212882286
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 1,
+   "trades": 3397,
+   "mean_bp": 1.254445488220124,
+   "total_bp": 4261.351323483761
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 2,
+   "trades": 3308,
+   "mean_bp": -0.049582144744196976,
+   "total_bp": -164.0177348138036
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 3,
+   "trades": 3278,
+   "mean_bp": 0.0784811092967987,
+   "total_bp": 257.26107627490615
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 300,
+   "delay": 5,
+   "trades": 3284,
+   "mean_bp": 0.06771899922373241,
+   "total_bp": 222.38919345073725
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 1,
+   "trades": 2391,
+   "mean_bp": 3.4907404344348847,
+   "total_bp": 8346.360378733809
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 2,
+   "trades": 2323,
+   "mean_bp": 1.8549266729193623,
+   "total_bp": 4308.9946611916785
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 3,
+   "trades": 2314,
+   "mean_bp": 0.18716544474267832,
+   "total_bp": 433.10083913455765
+  },
+  {
+   "symbol": "XRP",
+   "lookback": 3600,
+   "threshold": 16.0,
+   "hold": 900,
+   "delay": 5,
+   "trades": 2309,
+   "mean_bp": 0.31387103488252455,
+   "total_bp": 724.7282195437492
+  }
+ ],
+ "basket": {
+  "delay1_slip0": {
+   "cells": 36,
+   "total_bp": 6671.932027347559,
+   "mean_bp": 19.975844393256164,
+   "t_hac": 4.86987296884894,
+   "months": {
+    "1": 256.34556873046864,
+    "2": 1438.6500392729804,
+    "3": 1115.4329746814287,
+    "4": 368.3071221107971,
+    "5": 173.5784501863047,
+    "6": 603.108136919051,
+    "7": 45.93350953055861,
+    "8": 508.00794191931504,
+    "9": 680.8089942640283,
+    "10": 24.81133670381411,
+    "11": 1456.9479530288108
+   },
+   "symbols": {
+    "BTC": 3772.675311052937,
+    "ETH": 9335.777094561541,
+    "XRP": 6907.343676428196
+   }
+  },
+  "delay1_slip1": {
+   "cells": 36,
+   "total_bp": 4101.6542495697795,
+   "mean_bp": 12.2804019448197,
+   "t_hac": 3.4602805404528993,
+   "months": {
+    "1": 43.34556873046873,
+    "2": 796.2889281618692,
+    "3": 857.238530236984,
+    "4": 254.83489988857488,
+    "5": 97.30067240852689,
+    "6": 326.0248035857177,
+    "7": -53.92760158055245,
+    "8": 287.03571969709293,
+    "9": 429.97566093069486,
+    "10": -96.68866329618594,
+    "11": 1160.2257308065884
+   },
+   "symbols": {
+    "BTC": 3105.925311052937,
+    "ETH": 6413.527094561539,
+    "XRP": 2785.5103430948625
+   }
+  },
+  "delay1_slip2": {
+   "cells": 36,
+   "total_bp": 1531.3764717920021,
+   "mean_bp": 4.58495949638324,
+   "t_hac": 1.4205733776216947,
+   "months": {
+    "1": -169.65443126953127,
+    "2": 153.92781705075825,
+    "3": 599.0440857925398,
+    "4": 141.36267766635268,
+    "5": 21.0228946307491,
+    "6": 48.94147025238435,
+    "7": -153.78871269166356,
+    "8": 66.06349747487077,
+    "9": 179.14232759736163,
+    "10": -218.18866329618595,
+    "11": 863.5035085843665
+   },
+   "symbols": {
+    "BTC": 2439.175311052937,
+    "ETH": 3491.2770945615407,
+    "XRP": -1336.322990238471
+   }
+  },
+  "delay2_slip0": {
+   "cells": 36,
+   "total_bp": 2928.3633313728287,
+   "mean_bp": 8.767554884349787,
+   "t_hac": 2.4674925548866806,
+   "months": {
+    "1": -54.459928711119844,
+    "2": 762.7724227857132,
+    "3": 625.6265902991931,
+    "4": 79.54695308943772,
+    "5": 41.7142509193819,
+    "6": 167.71976596978985,
+    "7": -250.16743399730757,
+    "8": 258.70657112267736,
+    "9": 325.18328614284184,
+    "10": -147.8661923726227,
+    "11": 1119.5870461248442
+   },
+   "symbols": {
+    "BTC": 1126.9106610818133,
+    "ETH": 5153.7076022464935,
+    "XRP": 2504.4717307901783
+   }
+  },
+  "delay2_slip1": {
+   "cells": 36,
+   "total_bp": 436.08555359505084,
+   "mean_bp": 1.3056453700450623,
+   "t_hac": 0.39316321245084923,
+   "months": {
+    "1": -260.2654842666754,
+    "2": 135.77242278571327,
+    "3": 374.90436807697097,
+    "4": -30.203046910562268,
+    "5": -31.396860191729214,
+    "6": -97.86356736354344,
+    "7": -346.8618784417519,
+    "8": 43.789904456010646,
+    "9": 85.68328614284178,
+    "10": -265.5606368170671,
+    "11": 828.0870461248437
+   },
+   "symbols": {
+    "BTC": 461.9106610818132,
+    "ETH": 2327.4576022464944,
+    "XRP": -1481.1116025431547
+   }
+  },
+  "delay2_slip2": {
+   "cells": 36,
+   "total_bp": -2056.1922241827265,
+   "mean_bp": -6.15626414425966,
+   "t_hac": -1.8232284400919925,
+   "months": {
+    "1": -466.07103982223094,
+    "2": -491.2275772142868,
+    "3": 124.18214585474868,
+    "4": -139.95304691056225,
+    "5": -104.50797130284033,
+    "6": -363.44690069687687,
+    "7": -443.55632288619637,
+    "8": -171.126762210656,
+    "9": -153.81671385715813,
+    "10": -383.25508126151163,
+    "11": 536.5870461248437
+   },
+   "symbols": {
+    "BTC": -203.08933891818657,
+    "ETH": -498.79239775350595,
+    "XRP": -5466.694935876488
+   }
+  },
+  "delay3_slip0": {
+   "cells": 36,
+   "total_bp": 2307.2790492799695,
+   "mean_bp": 6.908021105628651,
+   "t_hac": 1.9712458756593914,
+   "months": {
+    "1": -58.92549986678368,
+    "2": 463.62914240652384,
+    "3": 535.0928726457489,
+    "4": 37.74028382373543,
+    "5": 13.69318082042239,
+    "6": 74.7755419383488,
+    "7": -300.89373853776885,
+    "8": 275.2314676415332,
+    "9": 324.8206483529506,
+    "10": -187.33933937599457,
+    "11": 1129.4544894312537
+   },
+   "symbols": {
+    "BTC": 948.4488358511267,
+    "ETH": 4548.266367477412,
+    "XRP": 1425.1219445113697
+   }
+  },
+  "delay3_slip1": {
+   "cells": 36,
+   "total_bp": -156.5820618311418,
+   "mean_bp": -0.468808568356712,
+   "t_hac": -0.1409521129423998,
+   "months": {
+    "1": -264.3977220890059,
+    "2": -157.62085759347647,
+    "3": 288.0095393124155,
+    "4": -69.06527173182013,
+    "5": -57.695708068466494,
+    "6": -186.44668028387343,
+    "7": -395.5881829822133,
+    "8": 61.42591208597759,
+    "9": 89.34842613072837,
+    "10": -304.83933937599454,
+    "11": 840.287822764587
+   },
+   "symbols": {
+    "BTC": 290.44883585112666,
+    "ETH": 1754.5997008107465,
+    "XRP": -2514.7947221552977
+   }
+  },
+  "delay3_slip2": {
+   "cells": 36,
+   "total_bp": -2620.443172942253,
+   "mean_bp": -7.845638242342075,
+   "t_hac": -2.285594376748604,
+   "months": {
+    "1": -469.86994431122815,
+    "2": -778.8708575934763,
+    "3": 40.92620597908211,
+    "4": -175.87082728737565,
+    "5": -129.0845969573554,
+    "6": -447.6689025060956,
+    "7": -490.28262742665765,
+    "8": -152.37964346957796,
+    "9": -146.1237960914938,
+    "10": -422.3393393759946,
+    "11": 551.1211560979202
+   },
+   "symbols": {
+    "BTC": -367.55116414887317,
+    "ETH": -1039.0669658559214,
+    "XRP": -6454.711388821964
+   }
+  },
+  "delay5_slip0": {
+   "cells": 36,
+   "total_bp": 1583.808044357734,
+   "mean_bp": 4.741940252568066,
+   "t_hac": 1.4350345292563096,
+   "months": {
+    "1": 25.006884265559123,
+    "2": 293.1457693511601,
+    "3": 502.6388348628509,
+    "4": 41.233377882226556,
+    "5": 15.382251816593396,
+    "6": 19.23036091735314,
+    "7": -292.15305769996127,
+    "8": 17.518449587691148,
+    "9": 252.67167730349314,
+    "10": -279.5899018937914,
+    "11": 988.7233979645595
+   },
+   "symbols": {
+    "BTC": 920.7397520620244,
+    "ETH": 3520.7102100185634,
+    "XRP": 309.97417099261344
+   }
+  },
+  "delay5_slip1": {
+   "cells": 36,
+   "total_bp": -856.2475111978213,
+   "mean_bp": -2.563615302987489,
+   "t_hac": -0.7839936925476404,
+   "months": {
+    "1": -179.2153379566631,
+    "2": -322.8542306488398,
+    "3": 256.388834862851,
+    "4": -65.09995545110678,
+    "5": -54.75663707229556,
+    "6": -237.93630574931345,
+    "7": -384.7086132555168,
+    "8": -194.23155041230896,
+    "9": 20.449455081270955,
+    "10": -396.0065685604581,
+    "11": 701.7233979645594
+   },
+   "symbols": {
+    "BTC": 271.40641872869105,
+    "ETH": 769.2935433518976,
+    "XRP": -3609.4424956740536
+   }
+  },
+  "delay5_slip2": {
+   "cells": 36,
+   "total_bp": -3296.303066753377,
+   "mean_bp": -9.869170858543045,
+   "t_hac": -2.803637192429715,
+   "months": {
+    "1": -383.4375601788852,
+    "2": -938.8542306488401,
+    "3": 10.138834862850853,
+    "4": -171.43328878444012,
+    "5": -124.89552596118446,
+    "6": -495.10297241598016,
+    "7": -477.26416881107235,
+    "8": -405.9815504123089,
+    "9": -211.77276714095126,
+    "10": -512.4232352271247,
+    "11": 414.7233979645594
+   },
+   "symbols": {
+    "BTC": -377.92691460464215,
+    "ETH": -1982.1231233147691,
+    "XRP": -7528.859162340719
+   }
+  }
+ },
+ "after_fixing": {
+  "all_delay1_slip0": {
+   "cells": 36,
+   "total_bp": 6671.932027347559,
+   "t_hac": 4.86987296884894,
+   "top10_days_bp": 2616.321790482315,
+   "bottom10_days_bp": -1310.6383359813447,
+   "without_best10_bp": 4055.6102368652428,
+   "positive_days": 208,
+   "negative_days": 126
+  },
+  "all_delay1_slip1": {
+   "cells": 36,
+   "total_bp": 4101.6542495697795,
+   "t_hac": 3.4602805404528993,
+   "top10_days_bp": 2312.3248372680127,
+   "bottom10_days_bp": -1477.5774182964833,
+   "without_best10_bp": 1789.3294123017681,
+   "positive_days": 189,
+   "negative_days": 145
+  },
+  "all_delay1_slip2": {
+   "cells": 36,
+   "total_bp": 1531.3764717920021,
+   "t_hac": 1.4205733776216947,
+   "top10_days_bp": 2015.3657625422438,
+   "bottom10_days_bp": -1720.466307185372,
+   "without_best10_bp": -483.9892907502417,
+   "positive_days": 167,
+   "negative_days": 167
+  },
+  "all_delay2_slip0": {
+   "cells": 36,
+   "total_bp": 2928.3633313728287,
+   "t_hac": 2.4674925548866806,
+   "top10_days_bp": 2356.3049206672463,
+   "bottom10_days_bp": -1460.1532326025085,
+   "without_best10_bp": 572.0584107055811,
+   "positive_days": 186,
+   "negative_days": 148
+  },
+  "all_delay2_slip1": {
+   "cells": 36,
+   "total_bp": 436.08555359505084,
+   "t_hac": 0.39316321245084923,
+   "top10_days_bp": 2113.863496619221,
+   "bottom10_days_bp": -1692.6100240338596,
+   "without_best10_bp": -1677.7779430241699,
+   "positive_days": 159,
+   "negative_days": 175
+  },
+  "all_delay2_slip2": {
+   "cells": 36,
+   "total_bp": -2056.1922241827265,
+   "t_hac": -1.8232284400919925,
+   "top10_days_bp": 1887.0468329538298,
+   "bottom10_days_bp": -1945.2594872853444,
+   "without_best10_bp": -3943.2390571365563,
+   "positive_days": 135,
+   "negative_days": 199
+  },
+  "all_delay3_slip0": {
+   "cells": 36,
+   "total_bp": 2307.2790492799695,
+   "t_hac": 1.9712458756593914,
+   "top10_days_bp": 2235.2098192353255,
+   "bottom10_days_bp": -1466.7693000112793,
+   "without_best10_bp": 72.06923004464352,
+   "positive_days": 177,
+   "negative_days": 156
+  },
+  "all_delay3_slip1": {
+   "cells": 36,
+   "total_bp": -156.5820618311418,
+   "t_hac": -0.1409521129423998,
+   "top10_days_bp": 2008.2643169994258,
+   "bottom10_days_bp": -1688.7415222335017,
+   "without_best10_bp": -2164.8463788305676,
+   "positive_days": 150,
+   "negative_days": 183
+  },
+  "all_delay3_slip2": {
+   "cells": 36,
+   "total_bp": -2620.443172942253,
+   "t_hac": -2.285594376748604,
+   "top10_days_bp": 1783.496437343852,
+   "bottom10_days_bp": -1910.7137444557238,
+   "without_best10_bp": -4403.939610286105,
+   "positive_days": 127,
+   "negative_days": 206
+  },
+  "all_delay5_slip0": {
+   "cells": 36,
+   "total_bp": 1583.808044357734,
+   "t_hac": 1.4350345292563096,
+   "top10_days_bp": 2082.213203961169,
+   "bottom10_days_bp": -1448.9892869044922,
+   "without_best10_bp": -498.4051596034351,
+   "positive_days": 163,
+   "negative_days": 170
+  },
+  "all_delay5_slip1": {
+   "cells": 36,
+   "total_bp": -856.2475111978213,
+   "t_hac": -0.7839936925476404,
+   "top10_days_bp": 1865.9386810901494,
+   "bottom10_days_bp": -1693.741690581457,
+   "without_best10_bp": -2722.1861922879702,
+   "positive_days": 139,
+   "negative_days": 194
+  },
+  "all_delay5_slip2": {
+   "cells": 36,
+   "total_bp": -3296.303066753377,
+   "t_hac": -2.803637192429715,
+   "top10_days_bp": 1666.3553477568162,
+   "bottom10_days_bp": -2000.9370477656228,
+   "without_best10_bp": -4962.658414510193,
+   "positive_days": 120,
+   "negative_days": 213
+  },
+  "th16_delay1_slip0": {
+   "cells": 18,
+   "total_bp": 6950.069344895755,
+   "t_hac": 4.592835140331854,
+   "top10_days_bp": 2842.0305427399267,
+   "bottom10_days_bp": -1272.2272115667151,
+   "without_best10_bp": 4108.038802155828,
+   "positive_days": 212,
+   "negative_days": 117
+  },
+  "th16_delay1_slip1": {
+   "cells": 18,
+   "total_bp": 5430.902678229088,
+   "t_hac": 3.9776606099325225,
+   "top10_days_bp": 2652.641653851038,
+   "bottom10_days_bp": -1357.5136807223828,
+   "without_best10_bp": 2778.261024378049,
+   "positive_days": 199,
+   "negative_days": 130
+  },
+  "th16_delay1_slip2": {
+   "cells": 18,
+   "total_bp": 3911.7360115624215,
+   "t_hac": 3.139299726120105,
+   "top10_days_bp": 2463.2527649621493,
+   "bottom10_days_bp": -1445.735902944605,
+   "without_best10_bp": 1448.483246600273,
+   "positive_days": 188,
+   "negative_days": 141
+  },
+  "th16_delay2_slip0": {
+   "cells": 18,
+   "total_bp": 3843.491519923936,
+   "t_hac": 2.9326518806871356,
+   "top10_days_bp": 2550.3545263825536,
+   "bottom10_days_bp": -1430.5096031268881,
+   "without_best10_bp": 1293.1369935413823,
+   "positive_days": 189,
+   "negative_days": 139
+  },
+  "th16_delay2_slip1": {
+   "cells": 18,
+   "total_bp": 2367.0470754794915,
+   "t_hac": 1.9684337367778517,
+   "top10_days_bp": 2347.854706068805,
+   "bottom10_days_bp": -1546.954047571333,
+   "without_best10_bp": 19.192369410686297,
+   "positive_days": 172,
+   "negative_days": 156
+  },
+  "th16_delay2_slip2": {
+   "cells": 18,
+   "total_bp": 890.6026310350468,
+   "t_hac": 0.7859378014494531,
+   "top10_days_bp": 2157.234447222871,
+   "bottom10_days_bp": -1669.964505556792,
+   "without_best10_bp": -1266.6318161878248,
+   "positive_days": 161,
+   "negative_days": 167
+  },
+  "th16_delay3_slip0": {
+   "cells": 18,
+   "total_bp": 2826.6319606628795,
+   "t_hac": 2.318932213901332,
+   "top10_days_bp": 2134.732986839891,
+   "bottom10_days_bp": -1510.4053027390232,
+   "without_best10_bp": 691.898973822987,
+   "positive_days": 177,
+   "negative_days": 150
+  },
+  "th16_delay3_slip1": {
+   "cells": 18,
+   "total_bp": 1363.4652939962123,
+   "t_hac": 1.1505054248255544,
+   "top10_days_bp": 1953.9552090621135,
+   "bottom10_days_bp": -1688.7941916279124,
+   "without_best10_bp": -590.4899150659012,
+   "positive_days": 170,
+   "negative_days": 157
+  },
+  "th16_delay3_slip2": {
+   "cells": 18,
+   "total_bp": -99.70137267045436,
+   "t_hac": -0.08331843710498836,
+   "top10_days_bp": 1804.82001819942,
+   "bottom10_days_bp": -1868.2362652900551,
+   "without_best10_bp": -1904.5213908698747,
+   "positive_days": 160,
+   "negative_days": 167
+  },
+  "th16_delay5_slip0": {
+   "cells": 18,
+   "total_bp": 2534.6272675936953,
+   "t_hac": 2.3640493100719375,
+   "top10_days_bp": 1953.3459415909804,
+   "bottom10_days_bp": -1444.8424698774465,
+   "without_best10_bp": 581.2813260027156,
+   "positive_days": 184,
+   "negative_days": 143
+  },
+  "th16_delay5_slip1": {
+   "cells": 18,
+   "total_bp": 1077.9606009270292,
+   "t_hac": 1.0337289761966781,
+   "top10_days_bp": 1823.5681638132025,
+   "bottom10_days_bp": -1621.7666064790424,
+   "without_best10_bp": -745.6075628861745,
+   "positive_days": 168,
+   "negative_days": 159
+  },
+  "th16_delay5_slip2": {
+   "cells": 18,
+   "total_bp": -378.70606573963744,
+   "t_hac": -0.3558640921911072,
+   "top10_days_bp": 1693.7903860354247,
+   "bottom10_days_bp": -1814.3083379365432,
+   "without_best10_bp": -2072.496451775064,
+   "positive_days": 152,
+   "negative_days": 175
+  },
+  "th16_h900_delay1_slip0": {
+   "cells": 9,
+   "total_bp": 7356.0270162896195,
+   "t_hac": 4.161482386300343,
+   "top10_days_bp": 3202.3311650477253,
+   "bottom10_days_bp": -1623.5262574874916,
+   "without_best10_bp": 4153.695851241895,
+   "positive_days": 209,
+   "negative_days": 113
+  },
+  "th16_h900_delay1_slip1": {
+   "cells": 9,
+   "total_bp": 6074.360349622953,
+   "t_hac": 3.607441319859412,
+   "top10_days_bp": 3042.3311650477253,
+   "bottom10_days_bp": -1735.4766913899182,
+   "without_best10_bp": 3032.029184575228,
+   "positive_days": 198,
+   "negative_days": 124
+  },
+  "th16_h900_delay1_slip2": {
+   "cells": 9,
+   "total_bp": 4792.693682956287,
+   "t_hac": 2.9649048312323782,
+   "top10_days_bp": 2882.3311650477253,
+   "bottom10_days_bp": -1848.365580278807,
+   "without_best10_bp": 1910.3625179085639,
+   "positive_days": 188,
+   "negative_days": 134
+  },
+  "th16_h900_delay2_slip0": {
+   "cells": 9,
+   "total_bp": 4431.605238924768,
+   "t_hac": 2.7487798839930417,
+   "top10_days_bp": 3009.809263782463,
+   "bottom10_days_bp": -1857.0361058240467,
+   "without_best10_bp": 1421.795975142305,
+   "positive_days": 181,
+   "negative_days": 139
+  },
+  "th16_h900_delay2_slip1": {
+   "cells": 9,
+   "total_bp": 3187.4941278136566,
+   "t_hac": 2.0560187445751033,
+   "top10_days_bp": 2846.1378043223485,
+   "bottom10_days_bp": -1969.2583280462688,
+   "without_best10_bp": 341.3563234913081,
+   "positive_days": 174,
+   "negative_days": 146
+  },
+  "th16_h900_delay2_slip2": {
+   "cells": 9,
+   "total_bp": 1943.3830167025458,
+   "t_hac": 1.2892152432866713,
+   "top10_days_bp": 2690.5822487667924,
+   "bottom10_days_bp": -2084.9451164687357,
+   "without_best10_bp": -747.1992320642457,
+   "positive_days": 165,
+   "negative_days": 155
+  },
+  "th16_h900_delay3_slip0": {
+   "cells": 9,
+   "total_bp": 3507.337741152413,
+   "t_hac": 2.063968780671661,
+   "top10_days_bp": 2805.5644550138263,
+   "bottom10_days_bp": -1967.162724644646,
+   "without_best10_bp": 701.7732861385884,
+   "positive_days": 179,
+   "negative_days": 139
+  },
+  "th16_h900_delay3_slip1": {
+   "cells": 9,
+   "total_bp": 2272.893296707969,
+   "t_hac": 1.3455335963745034,
+   "top10_days_bp": 2692.120010569382,
+   "bottom10_days_bp": -2103.2738357557573,
+   "without_best10_bp": -419.2267138614134,
+   "positive_days": 167,
+   "negative_days": 151
+  },
+  "th16_h900_delay3_slip2": {
+   "cells": 9,
+   "total_bp": 1038.4488522635243,
+   "t_hac": 0.6115496691170441,
+   "top10_days_bp": 2578.675566124937,
+   "bottom10_days_bp": -2249.8240588420135,
+   "without_best10_bp": -1540.2267138614116,
+   "positive_days": 158,
+   "negative_days": 160
+  },
+  "th16_h900_delay5_slip0": {
+   "cells": 9,
+   "total_bp": 3516.0641633955784,
+   "t_hac": 2.3158290959532812,
+   "top10_days_bp": 2558.899833705686,
+   "bottom10_days_bp": -1903.8852417511598,
+   "without_best10_bp": 957.1643296898928,
+   "positive_days": 173,
+   "negative_days": 145
+  },
+  "th16_h900_delay5_slip1": {
+   "cells": 9,
+   "total_bp": 2290.5086078400227,
+   "t_hac": 1.5182216679263771,
+   "top10_days_bp": 2439.4553892612416,
+   "bottom10_days_bp": -2047.2185750844933,
+   "without_best10_bp": -148.94678142121847,
+   "positive_days": 167,
+   "negative_days": 151
+  },
+  "th16_h900_delay5_slip2": {
+   "cells": 9,
+   "total_bp": 1064.953052284467,
+   "t_hac": 0.7006739511583601,
+   "top10_days_bp": 2323.214666295455,
+   "bottom10_days_bp": -2190.5519084178263,
+   "without_best10_bp": -1258.2616140109885,
+   "positive_days": 158,
+   "negative_days": 160
+  }
+ },
+ "account": {
+  "delay1_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 116908.73324986201
+   },
+   "total_jpy": 116908.73324986188,
+   "worst_day_jpy": -12687.268822658858,
+   "max_drawdown_jpy": 17002.712981856537,
+   "trades": 4855,
+   "skipped_small": 0,
+   "t_hac": 3.1274640091369137,
+   "win_days": 0.5517241379310345
+  },
+  "delay1_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 68358.73324986198
+   },
+   "total_jpy": 68358.73324986205,
+   "worst_day_jpy": -14447.268822658862,
+   "max_drawdown_jpy": 23312.71298185654,
+   "trades": 4855,
+   "skipped_small": 0,
+   "t_hac": 2.0160666023252207,
+   "win_days": 0.5078369905956113
+  },
+  "delay1_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 19808.733249861994
+   },
+   "total_jpy": 19808.733249861998,
+   "worst_day_jpy": -16207.268822658862,
+   "max_drawdown_jpy": 29622.712981856537,
+   "trades": 4855,
+   "skipped_small": 0,
+   "t_hac": 0.6273241724604203,
+   "win_days": 0.4670846394984326
+  },
+  "delay2_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 10118.810293572033
+   },
+   "total_jpy": 10118.810293572024,
+   "worst_day_jpy": -16459.656342034,
+   "max_drawdown_jpy": 31755.885937038216,
+   "trades": 4736,
+   "skipped_small": 0,
+   "t_hac": 0.3265495353142874,
+   "win_days": 0.47468354430379744
+  },
+  "delay2_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -37241.18970642796
+   },
+   "total_jpy": -37241.18970642799,
+   "worst_day_jpy": -18199.656342033995,
+   "max_drawdown_jpy": 59429.16780537657,
+   "trades": 4736,
+   "skipped_small": 0,
+   "t_hac": -1.1805016749349624,
+   "win_days": 0.4240506329113924
+  },
+  "delay2_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -84601.18970642798
+   },
+   "total_jpy": -84601.18970642793,
+   "worst_day_jpy": -19939.656342033995,
+   "max_drawdown_jpy": 101294.87734802386,
+   "trades": 4736,
+   "skipped_small": 0,
+   "t_hac": -2.5249660161644707,
+   "win_days": 0.3860759493670886
+  },
+  "delay3_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": 16606.431999599077
+   },
+   "total_jpy": 16606.431999599063,
+   "worst_day_jpy": -7475.448492583205,
+   "max_drawdown_jpy": 19922.853548893916,
+   "trades": 4692,
+   "skipped_small": 0,
+   "t_hac": 0.6114725283917742,
+   "win_days": 0.45714285714285713
+  },
+  "delay3_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -30313.568000400934
+   },
+   "total_jpy": -30313.568000400915,
+   "worst_day_jpy": -8105.448492583205,
+   "max_drawdown_jpy": 50902.68753145498,
+   "trades": 4692,
+   "skipped_small": 0,
+   "t_hac": -1.1141633652351297,
+   "win_days": 0.43492063492063493
+  },
+  "delay3_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -77233.56800040093
+   },
+   "total_jpy": -77233.56800040096,
+   "worst_day_jpy": -8735.448492583206,
+   "max_drawdown_jpy": 92325.40886750184,
+   "trades": 4692,
+   "skipped_small": 0,
+   "t_hac": -2.6730294824436562,
+   "win_days": 0.3904761904761905
+  },
+  "delay5_slip0": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -6394.644388995561
+   },
+   "total_jpy": -6394.644388995579,
+   "worst_day_jpy": -8736.249850047705,
+   "max_drawdown_jpy": 29299.773004344595,
+   "trades": 4672,
+   "skipped_small": 0,
+   "t_hac": -0.2355560312922129,
+   "win_days": 0.43573667711598746
+  },
+  "delay5_slip1": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -53114.64438899557
+   },
+   "total_jpy": -53114.64438899558,
+   "worst_day_jpy": -9346.249850047705,
+   "max_drawdown_jpy": 70633.9237693079,
+   "trades": 4672,
+   "skipped_small": 0,
+   "t_hac": -1.8844210658106195,
+   "win_days": 0.39184952978056425
+  },
+  "delay5_slip2": {
+   "capital_jpy": 100000,
+   "notional_jpy": 100000.0,
+   "years": {
+    "2026": -99834.6443889956
+   },
+   "total_jpy": -99834.64438899554,
+   "worst_day_jpy": -9956.249850047707,
+   "max_drawdown_jpy": 112213.92376930789,
+   "trades": 4672,
+   "skipped_small": 0,
+   "t_hac": -3.252195900251091,
+   "win_days": 0.3605015673981191
+  }
+ }
+}

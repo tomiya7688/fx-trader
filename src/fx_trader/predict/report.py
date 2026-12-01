@@ -37,6 +37,8 @@ _KINDS = {
     "compare_exits": "早めの換金の比較",
     "compare_positions": "建玉の数え方の比較",
     "compare_orchestration": "合算の比較",
+    "freeze": "版の固定",
+    "forward_check": "固定した版の判定",
 }
 _CONDITION_LABELS = {
     "none": "何もしない",

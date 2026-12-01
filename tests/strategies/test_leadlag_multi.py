@@ -17,7 +17,13 @@ def _run(mode, jump_price=True, jump_flow=True, n=250, seed=0):
         up = jump_flow and 120 <= t < 124
         for src in ("a", "b"):
             buy = bool(rng.random() < 0.5) if not up else True
-            e.on_leader(src, t + 0.1, float(px[t]), 1000.0 * (50 if up else 1) * (0.9 + 0.2 * rng.random()), buy)
+            e.on_leader(
+                src,
+                t + 0.1,
+                float(px[t]),
+                1000.0 * (50 if up else 1) * (0.9 + 0.2 * rng.random()),
+                buy,
+            )
         # GMOは3秒遅れて追う
         p = px[max(t - 3, 0)] if t < 123 else px[t]
         e.on_gmo(t + 0.2, float(p * 1.0001), 1)

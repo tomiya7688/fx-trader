@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from fx_trader.flows.calendar import gotobi_days
 from fx_trader.macro import MacroSpec
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.indicators import (
@@ -34,7 +35,6 @@ from fx_trader.predict.sessions import FX_CRYPTO_RULE, TRADING_DAY_SHIFT_MS, Ses
 FEATURE_VERSION = 5
 _DAY_MS = 86_400_000
 # 日付の足し算は、単位を指定する
-_ONE_DAY = np.timedelta64(1, "D")
 _JST_MS = 9 * 3_600_000
 # まとめた足が必要な本数。MACDの合図の線が有効になる本数(26+9-1)
 _INDICATOR_BARS = 34
@@ -687,43 +687,27 @@ def _session_columns(ts_ms: np.ndarray) -> Iterator[np.ndarray]:
 # {
 #   "責務": {"calendar_flags": "取引日の日付が、特定の日にあたるかを返す"},
 #   "処理": [
-#     "5と10の付く日か調べる。土日にあたる場合は、直前の金曜日にする",
+#     "五十日は、日本の祝日と年末年始を除いた営業日で数え、休みに当たる分は直前の営業日にする",
 #     "その月の最後の平日か調べる",
 #     "その月の最初の金曜日か調べる"
 #   ],
 #   "引数": {"days": "取引日の番号(int64)。取引日の開始の日本時間の、1970年1月1日からの日数"},
-#   "戻り値": ["5と10の付く日", "月の最後の平日", "月の最初の金曜日"],
-#   "補足": [
-#     "月の日数が30日未満の月は、最後の日も5と10の付く日に含めます",
-#     "平日は暦だけで決め、祝日は見ません"
-#   ]
+#   "戻り値": ["五十日", "月の最後の平日", "月の最初の金曜日"],
+#   "補足": ["月末と最初の金曜日は暦だけで決め、祝日は見ません"]
 # }
 def calendar_flags(days: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     dates = days.astype("datetime64[D]")
     # 1970年1月1日は木曜日。月曜日を0にする
     weekday = (days + 3) % 7
     working, friday = weekday < 5, weekday == 4
-    # 金曜日は、次の土曜と日曜の分も引き受ける
-    moved = friday & (_fives(dates + _ONE_DAY) | _fives(dates + 2 * _ONE_DAY))
-    gotobi = working & (_fives(dates) | moved)
+    gotobi = np.zeros(dates.shape, dtype=bool)
+    if dates.size:
+        found = gotobi_days(dates.min().astype(object), dates.max().astype(object))
+        gotobi = np.isin(dates, np.array(sorted(found), dtype="datetime64[D]"))
     next_working = dates + np.where(friday, 3, 1).astype("timedelta64[D]")
     month_end = working & (next_working.astype("datetime64[M]") != dates.astype("datetime64[M]"))
     first_friday = friday & (_day_of_month(dates) <= 7)
     return gotobi, month_end, first_friday
-
-
-# {
-#   "責務": {"_fives": "日付が、5と10の付く日として数える日かを返す"},
-#   "処理": ["日が5の倍数か、30日未満の月の最後の日かを調べる"],
-#   "引数": {"dates": "日付(datetime64の日)"},
-#   "戻り値": {"found": "該当すればTrue"}
-# }
-def _fives(dates: np.ndarray) -> np.ndarray:
-    day = _day_of_month(dates)
-    month = dates.astype("datetime64[M]")
-    after = month + np.timedelta64(1, "M")
-    length = (after.astype("datetime64[D]") - month.astype("datetime64[D]")).astype(np.int64)
-    return (day % 5 == 0) | ((length < 30) & (day == length))
 
 
 # {

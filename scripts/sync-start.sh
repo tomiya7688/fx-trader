@@ -20,6 +20,14 @@ while [ $# -gt 0 ]; do
   shift
 done
 
+# 開始時の確認(--check)では、先に作業の前の要約(恒常の指示、今の版、次の仕事、足りない部品)を出す
+if [ "$check_only" = 1 ]; then
+  python_bin=".venv/Scripts/python.exe"
+  [ -x "$python_bin" ] || python_bin=".venv/bin/python"
+  [ -x "$python_bin" ] || python_bin=$(command -v python3 || command -v python)
+  "$python_bin" scripts/knowledge.py brief || echo "要約を出せませんでした: python scripts/knowledge.py brief"
+fi
+
 git fetch --quiet origin || { echo "取得に失敗しました。ネットワークと権限を確認してください" >&2; exit 2; }
 current=$(git rev-parse --abbrev-ref HEAD)
 

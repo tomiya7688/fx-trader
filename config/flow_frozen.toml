@@ -1,0 +1,30 @@
+# 前向きの確認に使う固定の決まり。登録の後は値を変えません(変える場合は新しい名前で足す)
+# 根拠と過去の成績は docs/features/flow-windows.md
+
+# 決済日の仲値の直後の円クロス売り。窓は2012-2018年のドル円の五十日で選んだものです
+[[frozen]]
+name = "settle_fix_sell"
+registered = "2026-12-01"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+anchor = "09:55"
+tz = "Asia/Tokyo"
+entry_s = 0
+exit_s = 900
+side = -1
+days = "settlement"
+fee_bp = 0.2
+latencies_ms = [0, 500, 1000, 3000, 10000]
+
+# 月末の仲値の前の買い。2012-2018年には無く、後の期間で見つけた仮説です。前向きの値だけで判定します
+[[frozen]]
+name = "month_end_pre_buy"
+registered = "2026-12-01"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+anchor = "09:55"
+tz = "Asia/Tokyo"
+entry_s = -1800
+exit_s = 0
+side = 1
+days = "month_end"
+fee_bp = 0.2
+latencies_ms = [0, 500, 1000, 3000, 10000]

@@ -6,7 +6,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
-from pipeline_data import END_MS, REAL_CONFIG
+from pipeline_data import DAY_MS, END_MS, HOLDOUT_MS, REAL_CONFIG
 
 from fx_trader.cli import build_parser, main
 from fx_trader.models import MINUTE_MS
@@ -303,6 +303,26 @@ def test_final_check_once(trained, tmp_path, capsys):
     assert workspace.run("final-check", "--version", version) == 1
     assert "最終確認に使えない" in capsys.readouterr().err
     assert len(workspace.trials()) == 4
+
+
+def test_freeze_and_forward_check(trained, tmp_path, capsys):
+    workspace = Workspace(tmp_path)
+    version = trained.record["version"]
+    # 境目の次の日の0時(UTC)から確かめる
+    since = datetime.fromtimestamp(HOLDOUT_MS // DAY_MS * 86_400 + 86_400, UTC).date().isoformat()
+    frozen_at = HOLDOUT_MS - DAY_MS
+    arguments = ("freeze-version", "--version", version, "--since", since)
+    assert workspace.run(*arguments, now_ms=frozen_at) == 0
+    assert json.loads(capsys.readouterr().out)["min_trades"] == 250
+    assert workspace.run(*arguments, now_ms=frozen_at) == 1
+    assert "固定済み" in capsys.readouterr().err
+    assert workspace.run("forward-check", "--version", version) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert shown["status"] == "pending", shown
+    assert "passed" not in shown
+    assert workspace.run("forward-check", "--version", "none") == 1
+    assert "固定していません" in capsys.readouterr().err
+    assert [item["kind"] for item in workspace.trials()].count("forward_check") == 0
 
 
 def test_final_check_unsaved_result_is_shown(trained, tmp_path, capsys, monkeypatch):

@@ -11,5 +11,6 @@ if (-not (Test-Path $python)) {
     python -m venv "$root/.venv"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
-& $python -m pip install --disable-pip-version-check -e "$root[dev]"
+# 宣言した部品は全部入れる(入っていないと、テストが黙って飛ばされる)。torch(約2.5GB)はPyTorchの配布先から取る
+& $python -m pip install --disable-pip-version-check --extra-index-url https://download.pytorch.org/whl/cu126 -e "$root[dev,gui,stats,deep,forest,boost]"
 exit $LASTEXITCODE

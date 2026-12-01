@@ -91,8 +91,10 @@ def leak_kind(tool, cmd, inp):
 #  "副作用":{"exit":"違反時は終了コード2"},
 #  "エラー":{"JSON解析失敗":"許可して理由をstderrへ出す"}}
 def main():
+    # Windowsの既定の文字コードで読むと、日本語を含む入力の解析に失敗して検査が省略される
+    sys.stderr.reconfigure(encoding="utf-8")
     try:
-        data = json.load(sys.stdin)
+        data = json.loads(sys.stdin.buffer.read().decode("utf-8", "replace"))
     except ValueError as exc:
         sys.stderr.write("[guard] 入力を解析できないため検査を省略: %s\n" % exc)
         return

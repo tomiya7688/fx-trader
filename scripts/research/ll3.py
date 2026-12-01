@@ -1,5 +1,12 @@
 # 先行遅行の外の標本の確認: 1週目で決めた仕様(窓10秒、3σ、遅れ1秒と3秒、保有30秒)を、別の月の週で測る
-import numpy as np, pandas as pd, zipfile, io, sys, os, subprocess, datetime as dt
+import datetime as dt
+import io
+import os
+import subprocess
+import zipfile
+
+import numpy as np
+import pandas as pd
 
 D = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/tick/w/"
 os.makedirs(D, exist_ok=True)

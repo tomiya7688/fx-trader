@@ -8,7 +8,19 @@ from fx_trader.engine import registry as R
 
 # {"責務": {"_idea": "テスト用の案を作る"}, "引数": {"i": "id", "n": "未試行の数"}, "戻り値": {"d": "案の辞書"}}
 def _idea(i="A", n=3):
-    return {"id": i, "name": "n", "src": "s", "tried": "t", "result": "r", "why": "w", "cat": ["費用"], "untried": ["a"] * n, "revisit": "常時", "status": "未再検討", "exp": ["T1"]}
+    return {
+        "id": i,
+        "name": "n",
+        "src": "s",
+        "tried": "t",
+        "result": "r",
+        "why": "w",
+        "cat": ["費用"],
+        "untried": ["a"] * n,
+        "revisit": "常時",
+        "status": "未再検討",
+        "exp": ["T1"],
+    }
 
 
 # {"責務": {"_pre": "テスト用の事前登録を作る"}, "引数": {"date": "事前登録の日付"}, "戻り値": {"p": "辞書"}}
@@ -28,7 +40,11 @@ def test_validate_catches_problems():
     bad = [_idea("A", 2), _idea("A", 3)]
     bad[1]["why"] = ""
     p = R.validate_ideas(bad, _pre())
-    assert any("3つ未満" in x for x in p) and any("重複" in x for x in p) and any("why" in x for x in p)
+    assert (
+        any("3つ未満" in x for x in p)
+        and any("重複" in x for x in p)
+        and any("why" in x for x in p)
+    )
 
 
 # 事前登録が無い・日付が後の結果は追記できず、正しければ追記される
@@ -55,7 +71,9 @@ def test_due_flags_new_data():
 
 # manifestの完了日から、共通日数を数える
 def test_manifest_days_and_state(tmp_path):
-    (tmp_path / "manifest_bn.jsonl").write_text('{"sym":"BTCUSDT","day":"2025-01-01","n":1}\n{"sym":"BTCUSDT","day":"2025-01-02","n":1}\n')
+    (tmp_path / "manifest_bn.jsonl").write_text(
+        '{"sym":"BTCUSDT","day":"2025-01-01","n":1}\n{"sym":"BTCUSDT","day":"2025-01-02","n":1}\n'
+    )
     (tmp_path / "manifest_gmo.jsonl").write_text('{"sym":"BTC_JPY","day":"2025-01-02","n":1}\n')
     d = R.manifest_days(tmp_path)
     assert R.data_state("T5", d, 0) == {"n": 1, "last": "2025-01-02"}
@@ -65,7 +83,12 @@ def test_manifest_days_and_state(tmp_path):
 # BH補正は単調で、入力順を保ち、1を超えない
 def test_fdr_bh():
     q = R.fdr_bh([0.01, 0.04, 0.03, 0.5])
-    assert q[0] == pytest.approx(0.04) and q[2] == pytest.approx(0.16 / 3) and q[3] == 0.5 and max(q) <= 1
+    assert (
+        q[0] == pytest.approx(0.04)
+        and q[2] == pytest.approx(0.16 / 3)
+        and q[3] == 0.5
+        and max(q) <= 1
+    )
 
 
 # 平均が正の系列は小さいp、負は大きいp

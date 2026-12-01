@@ -319,7 +319,7 @@ def test_review_record_is_complete_and_saved_as_json_lines(tmp_path):
         assert key in rec
     save_review(rec, tmp_path / "r.jsonl")
     save_review(rec, tmp_path / "r.jsonl")
-    lines = (tmp_path / "r.jsonl").read_text().splitlines()
+    lines = (tmp_path / "r.jsonl").read_text(encoding="utf-8").splitlines()
     assert len(lines) == 2 and json.loads(lines[-1])["policy"] == "k"
     assert format_review(rec)
 
@@ -361,7 +361,9 @@ def test_topkは良い流れだけを拾い_メタ統合は等配分より良い
         days=np.arange(t_n), names=[f"s{i}" for i in range(n)], groups=["g"] * n,
         pnl=pnl, active=np.ones((t_n, n), dtype=bool),
     )  # fmt: skip
-    pol = Policy(warmup_days=30, min_active=10, lookback_days=60, group_cap=1.0, max_weight=1.0, top_k=4)
+    pol = Policy(
+        warmup_days=30, min_active=10, lookback_days=60, group_cap=1.0, max_weight=1.0, top_k=4
+    )
     eq = run_combiner(book, Policy(**{**pol.__dict__, "method": "equal"}))
     tk = run_combiner(book, Policy(**{**pol.__dict__, "method": "topk"}))
     meta, _ = run_meta(book, pol)

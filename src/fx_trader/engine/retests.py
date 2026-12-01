@@ -63,10 +63,18 @@ def day_metrics(s: pd.Series, n_trades: int = 0) -> dict:
     cum = np.cumsum(x)
     q = np.sort(x)[: max(1, int(0.05 * n))]
     return {
-        "days": n, "trades": n_trades, "mean_day_bp": float(x.mean()), "win": k / n, "win_lo": wilson_lower(k, n),
-        "sharpe": float(x.mean() / sd) if sd and sd > 0 else float("nan"), "sortino": float(x.mean() / dn) if dn > 0 else float("nan"),
-        "worst": float(x.min()), "cvar5": float(q.mean()), "maxdd": float((np.maximum.accumulate(cum) - cum).max()),
-        "per_trade_bp": float(x.sum() / n_trades) if n_trades else float("nan"), "p": one_sided_p(list(x)),
+        "days": n,
+        "trades": n_trades,
+        "mean_day_bp": float(x.mean()),
+        "win": k / n,
+        "win_lo": wilson_lower(k, n),
+        "sharpe": float(x.mean() / sd) if sd and sd > 0 else float("nan"),
+        "sortino": float(x.mean() / dn) if dn > 0 else float("nan"),
+        "worst": float(x.min()),
+        "cvar5": float(q.mean()),
+        "maxdd": float((np.maximum.accumulate(cum) - cum).max()),
+        "per_trade_bp": float(x.sum() / n_trades) if n_trades else float("nan"),
+        "p": one_sided_p(list(x)),
     }
 
 
@@ -78,7 +86,11 @@ def day_metrics(s: pd.Series, n_trades: int = 0) -> dict:
 def windows(s: pd.Series, n_trades: int = 0) -> dict:
     s = s.sort_index()
     h = len(s) // 2
-    out = {"all": day_metrics(s, n_trades), "half1": day_metrics(s.iloc[:h]), "half2": day_metrics(s.iloc[h:])}
+    out = {
+        "all": day_metrics(s, n_trades),
+        "half1": day_metrics(s.iloc[:h]),
+        "half2": day_metrics(s.iloc[h:]),
+    }
     if len(s):
         last = s.index.max()
         for w in (90, 180, 365):
@@ -106,7 +118,7 @@ def _ffill(a: np.ndarray) -> np.ndarray:
 def _roll_sum(a: np.ndarray, w: int) -> np.ndarray:
     c = np.concatenate([[0.0], np.cumsum(np.nan_to_num(a))])
     out = np.full(len(a), np.nan)
-    out[w - 1:] = c[w:] - c[:-w]
+    out[w - 1 :] = c[w:] - c[:-w]
     return out
 
 
@@ -151,7 +163,12 @@ class Follower:
         t, bn_, sn_ = g["t"], g["buy_n"], g["sell_n"]
         bm, sm = bn_ > 0, sn_ > 0
         self.tb, self.pb, self.ts, self.ps = t[bm], g["buy_first"][bm], t[sm], g["sell_first"][sm]
-        self.tb_last, self.pb_last, self.ts_last, self.ps_last = t[bm], g["buy_last"][bm], t[sm], g["sell_last"][sm]
+        self.tb_last, self.pb_last, self.ts_last, self.ps_last = (
+            t[bm],
+            g["buy_last"][bm],
+            t[sm],
+            g["sell_last"][sm],
+        )
         n, t0 = m.n, m.t0
         ask, bid = np.full(n, np.nan), np.full(n, np.nan)
         ia, ib = (self.tb - t0), (self.ts - t0)
@@ -161,7 +178,7 @@ class Follower:
         self.ask, self.bid = _ffill(ask), _ffill(bid)
         self.mid = (self.ask + self.bid) / 2
         act = np.zeros(n)
-        it = (t - t0)
+        it = t - t0
         okt = (it >= 0) & (it < n)
         act[it[okt]] = 1.0
         self.nt = _roll_sum(act, 30)
@@ -208,7 +225,9 @@ def signals(lead: np.ndarray, fol: np.ndarray, w: int, thr: float = 3.0):
 #   "引数": {"m": "Month", "f": "Follower", "cand": "候補の秒インデックス(昇順)", "dirs": "向き(+1買い)", "h": "保有(秒)", "d": "遅延(秒)", "exit": "'time'|'revert'|'tp'", "revert_bp": "戻りのbp", "tp_bp": "候補ごとの利確bp(配列)"},
 #   "戻り値": {"tr": "取引のDataFrame(i,dir,t_in,t_out,px_in,px_out,pnl)"}
 # }
-def run_trades(m: Month, f: Follower, cand, dirs, h=30, d=1, exit="time", revert_bp=2.0, tp_bp=None) -> pd.DataFrame:
+def run_trades(
+    m: Month, f: Follower, cand, dirs, h=30, d=1, exit="time", revert_bp=2.0, tp_bp=None
+) -> pd.DataFrame:
     if len(cand) == 0:
         return pd.DataFrame(columns=["i", "dir", "t_in", "t_out", "px_in", "px_out", "pnl"])
     ts = m.t0 + cand + d
@@ -226,7 +245,7 @@ def run_trades(m: Month, f: Follower, cand, dirs, h=30, d=1, exit="time", revert
         if exit == "revert":
             ref = math.log(m.bn[i])
             lo, hi = ti - m.t0, ti - m.t0 + h
-            seg = np.log(m.bn[lo:hi + 1]) - ref
+            seg = np.log(m.bn[lo : hi + 1]) - ref
             fav = dr * seg * 1e4
             runmax = np.maximum.accumulate(np.maximum(fav, 0))
             drop = runmax[:-1] - fav[:-1]
@@ -240,7 +259,17 @@ def run_trades(m: Month, f: Follower, cand, dirs, h=30, d=1, exit="time", revert
             seg = pp[a:b]
             hit = np.where(seg >= tgt)[0] if dr > 0 else np.where(seg <= tgt)[0]
             if len(hit):
-                rows.append((i, dr, ti, int(tt[a + hit[0]]), pi, float(seg[hit[0]]), dr * (seg[hit[0]] - pi) / pi * 1e4))
+                rows.append(
+                    (
+                        i,
+                        dr,
+                        ti,
+                        int(tt[a + hit[0]]),
+                        pi,
+                        float(seg[hit[0]]),
+                        dr * (seg[hit[0]] - pi) / pi * 1e4,
+                    )
+                )
                 busy = int(tt[a + hit[0]])
                 p = int(np.searchsorted(ct, busy, "right"))
                 continue
@@ -260,7 +289,9 @@ def run_trades(m: Month, f: Follower, cand, dirs, h=30, d=1, exit="time", revert
 #   "引数": {"m": "Month", "f": "Follower", "w": "窓(秒)", "thr": "閾値"},
 #   "戻り値": {"dict": "cand, dirs, z, r_bp, nt, zi, vol10, hour"}
 # }
-def b0_features(m: Month, f: Follower, w: int = 10, thr: float = 3.0, lead=None, sigma_lead=None) -> dict:
+def b0_features(
+    m: Month, f: Follower, w: int = 10, thr: float = 3.0, lead=None, sigma_lead=None
+) -> dict:
     lead = m.bn if lead is None else lead
     z, rbp = signals(lead, f.mid, w, thr)
     ok = np.isfinite(z) & (np.abs(z) >= thr) & (np.arange(len(z)) > 3700)
@@ -270,7 +301,17 @@ def b0_features(m: Month, f: Follower, w: int = 10, thr: float = 3.0, lead=None,
         I = net / tot
     zi = I / _roll_std(np.nan_to_num(I), 3600)
     hour = (((m.t0 + np.arange(m.n)) + 9 * 3600) // 3600) % 24
-    return {"cand": cand, "dirs": np.sign(z[cand]).astype(int), "z": z[cand], "r_bp": rbp[cand], "nt": f.nt[cand], "zi": zi[cand], "vol10": tot[cand], "hour": hour[cand].astype(int), "I": I[cand]}
+    return {
+        "cand": cand,
+        "dirs": np.sign(z[cand]).astype(int),
+        "z": z[cand],
+        "r_bp": rbp[cand],
+        "nt": f.nt[cand],
+        "zi": zi[cand],
+        "vol10": tot[cand],
+        "hour": hour[cand].astype(int),
+        "I": I[cand],
+    }
 
 
 # {
@@ -301,7 +342,10 @@ def tick_all(months=MONTHS) -> tuple[dict, dict]:
         btc = Follower("BTC", ym, m)
         zbtc, _ = signals(m.bn, btc.mid, 10)
         sbtc = np.where(np.isfinite(zbtc) & (np.abs(zbtc) >= 3), np.sign(zbtc), 0.0)
-        up10, dn10 = _roll_sum((sbtc > 0).astype(float), 10), _roll_sum((sbtc < 0).astype(float), 10)
+        up10, dn10 = (
+            _roll_sum((sbtc > 0).astype(float), 10),
+            _roll_sum((sbtc < 0).astype(float), 10),
+        )
         for sym in FOLLOWERS:
             f = btc if sym == "BTC" else Follower(sym, ym, m)
             B = b0_features(m, f)
@@ -335,10 +379,18 @@ def tick_all(months=MONTHS) -> tuple[dict, dict]:
             night = np.isin(hr, list(range(0, 6)) + [9, 10, 11] + [21, 22, 23])
             for nm, g in (("night", night), ("rest", ~night)):
                 put(f"T5:{sym}:{nm}", run_trades(m, f, B["cand"][g], B["dirs"][g]))
-            put(f"T7:{sym}", run_trades(m, f, B["cand"][np.abs(B["r_bp"]) >= 4], B["dirs"][np.abs(B["r_bp"]) >= 4]))
+            put(
+                f"T7:{sym}",
+                run_trades(
+                    m, f, B["cand"][np.abs(B["r_bp"]) >= 4], B["dirs"][np.abs(B["r_bp"]) >= 4]
+                ),
+            )
             utc = (m.t0 + B["cand"]) % 86400
             dow = ((m.t0 + B["cand"]) // 86400 + 4) % 7
-            ev = ((utc >= 12 * 3600 + 1800) & (utc < 12 * 3600 + 2400) | (utc >= 13 * 3600 + 1800) & (utc < 13 * 3600 + 2400)) & (dow < 5)
+            ev = (
+                (utc >= 12 * 3600 + 1800) & (utc < 12 * 3600 + 2400)
+                | (utc >= 13 * 3600 + 1800) & (utc < 13 * 3600 + 2400)
+            ) & (dow < 5)
             for nm, g in (("event", ev), ("other", ~ev)):
                 put(f"T17:{sym}:{nm}", run_trades(m, f, B["cand"][g], B["dirs"][g]))
             # T6 戻りの出口
@@ -382,7 +434,10 @@ def tick_all(months=MONTHS) -> tuple[dict, dict]:
                 dev[1:] = (p[1:] - mu[:-1]) / sd[1:]
                 c19 = np.where(np.isfinite(dev) & (np.abs(dev) >= 3) & (np.arange(m.n) > 86500))[0]
                 for h in (60, 300):
-                    put(f"T19:{sym}:h{h}", run_trades(m, f, c19, -np.sign(dev[c19]).astype(int), h=h))
+                    put(
+                        f"T19:{sym}:h{h}",
+                        run_trades(m, f, c19, -np.sign(dev[c19]).astype(int), h=h),
+                    )
             if sym != "BTC":
                 del f
         del m, btc
@@ -413,14 +468,18 @@ def _maker(m, f, B, sym, info):
         seg = pp[a:b]
         hit = np.where(seg <= lim)[0] if dr > 0 else np.where(seg >= lim)[0]
         if not len(hit):
-            p = int(np.searchsorted(ct, t_sig + MAXWAIT, "right"))  # 指値の待ちの間の候補は同じ試行として数える
+            p = int(
+                np.searchsorted(ct, t_sig + MAXWAIT, "right")
+            )  # 指値の待ちの間の候補は同じ試行として数える
             continue
         nfill += 1
         t_in = int(tt[a + hit[0]])
         te_t, te_p = (f.ts, f.ps) if dr > 0 else (f.tb, f.pb)
         pe, te, ok = _fill(te_t, te_p, np.array([t_in + 30]), maxwait=120)
         if ok[0]:
-            rows.append((i, dr, t_in, int(te[0]), lim, float(pe[0]), dr * (pe[0] - lim) / lim * 1e4))
+            rows.append(
+                (i, dr, t_in, int(te[0]), lim, float(pe[0]), dr * (pe[0] - lim) / lim * 1e4)
+            )
             busy = int(te[0])
         else:
             busy = t_in + 30
@@ -428,7 +487,9 @@ def _maker(m, f, B, sym, info):
     info[f"T12a:{sym}"] = info.get(f"T12a:{sym}", {"req": 0, "fill": 0})
     info[f"T12a:{sym}"]["req"] += nreq
     info[f"T12a:{sym}"]["fill"] += nfill
-    return f"T12a:{sym}", pd.DataFrame(rows, columns=["i", "dir", "t_in", "t_out", "px_in", "px_out", "pnl"])
+    return f"T12a:{sym}", pd.DataFrame(
+        rows, columns=["i", "dir", "t_in", "t_out", "px_in", "px_out", "pnl"]
+    )
 
 
 # {
@@ -454,11 +515,15 @@ def _maker_exit(m, f, B, sym, base, info):
                 nfill += 1
         if got is None:
             got = (r.px_out, int(r.t_out))
-        rows.append((r.i, dr, r.t_in, got[1], r.px_in, got[0], dr * (got[0] - r.px_in) / r.px_in * 1e4))
+        rows.append(
+            (r.i, dr, r.t_in, got[1], r.px_in, got[0], dr * (got[0] - r.px_in) / r.px_in * 1e4)
+        )
     info[f"T12b:{sym}"] = info.get(f"T12b:{sym}", {"req": 0, "fill": 0})
     info[f"T12b:{sym}"]["req"] += nreq
     info[f"T12b:{sym}"]["fill"] += nfill
-    return f"T12b:{sym}", pd.DataFrame(rows, columns=["i", "dir", "t_in", "t_out", "px_in", "px_out", "pnl"])
+    return f"T12b:{sym}", pd.DataFrame(
+        rows, columns=["i", "dir", "t_in", "t_out", "px_in", "px_out", "pnl"]
+    )
 
 
 # {
@@ -481,7 +546,17 @@ def _settle(m, f) -> pd.DataFrame:
             xt, xp = (f.ts, f.ps) if dr > 0 else (f.tb, f.pb)
             pe, te, oke = _fill(xt, xp, np.array([ts + 60]), maxwait=120)
             if oki[0] and oke[0]:
-                rows.append((i, dr, int(ti[0]), int(te[0]), float(pi[0]), float(pe[0]), dr * (pe[0] - pi[0]) / pi[0] * 1e4))
+                rows.append(
+                    (
+                        i,
+                        dr,
+                        int(ti[0]),
+                        int(te[0]),
+                        float(pi[0]),
+                        float(pe[0]),
+                        dr * (pe[0] - pi[0]) / pi[0] * 1e4,
+                    )
+                )
     return pd.DataFrame(rows, columns=["i", "dir", "t_in", "t_out", "px_in", "px_out", "pnl"])
 
 
@@ -500,13 +575,24 @@ def daily(df: pd.DataFrame, scale=None) -> pd.Series:
 #   "責務": {"meta_label": "T15 B0の取引に、その日より前の取引だけで毎日再学習するRidgeの予測を付け、予測>1bpだけ建てる。暖機21日"},
 #   "引数": {"df": "B0の取引(特徴つき)"}, "戻り値": {"out": "建てた取引のDataFrame"}
 # }
-def meta_label(df: pd.DataFrame, alpha: float = 10.0, warm: int = 21, thr: float = 1.0) -> pd.DataFrame:
+def meta_label(
+    df: pd.DataFrame, alpha: float = 10.0, warm: int = 21, thr: float = 1.0
+) -> pd.DataFrame:
     if len(df) == 0:
         return df
     df = df.sort_values("t_in").reset_index(drop=True)
     day = _day(df["t_in"].to_numpy())
     hr = df["hour"].to_numpy() / 24 * 2 * np.pi
-    X = np.column_stack([np.abs(df["z"]), np.abs(df["r_bp"]), np.log1p(df["vol10"].fillna(0)), df["nt"], np.sin(hr), np.cos(hr)])
+    X = np.column_stack(
+        [
+            np.abs(df["z"]),
+            np.abs(df["r_bp"]),
+            np.log1p(df["vol10"].fillna(0)),
+            df["nt"],
+            np.sin(hr),
+            np.cos(hr),
+        ]
+    )
     X = np.nan_to_num(X)
     y = df["pnl"].to_numpy()
     days = np.unique(day)
@@ -533,7 +619,9 @@ def meta_label(df: pd.DataFrame, alpha: float = 10.0, warm: int = 21, thr: float
 #   "引数": {"stream_dir": "流れのフォルダ", "exclude": "除くファイル名の接頭辞(全期間で選んだ流れ=後知恵を含むものを除く時)"},
 #   "戻り値": {"(X, N)": "損益と取引数のDataFrame(index=連続した日, columns=流れ名)"}
 # }
-def load_streams(stream_dir: Path = STREAM_DIR, exclude: tuple = ()) -> tuple[pd.DataFrame, pd.DataFrame]:
+def load_streams(
+    stream_dir: Path = STREAM_DIR, exclude: tuple = ()
+) -> tuple[pd.DataFrame, pd.DataFrame]:
     parts = []
     for f in sorted(stream_dir.glob("*.csv*")):
         if any(f.name.startswith(x) for x in exclude):
@@ -565,7 +653,7 @@ def _stats(W: np.ndarray, hl: float | None = None) -> dict:
     with np.errstate(invalid="ignore", divide="ignore"):
         mean = (X0 * wt).sum(0) / wt.sum(0)
         m0 = X0.sum(0) / n
-        sd = np.sqrt(np.maximum((X0 ** 2).sum(0) / n - m0 ** 2, 0))
+        sd = np.sqrt(np.maximum((X0**2).sum(0) / n - m0**2, 0))
         t = m0 / (sd / np.sqrt(n))
         win = ((X0 > 0) & A).sum(0) / n
         dn = np.sqrt(((np.minimum(X0, 0) ** 2) * A).sum(0) / n)
@@ -573,7 +661,17 @@ def _stats(W: np.ndarray, hl: float | None = None) -> dict:
     k = ((X0 > 0) & A).sum(0)
     wl = np.array([wilson_lower(int(a), int(b)) if b > 0 else np.nan for a, b in zip(k, n)])
     recent = A[-30:].sum(0)
-    return {"n": n, "mean": mean, "m0": m0, "t": t, "win": win, "sortino": sortino, "wl": wl, "recent": recent, "X0": X0}
+    return {
+        "n": n,
+        "mean": mean,
+        "m0": m0,
+        "t": t,
+        "win": win,
+        "sortino": sortino,
+        "wl": wl,
+        "recent": recent,
+        "X0": X0,
+    }
 
 
 # {
@@ -581,13 +679,22 @@ def _stats(W: np.ndarray, hl: float | None = None) -> dict:
 #   "引数": {"X": "日×流れ(NaN=稼働なし)", "N": "取引数の表(反転の費用用)", "c": "1取引あたりの片道費用bp(反転した流れだけ払う)", "choose": "関数(stats, W)->重みベクトル(符号つき、絶対値の和が1)", "start": "評価の開始位置", "step": "再選択の間隔", "win": "窓"},
 #   "戻り値": {"(agg, act)": "日損益の配列と稼働のマスク(開始前はNaN/False)"}
 # }
-def walk_forward(X: np.ndarray, choose, start: int, step: int = 21, win: int = 250, hl: float | None = None, N=None, c: float = 0.0):
+def walk_forward(
+    X: np.ndarray,
+    choose,
+    start: int,
+    step: int = 21,
+    win: int = 250,
+    hl: float | None = None,
+    N=None,
+    c: float = 0.0,
+):
     n = X.shape[0]
     agg, act = np.full(n, np.nan), np.zeros(n, bool)
     X0 = np.nan_to_num(X)
     A = ~np.isnan(X)
     for t0 in range(start, n, step):
-        W = X[t0 - win:t0]
+        W = X[t0 - win : t0]
         st = _stats(W, hl)
         w = choose(st, W)
         e = min(n, t0 + step)
@@ -676,12 +783,20 @@ def stream_specs() -> dict:
 
     def js(st, W):
         ok = _eligible(st)
-        m, n, sdv = st["m0"][ok], st["n"][ok], np.sqrt(np.maximum(((st["X0"][:, ok] - st["m0"][ok]) ** 2).sum(0) / np.maximum(st["n"][ok], 1), 0))
+        m, n, sdv = (
+            st["m0"][ok],
+            st["n"][ok],
+            np.sqrt(
+                np.maximum(
+                    ((st["X0"][:, ok] - st["m0"][ok]) ** 2).sum(0) / np.maximum(st["n"][ok], 1), 0
+                )
+            ),
+        )
         k = ok.sum()
         if k < 5:
             return _equal(ok)
         g = m.mean()
-        se2 = (sdv ** 2 / n).mean()
+        se2 = (sdv**2 / n).mean()
         c = max(0.0, 1 - (k - 3) * se2 / max(((m - g) ** 2).sum(), 1e-12))
         sh = np.maximum(g + c * (m - g), 0)
         w = np.zeros(len(ok))
@@ -689,11 +804,23 @@ def stream_specs() -> dict:
         return w
 
     sp = {
-        "BASE": ("walk", base, None), "S1a": ("walk", flip, None), "S1b": ("walk", dropneg, None), "S1c1": ("walk", flip, None, 1.0), "S1c5": ("walk", flip, None, 5.0),
-        "S2a": ("walk", by("m0"), None), "S2b": ("walk", by("win"), None), "S2c": ("walk", by("sortino"), None),
-        "S2d": ("walk", by("wl"), None), "S2e": ("walk", s2e, None),
-        "S3hl30": ("walk", by("mean"), 30), "S3hl90": ("walk", by("mean"), 90), "S3hl180": ("walk", by("mean"), 180), "S3hl365": ("walk", by("mean"), 365),
-        "S4": ("walk", decorr, None), "S7": ("walk", t1, None), "S8": ("walk", js, None),
+        "BASE": ("walk", base, None),
+        "S1a": ("walk", flip, None),
+        "S1b": ("walk", dropneg, None),
+        "S1c1": ("walk", flip, None, 1.0),
+        "S1c5": ("walk", flip, None, 5.0),
+        "S2a": ("walk", by("m0"), None),
+        "S2b": ("walk", by("win"), None),
+        "S2c": ("walk", by("sortino"), None),
+        "S2d": ("walk", by("wl"), None),
+        "S2e": ("walk", s2e, None),
+        "S3hl30": ("walk", by("mean"), 30),
+        "S3hl90": ("walk", by("mean"), 90),
+        "S3hl180": ("walk", by("mean"), 180),
+        "S3hl365": ("walk", by("mean"), 365),
+        "S4": ("walk", decorr, None),
+        "S7": ("walk", t1, None),
+        "S8": ("walk", js, None),
     }
     return sp
 
@@ -747,9 +874,13 @@ def stream_metrics(res: dict, base: str = "BASE", first: int | None = None) -> d
         m = windows(series, 0)
         diff = (s[ok].fillna(0) - b[ok].fillna(0)).iloc[1:]
         m["all"]["p_vs_base"] = one_sided_p(list(diff.to_numpy())) if name != base else float("nan")
-        if "S2a" in res:  # 基準が負の流れの全体だと比較が易しすぎるので、S2a(上位10本)との日差も出す
+        if (
+            "S2a" in res
+        ):  # 基準が負の流れの全体だと比較が易しすぎるので、S2a(上位10本)との日差も出す
             d2 = (s[ok].fillna(0) - res["S2a"][0][ok].fillna(0)).iloc[1:]
-            m["all"]["p_vs_s2a"] = one_sided_p(list(d2.to_numpy())) if name != "S2a" else float("nan")
+            m["all"]["p_vs_s2a"] = (
+                one_sided_p(list(d2.to_numpy())) if name != "S2a" else float("nan")
+            )
         out[name] = m
     return out
 
@@ -799,8 +930,15 @@ def _pack(exp: str, specs: dict, data: dict, extra: dict | None = None) -> dict:
     for k, w in specs.items():
         a = w["all"]
         if a.get("days", 0):
-            lines.append(f"{k}: 日{a['days']}・取引{a.get('trades', 0)}・日平均{a['mean_day_bp']:+.1f}bp・日勝率{a['win']*100:.0f}%(下限{a['win_lo']*100:.0f})・p={a['p']:.3f}")
-    return {"data": data, "metrics": specs, "summary": " / ".join(lines)[:1500], "extra": extra or {}}
+            lines.append(
+                f"{k}: 日{a['days']}・取引{a.get('trades', 0)}・日平均{a['mean_day_bp']:+.1f}bp・日勝率{a['win'] * 100:.0f}%(下限{a['win_lo'] * 100:.0f})・p={a['p']:.3f}"
+            )
+    return {
+        "data": data,
+        "metrics": specs,
+        "summary": " / ".join(lines)[:1500],
+        "extra": extra or {},
+    }
 
 
 # {
@@ -816,13 +954,31 @@ def _tick_exp(exp, prefixes, days, slast, with_base=True):
         keys = ["B0:" + s for s in FOLLOWERS] + keys
     for k in sorted(set(keys)):
         specs[k] = windows(daily(T[k]), len(T[k]))
-    extra = {k: {**v, "rate": v["fill"] / v["req"] if v["req"] else None} for k, v in info.items() if any(k.startswith(p) for p in prefixes)}
+    extra = {
+        k: {**v, "rate": v["fill"] / v["req"] if v["req"] else None}
+        for k, v in info.items()
+        if any(k.startswith(p) for p in prefixes)
+    }
     return _pack(exp, specs, data_state("T", days, slast), extra)
 
 
-for _e, _p in (("T1", ("T1:",)), ("T2", ("T2:",)), ("T3", ("T3:",)), ("T4", ("T4:",)), ("T5", ("T5:",)), ("T6", ("T6:",)), ("T7", ("T7:",)),
-               ("T8", ("T8:",)), ("T11", ("T11:",)), ("T12", ("T12a:", "T12b:")), ("T13", ("T13a:", "T13b:")), ("T16", ("T16:",)),
-               ("T17", ("T17:",)), ("T18", ("T18:",)), ("T19", ("T19:",))):
+for _e, _p in (
+    ("T1", ("T1:",)),
+    ("T2", ("T2:",)),
+    ("T3", ("T3:",)),
+    ("T4", ("T4:",)),
+    ("T5", ("T5:",)),
+    ("T6", ("T6:",)),
+    ("T7", ("T7:",)),
+    ("T8", ("T8:",)),
+    ("T11", ("T11:",)),
+    ("T12", ("T12a:", "T12b:")),
+    ("T13", ("T13a:", "T13b:")),
+    ("T16", ("T16:",)),
+    ("T17", ("T17:",)),
+    ("T18", ("T18:",)),
+    ("T19", ("T19:",)),
+):
     retest(_e)(lambda pre, days, slast, _e=_e, _p=_p: _tick_exp(_e, _p, days, slast))
 
 
@@ -874,7 +1030,11 @@ def _port(syms, limit=None):
 @retest("T10")
 def _t10(pre, days, slast):
     specs = {}
-    for nm, syms, lim in (("a:all4", FOLLOWERS, None), ("b:eth_doge_xrp", ("ETH", "DOGE", "XRP"), None), ("c:all4_conc2", FOLLOWERS, 2)):
+    for nm, syms, lim in (
+        ("a:all4", FOLLOWERS, None),
+        ("b:eth_doge_xrp", ("ETH", "DOGE", "XRP"), None),
+        ("c:all4_conc2", FOLLOWERS, 2),
+    ):
         d = _port(syms, lim)
         specs[f"T10{nm}"] = windows(daily(d), len(d))
     return _pack("T10", specs, data_state("T", days, slast))
@@ -935,8 +1095,17 @@ def _s_exp(exp, names, days, slast):
     return _pack(exp, sel, data_state("S", days, slast))
 
 
-for _e, _n in (("S1", ("S1a", "S1b", "S1c1", "S1c5")), ("S2", ("S2b", "S2c", "S2d", "S2e")), ("S3", ("S3hl30", "S3hl90", "S3hl180", "S3hl365")), ("S4", ("S4",)),
-               ("S5", ("S5a", "S5b")), ("S6", ("S6",)), ("S7", ("S7",)), ("S8", ("S8",)), ("S11", ("S11",))):
+for _e, _n in (
+    ("S1", ("S1a", "S1b", "S1c1", "S1c5")),
+    ("S2", ("S2b", "S2c", "S2d", "S2e")),
+    ("S3", ("S3hl30", "S3hl90", "S3hl180", "S3hl365")),
+    ("S4", ("S4",)),
+    ("S5", ("S5a", "S5b")),
+    ("S6", ("S6",)),
+    ("S7", ("S7",)),
+    ("S8", ("S8",)),
+    ("S11", ("S11",)),
+):
     retest(_e)(lambda pre, days, slast, _e=_e, _n=_n: _s_exp(_e, _n, days, slast))
 
 
@@ -956,8 +1125,20 @@ def _s9(pre, days, slast):
         df, theory = float("nan"), float("nan")
     sharpe = x.mean() / x.std(ddof=1)
     need = float((0.84 / sharpe) ** 2) if sharpe > 0 else float("inf")
-    ex = {"days": len(x), "actual_win": float((x > 0).mean()), "t_df": float(df), "t_theory_win": theory, "daily_sharpe": float(sharpe), "streams_needed_for_sharpe_0_84_if_independent": need}
-    return {"data": data_state("S", days, slast), "metrics": {}, "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()), "extra": ex}
+    ex = {
+        "days": len(x),
+        "actual_win": float((x > 0).mean()),
+        "t_df": float(df),
+        "t_theory_win": theory,
+        "daily_sharpe": float(sharpe),
+        "streams_needed_for_sharpe_0_84_if_independent": need,
+    }
+    return {
+        "data": data_state("S", days, slast),
+        "metrics": {},
+        "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()),
+        "extra": ex,
+    }
 
 
 # {
@@ -975,7 +1156,11 @@ def _s12(pre, days, slast):
     k = 10
     comb = (base * k + tick.reindex(idx).fillna(0)) / (k + 1)
     ab = act.reindex(idx).fillna(False) | tick.reindex(idx).notna()
-    specs = {"S2a_alone": windows(base[ab], 0), "S2a+leadlag_equal": windows(comb[ab], 0), "leadlag_alone": windows(tick.reindex(idx).dropna(), len(d))}
+    specs = {
+        "S2a_alone": windows(base[ab], 0),
+        "S2a+leadlag_equal": windows(comb[ab], 0),
+        "leadlag_alone": windows(tick.reindex(idx).dropna(), len(d)),
+    }
     return _pack("S12", specs, data_state("T", days, slast))
 
 

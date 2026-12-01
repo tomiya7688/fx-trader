@@ -120,20 +120,38 @@ def test_hmm_recovers_regimes():
     assert ms["smoothed"].shape[0] == 3000
 
 
-def test_change_points_match_ruptures():
+# {
+#   "責務": {"optimal_partition": "枝刈りをせず全部の区切りを調べて、最適な変化点を返す"},
+#   "処理": ["終わりの位置ごとに、全部の始まりの二乗誤差と罰の和の最小を選び、後ろからたどる"],
+#   "引数": {"x": "系列", "penalty": "区間ごとの罰", "min_size": "区間の最短の長さ"},
+#   "戻り値": {"cps": "変化点の位置"}
+# }
+def optimal_partition(x, penalty, min_size):
+    c1, c2 = np.r_[0.0, np.cumsum(x)], np.r_[0.0, np.cumsum(x**2)]
+    best = np.full(len(x) + 1, np.inf)
+    best[0] = -penalty
+    last = np.zeros(len(x) + 1, dtype=int)
+    for t in range(min_size, len(x) + 1):
+        s = np.arange(t - min_size + 1)
+        cost = c2[t] - c2[s] - (c1[t] - c1[s]) ** 2 / (t - s)
+        value = best[s] + cost + penalty
+        j = int(value.argmin())
+        best[t], last[t] = value[j], s[j]
+    cps, t = [], len(x)
+    while t > 0:
+        t = int(last[t])
+        if t > 0:
+            cps.append(t)
+    return cps[::-1]
+
+
+def test_change_points_match_exhaustive_search():
     rng = np.random.default_rng(6)
     x = np.r_[rng.normal(0, 1, 300), rng.normal(3, 1, 300), rng.normal(-1, 1, 400)]
     cps = ts.pelt(x)
     assert len(cps) == 2 and abs(cps[0] - 300) <= 5 and abs(cps[1] - 600) <= 5
-    import ruptures as rpt
-
     sig = np.median(np.abs(np.diff(x))) / 0.6745 / np.sqrt(2)
-    ref = (
-        rpt.Pelt(model="l2", min_size=2, jump=1)
-        .fit(x[:, None])
-        .predict(pen=2 * sig**2 * np.log(len(x)))[:-1]
-    )
-    assert cps == ref
+    assert cps == optimal_partition(x, 2 * sig**2 * np.log(len(x)), 2)
     bp = ts.bai_perron_mean(x, 4, 30)
     assert bp["n_breaks"] == 2 and abs(bp["breaks"][0] - 300) <= 5
     assert ts.ols_cusum(x)["p"] < 0.001

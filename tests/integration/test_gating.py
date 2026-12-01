@@ -1,4 +1,5 @@
-# ゲート(integration/gating.py)のテスト: 条件で勝つ流れはゲートで改善し、ランダムな流れは改善せず、未来を使わない
+# ゲート(integration/gating.py)のテスト: 条件で勝つ流れはゲートで改善し、
+# ランダムな流れは改善せず、未来を使わない
 import numpy as np
 
 from fx_trader.integration.gating import (
@@ -60,7 +61,8 @@ def test_gate_does_not_help_random_stream():
 
 
 def test_negative_stream_apparent_uplift_has_no_skill():
-    # 常に負の流れは、ゲートが多く閉じるだけで上積み(見かけ)は出るが、技量(ランダムなゲートとの差)は無い
+    # 常に負の流れは、ゲートが多く閉じるだけで上積み(見かけ)は出るが、
+    # 技量(ランダムなゲートとの差)は無い
     rng = np.random.default_rng(5)
     pnl = rng.normal(-1.0, 5.0, N)
     act = np.ones(N, dtype=bool)
@@ -117,7 +119,11 @@ def _panel(effect, seed=0, m=6, n=500):
     rng = np.random.default_rng(seed)
     f = rng.normal(size=(n, m))
     pnl = 3.0 + effect * 6.0 * f + rng.normal(0, 8.0, (n, m))
-    return [np.column_stack([f[:, j], np.ones(n)]) for j in range(m)], pnl, np.ones((n, m), dtype=bool)
+    return (
+        [np.column_stack([f[:, j], np.ones(n)]) for j in range(m)],
+        pnl,
+        np.ones((n, m), dtype=bool),
+    )
 
 
 def test_pooled_expected_is_calibrated_and_finds_condition():

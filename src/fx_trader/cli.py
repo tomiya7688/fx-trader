@@ -1333,6 +1333,65 @@ def _final_check(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_freeze_version": "版と、確かめる開始と、必要な取引の数を固定して表示する"},
+#   "処理": ["開始の日の0時(UTC)を時刻にして固定する", "できない場合は理由を表示する"],
+#   "引数": {"context": "実行の情報", "args": "版、開始の日、取引の数を含む引数"},
+#   "戻り値": {"code": "固定できれば0、できなければ1"},
+#   "副作用": {"データベース": "試行を1件保存する"}
+# }
+def _freeze_version(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.forward import ForwardCheckRejected, freeze_version
+
+    since_ms = (args.since - date(1970, 1, 1)).days * 86_400_000
+    with Store(context.config.db_path) as store:
+        try:
+            record = freeze_version(
+                store,
+                context.data_dir / "models",
+                args.version,
+                since_ms=since_ms,
+                min_trades=args.min_trades,
+                now_ms=context.now_ms(),
+            )
+        except ForwardCheckRejected as error:
+            print(error, file=sys.stderr)
+            return 1
+    print(json.dumps(record, ensure_ascii=False, indent=1))
+    return 0
+
+
+# {
+#   "責務": {"_forward_check": "固定した版を確かめて、途中の値か判定を表示する"},
+#   "処理": ["確かめて表示する", "できない場合は理由を表示する"],
+#   "引数": {"context": "実行の情報", "args": "版を含む引数"},
+#   "戻り値": {"code": "途中の値か判定を表示できれば0、できなければ1"},
+#   "副作用": {"データベース": "判定した時だけ試行を1件保存する"}
+# }
+def _forward_check(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.predict.forward import ForwardCheckRejected, forward_check
+
+    with (
+        Store(context.config.db_path) as store,
+        macro_store(context.config.yahoo_aux_db_path) as macro,
+    ):
+        try:
+            record = forward_check(
+                store,
+                context.data_dir / "models",
+                args.version,
+                now_ms=context.now_ms(),
+                fx_holidays=context.config.fx_holidays,
+                exchanges=build_exchanges(context.config),
+                macro_store=macro,
+            )
+        except ForwardCheckRejected as error:
+            print(error, file=sys.stderr)
+            return 1
+    print(json.dumps(record, ensure_ascii=False, indent=1))
+    return 0
+
+
+# {
 #   "責務": {"_predict": "保存した版の最新の予測をJSONで表示する"},
 #   "処理": [
 #     "最新の予測を作る",
@@ -2412,6 +2471,18 @@ def build_parser() -> argparse.ArgumentParser:
     final = commands.add_parser("final-check", help="版を残した期間で1回だけ確認する")
     final.add_argument("--version", required=True, help="版の名前")
     final.set_defaults(run=_final_check)
+    freeze = commands.add_parser(
+        "freeze-version", help="版と判定の決まりを固定する(後で1回だけ判定する)"
+    )
+    freeze.add_argument("--version", required=True, help="版の名前")
+    freeze.add_argument(
+        "--since", required=True, type=date.fromisoformat, help="確かめる開始の日(UTC。YYYY-MM-DD)"
+    )
+    freeze.add_argument("--min-trades", type=int, default=250, help="判定に必要な取引の数")
+    freeze.set_defaults(run=_freeze_version)
+    forward = commands.add_parser("forward-check", help="固定した版を、固定した後の価格で確かめる")
+    forward.add_argument("--version", required=True, help="版の名前")
+    forward.set_defaults(run=_forward_check)
     portfolio = commands.add_parser(
         "portfolio", help="版の組み合わせを選び、確かめる期間で判定する"
     )

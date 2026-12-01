@@ -1,0 +1,39 @@
+# 取引所間の価格差を追う形の前向きの確認。2026-12-01に固定し、後は変えません
+# (docs/features/cross-venue-lag.md)。先行遅行の記録(受け取った時刻つきの気配)で測ります。
+registered = "2026-12-01"
+first_day = "2026-12-02"        # UTCの日
+delay_s = [1, 2, 5]             # 合図の秒の始まりから、約定する気配の時刻まで
+max_age_s = 10                  # この秒数より古い気配と価格は使いません
+notional_jpy = 100000           # 最良の数量がこの金額に足りない側は約定しません
+usdjpy_source = "gmo_fx"
+
+# 追試で固定した36本
+[groups.basket36]
+lookback_s = [60, 600, 3600]
+threshold_bp = [12.0, 16.0]
+hold_s = [300, 900]
+
+# 追試の結果を見た後に選んだ候補(偏差16bp、保有900秒)。前向きの値だけで判定します
+[groups.th16_h900]
+lookback_s = [60, 600, 3600]
+threshold_bp = [16.0]
+hold_s = [900]
+
+[judge]
+group = "th16_h900"
+delay_s = 2
+stop_days = 30                  # この日数で合計が負なら止めます
+pass_days = 60                  # この日数で合計が正かつHACのt値が下の値以上なら、少額の確認の案を出します
+min_t = 1.5
+
+[[symbols]]
+lead = "BTCUSDT"
+follow = "BTC_JPY"
+
+[[symbols]]
+lead = "ETHUSDT"
+follow = "ETH_JPY"
+
+[[symbols]]
+lead = "XRPUSDT"
+follow = "XRP_JPY"

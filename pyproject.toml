@@ -7,17 +7,21 @@ name = "fx-trader"
 version = "0.1.0"
 authors = [{ name = "Tomiya" }]
 requires-python = ">=3.14"
-dependencies = ["websockets==17.4", "numpy==2.5.5", "scikit-learn==1.9.1"]
+dependencies = ["websockets==17.4", "numpy==2.5.5", "scikit-learn==1.9.1", "holidays==0.108"]
 
 [project.optional-dependencies]
 # 状態の画面(status serve)で使う。ADR-0004
 gui = ["PySide6-Essentials==6.12.0"]
-dev = ["pytest==9.2.0", "ruff==0.17.6"]
+dev = ["pytest==9.2.0", "pytest-xdist==3.8.0", "ruff==0.17.6"]
 # 統計・数値分析の手法(src/fx_trader/analysis/ の inference_*, timeseries, importance, portfolio_stats, leadlag_estimators)と、研究スクリプトで使う。docs/features/statistical-methods.md
-stats = ["scipy==1.18.1", "statsmodels==0.15.0", "arch==9.0.0", "ruptures==1.1.10", "pandas==3.1.1", "numba==0.68.1"]
+stats = ["scipy==1.18.1", "statsmodels==0.15.0", "arch==9.0.0", "pandas==3.1.1", "numba==0.68.1"]
 # 手法tcnで使う。入手元はPyTorchの配布先 https://download.pytorch.org/whl/cu126 (CUDA 12.6)。
 # GTX 1080に対応する配布は2.14が最後なので、版を固定する
 deep = ["torch==2.14.1+cu126"]
+# ランダムフォレストを速くする(FX_TRADER_FOREST=lightgbm の時だけ使う)
+forest = ["lightgbm==4.6.0"]
+# 予想の物差し(predict/scoreboard.py)がGPUで学ぶ版。3.4系はGTX 1080(SM 6.1)に非対応なので固定。入っていなければCPUの模型へ落ちる
+boost = ["xgboost==3.0.5"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -50,6 +54,8 @@ select = ["E", "F", "I", "UP", "B"]
 "tests/predict/test_feature_groups.py" = ["E501"]
 "tests/predict/test_metrics.py" = ["E501"]
 "tests/predict/test_carry.py" = ["E501"]
+# 調べの再現用の道具は、書き方の指摘の一部を外す。整形と他の検査は適用する
+"scripts/research/*.py" = ["E501", "E402", "E731", "E741", "B905", "F841", "B023"]
 "src/fx_trader/integration/*.py" = ["E501"]
 "src/fx_trader/engine/*.py" = ["E501", "E741", "E731", "B905", "B023", "B007"]
 "tests/engine/*.py" = ["E501"]

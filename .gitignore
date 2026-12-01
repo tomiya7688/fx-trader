@@ -27,3 +27,4 @@ __pycache__/
 secrets/
 .claude/settings.local.json
 .claude/worktrees/
+.pytest-tmp*/

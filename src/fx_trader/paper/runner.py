@@ -130,8 +130,8 @@ _logger = logging.getLogger("fx_trader.paper")
 #     "counts": "予測の状態ごとの数(まとめの表示の後に0に戻す)",
 #     "logged": "失敗を通知した(取引日, 版かplan)",
 #     "steps": "版の一覧にない建玉の版の、予測の間隔(分)",
-#     "modes": "運用モードへの接続。Noneは停止ルールを使わない。あれば評価・緊急停止の銘柄は新規を建てない",
-#     "history": "判定と候補の口座の日の記録(口座、取引日、状態、日の損益)。選び直しに使う"
+#     "history": "判定と候補の口座の日の記録(口座、取引日、状態、日の損益)。選び直しに使う",
+#     "modes": "運用モードへの接続。Noneは停止ルールを使わない。あれば評価・緊急停止の銘柄は新規を建てない"
 #   }
 # }
 @dataclass
@@ -161,9 +161,9 @@ class RunnerState:
     counts: Counter = field(default_factory=Counter)
     logged: set[tuple[int, str]] = field(default_factory=set)
     steps: dict[str, int] = field(default_factory=dict)
-    modes: PaperModes | None = None
     history: list[dict] = field(default_factory=list)
     macro_path: Path | None = None
+    modes: PaperModes | None = None
 
 
 # {
