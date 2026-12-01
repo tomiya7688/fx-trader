@@ -143,3 +143,18 @@
 
 - 手法の登録（`NEW_METHODS`）は、本文のとおり `DEFAULT_METHODS` に入っていません。
 - 暗号資産専用の手法（`CRYPTO_METHODS`）として `capitulation_pool` が加わっています。設計は[急落後の反発と先行遅行](capitulation-leadlag.md)です。
+
+## 2026-12 改善
+
+詳細と実測の表は[手法の改善](method-improvements.md)にあります。ここには、このページの手法に関する要点だけを書きます。
+
+| 手法 | 判定 | 理由と根拠（暗号資産の1時間先、5分格子の歩進、費用2bp、1本遅れ） |
+| --- | --- | --- |
+| `ridge_few`、`ridge_all`、`pooled_ridge`、`ridge_lags`、`ridge_crypto` | 修正（目標の見直しを提案。既存の手法は変えない） | 目標が先リターンそのもの（4σで切る）だと、同じ作りのRidgeはAUC 0.50で、順位が作れません。目標を向き（+1/-1）にすると0.527に上がります。縮めの強さを選び直しても直りません |
+| `ridge_sign`（新設） | 新設 | 標準化した全特徴で向きを回帰します。AUC 0.527、上位5%の費用後+0.3bp |
+| `logit_rank`（新設） | 新設 | 特徴を順位変換（正規分布）したロジット。基準のロジットよりAUC 0.5278（+0.0013）、上位5%の費用後+1.7bp、日勝率60%。予測は上がる確率-0.5なので、較正の表に出ます |
+| `ev_rank`（新設） | 新設 | 確率×予想される値幅。4時間先の上位10%で費用後+4.7bp（確率だけは-1.0bp） |
+
+- 新しい3手法は `IMPROVED_METHODS` に入れ、`DEFAULT_METHODS`、`NEW_METHODS` の一覧と試した数は変えません。`--methods logit_rank,ridge_sign,ev_rank` で指定した時だけ使います。
+- 部品は `predict/expected_value.py`、テストは `tests/predict/test_method_improvements.py`。
+- `diagnose` コマンドの実データ（1分足）での実行は、この作業では行っていません（GMOの気配の記録が無い環境では実行できないため）。数値は5分格子の歩進（`scripts/research/method_review.py`）の値です。

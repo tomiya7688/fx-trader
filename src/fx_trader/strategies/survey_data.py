@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"survey_data": "調査(docs/features/survey-log.md)で試す手法の入力データを読む。Binanceの先物の公開アーカイブ(zip)と、GMO・FXCMの1分足を、配列にして作業場所へ保存して再利用する"},
 #   "補足": [
@@ -39,13 +40,26 @@ def _read_zip_csv(path: Path):
     try:
         with zipfile.ZipFile(path) as z:
             raw = z.read(z.namelist()[0])
-    except (zipfile.BadZipFile, OSError):
+    except zipfile.BadZipFile, OSError:
         return None
     df = pd.read_csv(io.BytesIO(raw))
     if df.columns[0].lstrip("-").isdigit():
         # 古いファイルはヘッダが無い。列名を位置で付け直す
         names = {
-            12: ["open_time", "open", "high", "low", "close", "volume", "close_time", "quote_volume", "count", "taker_buy_volume", "taker_buy_quote_volume", "ignore"],
+            12: [
+                "open_time",
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume",
+                "close_time",
+                "quote_volume",
+                "count",
+                "taker_buy_volume",
+                "taker_buy_quote_volume",
+                "ignore",
+            ],
             3: ["calc_time", "funding_interval_hours", "last_funding_rate"],
         }.get(df.shape[1])
         if names is None:
@@ -95,7 +109,9 @@ def load_perp(sym: str, raw_dir: Path) -> pd.DataFrame:
         fr = pd.concat(parts["fr"]).drop_duplicates("calc_time").set_index("calc_time")
         # 資金調達率は精算の時刻から次の精算まで有効。1分の表へ前方埋めする
         fr.index = fr.index.astype("int64")
-        out["funding"] = fr["last_funding_rate"].reindex(out.index.union(fr.index)).ffill().reindex(out.index)
+        out["funding"] = (
+            fr["last_funding_rate"].reindex(out.index.union(fr.index)).ffill().reindex(out.index)
+        )
     out.index = out.index.astype("int64")
     out.index.name = "ts"
     return _add_metrics(out, parts["mt"], cache)
@@ -110,7 +126,11 @@ def load_perp(sym: str, raw_dir: Path) -> pd.DataFrame:
 def _add_metrics(out: pd.DataFrame, mt_parts, cache: Path) -> pd.DataFrame:
     if mt_parts:
         mt = pd.concat(mt_parts)
-        ts = pd.to_datetime(mt["create_time"], utc=True).astype("datetime64[ms, UTC]").astype("int64")
+        ts = (
+            pd.to_datetime(mt["create_time"], utc=True)
+            .astype("datetime64[ms, UTC]")
+            .astype("int64")
+        )
         mt = mt.assign(ts=ts.astype("int64")).drop_duplicates("ts").set_index("ts").sort_index()
         mt.index = mt.index.astype("int64")
         # 5分ごとの値は、その時刻の終わりに確定したものとして、次の1分から使う
@@ -121,7 +141,9 @@ def _add_metrics(out: pd.DataFrame, mt_parts, cache: Path) -> pd.DataFrame:
         }  # fmt: skip
         for src, dst in cols.items():
             if src in mt:
-                out[dst] = mt[src].reindex(out.index.union(mt.index)).ffill(limit=10).reindex(out.index)
+                out[dst] = (
+                    mt[src].reindex(out.index.union(mt.index)).ffill(limit=10).reindex(out.index)
+                )
     out.to_pickle(cache)
     return out
 
@@ -186,5 +208,7 @@ def load_events(kinds) -> np.ndarray:
     uri = "file:data/external.sqlite3?mode=ro"
     q = ",".join("?" for _ in kinds)
     with closing(sqlite3.connect(uri, uri=True, timeout=60)) as c:
-        rows = c.execute(f"select ts_ms from events where kind in ({q}) order by ts_ms", list(kinds)).fetchall()
+        rows = c.execute(
+            f"select ts_ms from events where kind in ({q}) order by ts_ms", list(kinds)
+        ).fetchall()
     return np.array([r[0] for r in rows], dtype=np.int64)

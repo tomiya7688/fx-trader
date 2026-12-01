@@ -132,6 +132,7 @@ def test_trade_mask_keeps_only_high_vol_rows():
 
 def _signed_frame(seed=0, n=6000, signal=True):
     from diagnose_data import NAMES
+
     from fx_trader.models import MINUTE_MS
     from fx_trader.predict.diagnose_frame import Frame
 
@@ -169,10 +170,40 @@ def test_logit_rank_uses_only_training_rows():
     from fx_trader.predict.diagnose_methods import default_registry
 
     frame = _signed_frame(seed=2)
-    train, test = np.arange(4000), np.arange(4000, 6000)
+    train = np.arange(4000)
     changed = replace(frame, ret_bp=np.concatenate([frame.ret_bp[:4000], frame.ret_bp[4000:] * -9]))
     rows = np.arange(len(frame.ts_ms))
     for name in ("logit_rank", "ridge_sign"):
         a = default_registry().build(frame, [name])[0][name](frame, train)(rows)
         b = default_registry().build(changed, [name])[0][name](changed, train)(rows)
         assert np.array_equal(a, b)
+
+
+def test_expected_value_ranks_by_probability_times_move():
+    from fx_trader.predict.expected_value import ExpectedValueModel
+
+    rng = np.random.default_rng(8)
+    n = 20000
+    x = rng.normal(size=(n, 4))
+    # x[:,1]が大きいと値幅が大きい。向きは x[:,0] で弱く決まる
+    scale = np.exp(0.8 * x[:, 1])
+    up = rng.uniform(size=n) < 1 / (1 + np.exp(-0.5 * x[:, 0]))
+    ret = np.where(up, 1.0, -1.0) * rng.exponential(5.0, n) * scale
+    model = ExpectedValueModel.fit(x[:12000], ret[:12000])
+    test = slice(12000, n)
+    ev = model.score(x[test])
+    prob = model.probability(x[test]) - 0.5
+
+    def top_mean(score):
+        keep = np.abs(score) >= np.quantile(np.abs(score), 0.9)
+        return float((np.sign(score[keep]) * ret[test][keep]).mean())
+
+    assert top_mean(ev) > top_mean(prob) + 1.0
+    assert np.sign(ev[np.abs(prob) > 0.1]).tolist() == np.sign(prob[np.abs(prob) > 0.1]).tolist()
+
+
+def test_expected_value_needs_both_directions():
+    from fx_trader.predict.expected_value import ExpectedValueModel
+
+    with pytest.raises(ValueError):
+        ExpectedValueModel.fit(np.ones((10, 2)), np.ones(10))

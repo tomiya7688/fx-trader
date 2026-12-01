@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"survey_run": "調査の上位10手法を実データで測るランナー。python -m fx_trader.strategies.survey_run --raw 取得先 --out 出力先 で、結果のJSONと、統合用の日の損益の流れのCSVを作る"},
 #   "補足": [
@@ -10,7 +11,6 @@ import argparse
 import json
 from pathlib import Path
 
-import numpy as np
 import pandas as pd
 
 from fx_trader.integration.streams import save_streams
@@ -99,14 +99,20 @@ def run_fx():
     for s in FX_PAIRS:
         fx = load_fx(s)
         # 仲値(00:55 UTC)の前にドル(円安)が上がり、後に戻る
-        out[f"S09_prefix_long_{s}"] = fx_mod.fix_trades(fx, 23 * 60 + 30 - 1440 + 1440, 24 * 60 + 55, 1)  # 前日23:30UTC→当日00:55
+        out[f"S09_prefix_long_{s}"] = fx_mod.fix_trades(
+            fx, 23 * 60 + 30 - 1440 + 1440, 24 * 60 + 55, 1
+        )  # 前日23:30UTC→当日00:55
         out[f"S09g_gotobi_long_{s}"] = fx_mod.fix_trades(fx, 1410, 1495, 1, gotobi=True, shift=1)
-        out[f"S09n_nongotobi_long_{s}"] = fx_mod.fix_trades(fx, 1410, 1495, 1, gotobi=False, shift=1)
+        out[f"S09n_nongotobi_long_{s}"] = fx_mod.fix_trades(
+            fx, 1410, 1495, 1, gotobi=False, shift=1
+        )
         out[f"S09_postfix_short_{s}"] = fx_mod.fix_trades(fx, 55 + 1, 55 + 60, -1)
         if s == "USD_JPY":
             for k, e in ev.items():
                 for sign, nm in ((1, "cont"), (-1, "rev")):
-                    out[f"S10_{k}_{nm}_{s}"] = fx_mod.event_trades(fx, e, first=5, hold=30, sign=sign)
+                    out[f"S10_{k}_{nm}_{s}"] = fx_mod.event_trades(
+                        fx, e, first=5, hold=30, sign=sign
+                    )
     return out
 
 
@@ -129,7 +135,7 @@ def main() -> int:
     if a.fx:
         trades.update(run_fx())
     else:
-        trades.update(run_crypto(a.raw, only, {x for x in a.syms.split(',') if x}))
+        trades.update(run_crypto(a.raw, only, {x for x in a.syms.split(",") if x}))
     n_trials = len(trades)
     rows = [evaluate(k, v, n_trials) for k, v in trades.items()]
     tag = a.tag or ("fx" if a.fx else (a.only.replace(",", "_") or "crypto"))
