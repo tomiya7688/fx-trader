@@ -41,12 +41,15 @@ def day_index(ts):
 #   "引数": {"df": "特徴", "bn/gb/gs": "経路", "lag": "入りの遅れ(秒)", "hold": "保有(秒)",
 #            "mask": "建てる合図の真偽(既定は全部)", "target": "利益確定(bp、None=無し)",
 #            "revert": "Binanceの戻り幅(bp)で出る(None=無し)", "stop": "損切り(bp、None=無し)",
+#            "step": "経路の刻み(秒)。0.5なら遅れ・保有は秒を刻みに直して使う", "bn_causal": "True=経路のBinanceが、その時刻に分かっている値(0.5秒刻み版)",
 #            "strict": "True=ll6と同じ(出の約定が5秒以内に無い取引は捨てる)。False=最初の逆向きの約定まで待つ(必ず出る)"},
 #   "戻り値": "取引のDataFrame(df の行番号 i, sym, ts, day, dir, pnl, exit_k)",
 #   "補足": "入りは同じ向きの最初の約定(k=lag)、出は逆向きの最初の約定。値は経路の秒の格子で判断する"
 # }
-def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None, stop=None, cooldown=5, strict=False):
+def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None, stop=None, cooldown=5, strict=False, step=1.0, bn_causal=False):
     n = len(df)
+    Kw = gb.shape[1]  # 経路の長さ(刻みの数)
+    lag_s, lag, hold = lag, int(round(lag / step)), int(round(hold / step))
     mask = np.ones(n, bool) if mask is None else np.asarray(mask)
     d = df["dir"].values.astype(int)
     ts = df.ts.values
@@ -57,7 +60,7 @@ def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None
         if not mask[i]:
             continue
         s = syms[i]
-        if ts[i] - last.get(s, -1e9) < hold + lag + cooldown:
+        if ts[i] - last.get(s, -1e9) < (hold + lag) * step + cooldown:
             continue
         ent = gb[i, lag] if d[i] > 0 else gs[i, lag]
         if np.isnan(ent):
@@ -65,9 +68,9 @@ def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None
         opp = gs[i] if d[i] > 0 else gb[i]
         same = gb[i] if d[i] > 0 else gs[i]
         kf = lag  # 入りの約定の実際の秒(同じ約定が続く間は同じ値)。保有は約定の時刻から数える
-        while kf + 1 < K and same[kf + 1] == ent:
+        while kf + 1 < Kw and same[kf + 1] == ent:
             kf += 1
-        if kf + hold >= K:
+        if kf + hold >= Kw:
             continue
         ks = np.arange(kf + 1, kf + hold + 1)
         px = opp[ks]
@@ -79,7 +82,10 @@ def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None
             cond |= pnl_path >= target
         if revert is not None:
             # k秒の区間のBinanceは(k+1)秒に確定する。秒kの出の判断には、秒k-1までの値だけを使う(未来を使わない)
-            rel = d[i] * (bn[i, kf - 1:ks[-1]] - bn[i, kf - 1])  # 入った時に分かっていた値からの有利な動き(bp)
+            if bn_causal:  # 経路が、その時刻に分かっている値(0.5秒刻み版)
+                rel = d[i] * (bn[i, kf:ks[-1] + 1] - bn[i, kf])
+            else:
+                rel = d[i] * (bn[i, kf - 1:ks[-1]] - bn[i, kf - 1])  # 入った時に分かっていた値からの有利な動き(bp)
             pk = np.maximum.accumulate(np.maximum(rel, 0))
             cond |= (pk - rel)[1:] >= revert
         if stop is not None:

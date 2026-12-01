@@ -28,7 +28,8 @@ from fx_trader.groups.taxonomy import load_default  # noqa: E402
 warnings.filterwarnings("ignore")
 TAX = load_default()
 B = 300_000
-STEP = 24
+STEP = 24 if sys.argv[1] == "cr" else 48
+RETRAIN_DAYS = 182
 HS = [12, 48, 288]
 KIND = sys.argv[1]
 SYMS = G.CRYPTO5 if KIND == "cr" else G.FX6
@@ -92,6 +93,15 @@ def load_grid():
             else:
                 a = None
             d[k] = a
+        # 取引の無い足(欠け)は、価格が動かなかった足として短く持ち越す(持ち越さないと、特徴の窓に欠けが入り、使える行が数%に減る)
+        lim = 6 if KIND == "cr" else 2
+        c = pd.Series(d["close"]).ffill(limit=lim).values
+        for k in ("high", "low"):
+            if d[k] is not None:
+                d[k] = np.where(np.isnan(d[k]), c, d[k])
+        if d["volume"] is not None:
+            d["volume"] = np.where(np.isnan(d["volume"]), 0.0, d["volume"])
+        d["close"] = c
         out[s] = d
     return ts, out
 
@@ -265,23 +275,24 @@ def main():
         mats["all"] = np.hstack([parts["base"]] + stat + geo + dyn + [parts["season"]])
         shift = np.roll(np.hstack(stat), 5000, axis=0)
         mats["placebo"] = np.hstack([parts["base"], shift])
-        q = T_ // (86400000 * 91)
+        q = T_ // (86400000 * RETRAIN_DAYS)
         qs = np.unique(q)
         q0 = qs[0]
         P = {(v, m): np.full(len(Y), np.nan) for v in VARIANTS for m in ("logit", "gbm")}
         for qq in qs:
-            if qq < q0 + 6:
+            if qq < q0 + 3:
                 continue
             te = q == qq
             tr = T_ < T_[te].min() - h * B * 2
-            if tr.sum() < 5000 or te.sum() < 200:
+            tr[1::2] = False  # 学習は1行おき(速さのため)
+            if tr.sum() < 2500 or te.sum() < 200:
                 continue
             yb = (Y[tr] > 0).astype(int)
             for v in VARIANTS:
                 X = mats[v]
                 mu, sd = X[tr].mean(0), X[tr].std(0) + 1e-9
                 P[(v, "logit")][te] = LogisticRegression(C=0.05, max_iter=300).fit((X[tr] - mu) / sd, yb).predict_proba((X[te] - mu) / sd)[:, 1]
-                P[(v, "gbm")][te] = HistGradientBoostingClassifier(max_depth=3, learning_rate=0.08, max_iter=60, min_samples_leaf=400, l2_regularization=10.0, random_state=0).fit(X[tr], yb).predict_proba(X[te])[:, 1]
+                P[(v, "gbm")][te] = HistGradientBoostingClassifier(max_depth=3, learning_rate=0.08, max_iter=50, min_samples_leaf=400, l2_regularization=10.0, random_state=0).fit(X[tr], yb).predict_proba(X[te])[:, 1]
             print(f"h={h} q={qq} done", flush=True)
         for (v, m), p in P.items():
             res[f"{v}|{m}|{h}"] = metrics(p, Y, T_, COST)
