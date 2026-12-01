@@ -22,4 +22,5 @@
 | --- | --- | --- |
 | `main` とクラウドの統合 | 2026-11-30 | 二重の実装は `docs/roadmap.md` に一覧 |
 | 手元の修正と結合した枝の `main` への反映 | 2026-12-01 | 手元の修正と費用の訂正を含みます。以後は `origin/main` を取り込んでください |
+| クラウドの追加分の取り込み（状態の画面、外部データ、二重の実装の統合） | 2026-12-01 | `sources/binance_vision.py` と `sources/external_data.py` はWindowsで読み込めるよう直し、`scripts/research` は整形しました。以後は `origin/main` を取り込んでください。Windowsにない部品（`fcntl`、時差のデータ）は使わないでください |
 | diagnoseの新手法（`predict/diagnose_extra.py` ほか） | 2026-11-30 | 5手法を追加。実データの評価は合格なし（docs/features/diagnose-methods.md） |
