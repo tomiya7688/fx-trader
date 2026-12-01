@@ -112,6 +112,42 @@ def cmd_streams(out, paths, fee):
     print("流れ", len(ss), "->", out)
 
 
+# {
+#   "責務": {"cmd_corr": "遅れ3秒の流れの日損益の相互相関の要約と、型ごとの等配分の日勝率を出す"},
+#   "引数": {"paths": "pkl", "fee": "往復手数料bp"}
+# }
+def cmd_corr(paths, fee):
+    from fx_trader.integration.streams import build_book
+
+    tr = load(paths)
+    ss = {k: stream_of(*tr[k], fee, name_of(k), k[0]) for k in tr if k[5] == 3}
+    ss = {k: v for k, v in ss.items() if v is not None}
+    keys = sorted(ss, key=str)
+    book = build_book([ss[k] for k in keys])
+    X = book.pnl
+    c = np.corrcoef(X.T)
+    n = len(keys)
+    same, cross, kinds = [], [], []
+    for i in range(n):
+        for j in range(i + 1, n):
+            if np.isnan(c[i, j]):
+                continue
+            (same if keys[i][0] == keys[j][0] else cross).append(c[i, j])
+            if keys[i][0] == keys[j][0] and keys[i][1] != keys[j][1]:
+                kinds.append(c[i, j])
+    print(f"流れ{n}本 同じ銘柄の相関 平均{np.mean(same):.2f}(中央{np.median(same):.2f}) 違う銘柄の相関 平均{np.mean(cross):.2f}(中央{np.median(cross):.2f}) 同じ銘柄で型が違う 平均{np.mean(kinds):.2f}")
+    for label, sel in (("全部", lambda k: True), ("jumpだけ", lambda k: k[1] == "jump"), ("flowだけ", lambda k: k[1] == "flow"),
+                       ("銘柄ごと1本(jump multi)", lambda k: k[1] == "jump" and k[2] == "multi"),
+                       ("銘柄ごとjump_multi+flow_multi", lambda k: k[2] == "multi" and k[1] in ("jump", "flow"))):
+        idx = [i for i, k in enumerate(keys) if sel(k)]
+        if not idx:
+            continue
+        port = X[:, idx].mean(1)
+        act = book.active[:, idx].any(1)
+        m = daily_metrics(port[act], act[act])
+        print(f"等配分[{label}]({len(idx)}本): 稼働{m['days']}日 日勝率{m['win_rate']*100:.0f}% シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f}")
+
+
 if __name__ == "__main__":
     c = sys.argv[1]
     fee = 0.0
@@ -123,5 +159,7 @@ if __name__ == "__main__":
         cmd_design(args[0])
     elif c == "apply":
         cmd_apply(args, fee)
+    elif c == "corr":
+        cmd_corr(args, fee)
     elif c == "streams":
         cmd_streams(args[0], args[1:], fee)
