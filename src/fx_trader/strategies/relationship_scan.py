@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {
 #     "relationship_scan": "『ある資産の動きが、別の資産の動きに先行・乖離・時間帯の差として現れるか』を、同じ手順で測る部品。信号→日損益(費用後)→複数の指標・前半後半・直近窓・補正後の有意性・流れ(Stream)化まで"
@@ -102,6 +103,7 @@ def shift_p(pos, ret_bp, cost_bp: float, runs: int = 400, seed: int = 0, days=No
     if n < 30 or (pos != 0).sum() < 10:
         return 1.0
     rng = np.random.default_rng(seed)
+
     def mean_of(ps):
         p, a = pnl_after_cost(ps, ret_bp, cost_bp)
         if days is not None:
@@ -148,7 +150,9 @@ class Report:
 #   "引数": {"name": "名前", "sig": "信号(結果より前に確定したもの)", "ret_bp": "建てた間の値動き(bp)", "cost_bp": "往復費用(bp)", "direction": "向き", "thr": "閾値", "k_tests": "試した関係の数(Bonferroni用)", "per_year": "年の稼働日の目安(年換算用)"},
 #   "戻り値": {"report": "Report", "pnl": "日損益(daysを渡した時は日ごと、その日の番号は戻り値の4つ目)", "active": "稼働の印", "days": "日損益の日の番号(daysなしなら None)"}
 # }
-def evaluate(name, sig, ret_bp, cost_bp, direction=1.0, thr=0.0, k_tests=1, per_year=250, days=None):
+def evaluate(
+    name, sig, ret_bp, cost_bp, direction=1.0, thr=0.0, k_tests=1, per_year=250, days=None
+):
     sig = np.asarray(sig, dtype=float)
     ret = np.asarray(ret_bp, dtype=float)
     pos = positions(sig, direction, thr)
@@ -171,7 +175,9 @@ def evaluate(name, sig, ret_bp, cost_bp, direction=1.0, thr=0.0, k_tests=1, per_
             rec[w] = (float(y.mean()), float((y > 0).mean()), w)
     gross = float(gross_all[act].mean())
     ok = np.isfinite(sig) & np.isfinite(ret)
-    corr = float(np.corrcoef(sig[ok], ret[ok])[0, 1]) if ok.sum() > 10 and sig[ok].std() > 0 else 0.0
+    corr = (
+        float(np.corrcoef(sig[ok], ret[ok])[0, 1]) if ok.sum() > 10 and sig[ok].std() > 0 else 0.0
+    )
     bar = pos != 0
     hit = float((pos[bar] * np.sign(np.nan_to_num(ret[bar])) > 0).mean())
     pt = normal_p(x)

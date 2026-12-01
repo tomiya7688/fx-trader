@@ -5,13 +5,43 @@
 # }
 from pathlib import Path
 
-from fx_trader.sources.public_candles import fetch_binance, fetch_hyperliquid, load_candles, save_candles
+from fx_trader.sources.public_candles import (
+    fetch_binance,
+    fetch_hyperliquid,
+    load_candles,
+    save_candles,
+)
 
 OUT = Path("data/relcat")
 START = 1_577_836_800_000  # 2020-01-01
 END = 1_795_900_000_000
-BINANCE = ["PAXGUSDT", "XAUTUSDT", "USDCUSDT", "FDUSDUSDT", "DAIUSDT", "WBTCBTC", "BTCUSDT", "ETHUSDT", "BTCJPY", "ETHBTC", "BNBETH", "BTCFDUSD", "EURUSDT"]
-HL = ["xyz:GOLD", "xyz:SILVER", "xyz:JP225", "xyz:CL", "xyz:SP500", "xyz:XYZ100", "xyz:NVDA", "xyz:TSM", "xyz:SOFTBANK", "xyz:JPY"]
+BINANCE = [
+    "PAXGUSDT",
+    "XAUTUSDT",
+    "USDCUSDT",
+    "FDUSDUSDT",
+    "DAIUSDT",
+    "WBTCBTC",
+    "BTCUSDT",
+    "ETHUSDT",
+    "BTCJPY",
+    "ETHBTC",
+    "BNBETH",
+    "BTCFDUSD",
+    "EURUSDT",
+]
+HL = [
+    "xyz:GOLD",
+    "xyz:SILVER",
+    "xyz:JP225",
+    "xyz:CL",
+    "xyz:SP500",
+    "xyz:XYZ100",
+    "xyz:NVDA",
+    "xyz:TSM",
+    "xyz:SOFTBANK",
+    "xyz:JPY",
+]
 
 
 # {

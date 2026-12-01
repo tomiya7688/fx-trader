@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"test_public_candles": "公開ローソク足の解釈とCSVの往復を確かめる(通信はしない)"}
 # }

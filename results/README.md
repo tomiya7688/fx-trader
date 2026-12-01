@@ -26,6 +26,7 @@
 | `analysis/stat_methods/` | 統計手法の適用（HY、試行へのDSR・FDR、レジーム、統合） | `scripts/research/stat_apply_*.py` | 同上 |
 | `analysis/discovery/trials.jsonl` | データ探索の試行の記録（試した数の補正に使う） | `src/fx_trader/discovery/` | 同上 |
 | `streams/commodity_streams.csv`、`streams/gap_streams.csv`、`commodity_tokens/` | 金トークンの乖離の収れん、週末ギャップ追随の流れと結果 | `scripts/research/commodity_*.py` | HISTDATA、BINANCE-KLINES、GMO-TRADES |
+| `streams/relationships.csv`、`relationships/` | 関係の洗い出し22件の測定（寄り→引け、仲値、精算、ペグ、円建てBTC、ETF乖離など） | `scripts/research/rel_*.py` | YAHOO-DAILY、BINANCE-KLINES、HYPERLIQUID(公開) |
 | `review/` | 統合の方式比較の出力 | `scripts/research/integrate_methods.py` | 上の流れ |
 
 ## 再現と更新

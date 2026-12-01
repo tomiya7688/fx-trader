@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {
 #     "public_candles": "取引所の公開ローソク足(Binance公開API、Hyperliquid)を取得し、CSVへ保存・読込する。関係の洗い出しの測定(relationship_scan)の入力用"
@@ -29,7 +30,9 @@ _GAP_S = 0.25
 #   "戻り値": {"candles": "タプルのリスト(古い順のまま)"}
 # }
 def parse_binance_klines(rows: list) -> list[tuple]:
-    return [(int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in rows]
+    return [
+        (int(r[0]), float(r[1]), float(r[2]), float(r[3]), float(r[4]), float(r[5])) for r in rows
+    ]
 
 
 # {
@@ -92,7 +95,10 @@ def fetch_binance(symbol: str, interval: str, start_ms: int, end_ms: int) -> lis
 #   "副作用": ["HTTPS通信"]
 # }
 def fetch_hyperliquid(coin: str, interval: str, start_ms: int, end_ms: int) -> list[tuple]:
-    payload = {"type": "candleSnapshot", "req": {"coin": coin, "interval": interval, "startTime": start_ms, "endTime": end_ms}}
+    payload = {
+        "type": "candleSnapshot",
+        "req": {"coin": coin, "interval": interval, "startTime": start_ms, "endTime": end_ms},
+    }
     req = urllib.request.Request(
         HYPERLIQUID_URL,
         data=json.dumps(payload).encode(),
