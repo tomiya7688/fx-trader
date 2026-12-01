@@ -512,6 +512,7 @@ def _select(meta_w, meta_x, meta_q, now, origin, lam_sel, settings, conservative
 #     "min_count": "予想役を使うのに必要な、全場面の確定した件数"
 #   },
 #   "戻り値": {"blended": "合算した期待値と、合計1の重み"},
+#   "エラー": {"ValueError": "半減期が1日未満、または半減期に対して期間が長すぎる(指数が溢れる)"},
 #   "補足": [
 #     "的中率や順位相関は使いません。費用を引いた損益の平均の下限だけで決めます",
 #     "blend.performance_blendと同じ引数の形で、既存の関数は変えません"
@@ -531,6 +532,13 @@ def adaptive_blend(
     min_count: float = 10.0,
 ) -> Blended:
     rows, experts = forecasts.shape
+    if half_life_days < 1:
+        raise ValueError("半減期は1日以上にします")
+    if (
+        rows > 1
+        and (float(ts_ms[-1]) - float(ts_ms[0])) / (half_life_days * _DAY_MS) > _MAX_HALF_LIVES
+    ):
+        raise ValueError("半減期に対して期間が長すぎます")
     side = np.sign(forecasts)
     net = side * np.asarray(outcome)[:, None] - np.asarray(cost)[:, None]
     present = (side != 0) & np.isfinite(net)

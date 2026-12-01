@@ -301,3 +301,53 @@ def test_count_trials_counts_diagnose_keys():
         {**diagnose, "status": "failed"},
     ]
     assert guard.count_trials(other, symbol="USD_JPY", horizon_min=60, period=(1500, 3000)) == 1
+
+
+# {
+#   "責務": {"test_win_day_summary": "勝ちの日の下限とシャープを、見送りの日を勝ちにせず求める"}
+# }
+def test_win_day_summary_reports_lower_bound_and_sharpe():
+    daily = [10.0] * 80 + [-10.0] * 15 + [0.0] * 5
+    summary = guard.win_day_summary(daily, 0.8, 1.645)
+    assert summary["days"] == 100 and summary["wins"] == 80 and summary["flat_days"] == 5
+    assert summary["ratio"] == pytest.approx(0.8)
+    assert summary["ratio_traded"] == pytest.approx(80 / 95)
+    assert summary["wilson_lower"] < 0.8
+    assert summary["meets_target"] is False
+    assert summary["required_sharpe"] == pytest.approx(0.8416, abs=1e-3)
+    assert summary["sharpe_gap"] == pytest.approx(summary["sharpe"] - summary["required_sharpe"])
+    strong = guard.win_day_summary([1.0] * 400 + [-1.0] * 20, 0.8, 1.645)
+    assert strong["meets_target"] is True
+    with pytest.raises(ValueError, match="目標"):
+        guard.win_day_summary(daily, 1.0, 1.0)
+    assert guard.win_day_summary([], 0.8, 1.0)["ratio"] is None
+
+
+# {
+#   "責務": {"test_wilson_lower": "下限は日数が増えると上がり、zが大きいほど下がる"}
+# }
+def test_wilson_lower_is_monotone():
+    assert guard.wilson_lower(0, 0, 1.0) is None
+    assert guard.wilson_lower(80, 100, 1.0) < guard.wilson_lower(800, 1000, 1.0)
+    assert guard.wilson_lower(80, 100, 3.0) < guard.wilson_lower(80, 100, 1.0)
+    assert guard.wilson_lower(0, 10, 2.0) == 0.0
+
+
+# {
+#   "責務": {"test_count_family_trials": "市場をまたいで、指定の種類の鍵を重複なしに全部数える"}
+# }
+def test_count_family_trials_spans_markets_and_kinds():
+    records = [
+        _trial(symbol="USD_JPY", method="a"),
+        _trial(symbol="BTC_JPY", method="b", first=9000, last=9500),
+        {"kind": "leadlag", "status": "ok", "trial_keys": ["k1", "k2"]},
+        {"kind": "leadlag", "status": "ok", "trial_keys": ["k2", "k3"]},
+        {"kind": "leadlag", "status": "failed", "trial_keys": ["k9"]},
+        {"kind": "other", "status": "ok", "trial_keys": ["x"]},
+    ]
+    assert guard.count_family_trials(records, kinds=["train", "leadlag"]) == 5
+    assert guard.count_family_trials(records, kinds=["train", "leadlag"], extra=["k1", "new"]) == 6
+    assert guard.count_family_trials([], kinds=["train"]) == 1
+    # 同じ市場と期間に絞る数より、全体の数は同じか多い
+    narrow = guard.count_trials(records, symbol="USD_JPY", horizon_min=60, period=(1000, 2000))
+    assert guard.count_family_trials(records, kinds=["train"]) >= narrow

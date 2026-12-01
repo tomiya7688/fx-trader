@@ -8,8 +8,9 @@
 #     "指標の式は predict.metrics を使い、予測の検証と同じ定義にそろえます"
 #   ]
 # }
+import math
 from collections import defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from datetime import date, timedelta
 from typing import Any
 
@@ -336,3 +337,90 @@ def period_pnl(trades: Iterable[Trade], period: str) -> list[dict[str, Any]]:
         }
         for (account, asset, name), values in sorted(cells.items())
     ]
+
+
+# {
+#   "責務": {"day_win_summary": "取引日ごとの損益から、日の勝率と日の損失の上限の超過を集計する"},
+#   "処理": [
+#     "損益が正の日を勝ち、負の日を負け、0の日を引き分けとして数える",
+#     "勝率は、勝ち÷(勝ち＋負け)。引き分けと取引のない日は分母に入れない",
+#     "全稼働日を渡した場合は、取引のなかった日も数え、稼働日に対する勝ちの割合も求める",
+#     "日の損失の上限を渡した場合は、損失がその額以上の日を数える",
+#     "最大の連続の負けの日数と、最悪の日の損益を求める"
+#   ],
+#   "引数": {
+#     "day_pnls": "取引日(日本時間7時区切り)から、その日の損益(円)への対応。取引があった日だけ",
+#     "open_days": "市場が開いた全部の取引日の数。Noneなら稼働日に対する割合を求めない",
+#     "loss_limit_yen": "日の損失の上限(円、正の値)。Noneなら超過を数えない"
+#   },
+#   "戻り値": {
+#     "summary": {
+#       "days": "取引があった日の数", "win_days": "勝ちの日", "loss_days": "負けの日",
+#       "flat_days": "損益が0の日",
+#       "win_rate": "勝ち÷(勝ち＋負け)。分母が0ならNone",
+#       "idle_days": "open_daysを渡した時の、取引のなかった日。渡さなければNone",
+#       "win_rate_open": "勝ち÷open_days。渡さない、または0ならNone",
+#       "limit_breaches": "損失が上限以上の日。上限を渡さなければNone",
+#       "worst_day": "最悪の日の損益。日がなければNone",
+#       "max_loss_streak": "負けの日が続いた最大の日数(取引があった日だけを並べる)"
+#     }
+#   },
+#   "エラー": {"ValueError": "損失の上限か稼働日が不正、損益が有限でない"},
+#   "補足": [
+#     "「建てない日」を除くと勝率が上がって見えるため、取引のない日をidle_daysで必ず併記します",
+#     "損益は呼び出し側が、手数料、スプレッド、持ち越しの評価と費用を含めた日の損益にします"
+#   ]
+# }
+def day_win_summary(
+    day_pnls: Mapping[Any, float],
+    open_days: int | None = None,
+    loss_limit_yen: float | None = None,
+) -> dict[str, Any]:
+    if loss_limit_yen is not None and not (math.isfinite(loss_limit_yen) and loss_limit_yen > 0):
+        raise ValueError(f"日の損失の上限は正の数にします: {loss_limit_yen}")
+    if open_days is not None and open_days < len(day_pnls):
+        raise ValueError("稼働日は、取引があった日の数以上にします")
+    values = [float(day_pnls[key]) for key in sorted(day_pnls)]
+    if not all(math.isfinite(value) for value in values):
+        raise ValueError("日の損益が有限の数ではありません")
+    wins = sum(value > 0 for value in values)
+    losses = sum(value < 0 for value in values)
+    streak = longest = 0
+    for value in values:
+        streak = streak + 1 if value < 0 else 0
+        longest = max(longest, streak)
+    return {
+        "days": len(values),
+        "win_days": wins,
+        "loss_days": losses,
+        "flat_days": len(values) - wins - losses,
+        "win_rate": wins / (wins + losses) if wins + losses else None,
+        "idle_days": None if open_days is None else open_days - len(values),
+        "win_rate_open": wins / open_days if open_days else None,
+        "limit_breaches": (
+            None if loss_limit_yen is None else sum(-value >= loss_limit_yen for value in values)
+        ),
+        "worst_day": min(values) if values else None,
+        "max_loss_streak": longest,
+    }
+
+
+# {
+#   "責務": {"trade_day_pnls": "取引を、決済の取引日(日本時間7時区切り)ごとの損益に合計する"},
+#   "処理": ["決済の時刻を取引日にし、同じ日の損益を足す"],
+#   "引数": {"trades": "1つの口座の取引。仮想と実際が混ざっていれば拒否する"},
+#   "戻り値": {"pnls": "取引日(date)から損益(円)への対応。取引があった日だけ"},
+#   "エラー": {"ValueError": "仮想と実際が混ざっている"},
+#   "補足": [
+#     "持ち越した建玉の評価と費用は、取引では分からないため含みません。",
+#     "数秒保有の取引は、7時をまたいでも決済の時刻の日に入ります"
+#   ]
+# }
+def trade_day_pnls(trades: Iterable[Trade]) -> dict[date, float]:
+    items = list(trades)
+    if len({trade.account for trade in items}) > 1:
+        raise ValueError("仮想と実際の損益は合算しません")
+    totals: dict[date, float] = defaultdict(float)
+    for trade in items:
+        totals[trading_date(trade.exit_ms)] += trade.pnl
+    return dict(totals)

@@ -159,6 +159,31 @@ def usable_margin(
 
 
 # {
+#   "責務": {"daily_loss_reached": "当日の損失が、日の損失の上限に達したかを返す"},
+#   "処理": [
+#     "確定損益と含み損益を合計し、損(負の合計の大きさ)を求める。利益は損を打ち消す",
+#     "損が、基準予算×日の損失の割合以上なら、新規注文を止める条件に当てはまる"
+#   ],
+#   "引数": {
+#     "config": "リスクの設定", "realized_pnl_today": "当日の確定損益(円。損失は負)",
+#     "unrealized_pnl": "持っている建玉の含み損益(円。分からなければ0)"
+#   },
+#   "戻り値": {"reached": "達していれば真。値が有限でなければ安全側で真"},
+#   "補足": [
+#     "取引日は日本時間7時区切りです。呼び出し側が、その日の確定損益だけを渡します",
+#     "上限は損失の保証ではありません。判定は新規注文の前だけで、すべりで超える場合があります"
+#   ]
+# }
+def daily_loss_reached(
+    config: RiskConfig, realized_pnl_today: float, unrealized_pnl: float = 0.0
+) -> bool:
+    if not (math.isfinite(realized_pnl_today) and math.isfinite(unrealized_pnl)):
+        return True
+    loss = -(realized_pnl_today + unrealized_pnl)
+    return loss >= config.budget_yen * config.daily_loss_share * (1 - _TOLERANCE)
+
+
+# {
 #   "責務": {"risk_base": "損失の割合を掛ける元の額を返す"},
 #   "処理": ["業者の残高の合計が基準予算より少なければ残高、他は基準予算にする"],
 #   "引数": {"config": "リスクの設定", "total_balance": "業者の残高の合計(円)。分からなければNone"},

@@ -17,6 +17,7 @@ from fx_trader.trading.risk import (
     SizeInput,
     allocate,
     allowed_leverages,
+    daily_loss_reached,
     decide_entry,
     exit_reason,
     in_maintenance,
@@ -506,3 +507,17 @@ def test_weight_scales_units_within_limits_and_rounds_down():
 def test_zero_or_invalid_weight_does_not_trade(weight):
     result = size_order(sizing(weight=weight), CONFIG)
     assert result.units == 0.0 and result.reason == "weight"
+
+
+def test_daily_loss_reached_at_the_share_of_the_budget():
+    # 基準予算100,000円の10%。確定損と含み損の合計で判定し、利益は含み損を打ち消す
+    assert not daily_loss_reached(CONFIG, -9_999.0)
+    assert daily_loss_reached(CONFIG, -10_000.0)
+    assert daily_loss_reached(CONFIG, -6_000.0, -4_000.0)
+    assert not daily_loss_reached(CONFIG, 5_000.0, -10_000.0)
+    assert not daily_loss_reached(CONFIG, 50_000.0)
+
+
+def test_daily_loss_reached_is_safe_for_non_finite_values():
+    assert daily_loss_reached(CONFIG, math.nan)
+    assert daily_loss_reached(CONFIG, 0.0, math.inf)

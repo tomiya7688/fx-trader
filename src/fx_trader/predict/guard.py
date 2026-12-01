@@ -143,6 +143,109 @@ def count_trials(
 
 
 # {
+#   "責務": {
+#     "count_family_trials": "市場と期間によらず、指定の種類の鍵を全部合わせた試した数を数える"
+#   },
+#   "処理": [
+#     "成功した試行のうち、指定の種類のものだけを選ぶ",
+#     "診断や先行遅行のように鍵の一覧(trial_keys)を持つ試行は、その鍵を数える",
+#     "学習の試行は、設定の同一性(trial_key)を鍵にする",
+#     "今回の鍵(extra)を加え、重複を除いて数える"
+#   ],
+#   "引数": {
+#     "trials": "store.trials()の一覧", "kinds": "数える試行の種類",
+#     "extra": "今回の組の鍵"
+#   },
+#   "戻り値": {"count": "全体の試した数N。1以上"},
+#   "補足": [
+#     "count_trialsは、同じ市場と時間幅で検証の期間が重なる学習と診断だけを数えます",
+#     "手法×銘柄×設定を束ねる統合の採用は、どの市場の試行も効くので、こちらの数で補正します"
+#   ]
+# }
+def count_family_trials(
+    trials: Iterable[Mapping[str, Any]],
+    *,
+    kinds: Iterable[str],
+    extra: Iterable[str] = (),
+) -> int:
+    wanted, keys = set(kinds), set(extra)
+    for record in trials:
+        if record.get("kind") not in wanted or record.get("status") != "ok":
+            continue
+        listed = record.get("trial_keys")
+        if listed:
+            keys.update(str(key) for key in listed)
+        elif record.get("kind") == "train" and "results" in record:
+            keys.add(trial_key(record))
+    return max(1, len(keys))
+
+
+# {
+#   "責務": {"wilson_lower": "勝ちの日の割合の、片側の信頼下限(ウィルソンの区間)を返す"},
+#   "処理": ["勝ちの日の数と日数から、標準正規分布のz倍の下限を求める"],
+#   "引数": {"wins": "勝ちの日の数", "days": "日数", "z": "標準偏差の倍数(試した数で補正した値)"},
+#   "戻り値": {"lower": "0から1の下限。日数が0ならNone"}
+# }
+def wilson_lower(wins: int, days: int, z: float) -> float | None:
+    if days <= 0:
+        return None
+    ratio = wins / days
+    square = z * z
+    centre = ratio + square / (2 * days)
+    margin = z * math.sqrt(ratio * (1 - ratio) / days + square / (4 * days * days))
+    return float(max(0.0, (centre - margin) / (1 + square / days)))
+
+
+# {
+#   "責務": {"win_day_summary": "日の損益から、勝ちの日の割合とその下限、日のシャープを求める"},
+#   "処理": [
+#     "損益が正の日を勝ちとして数える。損益0の日(全部見送りの日)は勝ちにしない",
+#     "勝ちの日の割合のウィルソン下限を、試した数で補正したzで求める",
+#     "日の平均÷標準偏差(日のシャープ)と、目標の割合に必要な値(正規分布の目標の分位)を比べる"
+#   ],
+#   "引数": {
+#     "daily": "日の順の損益。日は日本時間7時で区切った取引日で、開いた日は全部入れる",
+#     "target": "目標の勝ちの日の割合(例: 0.8)", "z": "下限に使う標準偏差の倍数"
+#   },
+#   "戻り値": {
+#     "summary": [
+#       "days、wins、flat_days、ratio、ratio_traded(損益0の日を除いた割合)、wilson_lower、",
+#       "sharpe、required_sharpe、sharpe_gap、meets_target(下限が目標以上)"
+#     ]
+#   },
+#   "補足": [
+#     "見送りの日を分母から外すと割合が上がって見えるので、判定は ratio と wilson_lower で行います",
+#     "required_sharpe は、日の損益が正規分布の時の目安です(0.8で約0.84)。裾が重い時は足りません"
+#   ]
+# }
+def win_day_summary(daily: Sequence[float], target: float, z: float) -> dict[str, Any]:
+    if not 0 < target < 1:
+        raise ValueError(f"目標の割合は0と1の間にします: {target}")
+    values = np.asarray(daily, dtype=np.float64)
+    values = values[np.isfinite(values)]
+    days = int(len(values))
+    wins = int((values > 0).sum())
+    flat = int((values == 0).sum())
+    traded = days - flat
+    spread = float(values.std(ddof=1)) if days >= 2 else 0.0
+    sharpe = float(values.mean() / spread) if spread > 0 else None
+    required = _NORMAL.inv_cdf(target)
+    lower = wilson_lower(wins, days, z)
+    return {
+        "days": days,
+        "wins": wins,
+        "flat_days": flat,
+        "ratio": wins / days if days else None,
+        "ratio_traded": wins / traded if traded else None,
+        "wilson_lower": lower,
+        "sharpe": sharpe,
+        "required_sharpe": float(required),
+        "sharpe_gap": None if sharpe is None else float(sharpe - required),
+        "meets_target": lower is not None and lower >= target,
+    }
+
+
+# {
 #   "責務": {"stability": "検証の日を等分して、区間と日の偏りの基準を調べる"},
 #   "処理": [
 #     "日を時間の順にsegments個へ等分し、区間ごとの損益の合計を求める",
