@@ -10,7 +10,7 @@ from disc_load import load_ds
 from fx_trader.discovery.stats import record_trials, winsor
 from fx_trader.discovery.validate import evaluate
 
-POP, GEN = 1500, 10
+POP, GEN = 800, 8
 ds = load_ds()
 base = ["own_rg_sum_3", "own_rg_sum_12", "own_rg_sum_48", "own_rg_sum_288", "own_rg_std_12", "own_rg_std_96", "own_ab_rel_12", "own_pos_12", "own_pos_96",
         "own_lvol_rel_12", "own_lq_rel_12", "own_tk_mean_12", "own_tk_mean_96", "own_gap_mean_12", "own_rb_sum_3", "own_stale_mean_288",
@@ -32,10 +32,10 @@ for Y in (2024, 2025, 2026):
     Xtr = np.clip((X[tr] - med) / iqr, -10, 10)
     Xte = np.clip((X[te] - med) / iqr, -10, 10)
     rng = np.random.default_rng(Y)
-    sub = rng.choice(len(Xtr), min(40000, len(Xtr)), replace=False)
+    sub = rng.choice(len(Xtr), min(20000, len(Xtr)), replace=False)
     sr = SymbolicRegressor(population_size=POP, generations=GEN, tournament_size=15, function_set=("add", "sub", "mul", "div", "neg", "abs", "max", "min", "tanh"),
                            metric="pearson", parsimony_coefficient=0.002, p_crossover=0.7, p_subtree_mutation=0.1, p_hoist_mutation=0.05, p_point_mutation=0.1,
-                           max_samples=0.8, n_jobs=2, random_state=Y, verbose=0, feature_names=base)
+                           max_samples=0.8, n_jobs=1, random_state=Y, verbose=0, feature_names=base)
     sr.fit(Xtr[sub], yn[tr][sub])
     nprog += POP * (GEN + 1)
     pred_tr = sr.predict(Xtr)

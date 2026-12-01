@@ -35,7 +35,7 @@ tsf_n = 0
 try:
     from tsfresh import extract_features
     from tsfresh.feature_extraction import EfficientFCParameters
-    sub = np.random.default_rng(0).choice(len(rows), min(2500, len(rows)), replace=False)
+    sub = np.random.default_rng(0).choice(len(rows), min(1200, len(rows)), replace=False)
     long = pd.DataFrame({"id": np.repeat(np.arange(len(sub)), W), "t": np.tile(np.arange(W), len(sub)), "v": win[sub].ravel()})
     t0 = time.time()
     F = extract_features(long, column_id="id", column_sort="t", default_fc_parameters=EfficientFCParameters(), n_jobs=1, disable_progressbar=True)

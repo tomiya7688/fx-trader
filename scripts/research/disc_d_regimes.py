@@ -83,7 +83,7 @@ ntests = 0
 rows = []
 Xs = StandardScaler().fit_transform(X[ok])
 idx_ok = np.flatnonzero(ok)
-for name, mk in (("kmeans8", lambda: KMeans(8, n_init=3, random_state=0)), ("kmeans20", lambda: KMeans(20, n_init=3, random_state=0)), ("kmeans50", lambda: KMeans(50, n_init=3, random_state=0))):
+for name, mk in (("kmeans8", lambda: KMeans(8, n_init=2, random_state=0)), ("kmeans20", lambda: KMeans(20, n_init=2, random_state=0))):
     lab = np.full(len(y), -1)
     lab[idx_ok] = mk().fit_predict(Xs)
     for key in ((12, 1), (48, 1)):
@@ -115,9 +115,9 @@ for k in (3, 5):
 # UMAP + HDBSCAN(30000行の標本)
 import hdbscan, umap
 rng = np.random.default_rng(0)
-sub = rng.choice(len(Xs), 30000, replace=False)
+sub = rng.choice(len(Xs), 15000, replace=False)
 emb = umap.UMAP(n_components=5, n_neighbors=30, min_dist=0.0, random_state=0).fit_transform(Xs[sub])
-hl = hdbscan.HDBSCAN(min_cluster_size=300, min_samples=20).fit_predict(emb)
+hl = hdbscan.HDBSCAN(min_cluster_size=200, min_samples=20).fit_predict(emb)
 lab = np.full(len(y), -1)
 lab[idx_ok[sub]] = hl
 print("HDBSCAN 場面数", len(set(hl)) - (1 if -1 in hl else 0), "雑音割合", float((hl == -1).mean()))
@@ -125,7 +125,7 @@ for key in ((12, 1), (48, 1)):
     for c, n, mu, t, hit, sd in table(lab, "umap_hdbscan", key):
         ntests += 1
         rows.append(("umap_hdbscan", key, c, n, mu, t, hit, sd))
-record_trials("d_regimes", ntests, "場面の数×目標2。KMeans 8/20/50、GMM 6/12、HMM 3/5、UMAP+HDBSCAN")
+record_trials("d_regimes", ntests, "場面の数×目標2。KMeans 8/20、GMM 6/12、HMM 3/5、UMAP+HDBSCAN")
 pv = np.array([2 * st.norm.sf(abs(r[5])) for r in rows])
 rej, padj = bh_fdr(pv, 0.05)
 print("場面×目標の検定", ntests, "FDR通過", int(rej.sum()))
@@ -133,7 +133,7 @@ sc = sorted(zip(rows, rej, padj), key=lambda x: -abs(x[0][5]))
 for r, rj, pa in sc[:15]:
     print(r[0], r[1], "場面", r[2], "n", r[3], f"平均{r[4]:+.1f}bp t={r[5]:.1f} 上げ率{r[6]:.3f} sd={r[7]:.0f}", "FDR" if rj else "")
 print("--- 逐次(年ごとに過去だけで場面を作り、向きを決める。2023-2026)")
-for nm, f in (("kmeans20", fp_kmeans(20)), ("kmeans50", fp_kmeans(50)), ("gmm12", fp_gmm(12))):
+for nm, f in (("kmeans20", fp_kmeans(20)), ("gmm12", fp_gmm(12))):
     for key in ((12, 1), (48, 1)):
         rep = seq_eval(f, nm, key)
         record_trials("d_regimes_seq", 1, f"{nm}{key}")
