@@ -16,7 +16,13 @@ sys.path.insert(0, str(ROOT / "src"))
 from fx_trader.analysis import portfolio_stats as ps  # noqa: E402
 from fx_trader.analysis import timeseries as ts  # noqa: E402
 from fx_trader.integration.metrics import daily_metrics  # noqa: E402
-from fx_trader.integration.streams import Stream, build_book, load_streams, save_streams, streams_from_trades, trading_day  # noqa: E402
+from fx_trader.integration.streams import (  # noqa: E402
+    Stream,
+    build_book,
+    load_streams,
+    save_streams,
+    streams_from_trades,
+)
 
 OUT, SRC = Path(sys.argv[1]), sys.argv[2]
 D = ROOT / "data" / "stat_methods"
