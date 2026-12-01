@@ -23,29 +23,51 @@ WORK = sys.argv[3] if len(sys.argv) > 3 else "/tmp/stat_hy_work"
 OUT = ROOT / "data" / "stat_methods" / "hy"
 TRADES = ROOT / "data" / "stat_methods" / "hy_trades.csv"
 os.makedirs(WORK, exist_ok=True)
-GRID_W, GRID_THR, GRID_HOLD, GRID_LAG, TRAIL = (5, 10, 30), (2.0, 3.0, 4.0), (10, 30, 60), (1, 3), 3600
+GRID_W, GRID_THR, GRID_HOLD, GRID_LAG, TRAIL = (
+    (5, 10, 30),
+    (2.0, 3.0, 4.0),
+    (10, 30, 60),
+    (1, 3),
+    3600,
+)
 
 
 def fetch(url, path):
-    subprocess.run(["curl", "-s", "-m", "300", "-A", "fx-trader-research", "-o", path, url], check=False)
+    subprocess.run(
+        ["curl", "-s", "-m", "300", "-A", "fx-trader-research", "-o", path, url], check=False
+    )
     return os.path.exists(path) and os.path.getsize(path) > 1000
 
 
 def load(sym, d):
     gp, bp = f"{WORK}/g_{sym}_{d}.csv.gz", f"{WORK}/b_{sym}_{d}.zip"
     try:
-        if not fetch(f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz", gp):
+        if not fetch(
+            f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz", gp
+        ):
             return None
-        if not fetch(f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip", bp):
+        if not fetch(
+            f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip",
+            bp,
+        ):
             return None
         g = pd.read_csv(gp)
-        gt = pd.to_datetime(g["timestamp"], utc=True).astype("datetime64[ms, UTC]").astype("int64") / 1e3
-        g = pd.DataFrame({"t": gt, "price": g["price"].astype(float), "side": g["side"]}).sort_values("t")
-        b = pd.read_csv(io.BytesIO(zipfile.ZipFile(bp).read(f"{sym}USDT-aggTrades-{d}.csv")), header=None)
+        gt = (
+            pd.to_datetime(g["timestamp"], utc=True).astype("datetime64[ms, UTC]").astype("int64")
+            / 1e3
+        )
+        g = pd.DataFrame(
+            {"t": gt, "price": g["price"].astype(float), "side": g["side"]}
+        ).sort_values("t")
+        b = pd.read_csv(
+            io.BytesIO(zipfile.ZipFile(bp).read(f"{sym}USDT-aggTrades-{d}.csv")), header=None
+        )
         if not str(b.iloc[0, 0]).isdigit():
             b = b.iloc[1:].astype(float)
         tt = b[5].astype(float)
-        b = pd.DataFrame({"t": np.where(tt > 1e14, tt / 1e6, tt / 1e3), "price": b[1].astype(float)}).sort_values("t")
+        b = pd.DataFrame(
+            {"t": np.where(tt > 1e14, tt / 1e6, tt / 1e3), "price": b[1].astype(float)}
+        ).sort_values("t")
         return g, b
     finally:
         for p in (gp, bp):
@@ -92,7 +114,9 @@ def trades(g, b, day_start):
                         m = np.searchsorted(ot, tx)
                         if m >= len(ot) or ot[m] - tx > 5:
                             continue
-                        rows.append((w, thr, hold, lag, ot[m], np.log(op[m] / entry) * sig[i] * 1e4))
+                        rows.append(
+                            (w, thr, hold, lag, ot[m], np.log(op[m] / entry) * sig[i] * 1e4)
+                        )
                         last = i
     return rows
 

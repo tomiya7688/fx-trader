@@ -6,12 +6,43 @@
 # 重い学習は同時に1件だけ動かすこと(CLAUDE.md)
 import argparse, os, re, sys, time
 import numpy as np
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import baseline as B
 
-ALL = ["logit", "gbm0", "gbm_d3", "gbm_d5", "gbm_d8", "gbm_l100", "gbm_l800", "gbm_lr03", "gbm_lr10",
-       "gbm_tuned", "gbm_avg5", "reg_sq", "reg_abs", "clf_w", "tri", "ridge", "rf", "et"]
-PROB = {"logit", "gbm0", "gbm_d3", "gbm_d5", "gbm_d8", "gbm_l100", "gbm_l800", "gbm_lr03", "gbm_lr10", "gbm_tuned", "gbm_avg5"}
+ALL = [
+    "logit",
+    "gbm0",
+    "gbm_d3",
+    "gbm_d5",
+    "gbm_d8",
+    "gbm_l100",
+    "gbm_l800",
+    "gbm_lr03",
+    "gbm_lr10",
+    "gbm_tuned",
+    "gbm_avg5",
+    "reg_sq",
+    "reg_abs",
+    "clf_w",
+    "tri",
+    "ridge",
+    "rf",
+    "et",
+]
+PROB = {
+    "logit",
+    "gbm0",
+    "gbm_d3",
+    "gbm_d5",
+    "gbm_d8",
+    "gbm_l100",
+    "gbm_l800",
+    "gbm_lr03",
+    "gbm_lr10",
+    "gbm_tuned",
+    "gbm_avg5",
+}
 
 
 # {
@@ -35,11 +66,16 @@ def prepare(kind, h, groups=()):
 # }
 def report(P, Y, T, cost, n_tried):
     R = {}
-    print(f"{'手法':10s} {'AUC':>6s} {'全体':>6s} | 上5%: {'正解':>5s} {'費用後':>6s} {'下限':>6s} {'補正下限':>7s} | 上10%: {'正解':>5s} {'費用後':>6s} {'下限':>6s} {'補正下限':>7s} | 較正傾き")
+    print(
+        f"{'手法':10s} {'AUC':>6s} {'全体':>6s} | 上5%: {'正解':>5s} {'費用後':>6s} {'下限':>6s} {'補正下限':>7s} | 上10%: {'正解':>5s} {'費用後':>6s} {'下限':>6s} {'補正下限':>7s} | 較正傾き"
+    )
     for nm, s in P.items():
-        r = B.evaluate_scores(s, Y, T, cost, n_tried, prob=nm in PROB); R[nm] = r
+        r = B.evaluate_scores(s, Y, T, cost, n_tried, prob=nm in PROB)
+        R[nm] = r
         a, b = r[0.05], r[0.1]
-        print(f"{nm:10s} {r['auc']:.4f} {r['acc_all']:.4f} | {a['acc']:.3f} {a['net']:+6.2f} {a['lo']:+6.2f} {a['lo_corr']:+7.2f} | {b['acc']:.3f} {b['net']:+6.2f} {b['lo']:+6.2f} {b['lo_corr']:+7.2f} | {r.get('cal_slope', float('nan')):.2f}")
+        print(
+            f"{nm:10s} {r['auc']:.4f} {r['acc_all']:.4f} | {a['acc']:.3f} {a['net']:+6.2f} {a['lo']:+6.2f} {a['lo_corr']:+7.2f} | {b['acc']:.3f} {b['net']:+6.2f} {b['lo']:+6.2f} {b['lo_corr']:+7.2f} | {r.get('cal_slope', float('nan')):.2f}"
+        )
     return R
 
 
@@ -51,45 +87,114 @@ def report(P, Y, T, cost, n_tried):
 # }
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("kind", choices=["cr", "fx"]); ap.add_argument("cmd", choices=["compare", "groups", "binance"])
-    ap.add_argument("--h", type=int, default=12); ap.add_argument("--cap", type=int, default=0)
-    ap.add_argument("--fold-q", type=int, default=1); ap.add_argument("--methods", default="")
-    ap.add_argument("--shuffle", action="store_true"); ap.add_argument("--tag", default="")
-    ap.add_argument("--groups", default=""); ap.add_argument("--retune", type=int, default=4)
+    ap.add_argument("kind", choices=["cr", "fx"])
+    ap.add_argument("cmd", choices=["compare", "groups", "binance"])
+    ap.add_argument("--h", type=int, default=12)
+    ap.add_argument("--cap", type=int, default=0)
+    ap.add_argument("--fold-q", type=int, default=1)
+    ap.add_argument("--methods", default="")
+    ap.add_argument("--shuffle", action="store_true")
+    ap.add_argument("--tag", default="")
+    ap.add_argument("--groups", default="")
+    ap.add_argument("--retune", type=int, default=4)
     a = ap.parse_args()
-    cost = B.COST_BP[a.kind]; methods = a.methods.split(",") if a.methods else (ALL if a.cmd == "compare" else ["logit", "gbm_d5"])
+    cost = B.COST_BP[a.kind]
+    methods = (
+        a.methods.split(",") if a.methods else (ALL if a.cmd == "compare" else ["logit", "gbm_d5"])
+    )
     log = lambda s: print(s, flush=True)
     t0 = time.time()
     if a.cmd == "compare":
         grp = tuple(g for g in a.groups.split(",") if g)
         X, Y, T, S, Z, names = prepare(a.kind, a.h, grp)
         log(f"行数 {len(Y)} 特徴 {len(names)} 銘柄 {sorted(set(S))}")
-        P, Yu, stats = B.walk_forward(X, Y, T, S, Z, a.h, cost, methods, cap=a.cap, fold_q=a.fold_q, retune_every=a.retune, shuffle=a.shuffle, log=log)
+        P, Yu, stats = B.walk_forward(
+            X,
+            Y,
+            T,
+            S,
+            Z,
+            a.h,
+            cost,
+            methods,
+            cap=a.cap,
+            fold_q=a.fold_q,
+            retune_every=a.retune,
+            shuffle=a.shuffle,
+            log=log,
+        )
         # 平均(アンサンブル): 線形・調整済みGBM・回帰・ridge・ETの標準化スコアの平均と、全体の平均
-        for nm, mem in (("ens_core", ["logit", "gbm_tuned", "reg_sq", "ridge", "et"]), ("ens_all", [m for m in methods if m not in ("gbm_d3", "gbm_d5", "gbm_d8", "gbm_l100", "gbm_l800", "gbm_lr03", "gbm_lr10")])):
+        for nm, mem in (
+            ("ens_core", ["logit", "gbm_tuned", "reg_sq", "ridge", "et"]),
+            (
+                "ens_all",
+                [
+                    m
+                    for m in methods
+                    if m
+                    not in (
+                        "gbm_d3",
+                        "gbm_d5",
+                        "gbm_d8",
+                        "gbm_l100",
+                        "gbm_l800",
+                        "gbm_lr03",
+                        "gbm_lr10",
+                    )
+                ],
+            ),
+        ):
             mem = [m for m in mem if m in P]
-            if len(mem) >= 2: P[nm] = B.ensemble_scores(P, mem)
+            if len(mem) >= 2:
+                P[nm] = B.ensemble_scores(P, mem)
         n_tried = len(P) * 2 * 2  # 手法の数×先の幅2×上位割合2
-        log(f"##### {a.kind} h={a.h} shuffle={a.shuffle} 手法数{len(P)} 試した数(補正用){n_tried} 内側の試行 {stats} 時間{time.time()-t0:.0f}s")
+        log(
+            f"##### {a.kind} h={a.h} shuffle={a.shuffle} 手法数{len(P)} 試した数(補正用){n_tried} 内側の試行 {stats} 時間{time.time() - t0:.0f}s"
+        )
         R = report(P, Yu, T, cost, n_tried)
         for nm in ("logit", "gbm0", "gbm_tuned", "ens_core"):
-            if nm in R and "years" in R[nm]: log(f"  年別(上位10%の費用後,n) {nm}: " + " ".join(f"{k}:{v[0]:+.1f}({v[1]})" for k, v in R[nm]["years"].items()))
-        np.savez(B.GRID_DIR + f"base_{a.kind}{a.tag}{'_shuf' if a.shuffle else ''}_{a.h}.npz", Y=Yu, T=T, S=S, **{k: v for k, v in P.items()})
+            if nm in R and "years" in R[nm]:
+                log(
+                    f"  年別(上位10%の費用後,n) {nm}: "
+                    + " ".join(f"{k}:{v[0]:+.1f}({v[1]})" for k, v in R[nm]["years"].items())
+                )
+        np.savez(
+            B.GRID_DIR + f"base_{a.kind}{a.tag}{'_shuf' if a.shuffle else ''}_{a.h}.npz",
+            Y=Yu,
+            T=T,
+            S=S,
+            **{k: v for k, v in P.items()},
+        )
     elif a.cmd == "groups":
         # 追加特徴の群を1つずつ足した効果(調整済みGBMとロジスティックで測る)。群を足すのも試した数に数える
         gl = [g for g in B.EXT_GROUPS if not (g == "sgnvol" and a.kind == "fx")]
         out = {}
         for g in [()] + [(g,) for g in gl] + [tuple(gl)]:
             X, Y, T, S, Z, names = prepare(a.kind, a.h, g)
-            P, Yu, stats = B.walk_forward(X, Y, T, S, Z, a.h, cost, methods, cap=a.cap, fold_q=a.fold_q, retune_every=a.retune, log=lambda s: None)
+            P, Yu, stats = B.walk_forward(
+                X,
+                Y,
+                T,
+                S,
+                Z,
+                a.h,
+                cost,
+                methods,
+                cap=a.cap,
+                fold_q=a.fold_q,
+                retune_every=a.retune,
+                log=lambda s: None,
+            )
             out["+".join(g) or "base"] = (P, Yu, T, len(names))
-            log(f"done {g} {time.time()-t0:.0f}s")
+            log(f"done {g} {time.time() - t0:.0f}s")
         n_tried = len(out) * 2 * 2 * 2
         log(f"##### 特徴の群 {a.kind} h={a.h} 試した数 {n_tried}")
         for k, (P, Yu, T, nf) in out.items():
-            log(f"[{k}] 特徴{nf}"); report({f'{m}': P[m] for m in P}, Yu, T, cost, n_tried)
+            log(f"[{k}] 特徴{nf}")
+            report({f"{m}": P[m] for m in P}, Yu, T, cost, n_tried)
     elif a.cmd == "binance":
         import binance_exp
+
         binance_exp.run(a, B, prepare, report)
 
 

@@ -2,6 +2,7 @@
 import sys
 import numpy as np
 import pandas as pd
+
 sys.path.insert(0, "/home/user/fx-trader/scripts/research")
 from llref_lib import load_signals, simulate, windows, show, metrics, limit_concurrency
 
@@ -16,6 +17,7 @@ b = base[ev].reset_index(drop=True)
 sec = []
 sec.append(("基準", windows(b, label="基準")))
 
+
 # 過去だけで決める分位: 同じ銘柄の、その日より前の全取引の中での順位(0..1)
 def past_rank(v, key="sym"):
     r = np.full(len(v), np.nan)
@@ -26,27 +28,37 @@ def past_rank(v, key="sym"):
             hist = v[ix[day[ix] < d]]
             hist = hist[~np.isnan(hist)]
             if len(hist) >= 50:
-                r[cur] = (np.searchsorted(np.sort(hist), v[cur]) / len(hist))
+                r[cur] = np.searchsorted(np.sort(hist), v[cur]) / len(hist)
     return r
+
 
 # ---- (b) P15 変動
 sd = X.sd_bp.values
 rk = past_rank(sd)
 print("== (b) 直近1時間の変動(sd)の過去順位の五分位ごとの平均損益(bp)・取引数")
 q = np.where(np.isnan(rk), -1, np.minimum((rk * 5).astype(int), 4))
-print(pd.DataFrame({"q": q[ev], "p": b.pnl}).groupby("q").p.agg(["mean", "count"]).round(2).T.to_string())
+print(
+    pd.DataFrame({"q": q[ev], "p": b.pnl})
+    .groupby("q")
+    .p.agg(["mean", "count"])
+    .round(2)
+    .T.to_string()
+)
 rows = []
 vm = pd.Series(sd).groupby(X.sym.values).transform(lambda s: s.expanding().median().shift(1)).values
-for name, size in (("変動の逆数(過去の中央値比)", np.clip(vm / sd, 0.2, 3)), ("変動に比例", np.clip(sd / vm, 0.2, 3))):
+for name, size in (
+    ("変動の逆数(過去の中央値比)", np.clip(vm / sd, 0.2, 3)),
+    ("変動に比例", np.clip(sd / vm, 0.2, 3)),
+):
     s = np.where(np.isnan(size), 1.0, size)
     s = s / s[ev].mean()
     rows += windows(b, size=s[ev], label=f"P15 大きさ {name}")[:1]
 for lo in (0.2, 0.4):
     sel = (rk >= lo) | np.isnan(rk)
-    rows.append(metrics(b[sel[ev]], label=f"P15 変動の下位{int(lo*100)}%は見送り"))
+    rows.append(metrics(b[sel[ev]], label=f"P15 変動の下位{int(lo * 100)}%は見送り"))
 for hi in (0.8, 0.9):
     sel = (rk <= hi) | np.isnan(rk)
-    rows.append(metrics(b[sel[ev]], label=f"P15 変動の上位{int((1-hi)*100)}%は見送り"))
+    rows.append(metrics(b[sel[ev]], label=f"P15 変動の上位{int((1 - hi) * 100)}%は見送り"))
 # 閾値を変動で動かす: 荒い(順位>0.7)時は z>=4、静か(<0.3)は z>=3
 for zh in (4.0, 5.0):
     sel = ~((rk > 0.7) & (X.z.values < zh))
@@ -58,11 +70,23 @@ esp, rng = X.g_esp.values, X.g_rng.values
 print("\n== (c) 実効スプレッド代理(esp)の過去順位の五分位ごとの平均損益(bp)")
 re_ = past_rank(esp)
 q = np.where(np.isnan(re_), -1, np.minimum((re_ * 5).astype(int), 4))
-print(pd.DataFrame({"q": q[ev], "p": b.pnl}).groupby("q").p.agg(["mean", "count"]).round(2).T.to_string())
+print(
+    pd.DataFrame({"q": q[ev], "p": b.pnl})
+    .groupby("q")
+    .p.agg(["mean", "count"])
+    .round(2)
+    .T.to_string()
+)
 rr = past_rank(rng)
 q = np.where(np.isnan(rr), -1, np.minimum((rr * 5).astype(int), 4))
 print("価格の幅(rng)の五分位:")
-print(pd.DataFrame({"q": q[ev], "p": b.pnl}).groupby("q").p.agg(["mean", "count"]).round(2).T.to_string())
+print(
+    pd.DataFrame({"q": q[ev], "p": b.pnl})
+    .groupby("q")
+    .p.agg(["mean", "count"])
+    .round(2)
+    .T.to_string()
+)
 rows = []
 for hi in (0.5, 0.7, 0.9):
     sel = (re_ <= hi) | np.isnan(re_)
@@ -77,9 +101,21 @@ hr = (((X.ts.values + 9 * 3600) % 86400) // 3600).astype(int)
 wdk = pd.to_datetime(X.ts.values + 9 * 3600, unit="s").dayofweek
 print("\n== P23 時間帯(JST、3時間区切り)別 平均損益(bp)・取引数")
 g3 = hr // 3
-print(pd.DataFrame({"h": g3[ev] * 3, "p": b.pnl}).groupby("h").p.agg(["mean", "count"]).round(2).T.to_string())
+print(
+    pd.DataFrame({"h": g3[ev] * 3, "p": b.pnl})
+    .groupby("h")
+    .p.agg(["mean", "count"])
+    .round(2)
+    .T.to_string()
+)
 print("曜日別(0=月)")
-print(pd.DataFrame({"w": wdk[ev], "p": b.pnl}).groupby("w").p.agg(["mean", "count"]).round(2).T.to_string())
+print(
+    pd.DataFrame({"w": wdk[ev], "p": b.pnl})
+    .groupby("w")
+    .p.agg(["mean", "count"])
+    .round(2)
+    .T.to_string()
+)
 
 # ---- (d) 出口と入り
 rows = []

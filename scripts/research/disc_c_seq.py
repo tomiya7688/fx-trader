@@ -8,7 +8,9 @@ from fx_trader.discovery.stats import bh_fdr, record_trials, winsor
 from fx_trader.discovery.validate import evaluate
 
 ds = load_ds()
-A, nm = make_items(ds.X, ds.names)  # 端の分位は全期間で決めた(厳密には学習側だけで決めるべき。下の注意)
+A, nm = make_items(
+    ds.X, ds.names
+)  # 端の分位は全期間で決めた(厳密には学習側だけで決めるべき。下の注意)
 cut = np.quantile(ds.ts_ms, 0.6)
 tr = ds.ts_ms < cut - 86_400_000
 te = ds.ts_ms >= cut
@@ -17,14 +19,25 @@ h1, h2 = tr & (ds.ts_ms < mid), tr & (ds.ts_ms >= mid)
 COST = 2.0
 iu = np.triu_indices(len(nm))
 for key in ((12, 1), (48, 1)):
-    y = winsor(ds.y[key]); valid = np.isfinite(y); y0 = np.nan_to_num(y)
-    n, s, q = pair_stats(A[tr], y0[tr], valid[tr]); m, t = pair_t(n, s, q)
-    a = pair_t(*pair_stats(A[h1], y0[h1], valid[h1])); b = pair_t(*pair_stats(A[h2], y0[h2], valid[h2]))
+    y = winsor(ds.y[key])
+    valid = np.isfinite(y)
+    y0 = np.nan_to_num(y)
+    n, s, q = pair_stats(A[tr], y0[tr], valid[tr])
+    m, t = pair_t(n, s, q)
+    a = pair_t(*pair_stats(A[h1], y0[h1], valid[h1]))
+    b = pair_t(*pair_stats(A[h2], y0[h2], valid[h2]))
     p = 2 * st.norm.sf(np.abs(t[iu]))
     ok = (n[iu] >= 1500) & np.isfinite(p)
     rej, _ = bh_fdr(np.where(ok, p, 1.0), 0.05)
     mm = m[iu]
-    good = ok & rej & (np.sign(a[0][iu]) == np.sign(b[0][iu])) & (np.sign(a[0][iu]) == np.sign(mm)) & (np.abs(a[0][iu]) > COST) & (np.abs(b[0][iu]) > COST)
+    good = (
+        ok
+        & rej
+        & (np.sign(a[0][iu]) == np.sign(b[0][iu]))
+        & (np.sign(a[0][iu]) == np.sign(mm))
+        & (np.abs(a[0][iu]) > COST)
+        & (np.abs(b[0][iu]) > COST)
+    )
     idx = np.flatnonzero(good)
     order = idx[np.argsort(-np.abs(t[iu][idx]))]
     record_trials("c_rule_seq", len(iu[0]), f"学習側だけの総当たり {key}")

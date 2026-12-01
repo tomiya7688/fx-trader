@@ -17,7 +17,9 @@ SC = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad"
 bz, uz = np.load(f"{SC}/scan/BTC.npz"), np.load(f"{SC}/scan/USD_JPY.npz")
 bd, blev, _ = rough_context(int(bz["t0"]), 300_000, bz["close"], bz["volume"])
 ud, ulev, _ = rough_context(int(uz["t0"]), 300_000, uz["close"])
-ev = pd.read_sql("select ts_ms from events", sqlite3.connect("/home/user/fx-trader/data/external.sqlite3"))
+ev = pd.read_sql(
+    "select ts_ms from events", sqlite3.connect("/home/user/fx-trader/data/external.sqlite3")
+)
 
 
 # {
@@ -53,7 +55,11 @@ def row(x, m, has):
 
 
 res = {}
-for tag, files in (("暗号・為替20本", ["streams_cr_fx.csv"]), ("文献78本", ["lit_streams.csv"]), ("ml2本", ["ml_streams.csv"])):
+for tag, files in (
+    ("暗号・為替20本", ["streams_cr_fx.csv"]),
+    ("文献78本", ["lit_streams.csv"]),
+    ("ml2本", ["ml_streams.csv"]),
+):
     ss = []
     for c in files:
         ss += load_streams(f"{SC}/{c}")
@@ -64,14 +70,30 @@ for tag, files in (("暗号・為替20本", ["streams_cr_fx.csv"]), ("文献78�
     btc, fx = align(bd, blev, days), align(ud, ulev, days)
     on, bef, aft = event_flags(ev.ts_ms.values, days)
     wd = weekday_of(days)
-    dims = {"曜日": wd, "BTC荒さ": btc, "ドル円荒さ": fx, "指標": np.where(on, 1, np.where(bef | aft, 2, 0)), "BTC×ドル円": btc * 4 + fx}
-    rules = {"規則なし": np.ones(len(x), bool), "固定:週末を見送り": wd < 5, "固定:ドル円静かを見送り": fx != 1, "固定:指標日を見送り": ~on}
+    dims = {
+        "曜日": wd,
+        "BTC荒さ": btc,
+        "ドル円荒さ": fx,
+        "指標": np.where(on, 1, np.where(bef | aft, 2, 0)),
+        "BTC×ドル円": btc * 4 + fx,
+    }
+    rules = {
+        "規則なし": np.ones(len(x), bool),
+        "固定:週末を見送り": wd < 5,
+        "固定:ドル円静かを見送り": fx != 1,
+        "固定:指標日を見送り": ~on,
+    }
     for dn, lab in dims.items():
         rules[f"逐次:{dn}で見送り"] = causal_skip(x, lab)
-    rules["逐次:全部の場面で見送り(どれかが負)"] = np.logical_and.reduce([causal_skip(x, l) for l in dims.values()])
+    rules["逐次:全部の場面で見送り(どれかが負)"] = np.logical_and.reduce(
+        [causal_skip(x, l) for l in dims.values()]
+    )
     res[tag] = {k: row(x, m, has) for k, m in rules.items()}
     for k, r in res[tag].items():
         a = r["all"]
         if a["days"]:
-            print(f"{tag}|{k}: 建てた日{a['days']}({r['kept']*100:.0f}%) 勝率{a['win_rate']*100:.1f}%(下限{a['win_low']*100:.0f}) 平均{a['mean_bp']:+.1f} 合計{r['total_bp']:+.0f} 最悪{a['worst_bp']:+.0f} 前半{(r['h1']['win_rate'] or 0)*100:.0f} 後半{(r['h2']['win_rate'] or 0)*100:.0f} 直近365 {(r['r365']['win_rate'] or 0)*100:.0f} 直近90 {(r['r90']['win_rate'] or 0)*100:.0f}", flush=True)
+            print(
+                f"{tag}|{k}: 建てた日{a['days']}({r['kept'] * 100:.0f}%) 勝率{a['win_rate'] * 100:.1f}%(下限{a['win_low'] * 100:.0f}) 平均{a['mean_bp']:+.1f} 合計{r['total_bp']:+.0f} 最悪{a['worst_bp']:+.0f} 前半{(r['h1']['win_rate'] or 0) * 100:.0f} 後半{(r['h2']['win_rate'] or 0) * 100:.0f} 直近365 {(r['r365']['win_rate'] or 0) * 100:.0f} 直近90 {(r['r90']['win_rate'] or 0) * 100:.0f}",
+                flush=True,
+            )
 json.dump(res, open(sys.argv[1], "w"), ensure_ascii=False, indent=1, default=float)

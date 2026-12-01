@@ -6,10 +6,15 @@
 import sys
 import numpy as np
 import pandas as pd
+
 sys.path.insert(0, "/home/user/fx-trader/scripts/research")
 from llref_lib import load_signals, simulate, metrics, show, day_index, K
 
-FEES = {"BTC": (-1.0, 5.0), "ETH": (-1.0, 5.0), "SOL": (-3.0, 9.0)}  # (メイカー片道bp, テイカー片道bp)
+FEES = {
+    "BTC": (-1.0, 5.0),
+    "ETH": (-1.0, 5.0),
+    "SOL": (-3.0, 9.0),
+}  # (メイカー片道bp, テイカー片道bp)
 
 
 # {
@@ -19,7 +24,9 @@ FEES = {"BTC": (-1.0, 5.0), "ETH": (-1.0, 5.0), "SOL": (-3.0, 9.0)}  # (メイ�
 #            "exit_maker": "True=出も指値(約定した時の最初の買い手の約定の価格、無ければ成行)の近似は使わず、出の手数料だけメイカーにした上限の見積り"},
 #   "戻り値": "(約定した取引のDataFrame[sym,ts,day,dir,pnl(費用後),gross,taker_pnl(同じ合図を成行で入った場合)], 合図数, 約定数)"
 # }
-def maker_sim(df, bn, gb, gs, win=10, strict=True, hold=30, lag=1, fees=FEES, exit_maker=False, cooldown=5):
+def maker_sim(
+    df, bn, gb, gs, win=10, strict=True, hold=30, lag=1, fees=FEES, exit_maker=False, cooldown=5
+):
     rows, last, nsig, nfill = [], {}, 0, 0
     d, ts, syms = df["dir"].values.astype(int), df.ts.values, df.sym.values
     for i in range(len(df)):
@@ -37,7 +44,15 @@ def maker_sim(df, bn, gb, gs, win=10, strict=True, hold=30, lag=1, fees=FEES, ex
         ks = np.arange(lag, lag + win + 1)
         v = hit[ks]
         # 買い: 売り約定が指値以下(strictなら未満)。売り: 買い約定が指値以上(strictなら超)
-        cond = (v < B) if (d[i] > 0 and strict) else (v <= B) if d[i] > 0 else (v > B) if strict else (v >= B)
+        cond = (
+            (v < B)
+            if (d[i] > 0 and strict)
+            else (v <= B)
+            if d[i] > 0
+            else (v > B)
+            if strict
+            else (v >= B)
+        )
         cond &= ~np.isnan(v)
         j = np.where(cond)[0]
         if len(j) == 0:
@@ -49,7 +64,7 @@ def maker_sim(df, bn, gb, gs, win=10, strict=True, hold=30, lag=1, fees=FEES, ex
         if kf > lag + win or kf + hold >= K:
             continue
         # 出: 約定から保有秒後の最初の逆向きの約定(成行)
-        later = opp[kf + hold:]
+        later = opp[kf + hold :]
         vv = later[~np.isnan(later)]
         if len(vv) == 0:
             continue
@@ -62,7 +77,7 @@ def maker_sim(df, bn, gb, gs, win=10, strict=True, hold=30, lag=1, fees=FEES, ex
             kk = lag
             while kk + 1 < K and same[kk + 1] == ent:
                 kk += 1
-            lt = opp[kk + hold:] if kk + hold < K else np.array([np.nan])
+            lt = opp[kk + hold :] if kk + hold < K else np.array([np.nan])
             lv = lt[~np.isnan(lt)]
             if len(lv):
                 tk = (lv[0] - ent) * d[i] - 2 * tf
@@ -86,12 +101,20 @@ if __name__ == "__main__":
     for fee in (10.0, 4.0, 0.0):
         rows.append(metrics(tk, fee_bp=fee, label=f"成行(往復テイカー) 手数料{fee}bp"))
     for sym in ("BTC", "ETH", "SOL"):
-        rows.append(metrics(tk[tk.sym == sym], fee_bp=10.0 if sym != "SOL" else 18.0, label=f"  成行 {sym} 往復手数料"))
+        rows.append(
+            metrics(
+                tk[tk.sym == sym],
+                fee_bp=10.0 if sym != "SOL" else 18.0,
+                label=f"  成行 {sym} 往復手数料",
+            )
+        )
     for win in (5, 10, 30):
         for strict in (True, False):
             t, ns, nf = maker_sim(df, bn, gb, gs, win=win, strict=strict, hold=hold, lag=lag)
-            print(f"窓{win}秒 {'保守' if strict else '楽観'}: 合図{ns} 約定{nf} 約定率{nf/max(ns,1):.1%} 約定した取引の粗利{t.gross.mean():.2f}bp"
-                  f" 費用後{t.pnl.mean():.2f}bp 同じ合図を成行で入った場合の粗利との比較(成行の費用後){t.taker_pnl.mean():.2f}bp")
+            print(
+                f"窓{win}秒 {'保守' if strict else '楽観'}: 合図{ns} 約定{nf} 約定率{nf / max(ns, 1):.1%} 約定した取引の粗利{t.gross.mean():.2f}bp"
+                f" 費用後{t.pnl.mean():.2f}bp 同じ合図を成行で入った場合の粗利との比較(成行の費用後){t.taker_pnl.mean():.2f}bp"
+            )
             rows.append(metrics(t, label=f"メイカー入り 窓{win} {'保守' if strict else '楽観'}"))
             if win == 10:
                 for sym in ("BTC", "ETH", "SOL"):

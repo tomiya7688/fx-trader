@@ -23,7 +23,9 @@ W, THR, HOLD, LAGS, TRAIL = 10, 3.0, 30, (1, 3), 3600
 def fetch(url, path):
     if os.path.exists(path) and os.path.getsize(path) > 1000:
         return True
-    subprocess.run(["curl", "-s", "-m", "180", "-A", "fx-trader-research", "-o", path, url], check=False)
+    subprocess.run(
+        ["curl", "-s", "-m", "180", "-A", "fx-trader-research", "-o", path, url], check=False
+    )
     return os.path.exists(path) and os.path.getsize(path) > 1000
 
 
@@ -33,19 +35,28 @@ def tsec(x):
 
 def load(sym, d):
     gp, bp = f"{WORK}/g_{sym}_{d}.csv.gz", f"{WORK}/b_{sym}_{d}.zip"
-    if not fetch(f"https://api.coin.z.com/data/trades/{sym}{SUFFIX}/{d:%Y/%m}/{d:%Y%m%d}_{sym}{SUFFIX}.csv.gz", gp):
+    if not fetch(
+        f"https://api.coin.z.com/data/trades/{sym}{SUFFIX}/{d:%Y/%m}/{d:%Y%m%d}_{sym}{SUFFIX}.csv.gz",
+        gp,
+    ):
         return None
-    if not fetch(f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip", bp):
+    if not fetch(
+        f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip",
+        bp,
+    ):
         return None
     g = pd.read_csv(gp)
     g["t"] = tsec(g["timestamp"])
-    b = pd.read_csv(io.BytesIO(zipfile.ZipFile(bp).read(f"{sym}USDT-aggTrades-{d}.csv")), header=None)
+    b = pd.read_csv(
+        io.BytesIO(zipfile.ZipFile(bp).read(f"{sym}USDT-aggTrades-{d}.csv")), header=None
+    )
     if not str(b.iloc[0, 0]).isdigit():
         b = b.iloc[1:].astype(float)
     tt = b[5].astype(float)
     b["t"] = np.where(tt > 1e14, tt / 1e6, tt / 1e3)
     b = b.rename(columns={1: "price"})
-    os.remove(gp); os.remove(bp)
+    os.remove(gp)
+    os.remove(bp)
     return g[["t", "price", "side"]].sort_values("t"), b[["t", "price"]].sort_values("t")
 
 
@@ -83,7 +94,9 @@ def trade(g, b):
             m = np.searchsorted(ot, tx)
             if m >= len(ot) or ot[m] - tx > 5:
                 continue
-            rows.append((ot[m], np.log(op[m] / entry) * sig[i] * 1e4, abs(pw[i]) / sd[i], entry, op[m]))
+            rows.append(
+                (ot[m], np.log(op[m] / entry) * sig[i] * 1e4, abs(pw[i]) / sd[i], entry, op[m])
+            )
             last = i
         out[lag] = rows
     return out

@@ -3,13 +3,20 @@
 import os, re, warnings
 import numpy as np, pandas as pd
 from scipy.stats import norm
-from sklearn.ensemble import (ExtraTreesClassifier, HistGradientBoostingClassifier,
-                              HistGradientBoostingRegressor, RandomForestClassifier)
+from sklearn.ensemble import (
+    ExtraTreesClassifier,
+    HistGradientBoostingClassifier,
+    HistGradientBoostingRegressor,
+    RandomForestClassifier,
+)
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.metrics import roc_auc_score
 
 warnings.filterwarnings("ignore")
-GRID_DIR = os.environ.get("BASELINE_GRID_DIR", "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/")
+GRID_DIR = os.environ.get(
+    "BASELINE_GRID_DIR",
+    "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/",
+)
 BAR_MS = 300000
 CRYPTO = ["BTC", "ETH", "XRP", "SOL"]
 FX = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "NZD_JPY"]
@@ -39,31 +46,40 @@ def load_grid(sym):
 #   "補足": ["行の条件(直前の1日に取引のない5分がない)は pos288 などの欠けで自然に効く", "予測時点までに確定した値だけを使う"]
 # }
 def base_feats(d, mkt=None):
-    c = pd.Series(np.log(d["close"])); n = len(c)
+    c = pd.Series(np.log(d["close"]))
+    n = len(c)
     r1 = c.diff()
     sig = r1.rolling(288, min_periods=200).std().shift(1)
     F = {}
     for k in (1, 3, 6, 12, 36, 72, 288):
         F[f"z{k}"] = (c - c.shift(k)) / (sig * np.sqrt(k))
-    rv = lambda w: (r1 ** 2).rolling(w, min_periods=w // 2).sum()
-    F["rv12_288"] = np.log(rv(12) / rv(288) * 24 + 1e-12); F["rv72_288"] = np.log(rv(72) / rv(288) * 4 + 1e-12)
-    F["semi"] = ((r1.clip(lower=0) ** 2).rolling(72).sum() - (r1.clip(upper=0) ** 2).rolling(72).sum()) / (rv(72) + 1e-18)
+    rv = lambda w: (r1**2).rolling(w, min_periods=w // 2).sum()
+    F["rv12_288"] = np.log(rv(12) / rv(288) * 24 + 1e-12)
+    F["rv72_288"] = np.log(rv(72) / rv(288) * 4 + 1e-12)
+    F["semi"] = (
+        (r1.clip(lower=0) ** 2).rolling(72).sum() - (r1.clip(upper=0) ** 2).rolling(72).sum()
+    ) / (rv(72) + 1e-18)
     F["jump"] = r1.abs().rolling(72).max() / np.sqrt(rv(72) + 1e-18)
     F["pos288"] = (c - c.rolling(288).min()) / (c.rolling(288).max() - c.rolling(288).min() + 1e-12)
     F["dev288"] = (c - c.rolling(288).mean()) / (sig * np.sqrt(288))
     if "volume" in d:
         v = pd.Series(d["volume"]).fillna(0)
-        v12 = v.rolling(12).sum(); med = v12.rolling(288, min_periods=100).median().shift(1)
-        F["relvol"] = np.log((v12 + 1) / (med + 1)); F["relvol1"] = np.log((v + 1) / (v.rolling(288, min_periods=100).median().shift(1) + 1))
-        hi = pd.Series(d["high"]).rolling(12, min_periods=6).max(); lo = pd.Series(d["low"]).rolling(12, min_periods=6).min()
+        v12 = v.rolling(12).sum()
+        med = v12.rolling(288, min_periods=100).median().shift(1)
+        F["relvol"] = np.log((v12 + 1) / (med + 1))
+        F["relvol1"] = np.log((v + 1) / (v.rolling(288, min_periods=100).median().shift(1) + 1))
+        hi = pd.Series(d["high"]).rolling(12, min_periods=6).max()
+        lo = pd.Series(d["low"]).rolling(12, min_periods=6).min()
         F["range12"] = np.log(hi / lo + 1e-12) / (sig * np.sqrt(12))
         F["sgn_vol"] = F["z12"] * F["relvol"]
     ts = int(d["t0"]) + np.arange(n) * BAR_MS
     h = ((ts // 3600000) % 24).astype(float)
-    F["h_sin"] = pd.Series(np.sin(2 * np.pi * h / 24)); F["h_cos"] = pd.Series(np.cos(2 * np.pi * h / 24))
+    F["h_sin"] = pd.Series(np.sin(2 * np.pi * h / 24))
+    F["h_cos"] = pd.Series(np.cos(2 * np.pi * h / 24))
     F["wkend"] = pd.Series((((ts // 86400000) + 4) % 7 >= 5).astype(float))
     if mkt is not None:
-        for k in (1, 3, 12, 72): F[f"m_z{k}"] = mkt[f"z{k}"]
+        for k in (1, 3, 12, 72):
+            F[f"m_z{k}"] = mkt[f"z{k}"]
     return pd.DataFrame(F), ts, c.values, sig.values
 
 
@@ -75,7 +91,8 @@ def base_feats(d, mkt=None):
 #   "補足": ["未来の値は使わない(rolling と shift のみ)", "sgnvol は出来高のある暗号資産のみ"]
 # }
 def ext_feats(d, F, c, sig, ts, others, groups):
-    cs = pd.Series(c); E = {}
+    cs = pd.Series(c)
+    E = {}
     r1 = cs.diff()
     if "dist" in groups:
         for w, nm in ((288, "288"), (2016, "2016")):
@@ -83,19 +100,26 @@ def ext_feats(d, F, c, sig, ts, others, groups):
             E[f"dhi{nm}"] = (cs - cs.rolling(w, min_periods=mp).max()) / (sig * np.sqrt(w))
             E[f"dlo{nm}"] = (cs - cs.rolling(w, min_periods=mp).min()) / (sig * np.sqrt(w))
     if "sgnvol" in groups and "volume" in d:
-        v = pd.Series(d["volume"]).fillna(0); sv = np.sign(r1.fillna(0)) * v
+        v = pd.Series(d["volume"]).fillna(0)
+        sv = np.sign(r1.fillna(0)) * v
         for w in (12, 72):
             E[f"sv{w}"] = sv.rolling(w).sum() / (v.rolling(w).sum() + 1e-12)
     if "accel" in groups:
         for k in (6, 12, 36):
-            zk = F[f"z{k}"]; E[f"acc{k}"] = zk - zk.shift(k)
+            zk = F[f"z{k}"]
+            E[f"acc{k}"] = zk - zk.shift(k)
     if "xsec" in groups and others is not None:
         for k in (12, 72):
-            E[f"ox{k}"] = pd.Series(others[f"ox{k}"]); E[f"rel{k}"] = F[f"z{k}"] - E[f"ox{k}"]
+            E[f"ox{k}"] = pd.Series(others[f"ox{k}"])
+            E[f"rel{k}"] = F[f"z{k}"] - E[f"ox{k}"]
     if "how" in groups:
-        how = (((ts // 3600000) + 96) % 168).astype(float)  # 週の中の時刻(1970-01-01は木曜0時 → 月曜0時に合わせる)
-        E["how_sin"] = pd.Series(np.sin(2 * np.pi * how / 168)); E["how_cos"] = pd.Series(np.cos(2 * np.pi * how / 168))
-        E["dow_sin"] = pd.Series(np.sin(2 * np.pi * (how // 24) / 7)); E["dow_cos"] = pd.Series(np.cos(2 * np.pi * (how // 24) / 7))
+        how = (((ts // 3600000) + 96) % 168).astype(
+            float
+        )  # 週の中の時刻(1970-01-01は木曜0時 → 月曜0時に合わせる)
+        E["how_sin"] = pd.Series(np.sin(2 * np.pi * how / 168))
+        E["how_cos"] = pd.Series(np.cos(2 * np.pi * how / 168))
+        E["dow_sin"] = pd.Series(np.sin(2 * np.pi * (how // 24) / 7))
+        E["dow_cos"] = pd.Series(np.cos(2 * np.pi * (how // 24) / 7))
     return pd.DataFrame(E)
 
 
@@ -118,7 +142,12 @@ def build(kind, hs=(12, 48), groups=()):
         else:
             ts0 = int(d["t0"]) + np.arange(len(d["close"])) * BAR_MS
             pre[s] = base_feats(d, mkt=mk.reindex(ts0).reset_index(drop=True))
-    zs = {s: pd.DataFrame({"z12": pre[s][0]["z12"].values, "z72": pre[s][0]["z72"].values}, index=pre[s][1]) for s in pre}
+    zs = {
+        s: pd.DataFrame(
+            {"z12": pre[s][0]["z12"].values, "z72": pre[s][0]["z72"].values}, index=pre[s][1]
+        )
+        for s in pre
+    }
     out = []
     for s, d in base.items():
         Fs, ts, c, sig = pre[s]
@@ -126,11 +155,15 @@ def build(kind, hs=(12, 48), groups=()):
             oth = None
             if "xsec" in groups:
                 al = [zs[o].reindex(ts) for o in zs if o != s]
-                oth = {f"ox{k}": np.nanmean(np.stack([a[f"z{k}"].values for a in al]), axis=0) for k in (12, 72)}
+                oth = {
+                    f"ox{k}": np.nanmean(np.stack([a[f"z{k}"].values for a in al]), axis=0)
+                    for k in (12, 72)
+                }
             E = ext_feats(d, Fs, c, sig, ts, oth, groups)
             Fs = pd.concat([Fs, E], axis=1)
         for h in hs:
-            fw = np.full(len(c), np.nan); fw[:-h] = c[h:] - c[:-h]
+            fw = np.full(len(c), np.nan)
+            fw[:-h] = c[h:] - c[:-h]
             out.append((s, h, Fs, ts, fw, sig))
     return out
 
@@ -142,14 +175,26 @@ def build(kind, hs=(12, 48), groups=()):
 #   "戻り値": ["X", "Y(先の対数リターン)", "T(時刻ms)", "S(銘柄)", "ZT(標準化した目標)", "列名"]
 # }
 def stack(rows, h, base_cols):
-    X = []; Y = []; T = []; S = []; Z = []
+    X = []
+    Y = []
+    T = []
+    S = []
+    Z = []
     names = list(rows[0][2].columns)
     for s, hh, Fs, ts, fw, sig in rows:
         idx = np.arange(300, len(fw) - h, STEP)
         f = Fs.iloc[idx]
-        ok = f[base_cols].notna().all(axis=1).values & np.isfinite(fw[idx]) & np.isfinite(sig[idx]) & (sig[idx] > 0)
+        ok = (
+            f[base_cols].notna().all(axis=1).values
+            & np.isfinite(fw[idx])
+            & np.isfinite(sig[idx])
+            & (sig[idx] > 0)
+        )
         idx = idx[ok]
-        X.append(Fs.iloc[idx].fillna(0.0).values); Y.append(fw[idx]); T.append(ts[idx]); S += [s] * len(idx)
+        X.append(Fs.iloc[idx].fillna(0.0).values)
+        Y.append(fw[idx])
+        T.append(ts[idx])
+        S += [s] * len(idx)
         Z.append(np.clip(fw[idx] / (sig[idx] * np.sqrt(h)), -5, 5))
     return np.vstack(X), np.concatenate(Y), np.concatenate(T), np.array(S), np.concatenate(Z), names
 
@@ -168,8 +213,12 @@ GBM_FIXED = {
     "gbm_lr03": dict(max_depth=5, learning_rate=0.03, max_iter=250, min_samples_leaf=400),
     "gbm_lr10": dict(max_depth=5, learning_rate=0.10, max_iter=75, min_samples_leaf=400),
 }
-GRID = [dict(max_depth=dp, min_samples_leaf=lf, learning_rate=lr, l2_regularization=10.0)
-        for dp in (3, 5, 8) for lf in (100, 400, 800) for lr in (0.03, 0.1)]
+GRID = [
+    dict(max_depth=dp, min_samples_leaf=lf, learning_rate=lr, l2_regularization=10.0)
+    for dp in (3, 5, 8)
+    for lf in (100, 400, 800)
+    for lr in (0.03, 0.1)
+]
 L2_EXTRA = (1.0, 100.0)
 ES_MAX_ITER = {0.03: 400, 0.1: 150}
 
@@ -180,12 +229,21 @@ ES_MAX_ITER = {0.03: 400, 0.1: 150}
 #   "戻り値": {"model": "未学習のモデル"}
 # }
 def _make(kind, p, seed=0, bag=False):
-    q = dict(max_depth=p["max_depth"], learning_rate=p["learning_rate"], max_iter=p["max_iter"],
-             min_samples_leaf=p["min_samples_leaf"], l2_regularization=p.get("l2_regularization", 10.0),
-             random_state=seed, early_stopping=False)
-    if bag: q["max_features"] = 0.7
-    if kind in ("clf", "clf_w", "tri"): return HistGradientBoostingClassifier(**q)
-    if kind == "reg_sq": return HistGradientBoostingRegressor(loss="squared_error", **q)
+    q = dict(
+        max_depth=p["max_depth"],
+        learning_rate=p["learning_rate"],
+        max_iter=p["max_iter"],
+        min_samples_leaf=p["min_samples_leaf"],
+        l2_regularization=p.get("l2_regularization", 10.0),
+        random_state=seed,
+        early_stopping=False,
+    )
+    if bag:
+        q["max_features"] = 0.7
+    if kind in ("clf", "clf_w", "tri"):
+        return HistGradientBoostingClassifier(**q)
+    if kind == "reg_sq":
+        return HistGradientBoostingRegressor(loss="squared_error", **q)
     return HistGradientBoostingRegressor(loss="absolute_error", **q)
 
 
@@ -195,9 +253,11 @@ def _make(kind, p, seed=0, bag=False):
 #   "戻り値": {"s": "clf/clf_w: 上がる確率-0.5、tri: P(上)-P(下)、回帰: 予測値"}
 # }
 def _score(kind, m, X):
-    if kind in ("clf", "clf_w"): return m.predict_proba(X)[:, 1] - 0.5
+    if kind in ("clf", "clf_w"):
+        return m.predict_proba(X)[:, 1] - 0.5
     if kind == "tri":
-        pr = m.predict_proba(X); return pr[:, 2] - pr[:, 0]
+        pr = m.predict_proba(X)
+        return pr[:, 2] - pr[:, 0]
     return m.predict(X)
 
 
@@ -225,9 +285,12 @@ def _staged_loss(kind, m, X, y, w):
 #   "戻り値": ["y(分類は整数、回帰は実数)", "w(重み。無ければ1)"]
 # }
 def _targets(kind, Y, Z, cost):
-    if kind == "clf": return (Y > 0).astype(int), np.ones(len(Y))
-    if kind == "clf_w": return (Y > 0).astype(int), np.minimum(np.abs(Z), 3.0) + 1e-3
-    if kind == "tri": return np.where(Y > cost, 2, np.where(Y < -cost, 0, 1)).astype(int), np.ones(len(Y))
+    if kind == "clf":
+        return (Y > 0).astype(int), np.ones(len(Y))
+    if kind == "clf_w":
+        return (Y > 0).astype(int), np.minimum(np.abs(Z), 3.0) + 1e-3
+    if kind == "tri":
+        return np.where(Y > cost, 2, np.where(Y < -cost, 0, 1)).astype(int), np.ones(len(Y))
     return Z.copy(), np.ones(len(Y))
 
 
@@ -240,17 +303,21 @@ def _targets(kind, Y, Z, cost):
 # }
 def fit_es(kind, p, X, y, w, Y, n_in, gap, seeds=(0,), bag=False, refit=True):
     a = max(n_in - gap, 100)
-    m = _make(kind, dict(p, max_iter=ES_MAX_ITER.get(p["learning_rate"], 200)), 0, bag).fit(X[:a], y[:a], sample_weight=w[:a])
+    m = _make(kind, dict(p, max_iter=ES_MAX_ITER.get(p["learning_rate"], 200)), 0, bag).fit(
+        X[:a], y[:a], sample_weight=w[:a]
+    )
     loss = _staged_loss(kind, m, X[n_in:], y[n_in:], w[n_in:])
     best = int(np.argmin(loss)) + 1
     sc = _score(kind, m, X[n_in:])
     auc = roc_auc_score((Y[n_in:] > 0).astype(int), sc)
-    if not refit: return [m], auc, best
+    if not refit:
+        return [m], auc, best
     ms = []
     for sd in seeds:
         mm = _make(kind, dict(p, max_iter=best), sd, bag)
         if bag:
-            r = np.random.default_rng(sd); sel = np.sort(r.choice(len(X), int(len(X) * 0.8), replace=False))
+            r = np.random.default_rng(sd)
+            sel = np.sort(r.choice(len(X), int(len(X) * 0.8), replace=False))
             mm.fit(X[sel], y[sel], sample_weight=w[sel])
         else:
             mm.fit(X, y, sample_weight=w)
@@ -265,14 +332,21 @@ def fit_es(kind, p, X, y, w, Y, n_in, gap, seeds=(0,), bag=False, refit=True):
 #   "戻り値": ["最良の設定", "試した設定の数"]
 # }
 def tune_gbm(X, Y, n_in, gap):
-    y = (Y > 0).astype(int); w = np.ones(len(Y)); best = None; tried = 0
+    y = (Y > 0).astype(int)
+    w = np.ones(len(Y))
+    best = None
+    tried = 0
     for p in GRID:
-        _, auc, _ = fit_es("clf", p, X, y, w, Y, n_in, gap, refit=False); tried += 1
-        if best is None or auc > best[0]: best = (auc, p)
+        _, auc, _ = fit_es("clf", p, X, y, w, Y, n_in, gap, refit=False)
+        tried += 1
+        if best is None or auc > best[0]:
+            best = (auc, p)
     for l2 in L2_EXTRA:
         p = dict(best[1], l2_regularization=l2)
-        _, auc, _ = fit_es("clf", p, X, y, w, Y, n_in, gap, refit=False); tried += 1
-        if auc > best[0]: best = (auc, p)
+        _, auc, _ = fit_es("clf", p, X, y, w, Y, n_in, gap, refit=False)
+        tried += 1
+        if auc > best[0]:
+            best = (auc, p)
     return best[1], tried
 
 
@@ -284,29 +358,41 @@ def tune_gbm(X, Y, n_in, gap):
 #   "副作用": {"cache": "調整結果を更新", "stats": "試した設定の数を加算"}
 # }
 def run_fold(Xtr, Ytr, Ztr, Xte, cost, methods, cache, retune, h, stats):
-    n = len(Ytr); n_in = int(n * 0.8)
+    n = len(Ytr)
+    n_in = int(n * 0.8)
     # 先の幅の重なりを避ける隙間の行数(STEP本おきの行なので h/STEP の2倍)
     gap = int(2 * h / STEP) + 1
     out = {}
-    mu = Xtr.mean(0); sd = Xtr.std(0) + 1e-9
-    Xs = (Xtr - mu) / sd; Xts = (Xte - mu) / sd
+    mu = Xtr.mean(0)
+    sd = Xtr.std(0) + 1e-9
+    Xs = (Xtr - mu) / sd
+    Xts = (Xte - mu) / sd
     yb = (Ytr > 0).astype(int)
-    need_cfg = any(m in methods for m in ("gbm_tuned", "gbm_avg5", "reg_sq", "reg_abs", "clf_w", "tri"))
+    need_cfg = any(
+        m in methods for m in ("gbm_tuned", "gbm_avg5", "reg_sq", "reg_abs", "clf_w", "tri")
+    )
     if need_cfg and (retune or "cfg" not in cache):
-        cache["cfg"], t = tune_gbm(Xtr, Ytr, n_in, gap); stats["gbm_grid"] = stats.get("gbm_grid", 0) + t
+        cache["cfg"], t = tune_gbm(Xtr, Ytr, n_in, gap)
+        stats["gbm_grid"] = stats.get("gbm_grid", 0) + t
     cfg = cache.get("cfg")
     if "logit" in methods:
-        out["logit"] = LogisticRegression(C=0.05, max_iter=300).fit(Xs, yb).predict_proba(Xts)[:, 1] - 0.5
+        out["logit"] = (
+            LogisticRegression(C=0.05, max_iter=300).fit(Xs, yb).predict_proba(Xts)[:, 1] - 0.5
+        )
     for nm, p in GBM_FIXED.items():
         if nm in methods:
-            m = HistGradientBoostingClassifier(**p, l2_regularization=10.0, random_state=0).fit(Xtr, yb)
+            m = HistGradientBoostingClassifier(**p, l2_regularization=10.0, random_state=0).fit(
+                Xtr, yb
+            )
             out[nm] = m.predict_proba(Xte)[:, 1] - 0.5
     if "gbm_tuned" in methods or "gbm_avg5" in methods:
         y, w = _targets("clf", Ytr, Ztr, cost)
         ms, auc, best = fit_es("clf", cfg, Xtr, y, w, Ytr, n_in, gap, seeds=[0])
         out["gbm_tuned"] = _score("clf", ms[0], Xte)
         if "gbm_avg5" in methods:
-            msb, _, _ = fit_es("clf", dict(cfg), Xtr, y, w, Ytr, n_in, gap, seeds=list(range(5)), bag=True)
+            msb, _, _ = fit_es(
+                "clf", dict(cfg), Xtr, y, w, Ytr, n_in, gap, seeds=list(range(5)), bag=True
+            )
             out["gbm_avg5"] = np.mean([_score("clf", m, Xte) for m in msb], axis=0)
     for kind in ("reg_sq", "reg_abs", "clf_w", "tri"):
         if kind in methods:
@@ -317,9 +403,11 @@ def run_fold(Xtr, Ytr, Ztr, Xte, cost, methods, cache, retune, h, stats):
         if retune or "ridge" not in cache:
             best = None
             for a in (1, 10, 100, 1e3, 1e4, 1e5):
-                m = Ridge(alpha=a).fit(Xs[:n_in - gap], Ztr[:n_in - gap]); auc = roc_auc_score((Ytr[n_in:] > 0).astype(int), m.predict(Xs[n_in:]))
+                m = Ridge(alpha=a).fit(Xs[: n_in - gap], Ztr[: n_in - gap])
+                auc = roc_auc_score((Ytr[n_in:] > 0).astype(int), m.predict(Xs[n_in:]))
                 stats["ridge"] = stats.get("ridge", 0) + 1
-                if best is None or auc > best[0]: best = (auc, a)
+                if best is None or auc > best[0]:
+                    best = (auc, a)
             cache["ridge"] = best[1]
         out["ridge"] = Ridge(alpha=cache["ridge"]).fit(Xs, Ztr).predict(Xts)
     for nm, Cls in (("rf", RandomForestClassifier), ("et", ExtraTreesClassifier)):
@@ -327,11 +415,25 @@ def run_fold(Xtr, Ytr, Ztr, Xte, cost, methods, cache, retune, h, stats):
             if retune or nm not in cache:
                 best = None
                 for leaf in (100, 400, 1500):
-                    m = Cls(n_estimators=60, min_samples_leaf=leaf, max_features=0.33, n_jobs=NJOBS, random_state=0).fit(Xtr[:n_in - gap], yb[:n_in - gap])
-                    auc = roc_auc_score(yb[n_in:], m.predict_proba(Xtr[n_in:])[:, 1]); stats[nm] = stats.get(nm, 0) + 1
-                    if best is None or auc > best[0]: best = (auc, leaf)
+                    m = Cls(
+                        n_estimators=60,
+                        min_samples_leaf=leaf,
+                        max_features=0.33,
+                        n_jobs=NJOBS,
+                        random_state=0,
+                    ).fit(Xtr[: n_in - gap], yb[: n_in - gap])
+                    auc = roc_auc_score(yb[n_in:], m.predict_proba(Xtr[n_in:])[:, 1])
+                    stats[nm] = stats.get(nm, 0) + 1
+                    if best is None or auc > best[0]:
+                        best = (auc, leaf)
                 cache[nm] = best[1]
-            m = Cls(n_estimators=150, min_samples_leaf=cache[nm], max_features=0.33, n_jobs=NJOBS, random_state=0).fit(Xtr, yb)
+            m = Cls(
+                n_estimators=150,
+                min_samples_leaf=cache[nm],
+                max_features=0.33,
+                n_jobs=NJOBS,
+                random_state=0,
+            ).fit(Xtr, yb)
             out[nm] = m.predict_proba(Xte)[:, 1] - 0.5
     return out
 
@@ -343,24 +445,53 @@ def run_fold(Xtr, Ytr, Ztr, Xte, cost, methods, cache, retune, h, stats):
 #   "戻り値": ["スコアの辞書(検証外はnan)", "Y(ずらした場合はずらした後)", "試した数の集計"],
 #   "副作用": {"log": "進捗を出力"}
 # }
-def walk_forward(X, Y, T, S, Z, h, cost_bp, methods, cap=0, fold_q=1, retune_every=4, shuffle=False, q_skip=6, log=print):
-    Y = Y.copy(); Z = Z.copy()
+def walk_forward(
+    X,
+    Y,
+    T,
+    S,
+    Z,
+    h,
+    cost_bp,
+    methods,
+    cap=0,
+    fold_q=1,
+    retune_every=4,
+    shuffle=False,
+    q_skip=6,
+    log=print,
+):
+    Y = Y.copy()
+    Z = Z.copy()
     if shuffle:
         for ss in set(S):
-            mm = S == ss; Y[mm] = np.roll(Y[mm], 5000); Z[mm] = np.roll(Z[mm], 5000)
-    q = T // (86400000 * 91); qs = np.unique(q); q0 = qs[0]
+            mm = S == ss
+            Y[mm] = np.roll(Y[mm], 5000)
+            Z[mm] = np.roll(Z[mm], 5000)
+    q = T // (86400000 * 91)
+    qs = np.unique(q)
+    q0 = qs[0]
     P = {m: np.full(len(Y), np.nan) for m in methods}
-    cache = {}; stats = {}; fi = 0
+    cache = {}
+    stats = {}
+    fi = 0
     cost = cost_bp * 1e-4
-    folds = [qs[i:i + fold_q] for i in range(0, len(qs), fold_q)]
+    folds = [qs[i : i + fold_q] for i in range(0, len(qs), fold_q)]
     for fq in folds:
-        if fq[0] < q0 + q_skip: continue
-        te = np.isin(q, fq); tr = T < T[te].min() - h * BAR_MS * 2
-        if tr.sum() < 5000 or te.sum() < 200: continue
+        if fq[0] < q0 + q_skip:
+            continue
+        te = np.isin(q, fq)
+        tr = T < T[te].min() - h * BAR_MS * 2
+        if tr.sum() < 5000 or te.sum() < 200:
+            continue
         itr = np.where(tr)[0]
-        if cap and len(itr) > cap: itr = itr[np.linspace(0, len(itr) - 1, cap).astype(int)]
-        sc = run_fold(X[itr], Y[itr], Z[itr], X[te], cost, methods, cache, fi % retune_every == 0, h, stats)
-        for m, v in sc.items(): P[m][te] = v
+        if cap and len(itr) > cap:
+            itr = itr[np.linspace(0, len(itr) - 1, cap).astype(int)]
+        sc = run_fold(
+            X[itr], Y[itr], Z[itr], X[te], cost, methods, cache, fi % retune_every == 0, h, stats
+        )
+        for m, v in sc.items():
+            P[m][te] = v
         fi += 1
         log(f"  fold {fi} q={fq[0]} train={len(itr)} test={te.sum()}")
     return P, Y, stats
@@ -375,7 +506,8 @@ def day_boot(net, t, nb=1000, seed=0):
     rng = np.random.default_rng(seed)
     day = (t + 9 * 3600000) // 86400000
     ud, inv = np.unique(day, return_inverse=True)
-    sums = np.bincount(inv, net); cnt = np.bincount(inv).astype(float)
+    sums = np.bincount(inv, net)
+    cnt = np.bincount(inv).astype(float)
     k = rng.integers(0, len(ud), (nb, len(ud)))
     bs = sums[k].sum(1) / cnt[k].sum(1)
     return net.mean(), bs.std(), np.quantile(bs, 0.025), np.quantile(bs, 0.975)
@@ -389,23 +521,50 @@ def day_boot(net, t, nb=1000, seed=0):
 #   "補足": ["費用は往復(銘柄に依らず一定のbp)", "日は日本時間", "t は費用後の平均/日ごとのブートストラップの標準誤差"]
 # }
 def evaluate_scores(score, Y, T, cost_bp, n_tried=1, shares=(0.05, 0.10), prob=False):
-    ok = np.isfinite(score); p = score[ok]; y = Y[ok]; t = T[ok]; yb = (y > 0).astype(int)
-    res = {"n": int(ok.sum()), "auc": roc_auc_score(yb, p), "acc_all": float(((p > 0) == (yb == 1)).mean())}
-    conf = np.abs(p); z = norm.ppf(1 - 0.05 / max(n_tried, 1))
+    ok = np.isfinite(score)
+    p = score[ok]
+    y = Y[ok]
+    t = T[ok]
+    yb = (y > 0).astype(int)
+    res = {
+        "n": int(ok.sum()),
+        "auc": roc_auc_score(yb, p),
+        "acc_all": float(((p > 0) == (yb == 1)).mean()),
+    }
+    conf = np.abs(p)
+    z = norm.ppf(1 - 0.05 / max(n_tried, 1))
     for sh in shares:
         m = conf >= np.quantile(conf, 1 - sh)
-        g = y[m] * np.sign(p[m]) * 1e4; net = g - cost_bp
+        g = y[m] * np.sign(p[m]) * 1e4
+        net = g - cost_bp
         mean, se, lo, hi = day_boot(net, t[m])
         # 日の勝率(取引のあった日のうち、その日の費用後の合計が正の日の割合。日の境界は日本時間0時)
-        dd = (t[m] + 9 * 3600000) // 86400000; _, di = np.unique(dd, return_inverse=True); dsum = np.bincount(di, net)
-        res[sh] = dict(n=int(m.sum()), acc=float((g > 0).mean()), gross=float(g.mean()), net=float(mean), t=float(mean / se) if se > 0 else np.nan,
-                       lo=float(lo), hi=float(hi), lo_corr=float(mean - z * se), daywin=float((dsum > 0).mean()), ndays=int(len(dsum)))
+        dd = (t[m] + 9 * 3600000) // 86400000
+        _, di = np.unique(dd, return_inverse=True)
+        dsum = np.bincount(di, net)
+        res[sh] = dict(
+            n=int(m.sum()),
+            acc=float((g > 0).mean()),
+            gross=float(g.mean()),
+            net=float(mean),
+            t=float(mean / se) if se > 0 else np.nan,
+            lo=float(lo),
+            hi=float(hi),
+            lo_corr=float(mean - z * se),
+            daywin=float((dsum > 0).mean()),
+            ndays=int(len(dsum)),
+        )
         if sh == 0.10:
             yr = (t[m] // (86400000 * 365.25) + 1970).astype(int)
-            res["years"] = {int(a): (float(net[yr == a].mean()), int((yr == a).sum())) for a in sorted(set(yr))}
+            res["years"] = {
+                int(a): (float(net[yr == a].mean()), int((yr == a).sum())) for a in sorted(set(yr))
+            }
     if prob:
-        lg = np.log((p + 0.5) / (0.5 - p + 1e-12) + 1e-12); lg = np.clip(lg, -5, 5)
-        res["cal_slope"] = float(LogisticRegression(C=1e6, max_iter=200).fit(lg[:, None], yb).coef_[0, 0])
+        lg = np.log((p + 0.5) / (0.5 - p + 1e-12) + 1e-12)
+        lg = np.clip(lg, -5, 5)
+        res["cal_slope"] = float(
+            LogisticRegression(C=1e6, max_iter=200).fit(lg[:, None], yb).coef_[0, 0]
+        )
     return res
 
 
@@ -418,7 +577,11 @@ def adopted_baseline():
     return ADOPTED
 
 
-ADOPTED = {"methods": ["logit", "gbm_tuned", "ridge"], "ensemble": "標準化したスコアの平均", "groups": []}
+ADOPTED = {
+    "methods": ["logit", "gbm_tuned", "ridge"],
+    "ensemble": "標準化したスコアの平均",
+    "groups": [],
+}
 
 
 # {
@@ -429,5 +592,9 @@ ADOPTED = {"methods": ["logit", "gbm_tuned", "ridge"], "ensemble": "標準化し
 def ensemble_scores(P, names):
     cols = []
     for nm in names:
-        s = P[nm]; ok = np.isfinite(s); c = np.full(len(s), np.nan); c[ok] = s[ok] / (s[ok].std() + 1e-12); cols.append(c)
+        s = P[nm]
+        ok = np.isfinite(s)
+        c = np.full(len(s), np.nan)
+        c[ok] = s[ok] / (s[ok].std() + 1e-12)
+        cols.append(c)
     return np.mean(cols, axis=0)

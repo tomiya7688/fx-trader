@@ -6,7 +6,19 @@ import numpy as np
 
 SYMS = ["BTC", "ETH", "XRP", "SOL", "DOGE", "LTC", "ADA", "DOT", "LINK", "ATOM", "XLM", "BCH"]
 # 遅れの区間(秒)。応答は先行元の直近10秒の動きに対する、追随側の価格の動き
-LAG_EDGES = [(-10, 0), (0, 1), (1, 2), (2, 3), (3, 5), (5, 10), (10, 20), (20, 30), (30, 60), (60, 120), (120, 300)]
+LAG_EDGES = [
+    (-10, 0),
+    (0, 1),
+    (1, 2),
+    (2, 3),
+    (3, 5),
+    (5, 10),
+    (10, 20),
+    (20, 30),
+    (30, 60),
+    (60, 120),
+    (120, 300),
+]
 CUM_H = [1, 2, 3, 5, 10, 20, 30, 60, 120, 300]  # 累積応答の長さ(秒)
 HY_LAGS = [0, 1, 2, 3, 5, 10, 20, 30, 60, 120, 300]
 # 手数料の仮定(片道bp)。BTC・ETHのレバレッジは0、SOLは3(利用者の情報)。他のレバレッジ・現物はGMO公開情報で未確認のため安全側の仮定
@@ -153,7 +165,14 @@ def response_stats(lead, ft, fp, t0, w=10, step=10, k=2.5):
         ok = np.isfinite(F) & np.isfinite(L)
         for g in range(4):
             m = ok & (hg == g)
-            reg[j, g] = [np.sum(L[m] ** 2), np.sum(L[m] * Lf[m]), np.sum(Lf[m] ** 2), np.sum(L[m] * F[m]), np.sum(Lf[m] * F[m]), m.sum()]
+            reg[j, g] = [
+                np.sum(L[m] ** 2),
+                np.sum(L[m] * Lf[m]),
+                np.sum(Lf[m] ** 2),
+                np.sum(L[m] * F[m]),
+                np.sum(Lf[m] * F[m]),
+                m.sum(),
+            ]
     Fpre = d * (base - last_price_at(ft, lp, x0 - w))
     ok = big & np.isfinite(Fpre)
     pre = np.zeros((4, 3))
@@ -187,14 +206,14 @@ def hy_corr(lead, ft, fp, t0, lags=HY_LAGS):
 
 # {
 #   "責務": {"make_signals": "先行元の1秒の価格から、窓w秒の動きが合図の条件(絶対量A bp以上、かつ直前1時間の同じ動きの標準偏差のzm倍以上)を満たす秒を、重なりを避けて返す"},
-#   "引数": {"lead": "1秒の価格(bp)", "w": "窓", "A": "絶対量の下限(bp)", "zm": "標準偏差の倍数", "gap": "次の合図までの最小の間隔(秒)"},
+#   "引数": {"lead": "1秒の価格(bp)", "w": "窓", "A": "絶対量の下限(bp)", "zm": "標準偏差の倍数", "gap": "次の合図までの最小の間隔(秒)", "T": "直前の標準偏差を測る長さ(秒)"},
 #   "戻り値": "(合図の秒の添字, 向き, 動き(bp), z)。直前の標準偏差は、その秒より前の値だけで測る"
 # }
-def make_signals(lead, w, A, zm, gap):
+def make_signals(lead, w, A, zm, gap, T=3600):
     r = ret_window(lead, w)
     c = np.concatenate([[0.0], np.cumsum(r)])
     c2 = np.concatenate([[0.0], np.cumsum(r * r)])
-    n, T = len(r), 3600
+    n = len(r)
     idx = np.arange(n)
     lo = np.clip(idx - T, 0, None)
     cnt = np.maximum(idx - lo, 1)
@@ -204,7 +223,7 @@ def make_signals(lead, w, A, zm, gap):
     z = r / sd
     cond = (np.abs(r) >= A) & (np.abs(z) >= zm) & (idx >= T)
     cand = np.where(cond)[0]
-    keep, last = [], -10**9
+    keep, last = [], -(10**9)
     for i in cand:
         if i - last >= gap:
             keep.append(i)
@@ -231,7 +250,10 @@ def simulate_follow(t0, sig_i, dirn, gmo, delay, hold, max_wait=30.0, slip_bp=0.
     lp = np.log(p)
     ent_i = np.full(len(sig_i), -1)
     ex_i = np.full(len(sig_i), -1)
-    for dsg, ent_pool, ex_pool in ((1, buy, sell), (-1, sell, buy)):  # 買いで入るなら、買い手の約定(不利側)の価格で入り、売り手の約定で出る
+    for dsg, ent_pool, ex_pool in (
+        (1, buy, sell),
+        (-1, sell, buy),
+    ):  # 買いで入るなら、買い手の約定(不利側)の価格で入り、売り手の約定で出る
         m = np.where(dirn == dsg)[0]
         if len(m) == 0 or len(ent_pool) == 0 or len(ex_pool) == 0:
             continue
@@ -281,7 +303,17 @@ def summarize(ts, pnl, all_days):
     ts, pnl = np.asarray(ts), np.asarray(pnl)
     nd = len(all_days)
     if len(pnl) == 0 or nd == 0:
-        return dict(n=0, per_trade=0.0, win_rate=0.0, daywin=0.0, lo=0.0, sharpe=0.0, worst=0.0, tpd=0.0, days=nd)
+        return dict(
+            n=0,
+            per_trade=0.0,
+            win_rate=0.0,
+            daywin=0.0,
+            lo=0.0,
+            sharpe=0.0,
+            worst=0.0,
+            tpd=0.0,
+            days=nd,
+        )
     day = day_index(ts)
     pos = {d: i for i, d in enumerate(all_days)}
     daily = np.zeros(nd)
@@ -290,6 +322,15 @@ def summarize(ts, pnl, all_days):
             daily[pos[d]] += v
     sd = daily.std(ddof=1) if nd > 1 else 0.0
     k = int((daily > 0).sum())
-    return dict(n=len(pnl), per_trade=float(pnl.mean()), win_rate=float((pnl > 0).mean()), daywin=k / nd,
-                lo=wilson_lo(k, nd), sharpe=float(daily.mean() / sd) if sd > 0 else 0.0, worst=float(daily.min()),
-                tpd=len(pnl) / nd, days=nd, daily=daily)
+    return dict(
+        n=len(pnl),
+        per_trade=float(pnl.mean()),
+        win_rate=float((pnl > 0).mean()),
+        daywin=k / nd,
+        lo=wilson_lo(k, nd),
+        sharpe=float(daily.mean() / sd) if sd > 0 else 0.0,
+        worst=float(daily.min()),
+        tpd=len(pnl) / nd,
+        days=nd,
+        daily=daily,
+    )

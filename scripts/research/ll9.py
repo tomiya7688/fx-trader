@@ -31,7 +31,9 @@ VENUES = {"spot": "", "lev": "_JPY"}
 def fetch(url, path):
     if os.path.exists(path) and os.path.getsize(path) > 200:
         return True
-    subprocess.run(["curl", "-s", "-m", "180", "-A", "fx-trader-research", "-o", path, url], check=False)
+    subprocess.run(
+        ["curl", "-s", "-m", "180", "-A", "fx-trader-research", "-o", path, url], check=False
+    )
     return os.path.exists(path) and os.path.getsize(path) > 200
 
 
@@ -68,29 +70,43 @@ def load_gmo(sym, d):
 def load_lead(lead, sym, d):
     if lead == "binance":
         p = f"{WORK}/b_{sym}_{d}.zip"
-        if not fetch(f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip", p):
+        if not fetch(
+            f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip",
+            p,
+        ):
             return None
-        b = pd.read_csv(io.BytesIO(zipfile.ZipFile(p).read(f"{sym}USDT-aggTrades-{d}.csv")), header=None)
+        b = pd.read_csv(
+            io.BytesIO(zipfile.ZipFile(p).read(f"{sym}USDT-aggTrades-{d}.csv")), header=None
+        )
         os.remove(p)
         if not str(b.iloc[0, 0]).isdigit():
             b = b.iloc[1:].astype(float)
         tt = b[5].astype(float)
-        return pd.DataFrame({"t": np.where(tt > 1e14, tt / 1e6, tt / 1e3), "price": b[1].astype(float)}).sort_values("t")
+        return pd.DataFrame(
+            {"t": np.where(tt > 1e14, tt / 1e6, tt / 1e3), "price": b[1].astype(float)}
+        ).sort_values("t")
     if lead == "bybit":
         p = f"{WORK}/y_{sym}_{d}.csv.gz"
         if not fetch(f"https://public.bybit.com/spot/{sym}USDT/{sym}USDT_{d}.csv.gz", p):
             return None
         b = pd.read_csv(p)
         os.remove(p)
-        return pd.DataFrame({"t": b["timestamp"].astype(float) / 1e3, "price": b["price"].astype(float)}).sort_values("t")
+        return pd.DataFrame(
+            {"t": b["timestamp"].astype(float) / 1e3, "price": b["price"].astype(float)}
+        ).sort_values("t")
     if lead == "okx":
         p = f"{WORK}/o_{sym}_{d}.zip"
-        if not fetch(f"https://www.okx.com/cdn/okex/traderecords/trades/daily/{d:%Y%m%d}/{sym}-USDT-trades-{d}.zip", p):
+        if not fetch(
+            f"https://www.okx.com/cdn/okex/traderecords/trades/daily/{d:%Y%m%d}/{sym}-USDT-trades-{d}.zip",
+            p,
+        ):
             return None
         z = zipfile.ZipFile(p)
         b = pd.read_csv(io.BytesIO(z.read(z.namelist()[0])), encoding="utf-8")
         os.remove(p)
-        return pd.DataFrame({"t": b["created_time"].astype(float) / 1e3, "price": b["price"].astype(float)}).sort_values("t")
+        return pd.DataFrame(
+            {"t": b["created_time"].astype(float) / 1e3, "price": b["price"].astype(float)}
+        ).sort_values("t")
     raise ValueError(lead)
 
 
@@ -137,7 +153,9 @@ def trade(g, t0, pw, sd, sig):
             m = np.searchsorted(ot, tx)
             if m >= len(ot) or ot[m] - tx > 5:
                 continue
-            rows.append((ot[m], np.log(op[m] / entry) * sig[i] * 1e4, abs(pw[i]) / sd[i], entry, op[m]))
+            rows.append(
+                (ot[m], np.log(op[m] / entry) * sig[i] * 1e4, abs(pw[i]) / sd[i], entry, op[m])
+            )
             last = i
         out[lag] = rows
     return out

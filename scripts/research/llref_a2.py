@@ -18,13 +18,27 @@ base = simulate(df, bn, gb, gs, lag=LAG, hold=HOLD)
 X = df.loc[base.i].reset_index(drop=True)
 hour = ((X.ts.values + 9 * 3600) % 86400) / 3600
 wd = pd.to_datetime(X.ts.values + 9 * 3600, unit="s").dayofweek
-feat = pd.DataFrame({
-    "z": X.z, "lvs": np.log(X.vsurge + 0.1), "lcs": np.log(X.csurge + 0.1),
-    "tb": (X.tbratio - 0.5) * 2 * X.dir, "lgap": np.log(X.g_gap + 0.1), "n10": X.g_n10, "n60": X.g_n60,
-    "esp": X.g_esp, "rng": X.g_rng, "catch": X.dir * (X.pw_bp - X.g_move), "sd": X.sd_bp,
-    "apw": X.pw_bp.abs(), "hs": np.sin(hour / 24 * 2 * np.pi), "hc": np.cos(hour / 24 * 2 * np.pi),
-    "wkend": (wd >= 5).astype(float), "btc": (X.sym == "BTC") * 1.0, "eth": (X.sym == "ETH") * 1.0,
-})
+feat = pd.DataFrame(
+    {
+        "z": X.z,
+        "lvs": np.log(X.vsurge + 0.1),
+        "lcs": np.log(X.csurge + 0.1),
+        "tb": (X.tbratio - 0.5) * 2 * X.dir,
+        "lgap": np.log(X.g_gap + 0.1),
+        "n10": X.g_n10,
+        "n60": X.g_n60,
+        "esp": X.g_esp,
+        "rng": X.g_rng,
+        "catch": X.dir * (X.pw_bp - X.g_move),
+        "sd": X.sd_bp,
+        "apw": X.pw_bp.abs(),
+        "hs": np.sin(hour / 24 * 2 * np.pi),
+        "hc": np.cos(hour / 24 * 2 * np.pi),
+        "wkend": (wd >= 5).astype(float),
+        "btc": (X.sym == "BTC") * 1.0,
+        "eth": (X.sym == "ETH") * 1.0,
+    }
+)
 y = base.pnl.values
 day = base.day.values
 days = np.sort(np.unique(day))
@@ -41,9 +55,18 @@ def fit(kind, tr, age):
     A = feat.values[tr]
     if kind == "ridge":
         mu, sd = np.nanmean(A, 0), np.nanstd(A, 0) + 1e-9
-        m = Ridge(alpha=300.0).fit(np.nan_to_num((A - mu) / sd), np.clip(y[tr], -40, 40), sample_weight=w)
+        m = Ridge(alpha=300.0).fit(
+            np.nan_to_num((A - mu) / sd), np.clip(y[tr], -40, 40), sample_weight=w
+        )
         return lambda B: m.predict(np.nan_to_num((B - mu) / sd))
-    kw = dict(max_depth=3, max_iter=40, learning_rate=0.05, min_samples_leaf=80, l2_regularization=5.0, random_state=0)
+    kw = dict(
+        max_depth=3,
+        max_iter=40,
+        learning_rate=0.05,
+        min_samples_leaf=80,
+        l2_regularization=5.0,
+        random_state=0,
+    )
     if kind == "gbm":
         m = HistGradientBoostingRegressor(**kw).fit(A, np.clip(y[tr], -40, 40), sample_weight=w)
         return m.predict
@@ -71,8 +94,13 @@ rows = windows(b, label="基準(全部建てる)")
 for kind in pred:
     p = pred[kind][ev]
     q = pd.qcut(p, 5, labels=False, duplicates="drop")
-    print(kind, "相関", round(np.corrcoef(p, y[ev])[0, 1], 3), "五分位別の平均損益",
-          pd.Series(y[ev]).groupby(q).mean().round(2).tolist())
+    print(
+        kind,
+        "相関",
+        round(np.corrcoef(p, y[ev])[0, 1], 3),
+        "五分位別の平均損益",
+        pd.Series(y[ev]).groupby(q).mean().round(2).tolist(),
+    )
 # 閾値で絞る(予測値の絶対水準)と、上位の割合で絞る(直近7日の予測の分位)
 for kind in ("ridge", "gbm"):
     p = pred[kind][ev]
@@ -89,7 +117,7 @@ for kind in ("ridge", "gbm", "clf"):
     p = pred[kind]
     for q in (0.5, 0.3, 0.15):
         sel = np.zeros(len(y), bool)
-        for d in days[WARM + 5:]:
+        for d in days[WARM + 5 :]:
             hist = p[(day < d) & (day >= d - 14) & ~np.isnan(p)]
             if len(hist) < 30:
                 continue
@@ -97,14 +125,18 @@ for kind in ("ridge", "gbm", "clf"):
             m = (day == d) & (p > thr)
             sel |= m
         bb = base[sel & ev]
-        rows.append(metrics(bb, label=f"{kind} 上位{int(q*100)}% ({sel[ev].mean():.0%})"))
+        rows.append(metrics(bb, label=f"{kind} 上位{int(q * 100)}% ({sel[ev].mean():.0%})"))
 # 合図の強さzだけで絞る(モデル無しの比較)
 for zc in (4, 5, 6):
     sel = (feat.z.values >= zc) & ev
     rows.append(metrics(base[sel], label=f"zだけ z>={zc} ({sel[ev].mean():.0%})"))
 # 大きさを変える(平均を1に正規化): z比例、予測比例(正の部分、上限3倍)
-for name, raw in (("z比例", feat.z.values), ("ridge比例", np.clip(pred["ridge"], 0, None)),
-                  ("gbm比例", np.clip(pred["gbm"], 0, None)), ("clf比例", np.clip(pred["clf"] - 0.45, 0, None))):
+for name, raw in (
+    ("z比例", feat.z.values),
+    ("ridge比例", np.clip(pred["ridge"], 0, None)),
+    ("gbm比例", np.clip(pred["gbm"], 0, None)),
+    ("clf比例", np.clip(pred["clf"] - 0.45, 0, None)),
+):
     s = np.clip(raw / np.nanmean(raw[ev]), 0, 3)
     s = np.where(np.isnan(s), 0, s)
     s = s / s[ev].mean()

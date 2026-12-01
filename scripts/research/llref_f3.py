@@ -4,6 +4,7 @@
 import sys
 import numpy as np
 import pandas as pd
+
 sys.path.insert(0, "/home/user/fx-trader/scripts/research")
 from llref_lib import load_signals, simulate, metrics
 
@@ -23,6 +24,18 @@ for L in (0.0, 0.5, 1.0, 1.5, 2.0, 3.0):
         r["trades_day"] = r["n"] / r["days"]
         rows.append(r)
 d = pd.DataFrame(rows)
-cols = ["label", "n", "trades_day", "per_trade", "per_trade_w", "trade_win", "days", "day_win", "day_win_lo", "day_sharpe", "worst_day"]
+cols = [
+    "label",
+    "n",
+    "trades_day",
+    "per_trade",
+    "per_trade_w",
+    "trade_win",
+    "days",
+    "day_win",
+    "day_win_lo",
+    "day_sharpe",
+    "worst_day",
+]
 pd.set_option("display.width", 250)
 print(d[cols].round(3).to_string(index=False))

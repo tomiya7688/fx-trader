@@ -30,6 +30,7 @@ def welch_p(a, b):
         return 0.0, 1.0
     t = (a.mean() - b.mean()) / se
     from math import erf, sqrt
+
     return float(t), float(1 - erf(abs(t) / sqrt(2)))
 
 
@@ -71,9 +72,21 @@ for spec in lls:
     df = pd.read_csv(path)
     df = df[df.lag == int(lag)]
     for sym, g in df.groupby("sym"):
-        streams.append((name, streams_from_trades(f"ll:{name}:{sym}", "leadlag", (g.ts_s * 1000).astype(np.int64), g.pnl_bp - float(fee))))
+        streams.append(
+            (
+                name,
+                streams_from_trades(
+                    f"ll:{name}:{sym}",
+                    "leadlag",
+                    (g.ts_s * 1000).astype(np.int64),
+                    g.pnl_bp - float(fee),
+                ),
+            )
+        )
 
-alld = np.arange(min(int(s.days[0]) for _, s in streams), max(int(s.days[-1]) for _, s in streams) + 1)
+alld = np.arange(
+    min(int(s.days[0]) for _, s in streams), max(int(s.days[-1]) for _, s in streams) + 1
+)
 bz, uz = np.load(f"{SC}/scan/BTC.npz"), np.load(f"{SC}/scan/USD_JPY.npz")
 bd, blev, _ = rough_context(int(bz["t0"]), 300_000, bz["close"], bz["volume"])
 ud, ulev, _ = rough_context(int(uz["t0"]), 300_000, uz["close"])
@@ -89,7 +102,12 @@ dims = {
     "指標日": on, "指標の前日": before, "指標の翌日": after, "指標の前後": on | before | after,
     "週末(土日)": wd >= 5, "月曜": wd == 0, "金曜": wd == 4,
 }  # fmt: skip
-known = {"BTC荒い日(前日まで)": btc > 0, "BTC静か(前日まで)": btc > 0, "ドル円荒い日": fx > 0, "ドル円静か": fx > 0}
+known = {
+    "BTC荒い日(前日まで)": btc > 0,
+    "BTC静か(前日まで)": btc > 0,
+    "ドル円荒い日": fx > 0,
+    "ドル円静か": fx > 0,
+}
 res = {}
 sets = sorted({s for s, _ in streams})
 for sname in sets:
@@ -131,11 +149,18 @@ for sname in sets:
     has = book.active.any(1)
     for w in range(7):
         m = has & (wd[pos] == w)
-        wrows[w] = {"days": int(m.sum()), "win": float((agg[m] > 0).mean()) if m.sum() else None, "mean": float(agg[m].mean()) if m.sum() else None}
+        wrows[w] = {
+            "days": int(m.sum()),
+            "win": float((agg[m] > 0).mean()) if m.sum() else None,
+            "mean": float(agg[m].mean()) if m.sum() else None,
+        }
     res[sname] = {"n_streams": len(ss), "dims": rows, "weekday": wrows}
     print(sname, len(ss), flush=True)
     for dn, r in rows.items():
-        print(f"  {dn}: 流れ{r['streams']} BH有意{r['bh_sig']} 素のp<.05 {r['raw_sig05']} 合算 日数{r['agg_days1']} 勝率 {r['agg_win1']} vs {r['agg_win0']:.3f} 差{r['agg_diff_bp']:+.2f} シフトp={r['agg_shift_p']:.3f}", flush=True)
+        print(
+            f"  {dn}: 流れ{r['streams']} BH有意{r['bh_sig']} 素のp<.05 {r['raw_sig05']} 合算 日数{r['agg_days1']} 勝率 {r['agg_win1']} vs {r['agg_win0']:.3f} 差{r['agg_diff_bp']:+.2f} シフトp={r['agg_shift_p']:.3f}",
+            flush=True,
+        )
 
 # 先行遅行: 時間帯(日本時間3時間ごと)×曜日の1回の損益
 hours = {}
@@ -156,7 +181,17 @@ for spec in lls:
             # 日でまとめた(集団)標準誤差: 比推定
             resid = d["sum"] - m * d["count"]
             se = np.sqrt((resid**2).sum()) / d["count"].sum()
-            rr[int(k)] = {"trades": int(d["count"].sum()), "mean_bp": float(m), "t": float(m / se) if se > 0 else 0.0, "win_trade": float((g.pnl > 0).mean())}
+            rr[int(k)] = {
+                "trades": int(d["count"].sum()),
+                "mean_bp": float(m),
+                "t": float(m / se) if se > 0 else 0.0,
+                "win_trade": float((g.pnl > 0).mean()),
+            }
         hours[f"{name}:{key}"] = rr
-        print(name, key, {k: (v["trades"], round(v["mean_bp"], 2), round(v["t"], 1)) for k, v in rr.items()}, flush=True)
+        print(
+            name,
+            key,
+            {k: (v["trades"], round(v["mean_bp"], 2), round(v["t"], 1)) for k, v in rr.items()},
+            flush=True,
+        )
 json.dump({"sets": res, "ll_hours": hours}, open(out_path, "w"), ensure_ascii=False, indent=1)

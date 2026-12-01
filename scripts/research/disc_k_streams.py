@@ -30,7 +30,11 @@ pos_bounce = np.where(hi & lo, 1.0, 0.0)
 z = np.load(SP + "gl_z.npy")
 pos_crowd = np.where(z >= 1.0, -1.0, np.where(z <= -1.0, 1.0, 0.0))
 out = []
-rules = (("disc_spike60", "disc_spike", pos_spike, (12, 1)), ("disc_bounce60", "disc_bounce", pos_bounce, (12, 1)), ("disc_crowd240", "disc_crowd", pos_crowd, (48, 1)))
+rules = (
+    ("disc_spike60", "disc_spike", pos_spike, (12, 1)),
+    ("disc_bounce60", "disc_bounce", pos_bounce, (12, 1)),
+    ("disc_crowd240", "disc_crowd", pos_crowd, (48, 1)),
+)
 for name, grp, pos, key in rules:
     rep = evaluate(ds, pos, key)
     record_trials("k_final_rules", 1, name)

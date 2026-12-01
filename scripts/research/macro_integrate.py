@@ -10,7 +10,13 @@ import pandas as pd
 from fx_trader.integration.combiner import Policy, run_combiner
 from fx_trader.integration.market_context import align, combine_context, rough_context
 from fx_trader.integration.metrics import daily_metrics, extended_metrics
-from fx_trader.integration.streams import build_book, load_streams, regroup, streams_from_trades, with_context
+from fx_trader.integration.streams import (
+    build_book,
+    load_streams,
+    regroup,
+    streams_from_trades,
+    with_context,
+)
 from fx_trader.macro_context.scene import predicted_level
 
 SC = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad"
@@ -25,7 +31,12 @@ OUT = sys.argv[2]
 def ll_streams(path, tag, lag, fee):
     df = pd.read_csv(path)
     df = df[df.lag == lag]
-    return [streams_from_trades(f"ll:{tag}:{s}", "leadlag", (g.ts_s * 1000).astype(np.int64), g.pnl_bp - fee) for s, g in df.groupby("sym")]
+    return [
+        streams_from_trades(
+            f"ll:{tag}:{s}", "leadlag", (g.ts_s * 1000).astype(np.int64), g.pnl_bp - fee
+        )
+        for s, g in df.groupby("sym")
+    ]
 
 
 # {
@@ -92,7 +103,15 @@ for sname in sets:
         for method in ("hier", "ctx", "multi"):
             if method == "multi" and cname != "なし":
                 continue
-            pol = Policy(method=method, lookback_days=90, warmup_days=30, min_sharpe=0.05, max_weight=0.6, group_cap=0.8, abstain_lookback=10)
+            pol = Policy(
+                method=method,
+                lookback_days=90,
+                warmup_days=30,
+                min_sharpe=0.05,
+                max_weight=0.6,
+                group_cap=0.8,
+                abstain_lookback=10,
+            )
             r = run_combiner(book, pol)
             pnl, act = r.pnl[keep], r.active[keep]
             n = len(pnl)
@@ -102,5 +121,8 @@ for sname in sets:
             m = row["all"]
             f = lambda k: (row[k]["win_rate"] or 0) * 100  # noqa: E731
             if m["days"]:
-                print(f"{sname}|{cname}|{method}: 稼働{m['days']}/{n} 勝率{m['win_rate']*100:.1f}%(下限{m['win_low']*100:.0f}) 平均{m['mean_bp']:+.1f} シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f} 前半{f('h1'):.0f}% 後半{f('h2'):.0f}% 90日{f('r90'):.0f}% 180日{f('r180'):.0f}%", flush=True)
+                print(
+                    f"{sname}|{cname}|{method}: 稼働{m['days']}/{n} 勝率{m['win_rate'] * 100:.1f}%(下限{m['win_low'] * 100:.0f}) 平均{m['mean_bp']:+.1f} シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f} 前半{f('h1'):.0f}% 後半{f('h2'):.0f}% 90日{f('r90'):.0f}% 180日{f('r180'):.0f}%",
+                    flush=True,
+                )
     json.dump(results, open(OUT, "w"), ensure_ascii=False, indent=1, default=float)

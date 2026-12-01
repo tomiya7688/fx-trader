@@ -64,7 +64,15 @@ def paired_year_test(y, flag, years):
     yrs = np.array([r[0] for r in rows])
     t, p = stats.ttest_1samp(d, 0.0)
     h = len(d) // 2
-    return {"effect": float(d.mean()), "t": float(t), "p": float(p), "years": len(d), "h1": float(d[:h].mean()), "h2": float(d[h:].mean()), "r5": float(d[yrs >= yrs.max() - 4].mean())}
+    return {
+        "effect": float(d.mean()),
+        "t": float(t),
+        "p": float(p),
+        "years": len(d),
+        "h1": float(d[:h].mean()),
+        "h2": float(d[h:].mean()),
+        "r5": float(d[yrs >= yrs.max() - 4].mean()),
+    }
 
 
 # {
@@ -103,7 +111,9 @@ def main(outp):
             for fam, y in (("ret", r * 1e4), ("abs", a * 1e4)):
                 res = paired_year_test(y, f, yrs)
                 if res:
-                    rows.append({"kind": "season", "asset": sym, "feature": d, "family": fam, **res})
+                    rows.append(
+                        {"kind": "season", "asset": sym, "feature": d, "family": fam, **res}
+                    )
     # B. 祝日の窓(名前ごと)
     for sym, s in S.items():
         key = TAX.normalize(sym)
@@ -131,7 +141,15 @@ def main(outp):
                             f |= (days >= SE._ord(a0)) & (days <= SE._ord(b0))
                 res = paired_year_test(a, f, yrs)
                 if res:
-                    rows.append({"kind": "holiday", "asset": sym, "feature": f"{cal}:{nm}", "family": "abs", **res})
+                    rows.append(
+                        {
+                            "kind": "holiday",
+                            "asset": sym,
+                            "feature": f"{cal}:{nm}",
+                            "family": "abs",
+                            **res,
+                        }
+                    )
     # 補正(族ごと)
     df = pd.DataFrame(rows)
     df["q"] = np.nan
@@ -156,7 +174,10 @@ def main(outp):
         yrs = s.index.year.values[ok]
         # 年でまとめた標準誤差
         xtx = np.linalg.inv(X.T @ X)
-        meat = sum(np.outer(X[yrs == g].T @ resid[yrs == g], X[yrs == g].T @ resid[yrs == g]) for g in np.unique(yrs))
+        meat = sum(
+            np.outer(X[yrs == g].T @ resid[yrs == g], X[yrs == g].T @ resid[yrs == g])
+            for g in np.unique(yrs)
+        )
         cov = xtx @ meat @ xtx
         t = beta[2] / np.sqrt(cov[2, 2])
         half = len(y) // 2
@@ -164,7 +185,18 @@ def main(outp):
         b2 = np.linalg.lstsq(X[half:], y[half:], rcond=None)[0][2]
         rec = ok.sum() - 1250
         b3 = np.linalg.lstsq(X[rec:], y[rec:], rcond=None)[0][2] if rec > 200 else None
-        rr.append({"asset": sym, "n": int(ok.sum()), "coef_seasonal": float(beta[2]), "coef_trailing": float(beta[1]), "t_cluster_year": float(t), "coef_h1": float(b1), "coef_h2": float(b2), "coef_r5y": None if b3 is None else float(b3)})
+        rr.append(
+            {
+                "asset": sym,
+                "n": int(ok.sum()),
+                "coef_seasonal": float(beta[2]),
+                "coef_trailing": float(beta[1]),
+                "t_cluster_year": float(t),
+                "coef_h1": float(b1),
+                "coef_h2": float(b2),
+                "coef_r5y": None if b3 is None else float(b3),
+            }
+        )
     # 収益の方向を過去の同じ週の平均で: スピアマン
     ic = []
     for sym, s in S.items():
@@ -175,13 +207,46 @@ def main(outp):
         ok = np.isfinite(base) & (n >= 20)
         yrs = s.index.year.values[ok]
         rho = stats.spearmanr(base[ok], r[ok])[0]
-        by = [stats.spearmanr(base[ok][yrs == g], r[ok][yrs == g])[0] for g in np.unique(yrs) if (yrs == g).sum() > 100]
+        by = [
+            stats.spearmanr(base[ok][yrs == g], r[ok][yrs == g])[0]
+            for g in np.unique(yrs)
+            if (yrs == g).sum() > 100
+        ]
         t, p = stats.ttest_1samp(by, 0.0)
-        ic.append({"asset": sym, "n": int(ok.sum()), "ic": float(rho), "ic_year_mean": float(np.mean(by)), "t_years": float(t), "p": float(p), "h1": float(np.mean(by[: len(by) // 2])), "h2": float(np.mean(by[len(by) // 2 :])), "r5": float(np.mean(by[-5:]))})
+        ic.append(
+            {
+                "asset": sym,
+                "n": int(ok.sum()),
+                "ic": float(rho),
+                "ic_year_mean": float(np.mean(by)),
+                "t_years": float(t),
+                "p": float(p),
+                "h1": float(np.mean(by[: len(by) // 2])),
+                "h2": float(np.mean(by[len(by) // 2 :])),
+                "r5": float(np.mean(by[-5:])),
+            }
+        )
     icdf = pd.DataFrame(ic)
     icdf["q"] = bh(icdf.p.values)
-    json.dump({"effects": df.to_dict("records"), "rough_reg": rr, "ic": icdf.to_dict("records"), "n_tests": len(df)}, open(outp, "w"), ensure_ascii=False, indent=1)
-    print("tests", len(df), "sig(q<0.1):", int((df.q < 0.1).sum()), "of which consistent h1/h2:", int(((df.q < 0.1) & (np.sign(df.h1) == np.sign(df.h2))).sum()))
+    json.dump(
+        {
+            "effects": df.to_dict("records"),
+            "rough_reg": rr,
+            "ic": icdf.to_dict("records"),
+            "n_tests": len(df),
+        },
+        open(outp, "w"),
+        ensure_ascii=False,
+        indent=1,
+    )
+    print(
+        "tests",
+        len(df),
+        "sig(q<0.1):",
+        int((df.q < 0.1).sum()),
+        "of which consistent h1/h2:",
+        int(((df.q < 0.1) & (np.sign(df.h1) == np.sign(df.h2))).sum()),
+    )
 
 
 if __name__ == "__main__":

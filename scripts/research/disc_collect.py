@@ -94,6 +94,7 @@ def job_metrics(c, s, d):
     if b is None:
         return k, "none", []
     import datetime as dt
+
     agg = defaultdict(list)
     for r in csv_rows(b):
         t = dt.datetime.strptime(r[0], "%Y-%m-%d %H:%M:%S").replace(tzinfo=dt.UTC)
@@ -108,21 +109,39 @@ def job_bybit(c, s, d):
     b = get(f"https://public.bybit.com/trading/{s}/{s}{d}.csv.gz")
     if b is None:
         return k, "none", []
-    a = np.array([(float(r[0]), 1.0 if r[2] == "Buy" else -1.0, float(r[3]), float(r[4]), float(r[9]))
-                  for r in csv_rows(b, gz=True)])
+    a = np.array(
+        [
+            (float(r[0]), 1.0 if r[2] == "Buy" else -1.0, float(r[3]), float(r[4]), float(r[9]))
+            for r in csv_rows(b, gz=True)
+        ]
+    )
     mn = (a[:, 0] // 60).astype(np.int64)
     out = []
     for m in np.unique(mn):
         x = a[mn == m]
         buy = x[x[:, 1] > 0, 4].sum()
-        out.append((s[:-4], int(m) * 60_000, x[0, 3], x[:, 3].max(), x[:, 3].min(), x[-1, 3], buy, x[:, 4].sum() - buy, len(x)))
+        out.append(
+            (
+                s[:-4],
+                int(m) * 60_000,
+                x[0, 3],
+                x[:, 3].max(),
+                x[:, 3].min(),
+                x[-1, 3],
+                buy,
+                x[:, 4].sum() - buy,
+                len(x),
+            )
+        )
     return k, "ok", out
 
 
-INS = {"funding": "insert or ignore into funding values(?,?,?)",
-       "premium": "insert or ignore into premium_1h values(?,?,?,?,?,?)",
-       "metrics": "insert or ignore into metrics_1h values(?,?,?,?,?,?,?,?)",
-       "bybit": "insert or ignore into bybit_1m values(?,?,?,?,?,?,?,?,?)"}
+INS = {
+    "funding": "insert or ignore into funding values(?,?,?)",
+    "premium": "insert or ignore into premium_1h values(?,?,?,?,?,?)",
+    "metrics": "insert or ignore into metrics_1h values(?,?,?,?,?,?,?,?)",
+    "bybit": "insert or ignore into bybit_1m values(?,?,?,?,?,?,?,?,?)",
+}
 
 
 def run(jobs, label):
@@ -148,27 +167,54 @@ def daily_series():
     # CoinMetrics community: 取引所の流入出など
     mets = "FlowInExNtv,FlowOutExNtv,AdrActCnt,TxCnt"
     for a in ("btc", "eth"):
-        r = sess.get("https://community-api.coinmetrics.io/v4/timeseries/asset-metrics",
-                     params={"assets": a, "metrics": mets, "frequency": "1d", "start_time": "2020-01-01", "page_size": 10000}, timeout=60)
+        r = sess.get(
+            "https://community-api.coinmetrics.io/v4/timeseries/asset-metrics",
+            params={
+                "assets": a,
+                "metrics": mets,
+                "frequency": "1d",
+                "start_time": "2020-01-01",
+                "page_size": 10000,
+            },
+            timeout=60,
+        )
         print("coinmetrics", a, r.status_code, len(r.text))
         while r.status_code == 200:
             j = r.json()
             for row in j.get("data", []):
                 for m in mets.split(","):
                     if row.get(m) not in (None, ""):
-                        c.execute("insert or replace into cm_daily values(?,?,?,?)", (a, m, row["time"][:10], float(row[m])))
+                        c.execute(
+                            "insert or replace into cm_daily values(?,?,?,?)",
+                            (a, m, row["time"][:10], float(row[m])),
+                        )
             if not j.get("next_page_url"):
                 break
             r = sess.get(j["next_page_url"], timeout=60)
     if "--cm-only" in sys.argv:
         c.commit()
         return
-    for ch in ("n-transactions", "mempool-size", "hash-rate", "estimated-transaction-volume-usd", "avg-block-size", "transaction-fees-usd", "n-unique-addresses"):
-        r = sess.get(f"https://api.blockchain.info/charts/{ch}", params={"timespan": "all", "format": "json", "sampled": "false"}, timeout=90)
+    for ch in (
+        "n-transactions",
+        "mempool-size",
+        "hash-rate",
+        "estimated-transaction-volume-usd",
+        "avg-block-size",
+        "transaction-fees-usd",
+        "n-unique-addresses",
+    ):
+        r = sess.get(
+            f"https://api.blockchain.info/charts/{ch}",
+            params={"timespan": "all", "format": "json", "sampled": "false"},
+            timeout=90,
+        )
         print("blockchain.info", ch, r.status_code)
         if r.status_code == 200:
             for p in r.json()["values"]:
-                c.execute("insert or replace into bc_daily values(?,?,?)", (ch, time.strftime("%Y-%m-%d", time.gmtime(p["x"])), float(p["y"])))
+                c.execute(
+                    "insert or replace into bc_daily values(?,?,?)",
+                    (ch, time.strftime("%Y-%m-%d", time.gmtime(p["x"])), float(p["y"])),
+                )
         time.sleep(1)
     c.commit()
 

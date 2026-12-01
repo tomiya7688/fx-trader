@@ -66,7 +66,11 @@ def within_between(c, s, ok, lab):
 #   "責務": {"_corr": "収益の表から相関行列を返す(欠けは対ごとに除く)"}
 # }
 def _corr(R):
-    return np.corrcoef(np.nan_to_num(R - np.nanmean(R, 0)).T) if not np.isnan(R).any() else pd.DataFrame(R).corr(min_periods=30).values
+    return (
+        np.corrcoef(np.nan_to_num(R - np.nanmean(R, 0)).T)
+        if not np.isnan(R).any()
+        else pd.DataFrame(R).corr(min_periods=30).values
+    )
 
 
 # {
@@ -94,7 +98,9 @@ def perm_z(c, s, ok, n_perm=500):
         ds.append(dif(ss[np.ix_(p, p)]))
     ds = np.array(ds)
     ds = ds[np.isfinite(ds)]
-    return float((real - ds.mean()) / (ds.std() + 1e-12)), float((1 + (ds >= real).sum()) / (1 + len(ds)))
+    return float((real - ds.mean()) / (ds.std() + 1e-12)), float(
+        (1 + (ds >= real).sum()) / (1 + len(ds))
+    )
 
 
 # {
@@ -145,7 +151,15 @@ def static_axis_table(name, R, syms, recent):
         if wb is None:
             continue
         z, p = perm_z(cs["all"], s, ok)
-        row = {"panel": name, "axis": axis, "n": int(ok.sum()), "groups": int((sizes >= 1).sum()), **wb, "z": z, "p": p}
+        row = {
+            "panel": name,
+            "axis": axis,
+            "n": int(ok.sum()),
+            "groups": int((sizes >= 1).sum()),
+            **wb,
+            "z": z,
+            "p": p,
+        }
         for k in ("h1", "h2", "recent"):
             w2 = within_between(cs[k], s, ok, lab)
             row[f"diff_{k}"] = None if w2 is None else w2["diff"]
@@ -160,11 +174,19 @@ def static_axis_table(name, R, syms, recent):
 #   "引数": {"name": "パネル", "R": "収益", "syms": "銘柄", "window": "過去の窓", "fwd": "評価する次の窓", "every": "再計算の間隔", "side": "kindごとの補助"},
 #   "戻り値": {"rows": "kindごとのdict"}
 # }
-def dynamic_forward_table(name, R, syms, window, fwd, every, kinds=("cluster", "beta", "vol", "lead", "trend"), side=None):
+def dynamic_forward_table(
+    name, R, syms, window, fwd, every, kinds=("cluster", "beta", "vol", "lead", "trend"), side=None
+):
     rows = []
     T = len(R)
     mk = np.nanmean(R, axis=1)
-    cfg = {"cluster": dict(n_bands=3), "beta": dict(n_bands=3, side=mk), "vol": dict(n_bands=3), "lead": dict(n_bands=3), "trend": dict(n_bands=3, q=5)}
+    cfg = {
+        "cluster": dict(n_bands=3),
+        "beta": dict(n_bands=3, side=mk),
+        "vol": dict(n_bands=3),
+        "lead": dict(n_bands=3),
+        "trend": dict(n_bands=3, q=5),
+    }
     for kind in kinds:
         lab = D.dynamic_labels(kind, R, window=window, every=every, **cfg[kind])
         diffs, sils = [], []
@@ -210,27 +232,64 @@ def panels():
     out = {}
     ccy = G.ecb_currency_returns()
     ccy = ccy[ccy.index >= "2012-01-01"].dropna()
-    out["ccy_daily_ecb"] = (ccy.values, list(ccy.columns), dict(recent=500, window=250, fwd=120, every=20))
+    out["ccy_daily_ecb"] = (
+        ccy.values,
+        list(ccy.columns),
+        dict(recent=500, window=250, fwd=120, every=20),
+    )
     ts, lp = G.hourly_prices(["BTC", "ETH", "SOL", "XRP", "DOGE", "LTC"])
     ok = np.isfinite(lp).all(1)
     r = np.diff(lp[ok], axis=0)
     t_ok = ts[ok][1:]
     keep = np.diff(ts[ok]) == 3_600_000
     r = r[keep]
-    out["crypto_hourly"] = (r, ["BTC", "ETH", "SOL", "XRP", "DOGE", "LTC"], dict(recent=24 * 365, window=24 * 60, fwd=24 * 30, every=24 * 7))
+    out["crypto_hourly"] = (
+        r,
+        ["BTC", "ETH", "SOL", "XRP", "DOGE", "LTC"],
+        dict(recent=24 * 365, window=24 * 60, fwd=24 * 30, every=24 * 7),
+    )
     # 5分足から、円クロスの時間足
     ts2, lp2 = G.hourly_prices(["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "NZD_JPY"])
     ok2 = np.isfinite(lp2).all(1)
     keep2 = np.diff(ts2[ok2]) == 3_600_000
     r2 = np.diff(lp2[ok2], axis=0)[keep2]
-    out["fxjpy_hourly"] = (r2, ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "NZD_JPY"], dict(recent=24 * 365, window=24 * 60, fwd=24 * 30, every=24 * 7))
+    out["fxjpy_hourly"] = (
+        r2,
+        ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "NZD_JPY"],
+        dict(recent=24 * 365, window=24 * 60, fwd=24 * 30, every=24 * 7),
+    )
     # 資産をまたぐ日足・週足(2023-09以降の共通期間)
     cols = {}
     for c in ccy.columns:
         cols[c] = ccy[c].cumsum()
-    for sym in ["1321.T", "1306.T", "7203.T", "6758.T", "9984.T", "8306.T", "SPY", "QQQ", "IWM", "AAPL", "MSFT", "NVDA", "^GSPC", "^IXIC", "^N225", "^VIX", "^TNX", "DX-Y.NYB", "GC=F", "CL=F"]:
+    for sym in [
+        "1321.T",
+        "1306.T",
+        "7203.T",
+        "6758.T",
+        "9984.T",
+        "8306.T",
+        "SPY",
+        "QQQ",
+        "IWM",
+        "AAPL",
+        "MSFT",
+        "NVDA",
+        "^GSPC",
+        "^IXIC",
+        "^N225",
+        "^VIX",
+        "^TNX",
+        "DX-Y.NYB",
+        "GC=F",
+        "CL=F",
+    ]:
         cols[sym] = np.log(G.yahoo_daily(sym))
-    cr = pd.DataFrame(lp[ok][:, :], index=pd.to_datetime(ts[ok], unit="ms"), columns=["BTC", "ETH", "SOL", "XRP", "DOGE", "LTC"])
+    cr = pd.DataFrame(
+        lp[ok][:, :],
+        index=pd.to_datetime(ts[ok], unit="ms"),
+        columns=["BTC", "ETH", "SOL", "XRP", "DOGE", "LTC"],
+    )
     crd = cr.resample("1D").last()
     for c in crd.columns:
         cols[c] = crd[c]
@@ -240,7 +299,11 @@ def panels():
     dret = df.diff().iloc[1:]
     dret = dret.loc[:, dret.notna().mean() > 0.8]
     dret = dret.fillna(0.0)
-    out["cross_daily"] = (dret.values, list(dret.columns), dict(recent=250, window=250, fwd=120, every=20))
+    out["cross_daily"] = (
+        dret.values,
+        list(dret.columns),
+        dict(recent=250, window=250, fwd=120, every=20),
+    )
     w = df.resample("W-FRI").last().ffill().diff().iloc[1:]
     w = w.loc[:, w.notna().mean() > 0.8].fillna(0.0)
     out["cross_weekly"] = (w.values, list(w.columns), dict(recent=52, window=52, fwd=26, every=4))
@@ -277,7 +340,17 @@ def stream_similarity(path, label):
                 cc = float(np.corrcoef(x.iloc[:, 0], x.iloc[:, 1])[0, 1])
                 (w if ga & gc else b).append(cc)
         if w and b:
-            rows.append({"set": label, "axis": axis, "pairs_w": len(w), "pairs_b": len(b), "corr_w": float(np.mean(w)), "corr_b": float(np.mean(b)), "diff": float(np.mean(w) - np.mean(b))})
+            rows.append(
+                {
+                    "set": label,
+                    "axis": axis,
+                    "pairs_w": len(w),
+                    "pairs_b": len(b),
+                    "corr_w": float(np.mean(w)),
+                    "corr_b": float(np.mean(b)),
+                    "diff": float(np.mean(w) - np.mean(b)),
+                }
+            )
     return rows
 
 
@@ -286,7 +359,16 @@ if __name__ == "__main__":
     for name, (R, syms, cfg) in panels().items():
         print(name, R.shape, flush=True)
         out["static"] += static_axis_table(name, R, syms, cfg["recent"])
-        out["dynamic"] += dynamic_forward_table(name, R, syms, cfg["window"], cfg["fwd"], cfg["every"])
-    out["streams"] += stream_similarity(G.ROOT + "/data/streams_method_improved_2026-12.csv", "improved48")
-    json.dump(out, open(sys.argv[1] if len(sys.argv) > 1 else G.CACHE + "similarity.json", "w"), ensure_ascii=False, indent=1)
+        out["dynamic"] += dynamic_forward_table(
+            name, R, syms, cfg["window"], cfg["fwd"], cfg["every"]
+        )
+    out["streams"] += stream_similarity(
+        G.ROOT + "/data/streams_method_improved_2026-12.csv", "improved48"
+    )
+    json.dump(
+        out,
+        open(sys.argv[1] if len(sys.argv) > 1 else G.CACHE + "similarity.json", "w"),
+        ensure_ascii=False,
+        indent=1,
+    )
     print("done")

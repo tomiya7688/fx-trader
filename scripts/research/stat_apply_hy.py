@@ -38,7 +38,9 @@ def pooled_curve(units, w):
 
 def estimate(units, lags, n_boot=300, seed=0):
     """単位=1日。日ごとのブロック和を足し、日の再抽出で遅れと相関の区間を出す"""
-    day_units = [{"cov": u["cov"].sum(1), "rvx": u["rvx"].sum(), "rvy": u["rvy"].sum()} for u in units]
+    day_units = [
+        {"cov": u["cov"].sum(1), "rvx": u["rvx"].sum(), "rvy": u["rvy"].sum()} for u in units
+    ]
     base = pooled_curve(day_units, np.ones(len(units)))
     lag, corr = peak(lags, base)
     rng = np.random.default_rng(seed)
@@ -85,16 +87,30 @@ def main():
         r["by_period"] = {k: estimate(v, lags, 200) for k, v in sorted(per.items()) if len(v) >= 3}
         # 前半と後半(未来を使わない見方: 前半で決めた遅れが後半でも最適に近いか)
         h = len(units) // 2
-        r["first_half"], r["second_half"] = estimate(units[:h], lags, 100), estimate(units[h:], lags, 100)
+        r["first_half"], r["second_half"] = (
+            estimate(units[:h], lags, 100),
+            estimate(units[h:], lags, 100),
+        )
         # Epps効果: 1秒間隔の相関とHY相関
         eps = np.mean([u["epps"] for u in units], 0)
-        r["epps"] = {"deltas": units[0]["epps_d"].tolist(), "corr": eps.tolist(), "hy0": float(np.mean([u["hy0"] for u in units]))}
-        r["ticks_per_day"] = {"binance": float(np.mean([u["nb"] for u in units])), "gmo": float(np.mean([u["ng"] for u in units]))}
+        r["epps"] = {
+            "deltas": units[0]["epps_d"].tolist(),
+            "corr": eps.tolist(),
+            "hy0": float(np.mean([u["hy0"] for u in units])),
+        }
+        r["ticks_per_day"] = {
+            "binance": float(np.mean([u["nb"] for u in units])),
+            "gmo": float(np.mean([u["ng"] for u in units])),
+        }
         res[sym] = r
     tr = ROOT / "data" / "stat_methods" / "hy_trades.csv"
     if tr.exists():
         df = pd.read_csv(tr)
-        g = df.groupby(["sym", "w", "thr", "hold", "lag"]).pnl_bp.agg(["count", "mean", "std"]).reset_index()
+        g = (
+            df.groupby(["sym", "w", "thr", "hold", "lag"])
+            .pnl_bp.agg(["count", "mean", "std"])
+            .reset_index()
+        )
         g["t"] = g["mean"] / (g["std"] / np.sqrt(g["count"]))
         res["trade_grid"] = g.round(3).to_dict("records")
         # 仕様(窓10・3倍・保有30)と、保有・窓を動かした時の1取引の平均(遅れ1秒)
@@ -104,7 +120,11 @@ def main():
             res["spec_vs_hold"][sym] = {f"w{int(r.w)}_h{int(r.hold)}": [int(r["count"]), round(float(r["mean"]), 2), round(float(r.t), 1)] for _, r in q.iterrows()}  # fmt: skip
         # 時期別の仕様の成績(HACのt)
         sp = df[(df.w == 10) & (df.thr == 3.0) & (df.hold == 30) & (df.lag == 1)].copy()
-        sp["half"] = pd.to_datetime(sp.ts_s, unit="s").dt.year.astype(str) + "H" + np.where(pd.to_datetime(sp.ts_s, unit="s").dt.month <= 6, "1", "2")
+        sp["half"] = (
+            pd.to_datetime(sp.ts_s, unit="s").dt.year.astype(str)
+            + "H"
+            + np.where(pd.to_datetime(sp.ts_s, unit="s").dt.month <= 6, "1", "2")
+        )
         res["spec_by_period"] = {}
         for (sym, per), q in sp.groupby(["sym", "half"]):
             h = hac_tstat(q.pnl_bp.values, 5)
@@ -114,9 +134,38 @@ def main():
         if sym not in res:
             continue
         a = res[sym]["all"]
-        print(sym, "days", a["n_days"], "best_lag", round(a["best_lag"], 2), a["lag_ci"], "corr", round(a["best_corr"], 3), a["corr_ci"], "corr0", round(a["corr0"], 3), "plateau", a["plateau_lo_hi"], "half_decay", a["half_decay_lag"])
-        print("   per-day", res[sym]["per_day_best_lag"], "epps1s", round(res[sym]["epps"]["corr"][0], 3), "hy0", round(res[sym]["epps"]["hy0"], 3))
-        print("   by period", {k: (round(v["best_lag"], 2), round(v["best_corr"], 3)) for k, v in res[sym]["by_period"].items()})
+        print(
+            sym,
+            "days",
+            a["n_days"],
+            "best_lag",
+            round(a["best_lag"], 2),
+            a["lag_ci"],
+            "corr",
+            round(a["best_corr"], 3),
+            a["corr_ci"],
+            "corr0",
+            round(a["corr0"], 3),
+            "plateau",
+            a["plateau_lo_hi"],
+            "half_decay",
+            a["half_decay_lag"],
+        )
+        print(
+            "   per-day",
+            res[sym]["per_day_best_lag"],
+            "epps1s",
+            round(res[sym]["epps"]["corr"][0], 3),
+            "hy0",
+            round(res[sym]["epps"]["hy0"], 3),
+        )
+        print(
+            "   by period",
+            {
+                k: (round(v["best_lag"], 2), round(v["best_corr"], 3))
+                for k, v in res[sym]["by_period"].items()
+            },
+        )
     if "spec_vs_hold" in res:
         print(json.dumps(res["spec_vs_hold"], ensure_ascii=False))
 

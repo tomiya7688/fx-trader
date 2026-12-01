@@ -15,6 +15,7 @@ for s in range(4):
     v = gl[m]
     ok = np.isfinite(v)
     import pandas as pd
+
     ser = pd.Series(np.where(ok, v, np.nan))
     mu = ser.rolling(720, min_periods=300).mean().shift(1)
     sd = ser.rolling(720, min_periods=300).std().shift(1)
@@ -35,7 +36,10 @@ for s in range(4):
     ntr += 1
     print(SYM[s], rep.line())
 print("売りだけ / 買いだけ")
-for nm, p in (("売りのみ(gl高)", np.where(pos < 0, pos, 0.0)), ("買いのみ(gl低)", np.where(pos > 0, pos, 0.0))):
+for nm, p in (
+    ("売りのみ(gl高)", np.where(pos < 0, pos, 0.0)),
+    ("買いのみ(gl低)", np.where(pos > 0, pos, 0.0)),
+):
     print(nm, evaluate(ds, p, (48, 1)).line())
     ntr += 1
 record_trials("h_crowd_validate", ntr, "x2_gl逆張りの仕様検証(q3×H2+銘柄4+売買2)")

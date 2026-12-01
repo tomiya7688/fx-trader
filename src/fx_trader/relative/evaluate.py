@@ -222,7 +222,7 @@ def prediction_report(
     p = np.asarray(p, dtype=float)
     fwd = np.asarray(fwd_bp, dtype=float)
     ts_ms = np.asarray(ts_ms)
-    ok = ~np.isnan(p) & ~np.isnan(fwd)
+    ok = ~np.isnan(p) & ~np.isnan(fwd) & (fwd != 0)  # 変化の無い行は方向が無いので除く
     y = (fwd > 0).astype(float)
     qid = quarter_ids(ts_ms)
     conf = np.abs(p - 0.5)
@@ -286,12 +286,14 @@ def select_sequential(ps, y, ts_ms, default):
         chosen[int(q)] = pick
         p[m] = ps[pick][m]
         ok = m & ~np.isnan(y)
+        for k in names:
+            ok &= ~np.isnan(ps[k])  # 全候補が予測を持つ行だけで損失を比べる
         last_loss = {}
         for k in names:
             pk = np.clip(ps[k][ok], 1e-6, 1 - 1e-6)
             last_loss[k] = (
                 float(-np.mean(y[ok] * np.log(pk) + (1 - y[ok]) * np.log(1 - pk)))
-                if ok.sum() > 50 and not np.isnan(pk).any()
+                if ok.sum() > 50
                 else float("nan")
             )
     return p, chosen

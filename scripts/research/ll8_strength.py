@@ -18,13 +18,22 @@ for lo, hi in zip(qs[:-1], qs[1:], strict=True):
     g = d[(d.z >= lo) & (d.z <= hi)]
     day = g.groupby("day").pnl.sum()
     m = daily_metrics(day.values, np.ones(len(day), bool))
-    print(f"z {lo:5.1f}〜{hi:5.1f}: 取引{len(g):5d} 平均{g.pnl.mean():+6.2f}bp 勝ち取引{(g.pnl>0).mean()*100:3.0f}% 日勝率{m['win_rate']*100:3.0f}% 日平均{m['mean_bp']:+.0f}")
+    print(
+        f"z {lo:5.1f}〜{hi:5.1f}: 取引{len(g):5d} 平均{g.pnl.mean():+6.2f}bp 勝ち取引{(g.pnl > 0).mean() * 100:3.0f}% 日勝率{m['win_rate'] * 100:3.0f}% 日平均{m['mean_bp']:+.0f}"
+    )
 for thr in (4, 5, 6, 8, 10):
     g = d[d.z >= thr]
     day = g.groupby("day").pnl.sum()
     if len(day) < 10:
         continue
     m = daily_metrics(day.values, np.ones(len(day), bool))
-    print(f"z>={thr}: 取引{len(g)} 平均{g.pnl.mean():+.2f}bp 日{len(day)} 日勝率{m['win_rate']*100:.0f}%(下限{m['win_low']*100:.0f}) 日平均{m['mean_bp']:+.0f} 最悪{m['worst_bp']:+.0f}")
+    print(
+        f"z>={thr}: 取引{len(g)} 平均{g.pnl.mean():+.2f}bp 日{len(day)} 日勝率{m['win_rate'] * 100:.0f}%(下限{m['win_low'] * 100:.0f}) 日平均{m['mean_bp']:+.0f} 最悪{m['worst_bp']:+.0f}"
+    )
 for s, g in d.groupby("sym"):
-    print(s, f"取引{len(g)} 平均{g.pnl.mean():+.2f}bp", "z>=6:", f"{g[g.z>=6].pnl.mean():+.2f}bp({(g.z>=6).sum()}件)")
+    print(
+        s,
+        f"取引{len(g)} 平均{g.pnl.mean():+.2f}bp",
+        "z>=6:",
+        f"{g[g.z >= 6].pnl.mean():+.2f}bp({(g.z >= 6).sum()}件)",
+    )

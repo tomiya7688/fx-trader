@@ -19,7 +19,9 @@ def main():
     only = sys.argv[4].split(",") if len(sys.argv) > 4 else None
     z = np.load(f"{M.OUT}mr_{kind}_{h}_{tag}.npz")
     cost = M.COST[kind]
-    print(f"| 手法 | AUC | 正解率 | 上位10%の正解率 | 上位10%の費用後bp | 上位5%の正解率 | 上位5%の費用後bp | 較正の傾き | ECE | 日勝率(上位10%) | 日シャープ |")
+    print(
+        f"| 手法 | AUC | 正解率 | 上位10%の正解率 | 上位10%の費用後bp | 上位5%の正解率 | 上位5%の費用後bp | 較正の傾き | ECE | 日勝率(上位10%) | 日シャープ |"
+    )
     print("| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |")
     for k in z.files:
         if not k.startswith("s_") or (only and k[2:] not in only):
@@ -29,7 +31,9 @@ def main():
         r = M.evaluate(z[k], z["Y"], z["T"], cost, prob, z["Y0"])
         d = r["d0.1"]
         cal = f"{r['slope']:.2f} | {r['ece']:.4f}" if prob else "- | -"
-        print(f"| {m} | {r['auc']:.4f} | {r['acc']:.4f} | {r[0.1]['acc']:.3f} | {r[0.1]['net']:+.1f} | {r[0.05]['acc']:.3f} | {r[0.05]['net']:+.1f} | {cal} | {d['win'] * 100:.0f}% | {d['sharpe']:+.2f} |")
+        print(
+            f"| {m} | {r['auc']:.4f} | {r['acc']:.4f} | {r[0.1]['acc']:.3f} | {r[0.1]['net']:+.1f} | {r[0.05]['acc']:.3f} | {r[0.05]['net']:+.1f} | {cal} | {d['win'] * 100:.0f}% | {d['sharpe']:+.2f} |"
+        )
 
 
 if __name__ == "__main__":

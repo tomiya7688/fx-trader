@@ -36,17 +36,31 @@ METHODS_ALL = ("logit_qt", "ev", "ridge_sign")
 def fit_all(Xtr, Ytr, Xte, w, which=METHODS_ALL):
     out = {}
     if "logit_qt" in which or "ev" in which:
-        qt = QuantileTransformer(n_quantiles=200, output_distribution="normal", subsample=60000, random_state=0).fit(Xtr)
+        qt = QuantileTransformer(
+            n_quantiles=200, output_distribution="normal", subsample=60000, random_state=0
+        ).fit(Xtr)
         a, b = np.clip(qt.transform(Xtr), -4, 4), np.clip(qt.transform(Xte), -4, 4)
-        p = LogisticRegression(C=0.05, max_iter=300).fit(a, (Ytr > 0).astype(int), sample_weight=w).predict_proba(b)[:, 1]
+        p = (
+            LogisticRegression(C=0.05, max_iter=300)
+            .fit(a, (Ytr > 0).astype(int), sample_weight=w)
+            .predict_proba(b)[:, 1]
+        )
         out["logit_qt"] = p - 0.5
     if "ridge_sign" in which or "ev" in which:
         mu, sd = Xtr.mean(0), Xtr.std(0) + 1e-9
         xs, xt = np.clip((Xtr - mu) / sd, -6, 6), np.clip((Xte - mu) / sd, -6, 6)
         if "ridge_sign" in which:
-            out["ridge_sign"] = Ridge(alpha=1000.0).fit(xs, np.where(Ytr > 0, 1.0, -1.0), sample_weight=w).predict(xt)
+            out["ridge_sign"] = (
+                Ridge(alpha=1000.0)
+                .fit(xs, np.where(Ytr > 0, 1.0, -1.0), sample_weight=w)
+                .predict(xt)
+            )
         if "ev" in which:
-            mag = Ridge(alpha=0.03 * len(Ytr)).fit(xs, np.log(np.abs(Ytr) * 1e4 + 1.0), sample_weight=w).predict(xt)
+            mag = (
+                Ridge(alpha=0.03 * len(Ytr))
+                .fit(xs, np.log(np.abs(Ytr) * 1e4 + 1.0), sample_weight=w)
+                .predict(xt)
+            )
             out["ev"] = (2 * p - 1) * np.exp(mag)
     return out
 
@@ -94,7 +108,11 @@ def walk(X, Y, T, h, methods, cap=30000, q_skip=6, qstep=1):
             for m in methods:
                 if group_of[m] == g:
                     P[f"{m}_auto"][te] = scores[(m, lab)]
-        print(f"  q={fq} train={len(itr)} test={te.sum()} chosen=" + ",".join(f"{g}:{chosen[g][-1][1]}" for g in chosen), flush=True)
+        print(
+            f"  q={fq} train={len(itr)} test={te.sum()} chosen="
+            + ",".join(f"{g}:{chosen[g][-1][1]}" for g in chosen),
+            flush=True,
+        )
     return P, chosen
 
 

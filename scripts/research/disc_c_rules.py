@@ -15,6 +15,7 @@ COST = 2.0
 cands = []
 ntests = 0
 import sys
+
 KEYS = {"12": (12, 1), "48": (48, 1)}
 for key in [KEYS[a] for a in sys.argv[1:]]:
     y = winsor(ds.y[key])
@@ -35,11 +36,33 @@ for key in [KEYS[a] for a in sys.argv[1:]]:
     m1, t1 = res[0][0][iu], res[0][1][iu]
     m2, t2 = res[1][0][iu], res[1][1][iu]
     mm = m[iu]
-    good = ok & rej & (np.sign(m1) == np.sign(m2)) & (np.sign(m1) == np.sign(mm)) & (np.abs(m1) > COST) & (np.abs(m2) > COST) & (np.abs(t1) > 1.64) & (np.abs(t2) > 1.64)
-    print(key, "検定", ntests_k, "FDR通過", int((ok & rej).sum()), "前後半一致かつ費用超え", int(good.sum()), flush=True)
+    good = (
+        ok
+        & rej
+        & (np.sign(m1) == np.sign(m2))
+        & (np.sign(m1) == np.sign(mm))
+        & (np.abs(m1) > COST)
+        & (np.abs(m2) > COST)
+        & (np.abs(t1) > 1.64)
+        & (np.abs(t2) > 1.64)
+    )
+    print(
+        key,
+        "検定",
+        ntests_k,
+        "FDR通過",
+        int((ok & rej).sum()),
+        "前後半一致かつ費用超え",
+        int(good.sum()),
+        flush=True,
+    )
     for g in np.flatnonzero(good):
-        cands.append((abs(t[iu][g]), key, int(iu[0][g]), int(iu[1][g]), float(mm[g]), int(n[iu][g])))
-record_trials("c_rule_pairs", ntests, f"項目{len(nm)}の1〜2条件(上三角)×目標2。件数1500以上のみ検定")
+        cands.append(
+            (abs(t[iu][g]), key, int(iu[0][g]), int(iu[1][g]), float(mm[g]), int(n[iu][g]))
+        )
+record_trials(
+    "c_rule_pairs", ntests, f"項目{len(nm)}の1〜2条件(上三角)×目標2。件数1500以上のみ検定"
+)
 cands.sort(reverse=True)
 print("候補", len(cands))
 seen = 0

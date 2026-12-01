@@ -21,7 +21,10 @@ def load_signals(folder):
         base = os.path.basename(fn)[:-4]
         df["sym"] = base.split("_")[0]
         df["date"] = base.split("_", 1)[1]
-        dfs.append(df); bn.append(z["bn"]); gb.append(z["gb"]); gs.append(z["gs"])
+        dfs.append(df)
+        bn.append(z["bn"])
+        gb.append(z["gb"])
+        gs.append(z["gs"])
     df = pd.concat(dfs, ignore_index=True)
     o = np.argsort(df.ts.values, kind="stable")
     df = df.iloc[o].reset_index(drop=True)
@@ -46,7 +49,22 @@ def day_index(ts):
 #   "戻り値": "取引のDataFrame(df の行番号 i, sym, ts, day, dir, pnl, exit_k)",
 #   "補足": "入りは同じ向きの最初の約定(k=lag)、出は逆向きの最初の約定。値は経路の秒の格子で判断する"
 # }
-def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None, stop=None, cooldown=5, strict=False, step=1.0, bn_causal=False):
+def simulate(
+    df,
+    bn,
+    gb,
+    gs,
+    lag=1,
+    hold=30,
+    mask=None,
+    target=None,
+    revert=None,
+    stop=None,
+    cooldown=5,
+    strict=False,
+    step=1.0,
+    bn_causal=False,
+):
     n = len(df)
     Kw = gb.shape[1]  # 経路の長さ(刻みの数)
     lag_s, lag, hold = lag, int(round(lag / step)), int(round(hold / step))
@@ -83,9 +101,11 @@ def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None
         if revert is not None:
             # k秒の区間のBinanceは(k+1)秒に確定する。秒kの出の判断には、秒k-1までの値だけを使う(未来を使わない)
             if bn_causal:  # 経路が、その時刻に分かっている値(0.5秒刻み版)
-                rel = d[i] * (bn[i, kf:ks[-1] + 1] - bn[i, kf])
+                rel = d[i] * (bn[i, kf : ks[-1] + 1] - bn[i, kf])
             else:
-                rel = d[i] * (bn[i, kf - 1:ks[-1]] - bn[i, kf - 1])  # 入った時に分かっていた値からの有利な動き(bp)
+                rel = d[i] * (
+                    bn[i, kf - 1 : ks[-1]] - bn[i, kf - 1]
+                )  # 入った時に分かっていた値からの有利な動き(bp)
             pk = np.maximum.accumulate(np.maximum(rel, 0))
             cond |= (pk - rel)[1:] >= revert
         if stop is not None:
@@ -138,12 +158,22 @@ def metrics(t, fee_bp=0.0, size=None, label=""):
     wd = int((dp > 0).sum())
     dn = dp[dp < 0]
     sortino = dp.mean() / (np.sqrt((np.minimum(dp, 0) ** 2).mean()) + 1e-12)
-    return {"label": label, "n": len(t), "per_trade": float((t.pnl.values - fee_bp).mean()),
-            "per_trade_w": float(pnl.sum() / sz.sum()),
-            "trade_win": float(((t.pnl.values - fee_bp) > 0).mean()), "days": nd,
-            "day_win": wd / nd, "day_win_lo": wilson_lower(wd, nd),
-            "day_sharpe": float(dp.mean() / dp.std(ddof=1)) if nd > 1 and dp.std() > 0 else float("nan"),
-            "sortino": float(sortino), "worst_day": float(dp.min()), "mean_day": float(dp.mean())}
+    return {
+        "label": label,
+        "n": len(t),
+        "per_trade": float((t.pnl.values - fee_bp).mean()),
+        "per_trade_w": float(pnl.sum() / sz.sum()),
+        "trade_win": float(((t.pnl.values - fee_bp) > 0).mean()),
+        "days": nd,
+        "day_win": wd / nd,
+        "day_win_lo": wilson_lower(wd, nd),
+        "day_sharpe": float(dp.mean() / dp.std(ddof=1))
+        if nd > 1 and dp.std() > 0
+        else float("nan"),
+        "sortino": float(sortino),
+        "worst_day": float(dp.min()),
+        "mean_day": float(dp.mean()),
+    }
 
 
 # {
@@ -155,8 +185,12 @@ def windows(t, fee_bp=0.0, size=None, label="", recent=30):
     days = np.sort(t.day.unique())
     mid = days[len(days) // 2]
     sz = None if size is None else pd.Series(np.asarray(size, float), index=t.index)
-    for name, sel in (("全期間", t.day >= -10**9), ("前半", t.day < mid), ("後半", t.day >= mid),
-                      (f"直近{recent}日", t.day > days[-1] - recent)):
+    for name, sel in (
+        ("全期間", t.day >= -(10**9)),
+        ("前半", t.day < mid),
+        ("後半", t.day >= mid),
+        (f"直近{recent}日", t.day > days[-1] - recent),
+    ):
         tt = t[sel]
         out.append(metrics(tt, fee_bp, None if sz is None else sz[sel].values, f"{label} {name}"))
     return out
@@ -166,7 +200,18 @@ def windows(t, fee_bp=0.0, size=None, label="", recent=30):
 #   "責務": {"show": "指標の一覧を表で表示する"}, "引数": {"rows": "metricsの辞書のリスト"}
 # }
 def show(rows):
-    cols = ["label", "n", "per_trade", "trade_win", "days", "day_win", "day_win_lo", "day_sharpe", "sortino", "worst_day"]
+    cols = [
+        "label",
+        "n",
+        "per_trade",
+        "trade_win",
+        "days",
+        "day_win",
+        "day_win_lo",
+        "day_sharpe",
+        "sortino",
+        "worst_day",
+    ]
     d = pd.DataFrame(rows)
     for c in cols:
         if c not in d:

@@ -19,7 +19,13 @@ SYMS = os.environ.get("LL_SYMS", "BTC,ETH,SOL").split(",")
 SUFFIX = os.environ.get("LL_GMO_SUFFIX", "")
 os.makedirs(WORK, exist_ok=True)
 os.makedirs(OUT, exist_ok=True)
-W, THR, TRAIL, GAP, K = 10, 3.0, 3600, 1, 151  # 経路は合図から0..75秒を0.5秒刻み(k番目=合図の秒+0.5k秒)
+W, THR, TRAIL, GAP, K = (
+    10,
+    3.0,
+    3600,
+    1,
+    151,
+)  # 経路は合図から0..75秒を0.5秒刻み(k番目=合図の秒+0.5k秒)
 STEP = 0.5
 
 
@@ -32,7 +38,9 @@ STEP = 0.5
 def fetch(url, path):
     if os.path.exists(path) and os.path.getsize(path) > 1000:
         return True
-    subprocess.run(["curl", "-s", "-m", "300", "-A", "fx-trader-research", "-o", path, url], check=False)
+    subprocess.run(
+        ["curl", "-s", "-m", "300", "-A", "fx-trader-research", "-o", path, url], check=False
+    )
     return os.path.exists(path) and os.path.getsize(path) > 1000
 
 
@@ -48,23 +56,39 @@ def tsec(x):
 # }
 def load(sym, d):
     gp, bp = f"{WORK}/g_{sym}_{d}.csv.gz", f"{WORK}/b_{sym}_{d}.zip"
-    if not fetch(f"https://api.coin.z.com/data/trades/{sym}{SUFFIX}/{d:%Y/%m}/{d:%Y%m%d}_{sym}{SUFFIX}.csv.gz", gp):
+    if not fetch(
+        f"https://api.coin.z.com/data/trades/{sym}{SUFFIX}/{d:%Y/%m}/{d:%Y%m%d}_{sym}{SUFFIX}.csv.gz",
+        gp,
+    ):
         return None
-    if not fetch(f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip", bp):
+    if not fetch(
+        f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip",
+        bp,
+    ):
         return None
     g = pd.read_csv(gp)
     g["t"] = tsec(g["timestamp"])
     g = g.sort_values("t")
-    b = pd.read_csv(io.BytesIO(zipfile.ZipFile(bp).read(f"{sym}USDT-aggTrades-{d}.csv")), header=None)
+    b = pd.read_csv(
+        io.BytesIO(zipfile.ZipFile(bp).read(f"{sym}USDT-aggTrades-{d}.csv")), header=None
+    )
     if not str(b.iloc[0, 0]).isdigit():
         b = b.iloc[1:].astype(float)
     tt = b[5].astype(float)
     bt = np.where(tt > 1e14, tt / 1e6, tt / 1e3)
     o = np.argsort(bt, kind="stable")
     ismk = b[6].astype(str).str.lower().isin(["true", "1", "1.0"]).values
-    os.remove(gp); os.remove(bp)
-    return (g.t.values, g.price.values.astype(float), np.where(g.side.values == "BUY", 1, -1),
-            bt[o], b[1].astype(float).values[o], b[2].astype(float).values[o], ismk[o])
+    os.remove(gp)
+    os.remove(bp)
+    return (
+        g.t.values,
+        g.price.values.astype(float),
+        np.where(g.side.values == "BUY", 1, -1),
+        bt[o],
+        b[1].astype(float).values[o],
+        b[2].astype(float).values[o],
+        ismk[o],
+    )
 
 
 # {
@@ -138,19 +162,38 @@ def extract(gt, gp, gs, bt, bpx, bq, bmk):
         psk = (np.log(psk) - ref) * 1e4
         lb = (np.log(lb) - ref) * 1e4
         ls = (np.log(ls) - ref) * 1e4
-        rows.append({
-            "ts": T, "dir": d, "z": abs(pw[i]) / sd[i], "pw_bp": pw[i] * 1e4, "sd_bp": sd[i] * 1e4,
-            "vsurge": v10[i] / vbase[i] if vbase[i] > 0 else np.nan,
-            "csurge": c10[i] / cbase[i] if cbase[i] > 0 else np.nan,
-            "tbratio": tb10[i] / v10[i] if v10[i] > 0 else np.nan,
-            "g_gap": gap, "g_n10": a - a10, "g_n60": a - a60, "g_esp": esp, "g_rng": rng,
-            "g_move": gmo_move, "g_px": gmo_last, "g_lb": lb, "g_ls": ls,
-        })
-        bn_path.append(bpath); gb_path.append(pbk.astype(np.float32)); gs_path.append(psk.astype(np.float32))
+        rows.append(
+            {
+                "ts": T,
+                "dir": d,
+                "z": abs(pw[i]) / sd[i],
+                "pw_bp": pw[i] * 1e4,
+                "sd_bp": sd[i] * 1e4,
+                "vsurge": v10[i] / vbase[i] if vbase[i] > 0 else np.nan,
+                "csurge": c10[i] / cbase[i] if cbase[i] > 0 else np.nan,
+                "tbratio": tb10[i] / v10[i] if v10[i] > 0 else np.nan,
+                "g_gap": gap,
+                "g_n10": a - a10,
+                "g_n60": a - a60,
+                "g_esp": esp,
+                "g_rng": rng,
+                "g_move": gmo_move,
+                "g_px": gmo_last,
+                "g_lb": lb,
+                "g_ls": ls,
+            }
+        )
+        bn_path.append(bpath)
+        gb_path.append(pbk.astype(np.float32))
+        gs_path.append(psk.astype(np.float32))
         last = i
     if not rows:
         return [], None
-    return rows, (np.array(bn_path, np.float32), np.array(gb_path, np.float32), np.array(gs_path, np.float32))
+    return rows, (
+        np.array(bn_path, np.float32),
+        np.array(gb_path, np.float32),
+        np.array(gs_path, np.float32),
+    )
 
 
 d = dt.date.fromisoformat(START)
@@ -169,7 +212,13 @@ while d <= end:
             print(d, sym, 0, flush=True)
             continue
         df = pd.DataFrame(rows)
-        np.savez_compressed(fn, bn=paths[0], gb=paths[1], gs=paths[2],
-                            cols=np.array(df.columns), vals=df.values.astype(float))
+        np.savez_compressed(
+            fn,
+            bn=paths[0],
+            gb=paths[1],
+            gs=paths[2],
+            cols=np.array(df.columns),
+            vals=df.values.astype(float),
+        )
         print(d, sym, len(df), flush=True)
     d += dt.timedelta(days=1)

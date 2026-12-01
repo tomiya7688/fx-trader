@@ -39,12 +39,21 @@ def layer_label(sym, layer):
 #   "責務": {"run": "パネルの資産を、層ごとに分け、群内−群間の相関・並べ替えz・前半後半・直近を返す"}
 # }
 def run(name, R, syms, cfg):
-    keep = [i for i, s in enumerate(syms) if s not in DUP and GS.TAX.places.get(GS.TAX.normalize(s) or "") is not None]
+    keep = [
+        i
+        for i, s in enumerate(syms)
+        if s not in DUP and GS.TAX.places.get(GS.TAX.normalize(s) or "") is not None
+    ]
     syms2 = [syms[i] for i in keep]
     R2 = R[:, keep]
     rows = []
     half = len(R2) // 2
-    cs = {"all": GS._corr(R2), "h1": GS._corr(R2[:half]), "h2": GS._corr(R2[half:]), "recent": GS._corr(R2[-cfg["recent"] :])}
+    cs = {
+        "all": GS._corr(R2),
+        "h1": GS._corr(R2[:half]),
+        "h2": GS._corr(R2[half:]),
+        "recent": GS._corr(R2[-cfg["recent"] :]),
+    }
     for ax in LAYERS:
         names = [layer_label(s, ax) for s in syms2]
         uniq = sorted({x for x in names if x})
@@ -56,7 +65,16 @@ def run(name, R, syms, cfg):
             continue
         wb = GS.within_between(cs["all"], s, ok, lab)
         z, p = GS.perm_z(cs["all"], s, ok, 1000)
-        row = {"panel": name, "layer": ax, "n": len(syms2), "groups": len(uniq), "groups_ge2": int((sizes >= 2).sum()), **wb, "z": z, "p": p}
+        row = {
+            "panel": name,
+            "layer": ax,
+            "n": len(syms2),
+            "groups": len(uniq),
+            "groups_ge2": int((sizes >= 2).sum()),
+            **wb,
+            "z": z,
+            "p": p,
+        }
         for k in ("h1", "h2", "recent"):
             w2 = GS.within_between(cs[k], s, ok, lab)
             row[f"diff_{k}"] = None if w2 is None else w2["diff"]
@@ -72,5 +90,10 @@ if __name__ == "__main__":
             eq = [i for i, x in enumerate(syms) if GS.TAX.primary(x, "asset_class") == "equity"]
             if len(eq) >= 6:
                 out += run(name.replace("cross", "equity"), R[:, eq], [syms[i] for i in eq], cfg)
-    json.dump(out, open(sys.argv[1] if len(sys.argv) > 1 else GS.G.CACHE + "geo_layers.json", "w"), ensure_ascii=False, indent=1)
+    json.dump(
+        out,
+        open(sys.argv[1] if len(sys.argv) > 1 else GS.G.CACHE + "geo_layers.json", "w"),
+        ensure_ascii=False,
+        indent=1,
+    )
     print("done")

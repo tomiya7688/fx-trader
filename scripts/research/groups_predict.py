@@ -34,7 +34,18 @@ HS = [12, 48, 288]
 KIND = sys.argv[1]
 SYMS = G.CRYPTO5 if KIND == "cr" else G.FX6
 COST = 2.0 if KIND == "cr" else 1.0
-STATIC_AXES = ["ecosystem", "consensus", "mcap_band", "supply", "purpose"] if KIND == "cr" else ["ccy_economy", "ccy_region", "ccy_rate_level", "ccy_rate_direction", "ccy_intervention", "risk_role"]
+STATIC_AXES = (
+    ["ecosystem", "consensus", "mcap_band", "supply", "purpose"]
+    if KIND == "cr"
+    else [
+        "ccy_economy",
+        "ccy_region",
+        "ccy_rate_level",
+        "ccy_rate_direction",
+        "ccy_intervention",
+        "risk_role",
+    ]
+)
 GEO_AXES = [] if KIND == "cr" else ["geo_subregion", "geo_continent"]
 VARIANTS = ["base", "static", "geo", "dynamic", "season", "all", "placebo"]
 if KIND == "cr":
@@ -55,7 +66,9 @@ def base_feats(close, volume, high, low, ts, mkt=None):
     rv = lambda w: (r1**2).rolling(w, min_periods=w // 2).sum()  # noqa: E731
     F["rv12_288"] = np.log(rv(12) / rv(288) * 24 + 1e-12)
     F["rv72_288"] = np.log(rv(72) / rv(288) * 4 + 1e-12)
-    F["semi"] = ((r1.clip(lower=0) ** 2).rolling(72).sum() - (r1.clip(upper=0) ** 2).rolling(72).sum()) / (rv(72) + 1e-18)
+    F["semi"] = (
+        (r1.clip(lower=0) ** 2).rolling(72).sum() - (r1.clip(upper=0) ** 2).rolling(72).sum()
+    ) / (rv(72) + 1e-18)
     F["jump"] = r1.abs().rolling(72).max() / np.sqrt(rv(72) + 1e-18)
     F["pos288"] = (c - c.rolling(288).min()) / (c.rolling(288).max() - c.rolling(288).min() + 1e-12)
     F["dev288"] = (c - c.rolling(288).mean()) / (sig * np.sqrt(288))
@@ -119,13 +132,19 @@ def build():
     ts, data = load_grid()
     n = len(ts)
     lead = SYMS[0]
-    Fm, _, _ = base_feats(data[lead]["close"], data[lead]["volume"], data[lead]["high"], data[lead]["low"], ts)
+    Fm, _, _ = base_feats(
+        data[lead]["close"], data[lead]["volume"], data[lead]["high"], data[lead]["low"], ts
+    )
     feats, cl, sg = {}, {}, {}
     for s in SYMS:
         d = data[s]
-        feats[s], cl[s], sg[s] = base_feats(d["close"], d["volume"], d["high"], d["low"], ts, mkt=None if s == lead else Fm)
+        feats[s], cl[s], sg[s] = base_feats(
+            d["close"], d["volume"], d["high"], d["low"], ts, mkt=None if s == lead else Fm
+        )
         if s == lead:
-            feats[s], cl[s], sg[s] = base_feats(d["close"], d["volume"], d["high"], d["low"], ts, mkt=Fm)
+            feats[s], cl[s], sg[s] = base_feats(
+                d["close"], d["volume"], d["high"], d["low"], ts, mkt=Fm
+            )
     return ts, data, feats, cl, sg
 
 
@@ -175,14 +194,20 @@ def group_blocks(ts, feats, cl, sg, idx):
         # 群が1つしかない/全員1人の軸は落とす
         if not ((m.sum(0) >= 2).any()):
             continue
-        blocks[("static" if axis in STATIC_AXES else "geo", axis)] = make(GF.static_masks(m, len(idx)), axis[:10])
+        blocks[("static" if axis in STATIC_AXES else "geo", axis)] = make(
+            GF.static_masks(m, len(idx)), axis[:10]
+        )
     # 動的: 時間足の過去30日の窓、毎日再計算
     uh, Rh = hourly_returns(ts, cl)
     hmap = np.searchsorted(uh, ts[idx] // 3_600_000)
     mk = np.nanmean(Rh, axis=1)
-    lab_c = D.dynamic_labels("cluster", np.nan_to_num(Rh), window=24 * 30, every=24, n_bands=3 if n > 4 else 2)[hmap]
+    lab_c = D.dynamic_labels(
+        "cluster", np.nan_to_num(Rh), window=24 * 30, every=24, n_bands=3 if n > 4 else 2
+    )[hmap]
     lab_l = D.dynamic_labels("lead", np.nan_to_num(Rh), window=24 * 30, every=24, n_bands=3)[hmap]
-    lab_b = D.dynamic_labels("beta", np.nan_to_num(Rh), window=24 * 30, every=24, n_bands=3, side=np.nan_to_num(mk))[hmap]
+    lab_b = D.dynamic_labels(
+        "beta", np.nan_to_num(Rh), window=24 * 30, every=24, n_bands=3, side=np.nan_to_num(mk)
+    )[hmap]
     lab_v = D.dynamic_labels("vol", np.nan_to_num(Rh), window=24 * 30, every=24, n_bands=3)[hmap]
     blocks[("dynamic", "cluster")] = make(GF.label_masks(lab_c), "dcl", leader=(lab_l == 3))
     blocks[("dynamic", "beta")] = make(GF.label_masks(lab_b), "dbeta")
@@ -200,11 +225,15 @@ def season_block(ts, cl, idx, h):
         c = np.log(cl[s])
         r = np.r_[np.nan, np.diff(c)]
         if KIND == "cr":
-            f = SE.season_features(ts, r, calendar="us", dst=None, seasons=["hydro_wet", "texas_summer"], lag=h)
+            f = SE.season_features(
+                ts, r, calendar="us", dst=None, seasons=["hydro_wet", "texas_summer"], lag=h
+            )
         else:
             leg = TAX.normalize(s)
             cal = TAX.primary(s, "holiday_calendar") or "us"
-            f = SE.season_features(ts, r, calendar=cal, dst=TAX.primary(s, "dst") or "none", seasons=[], lag=h)
+            f = SE.season_features(
+                ts, r, calendar=cal, dst=TAX.primary(s, "dst") or "none", seasons=[], lag=h
+            )
             hj, tj, pj = SE.holiday_features(SE.day_of(ts), "jp")
             f.update(hol_jp=hj, hol_jp_next=tj)
         names = sorted(f)
@@ -324,13 +353,34 @@ def main():
             for v in VARIANTS:
                 X = mats[v]
                 mu, sd = X[tr].mean(0), X[tr].std(0) + 1e-9
-                P[(v, "logit")][te] = LogisticRegression(C=0.05, max_iter=300).fit((X[tr] - mu) / sd, yb).predict_proba((X[te] - mu) / sd)[:, 1]
-                P[(v, "gbm")][te] = HistGradientBoostingClassifier(max_depth=3, learning_rate=0.08, max_iter=50, min_samples_leaf=400, l2_regularization=10.0, random_state=0).fit(X[tr], yb).predict_proba(X[te])[:, 1]
+                P[(v, "logit")][te] = (
+                    LogisticRegression(C=0.05, max_iter=300)
+                    .fit((X[tr] - mu) / sd, yb)
+                    .predict_proba((X[te] - mu) / sd)[:, 1]
+                )
+                P[(v, "gbm")][te] = (
+                    HistGradientBoostingClassifier(
+                        max_depth=3,
+                        learning_rate=0.08,
+                        max_iter=50,
+                        min_samples_leaf=400,
+                        l2_regularization=10.0,
+                        random_state=0,
+                    )
+                    .fit(X[tr], yb)
+                    .predict_proba(X[te])[:, 1]
+                )
             print(f"h={h} q={qq} done", flush=True)
         for (v, m), p in P.items():
             res[f"{v}|{m}|{h}"] = metrics(p, Y, T_, COST)
             res[f"{v}|{m}|{h}"]["ncols"] = int(mats[v].shape[1])
-        np.savez(G.CACHE + f"pred_{KIND}_{h}.npz", Y=Y, T=T_, S=S, **{f"{v}__{m}": p for (v, m), p in P.items()})
+        np.savez(
+            G.CACHE + f"pred_{KIND}_{h}.npz",
+            Y=Y,
+            T=T_,
+            S=S,
+            **{f"{v}__{m}": p for (v, m), p in P.items()},
+        )
         json.dump(res, open(sys.argv[2], "w"), ensure_ascii=False, indent=1)
     print("done")
 

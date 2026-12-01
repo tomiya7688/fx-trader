@@ -77,10 +77,21 @@ def read_binance(path):
 # }
 def read_gmo(path):
     g = pd.read_csv(path)
-    t = pd.to_datetime(g["timestamp"]).dt.floor("ms").astype("datetime64[ms]").astype("int64").values / 1e3
+    t = (
+        pd.to_datetime(g["timestamp"])
+        .dt.floor("ms")
+        .astype("datetime64[ms]")
+        .astype("int64")
+        .values
+        / 1e3
+    )
     o = np.argsort(t, kind="stable")
-    return (t[o], g.price.values.astype(float)[o], np.where(g.side.values == "BUY", 1, -1).astype(np.int8)[o],
-            g["size"].values.astype(np.float32)[o])
+    return (
+        t[o],
+        g.price.values.astype(float)[o],
+        np.where(g.side.values == "BUY", 1, -1).astype(np.int8)[o],
+        g["size"].values.astype(np.float32)[o],
+    )
 
 
 # {
@@ -96,13 +107,19 @@ def one_day(d):
     arr = {"t0": np.array(t0)}
     for sym in BN_SPOT:
         p = f"{WORK}/bs_{sym}_{d}.zip"
-        if fetch(f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip", p):
+        if fetch(
+            f"https://data.binance.vision/data/spot/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip",
+            p,
+        ):
             t, px = read_binance(p)
             arr[f"bs_{sym}"], arr[f"bs_{sym}_p0"] = grid1s(t, px, t0)
             os.remove(p)
     for sym in BN_PERP:
         p = f"{WORK}/bp_{sym}_{d}.zip"
-        if fetch(f"https://data.binance.vision/data/futures/um/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip", p):
+        if fetch(
+            f"https://data.binance.vision/data/futures/um/daily/aggTrades/{sym}USDT/{sym}USDT-aggTrades-{d}.zip",
+            p,
+        ):
             t, px = read_binance(p)
             arr[f"bp_{sym}"], arr[f"bp_{sym}_p0"] = grid1s(t, px, t0)
             os.remove(p)
@@ -117,7 +134,10 @@ def one_day(d):
     for sym in GMO_SYMS:
         for suf in ["", "_JPY"]:
             p = f"{WORK}/g_{sym}{suf}_{d}.csv.gz"
-            if fetch(f"https://api.coin.z.com/data/trades/{sym}{suf}/{d:%Y/%m}/{d:%Y%m%d}_{sym}{suf}.csv.gz", p):
+            if fetch(
+                f"https://api.coin.z.com/data/trades/{sym}{suf}/{d:%Y/%m}/{d:%Y%m%d}_{sym}{suf}.csv.gz",
+                p,
+            ):
                 t, px, sd, q = read_gmo(p)
                 k = f"g{suf or '_S'}_{sym}"  # g_JPY_BTC = レバレッジ、g_S_BTC = 現物
                 arr[k + "_t"], arr[k + "_p"], arr[k + "_s"], arr[k + "_q"] = t, px, sd, q

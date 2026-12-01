@@ -24,13 +24,30 @@ for k in range(NDAYS):
     d = START + dt.timedelta(days=k)
     for sym in res:
         fn = f"/tmp/llref_f4w/g_{sym}_{d}.csv.gz"
-        subprocess.run(["curl", "-s", "-m", "300", "-A", "fx-trader-research", "-o", fn,
-                        f"https://api.coin.z.com/data/trades/{sym}_JPY/{d:%Y/%m}/{d:%Y%m%d}_{sym}_JPY.csv.gz"], check=False)
+        subprocess.run(
+            [
+                "curl",
+                "-s",
+                "-m",
+                "300",
+                "-A",
+                "fx-trader-research",
+                "-o",
+                fn,
+                f"https://api.coin.z.com/data/trades/{sym}_JPY/{d:%Y/%m}/{d:%Y%m%d}_{sym}_JPY.csv.gz",
+            ],
+            check=False,
+        )
         g = pd.read_csv(fn)
         os.remove(fn)
         t = (pd.to_datetime(g["timestamp"]).astype("datetime64[ms]").astype("int64") / 1e3).values
         o = np.argsort(t, kind="stable")
-        t, p, q, buy = t[o], g.price.values[o].astype(float), g["size"].values[o].astype(float), (g.side.values[o] == "BUY")
+        t, p, q, buy = (
+            t[o],
+            g.price.values[o].astype(float),
+            g["size"].values[o].astype(float),
+            (g.side.values[o] == "BUY"),
+        )
         m = (df.date.values == str(d)) & (df.sym.values == sym) & (catch >= 2)
         last = -1e9
         for i in np.where(m)[0]:
@@ -50,7 +67,11 @@ for k in range(NDAYS):
 for sym in res:
     n = len(first_notional[sym])
     fn_ = np.array(first_notional[sym])
-    print(f"{sym}: 入りの最初の約定の金額の中央値 {np.median(fn_):,.0f}円、2万円以上の割合 {(fn_ >= 20000).mean():.1%}、取引{n}")
+    print(
+        f"{sym}: 入りの最初の約定の金額の中央値 {np.median(fn_):,.0f}円、2万円以上の割合 {(fn_ >= 20000).mean():.1%}、取引{n}"
+    )
     for sz in SIZES:
         a = np.array(res[sym][sz])
-        print(f"   {sz:>9,}円: 入りの追加の滑り 平均{a.mean():+.2f}bp 中央値{np.median(a):+.2f}bp 90%点{np.quantile(a,0.9):+.2f}bp(往復で約2倍)")
+        print(
+            f"   {sz:>9,}円: 入りの追加の滑り 平均{a.mean():+.2f}bp 中央値{np.median(a):+.2f}bp 90%点{np.quantile(a, 0.9):+.2f}bp(往復で約2倍)"
+        )

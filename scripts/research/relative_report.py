@@ -29,7 +29,9 @@ CR_COST_BP = 4.0
 # }
 def load_variants(d: Path, tag, hn, y, ts):
     v = {}
-    for m in ("B", "BR"):
+    for m in ("B", "BR", "BRs", "BC"):
+        if not (d / f"p_{tag}_{hn}_{m}_eq.npy").exists():
+            continue
         ps = {
             hl: np.load(d / f"p_{tag}_{hn}_{m}_{hl}.npy").astype(float)
             for hl in ("eq", "hl365", "hl120")
@@ -37,7 +39,9 @@ def load_variants(d: Path, tag, hn, y, ts):
         for hl, p in ps.items():
             v[f"{m}_{hl}"] = p
         v[f"{m}_sel"], _ = select_sequential(ps, y, ts, "hl365")
-    both = ~np.isnan(v["B_hl365"]) & ~np.isnan(v["BR_hl365"])
+    both = np.ones(len(y), dtype=bool)
+    for k in v:
+        both &= ~np.isnan(v[k])
     return {k: np.where(both, p, np.nan) for k, p in v.items()}
 
 
@@ -52,7 +56,7 @@ if __name__ == "__main__":
         for tag in tags:
             meta = np.load(d / f"meta_{tag}.npz")
             ts, fwd = meta["ts"], meta[f"fwd_{hn}"]
-            y = np.where(np.isnan(fwd), np.nan, (fwd > 0).astype(float))
+            y = np.where(np.isnan(fwd) | (fwd == 0), np.nan, (fwd > 0).astype(float))
             cost = (cost_of(tag) if kind == "fx" else CR_COST_BP) * mult
             for name, p in load_variants(d, tag, hn, y, ts).items():
                 per.setdefault(name, {})[tag] = prediction_report(

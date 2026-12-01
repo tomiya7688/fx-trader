@@ -20,15 +20,23 @@ def one_day(path):
     day = sl.Day(path)
     res = {}
     for (sym, kind), (ft, fp, _, _) in day.gmo.items():
-        leads = [k for k in LEADERS if k in day.lead] + ([f"bs_{sym}"] if f"bs_{sym}" in day.lead else [])
+        leads = [k for k in LEADERS if k in day.lead] + (
+            [f"bs_{sym}"] if f"bs_{sym}" in day.lead else []
+        )
         for ld in leads:
             if ld.endswith(f"_{sym}") and ld[:3] == "gm_":
                 continue  # 自分自身は除く
             r = sl.response_stats(day.lead[ld], ft, fp, day.t0)
             if r is None:
                 continue
-            hy = sl.hy_corr(day.lead[ld], ft, fp, day.t0) if (ld in ("bs_BTC", "bs_ETH", "mkt") or ld == f"bs_{sym}") else None
-            res[(ld, sym, kind)] = dict(stat=r[0], cond=r[1], pre=r[2], sd=r[3], reg=r[4], hy=hy, n=len(ft))
+            hy = (
+                sl.hy_corr(day.lead[ld], ft, fp, day.t0)
+                if (ld in ("bs_BTC", "bs_ETH", "mkt") or ld == f"bs_{sym}")
+                else None
+            )
+            res[(ld, sym, kind)] = dict(
+                stat=r[0], cond=r[1], pre=r[2], sd=r[3], reg=r[4], hy=hy, n=len(ft)
+            )
     return res
 
 

@@ -20,7 +20,16 @@ ALLDAYS = np.unique(d.day)
 
 
 def run(g, grid):
-    days, y, t, _ = simulate_trades(g.day.values, g.pnl_bp.values, g.entry_px.values, g[cols].values, g.fee.values, g.mq.values, g.st.values, grid)
+    days, y, t, _ = simulate_trades(
+        g.day.values,
+        g.pnl_bp.values,
+        g.entry_px.values,
+        g[cols].values,
+        g.fee.values,
+        g.mq.values,
+        g.st.values,
+        grid,
+    )
     full = np.zeros((len(ALLDAYS), len(grid)))
     full[np.searchsorted(ALLDAYS, days)] = y  # 取引のない日も、日勝率の分母に入れる
     return summarize_days(full, grid.budget), t
@@ -29,9 +38,11 @@ def run(g, grid):
 def show(name, g, grid):
     m, t = run(g, grid)
     for j in range(len(grid)):
-        print(f"{name} 建玉上限{grid.budget[j] * grid.frac[j] * grid.lev[j]:,.0f}円 取引{t[j]:.0f} 合計{m['total'][j]:+,.0f} 日平均{m['mean_day'][j]:+.0f} "
-              f"日勝率{m['win'][j] * 100:.0f}%(下限{m['win_low'][j] * 100:.0f}) シャープ{m['sharpe'][j]:+.2f} 最悪{m['worst'][j]:+,.0f} DD{m['maxdd'][j]:,.0f} "
-              f"前半{m['first_half'][j]:+.0f} 後半{m['second_half'][j]:+.0f} 直近{m['recent'][j]:+.0f}")
+        print(
+            f"{name} 建玉上限{grid.budget[j] * grid.frac[j] * grid.lev[j]:,.0f}円 取引{t[j]:.0f} 合計{m['total'][j]:+,.0f} 日平均{m['mean_day'][j]:+.0f} "
+            f"日勝率{m['win'][j] * 100:.0f}%(下限{m['win_low'][j] * 100:.0f}) シャープ{m['sharpe'][j]:+.2f} 最悪{m['worst'][j]:+,.0f} DD{m['maxdd'][j]:,.0f} "
+            f"前半{m['first_half'][j]:+.0f} 後半{m['second_half'][j]:+.0f} 直近{m['recent'][j]:+.0f}"
+        )
 
 
 caps = [20_000, 40_000, 80_000, 160_000]  # 1回の建玉の上限(円)=予算10万円×割合×倍2

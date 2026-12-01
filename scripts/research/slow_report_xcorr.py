@@ -45,7 +45,9 @@ def reach_time(beta, frac):
         if beta[i] >= tgt:
             if i == 0:
                 return hs[0] * tgt / max(beta[0], 1e-9)
-            return hs[i - 1] + (hs[i] - hs[i - 1]) * (tgt - beta[i - 1]) / max(beta[i] - beta[i - 1], 1e-9)
+            return hs[i - 1] + (hs[i] - hs[i - 1]) * (tgt - beta[i - 1]) / max(
+                beta[i] - beta[i - 1], 1e-9
+            )
     return float(hs[-1])
 
 
@@ -91,11 +93,32 @@ if __name__ == "__main__":
                 nb = int(cond[0, 1])
                 hy = a["hy"] / len(a["byday"]) if a["hy"] is not None else None
                 hypk = sl.HY_LAGS[int(np.argmax(hy))] if hy is not None else None
-                rows.append((sym, kind, a["n"] / len(a["byday"]), b0, b, reach_time(b, 0.5), reach_time(b, 0.9), nb, cum, hypk))
+                rows.append(
+                    (
+                        sym,
+                        kind,
+                        a["n"] / len(a["byday"]),
+                        b0,
+                        b,
+                        reach_time(b, 0.5),
+                        reach_time(b, 0.9),
+                        nb,
+                        cum,
+                        hypk,
+                    )
+                )
         if not rows:
             continue
         print(f"\n### 先行元 {ld}\n")
-        print("| 追随 | 種別 | 約定/日 | 同時β | " + " | ".join(f"β{h}" for h in H) + " | 5割秒 | 9割秒 | 大きな動き数 | 条件付き300秒(bp) | HYの山(秒) |")
-        print("|" + "---|" * (14 + len(H) - 8 + 4))
+        print(
+            "| 追随 | 種別 | 約定/日 | 同時β | "
+            + " | ".join(f"β{h}" for h in H)
+            + " | 5割秒 | 9割秒 | 大きな動き数 | 条件付き300秒(bp) | HYの山(秒) |"
+        )
+        print("|" + "---|" * (9 + len(H)))
         for r in rows:
-            print(f"| {r[0]} | {r[1]} | {r[2]:.0f} | {r[3]:.2f} | " + " | ".join(f"{x:.2f}" for x in r[4]) + f" | {r[5]:.0f} | {r[6]:.0f} | {r[7]} | {r[8][-1]:.1f} | {r[9]} |")
+            print(
+                f"| {r[0]} | {r[1]} | {r[2]:.0f} | {r[3]:.2f} | "
+                + " | ".join(f"{x:.2f}" for x in r[4])
+                + f" | {r[5]:.0f} | {r[6]:.0f} | {r[7]} | {r[8][-1]:.1f} | {r[9]} |"
+            )

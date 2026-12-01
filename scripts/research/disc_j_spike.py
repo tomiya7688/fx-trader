@@ -9,8 +9,11 @@ from fx_trader.discovery.export import position_streams, save
 
 ds = load_ds()
 nm = ds.names
+
+
 def col(n):
     return ds.X[:, nm.index(n)].astype(float)
+
 
 def trailing_flag(feat, q, win=2160, minp=500):
     flag = np.zeros(len(feat), bool)
@@ -20,6 +23,7 @@ def trailing_flag(feat, q, win=2160, minp=500):
         thr = ser.shift(1).rolling(win, min_periods=minp).quantile(q)
         flag[m] = (ser > thr).to_numpy()
     return flag
+
 
 specs = []
 ntr = 0
@@ -35,7 +39,9 @@ for fname in ("own_lvol_mean_24", "own_rng_mean_12"):
             ntr += 1
             res[(fname, q, H)] = pos
             print(fname, f"q={q}", f"H={H}", rep.line(), flush=True)
-record_trials("j_spike_fade_validate", ntr, "出来高/値幅の異常の逆張り(特徴2×分位2×H2、過去90日の分位)")
+record_trials(
+    "j_spike_fade_validate", ntr, "出来高/値幅の異常の逆張り(特徴2×分位2×H2、過去90日の分位)"
+)
 by, tot = total_trials()
 print("試した数の合計", tot, "Bonferroni z(片側5%)", round(bonferroni_z(tot), 2))
 # 採用候補を流れにする: 出来高上位2%、60分
@@ -44,6 +50,7 @@ st = position_streams(ds, pos, (12, 1), "disc_spike_fade60", "disc_spike", 2.0)
 pos2 = res[("own_rng_mean_12", 0.98, 48)]
 st += position_streams(ds, pos2, (48, 1), "disc_spike_fade240", "disc_spike", 2.0)
 import sys
+
 out = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/disc_spike.csv"
 save(st, out)
 print("保存", out, [s.name for s in st])

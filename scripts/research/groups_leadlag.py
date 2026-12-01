@@ -78,7 +78,9 @@ def run(kind, syms, cost, axes):
         if (m.sum(0) >= 2).any():
             groupings[a] = GF.static_masks(m, len(grid))
     groupings["all(市場全体)"] = GF.static_masks(np.ones((n, 1)), len(grid))
-    lab = D.dynamic_labels("cluster", np.nan_to_num(r1), window=24 * 30, every=24, n_bands=2 if n <= 6 else 3)
+    lab = D.dynamic_labels(
+        "cluster", np.nan_to_num(r1), window=24 * 30, every=24, n_bands=2 if n <= 6 else 3
+    )
     groupings["dyn_cluster"] = GF.label_masks(lab)
     for k in (1, 3):
         ck = P - np.vstack([np.full((k, n), np.nan), P[:-k]])
@@ -102,7 +104,11 @@ def run(kind, syms, cost, axes):
                     dn = np.bincount(inv)
                     # 日でまとめたt(日ごとの平均)
                     dm = dp / dn
-                    t_day = float(dm.mean() / (dm.std(ddof=1) / np.sqrt(len(dm)) + 1e-12)) if len(dm) > 5 else np.nan
+                    t_day = (
+                        float(dm.mean() / (dm.std(ddof=1) / np.sqrt(len(dm)) + 1e-12))
+                        if len(dm) > 5
+                        else np.nan
+                    )
                     p = 2 * (1 - stats.t.cdf(abs(t_day), len(dm) - 1)) if len(dm) > 5 else 1.0
                     half = grid[ii] < np.median(grid[ii])
                     rec = grid[ii] >= grid[ii].max() - 365 * 86_400_000
@@ -113,11 +119,37 @@ def run(kind, syms, cost, axes):
 
 
 if __name__ == "__main__":
-    rows = run("cr", ["BTC", "ETH", "SOL", "XRP"], 2.0, ["ecosystem", "consensus", "mcap_band", "supply", "purpose"])
-    rows += run("fx", G.FX6, 1.0, ["ccy_economy", "ccy_region", "ccy_rate_level", "ccy_rate_direction", "ccy_intervention", "risk_role", "geo_subregion"])
+    rows = run(
+        "cr",
+        ["BTC", "ETH", "SOL", "XRP"],
+        2.0,
+        ["ecosystem", "consensus", "mcap_band", "supply", "purpose"],
+    )
+    rows += run(
+        "fx",
+        G.FX6,
+        1.0,
+        [
+            "ccy_economy",
+            "ccy_region",
+            "ccy_rate_level",
+            "ccy_rate_direction",
+            "ccy_intervention",
+            "risk_role",
+            "geo_subregion",
+        ],
+    )
     q = bh([r["p"] for r in rows])
     for r, x in zip(rows, q, strict=True):
         r["q"] = float(x)
-    json.dump({"rows": rows, "n_trials": len(rows)}, open(sys.argv[1], "w"), ensure_ascii=False, indent=1)
+    json.dump(
+        {"rows": rows, "n_trials": len(rows)}, open(sys.argv[1], "w"), ensure_ascii=False, indent=1
+    )
     df = pd.DataFrame(rows)
-    print(len(df), "trials; net>0 & q<0.1:", int(((df.net_bp > 0) & (df.q < 0.1)).sum()), "; gross>0&t>3:", int(((df.gross_bp > 0) & (df.t_day > 3)).sum()))
+    print(
+        len(df),
+        "trials; net>0 & q<0.1:",
+        int(((df.net_bp > 0) & (df.q < 0.1)).sum()),
+        "; gross>0&t>3:",
+        int(((df.gross_bp > 0) & (df.t_day > 3)).sum()),
+    )

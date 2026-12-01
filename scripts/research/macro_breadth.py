@@ -21,7 +21,13 @@ out = {}
 bd, bm, bn = return_matrix(panel)
 st = breadth_stats(bm, bn)
 lab_obs = narrow_label(st["eq"], st["up"])
-LAB = {1: "小動き", 2: "広い上昇", 3: "広い下落", 4: "狭い上昇(半数未満が上昇)", 5: "狭い下落(半数超が上昇)"}
+LAB = {
+    1: "小動き",
+    2: "広い上昇",
+    3: "広い下落",
+    4: "狭い上昇(半数未満が上昇)",
+    5: "狭い下落(半数超が上昇)",
+}
 print("銘柄:", bn, "観測日", len(bd), flush=True)
 
 
@@ -48,8 +54,23 @@ for name in ("BTC", "ETH", "USD_JPY", "EUR_JPY"):
     lab = np.nan_to_num(lab).astype(int)
     fresh = (age == 1) & (level > 0)  # 米国の前日の引けが新しい日だけ(週末の古い値を除く)
     y = (level == 3).astype(float)
-    row = {"n": int(fresh.sum()), "base_rough": float(y[fresh].mean()), "single_auc": {}, "by_label": {}}
-    for f in ("us_top_disp", "us_top_up", "us_mega_minus_rest", "us_top3_share", "us_top_eq", "us_spx_r", "us_vix_lvl", "us_smh_r", "us_crypto_eq_r"):
+    row = {
+        "n": int(fresh.sum()),
+        "base_rough": float(y[fresh].mean()),
+        "single_auc": {},
+        "by_label": {},
+    }
+    for f in (
+        "us_top_disp",
+        "us_top_up",
+        "us_mega_minus_rest",
+        "us_top3_share",
+        "us_top_eq",
+        "us_spx_r",
+        "us_vix_lvl",
+        "us_smh_r",
+        "us_crypto_eq_r",
+    ):
         if f in feat:
             ok = fresh & np.isfinite(feat[f])
             row["single_auc"][f] = float(auc(y[ok], feat[f][ok])) if ok.sum() > 100 else None
@@ -57,12 +78,18 @@ for name in ("BTC", "ETH", "USD_JPY", "EUR_JPY"):
     for f in ("us_spx_r", "us_top_eq", "us_mega_minus_rest"):
         if f in feat:
             ok = fresh & np.isfinite(feat[f])
-            row["single_auc"][f"|{f}|"] = float(auc(y[ok], np.abs(feat[f][ok]))) if ok.sum() > 100 else None
+            row["single_auc"][f"|{f}|"] = (
+                float(auc(y[ok], np.abs(feat[f][ok]))) if ok.sum() > 100 else None
+            )
     for k, nm in LAB.items():
         g = fresh & (lab == k)
         if g.sum() >= 30:
             yy, gg = y[fresh], g[fresh]
-            row["by_label"][nm] = {"n": int(g.sum()), "rough_rate": float(y[g].mean()), "p_shift": float(shift_p(yy, gg))}
+            row["by_label"][nm] = {
+                "n": int(g.sum()),
+                "rough_rate": float(y[g].mean()),
+                "p_shift": float(shift_p(yy, gg)),
+            }
     out[name] = row
     print(name, json.dumps(row, ensure_ascii=False, default=float), flush=True)
 
@@ -76,7 +103,15 @@ tab = {}
 for k, nm in LAB.items():
     g = lab == k
     if g.sum() >= 15:
-        tab[nm] = {"n": int(g.sum()), "mean_bp": float(s.pnl_bp[g].mean()), "win": float((s.pnl_bp[g] > 0).mean())}
-out["ll8"] = {"all_mean": float(s.pnl_bp.mean()), "all_win": float((s.pnl_bp > 0).mean()), "by_label": tab}
+        tab[nm] = {
+            "n": int(g.sum()),
+            "mean_bp": float(s.pnl_bp[g].mean()),
+            "win": float((s.pnl_bp[g] > 0).mean()),
+        }
+out["ll8"] = {
+    "all_mean": float(s.pnl_bp.mean()),
+    "all_win": float((s.pnl_bp > 0).mean()),
+    "by_label": tab,
+}
 print("ll8", json.dumps(out["ll8"], ensure_ascii=False), flush=True)
 json.dump(out, open(sys.argv[2], "w"), ensure_ascii=False, default=float)

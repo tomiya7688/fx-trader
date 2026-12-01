@@ -50,7 +50,12 @@ def dyn_labels(days):
     out = {}
     cr = [i for i, s in enumerate(syms) if s in G.CRYPTO5]
     fx = [i for i, s in enumerate(syms) if s in G.FX6]
-    for kind, kw in (("cluster", {"n_bands": 2}), ("beta", {"n_bands": 3}), ("lead", {"n_bands": 3}), ("vol", {"n_bands": 3})):
+    for kind, kw in (
+        ("cluster", {"n_bands": 2}),
+        ("beta", {"n_bands": 3}),
+        ("lead", {"n_bands": 3}),
+        ("vol", {"n_bands": 3}),
+    ):
         lab = np.zeros((len(days), len(syms)), dtype=np.int64)
         for cols, off in ((cr, 10), (fx, 0)):
             Rs = R[:, cols]
@@ -85,15 +90,30 @@ VARIANTS = {
     "S3 +金利水準/時価総額帯": (["rate_cap"], ["asset_class", ["method", "symbol", "rate_cap"]]),
     "S4 +地理(小地域)": (["geo_subregion"], ["asset_class", ["method", "symbol", "geo_subregion"]]),
     "S5 +地理(大陸)": (["geo_continent"], ["asset_class", ["method", "symbol", "geo_continent"]]),
-    "S6 重なる3軸(兄弟)": (["purpose_econ", "region_cons", "rate_cap"], ["asset_class", ["method", "symbol", "purpose_econ", "region_cons", "rate_cap"]]),
-    "S7 入れ子 商品群→経済圏/目的→{手法,銘柄}": (["purpose_econ"], ["asset_class", "purpose_econ", ["method", "symbol"]]),
-    "S8 入れ子 商品群→大陸→小地域→{手法,銘柄}": (["geo_continent", "geo_subregion"], ["asset_class", "geo_continent", "geo_subregion", ["method", "symbol"]]),
+    "S6 重なる3軸(兄弟)": (
+        ["purpose_econ", "region_cons", "rate_cap"],
+        ["asset_class", ["method", "symbol", "purpose_econ", "region_cons", "rate_cap"]],
+    ),
+    "S7 入れ子 商品群→経済圏/目的→{手法,銘柄}": (
+        ["purpose_econ"],
+        ["asset_class", "purpose_econ", ["method", "symbol"]],
+    ),
+    "S8 入れ子 商品群→大陸→小地域→{手法,銘柄}": (
+        ["geo_continent", "geo_subregion"],
+        ["asset_class", "geo_continent", "geo_subregion", ["method", "symbol"]],
+    ),
     "D1 +動的クラスタ": ([], ["asset_class", ["method", "symbol", "dyn_cluster"]]),
     "D2 +動的ベータ帯": ([], ["asset_class", ["method", "symbol", "dyn_beta"]]),
     "D3 +動的先行/追随": ([], ["asset_class", ["method", "symbol", "dyn_lead"]]),
     "D4 +動的変動帯": ([], ["asset_class", ["method", "symbol", "dyn_vol"]]),
-    "SD 静的+動的": (["purpose_econ"], ["asset_class", ["method", "symbol", "purpose_econ", "dyn_cluster"]]),
-    "SD2 静的(経済圏)×動的クラスタの入れ子": (["purpose_econ"], ["asset_class", "purpose_econ", "dyn_cluster", ["method", "symbol"]]),
+    "SD 静的+動的": (
+        ["purpose_econ"],
+        ["asset_class", ["method", "symbol", "purpose_econ", "dyn_cluster"]],
+    ),
+    "SD2 静的(経済圏)×動的クラスタの入れ子": (
+        ["purpose_econ"],
+        ["asset_class", "purpose_econ", "dyn_cluster", ["method", "symbol"]],
+    ),
 }
 
 
@@ -122,12 +142,32 @@ def main(path, outp):
     days = book0.days
     names = list(book0.names)
     dyn, aidx = dyn_labels(days)
-    pol = Policy(method="pool", lookback_days=90, warmup_days=30, min_sharpe=0.05, max_weight=0.6, group_cap=0.8, abstain_lookback=10)
+    pol = Policy(
+        method="pool",
+        lookback_days=90,
+        warmup_days=30,
+        min_sharpe=0.05,
+        max_weight=0.6,
+        group_cap=0.8,
+        abstain_lookback=10,
+    )
     results = {"n_streams": len(names), "days": int(len(days))}
     for label, (extra_axes, order) in VARIANTS.items():
         t0 = time.time()
-        tax_axes = [a for a in ("asset_class", "geo_continent", "geo_subregion") if a in set(order_flat(order))] or ["asset_class"]
-        meta = meta_from_taxonomy(names, tax_axes, order, tax=TAX, dynamic=dyn, asset_index=aidx, method_fn=lambda n: n.rsplit(":", 1)[0])
+        tax_axes = [
+            a
+            for a in ("asset_class", "geo_continent", "geo_subregion")
+            if a in set(order_flat(order))
+        ] or ["asset_class"]
+        meta = meta_from_taxonomy(
+            names,
+            tax_axes,
+            order,
+            tax=TAX,
+            dynamic=dyn,
+            asset_index=aidx,
+            method_fn=lambda n: n.rsplit(":", 1)[0],
+        )
         ax = meta["axes"]
         ax["purpose_econ"] = combo_axis(names, {"fx": "ccy_economy", "crypto": "purpose"})
         ax["region_cons"] = combo_axis(names, {"fx": "ccy_region", "crypto": "consensus"})
@@ -144,7 +184,18 @@ def main(path, outp):
     res = run_combiner(book, pol)
     results["L0b 従来のmeta(axes無し)"] = evaluate(book, res.pnl, res.active)
     for m in ("select", "ewma", "multi"):
-        r = run_combiner(book, Policy(method=m, lookback_days=90, warmup_days=30, min_sharpe=0.05, max_weight=0.6, group_cap=0.8, abstain_lookback=10))
+        r = run_combiner(
+            book,
+            Policy(
+                method=m,
+                lookback_days=90,
+                warmup_days=30,
+                min_sharpe=0.05,
+                max_weight=0.6,
+                group_cap=0.8,
+                abstain_lookback=10,
+            ),
+        )
         results[f"参考 {m}"] = evaluate(book, r.pnl, r.active)
     # 場面(context)として、季節・祝日・群の散らばりを渡す(方式ctx)。場面なし(定数)と比べる
     R, _ = daily_returns(days)
@@ -156,9 +207,19 @@ def main(path, outp):
         "C1 米の祝日の窓": (hol > 0).astype(int) + 1,
         "C2 北半球の暖房期": (heat > 0).astype(int) + 1,
         "C3 群の散らばり3段階": GF.causal_tercile(disp, window=250, min_periods=30) + 1,
-        "C4 米祝日×暖房期": combine_context([(hol > 0).astype(int), (heat > 0).astype(int)], [1, 1]),
+        "C4 米祝日×暖房期": combine_context(
+            [(hol > 0).astype(int), (heat > 0).astype(int)], [1, 1]
+        ),
     }
-    cpol = Policy(method="ctx", lookback_days=90, warmup_days=30, min_sharpe=0.05, max_weight=0.6, group_cap=0.8, abstain_lookback=10)
+    cpol = Policy(
+        method="ctx",
+        lookback_days=90,
+        warmup_days=30,
+        min_sharpe=0.05,
+        max_weight=0.6,
+        group_cap=0.8,
+        abstain_lookback=10,
+    )
     for label, c in ctxs.items():
         book = type(book0)(**{**book0.__dict__, "meta": meta0, "context": c})
         r = run_combiner(book, cpol)

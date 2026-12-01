@@ -11,7 +11,14 @@ from scipy.stats import rankdata
 
 from disc_load import ROOT, load_ds
 from fx_trader.discovery.panel import SYMBOLS, load_panel
-from fx_trader.discovery.stats import bh_fdr, bonferroni_z, day_sums, record_trials, total_trials, winsor
+from fx_trader.discovery.stats import (
+    bh_fdr,
+    bonferroni_z,
+    day_sums,
+    record_trials,
+    total_trials,
+    winsor,
+)
 
 ds = load_ds()
 pan = load_panel(ROOT)
@@ -35,10 +42,24 @@ tsf_n = 0
 try:
     from tsfresh import extract_features
     from tsfresh.feature_extraction import EfficientFCParameters
+
     sub = np.random.default_rng(0).choice(len(rows), min(1200, len(rows)), replace=False)
-    long = pd.DataFrame({"id": np.repeat(np.arange(len(sub)), W), "t": np.tile(np.arange(W), len(sub)), "v": win[sub].ravel()})
+    long = pd.DataFrame(
+        {
+            "id": np.repeat(np.arange(len(sub)), W),
+            "t": np.tile(np.arange(W), len(sub)),
+            "v": win[sub].ravel(),
+        }
+    )
     t0 = time.time()
-    F = extract_features(long, column_id="id", column_sort="t", default_fc_parameters=EfficientFCParameters(), n_jobs=1, disable_progressbar=True)
+    F = extract_features(
+        long,
+        column_id="id",
+        column_sort="t",
+        default_fc_parameters=EfficientFCParameters(),
+        n_jobs=1,
+        disable_progressbar=True,
+    )
     F = F.replace([np.inf, -np.inf], np.nan)
     F = F.loc[:, F.nunique() > 3]
     print("tsfresh", F.shape, round(time.time() - t0), "s", flush=True)
@@ -78,12 +99,32 @@ n1, o1 = scan(C, names, rows, "catch22")
 record_trials("b2_catch22", n1, f"catch22 22特徴×目標2、窓{W}本、6時間ごと")
 for key, ts, rej in o1:
     top = np.argsort(-np.abs(ts))[:4]
-    print("catch22", key, "FDR通過", int(rej.sum()), "/", len(ts), "最大|t|", round(np.abs(ts).max(), 2), [(names[j], round(ts[j], 2)) for j in top])
+    print(
+        "catch22",
+        key,
+        "FDR通過",
+        int(rej.sum()),
+        "/",
+        len(ts),
+        "最大|t|",
+        round(np.abs(ts).max(), 2),
+        [(names[j], round(ts[j], 2)) for j in top],
+    )
 if F is not None:
     n2, o2 = scan(F.to_numpy(float), list(F.columns), rows[sub], "tsfresh")
     record_trials("b2_tsfresh", n2, f"tsfresh EfficientFC {F.shape[1]}特徴×目標2、標本{len(sub)}窓")
     for key, ts, rej in o2:
         top = np.argsort(-np.abs(ts))[:4]
-        print("tsfresh", key, "FDR通過", int(rej.sum()), "/", len(ts), "最大|t|", round(np.abs(ts).max(), 2), [(F.columns[j][:40], round(ts[j], 2)) for j in top])
+        print(
+            "tsfresh",
+            key,
+            "FDR通過",
+            int(rej.sum()),
+            "/",
+            len(ts),
+            "最大|t|",
+            round(np.abs(ts).max(), 2),
+            [(F.columns[j][:40], round(ts[j], 2)) for j in top],
+        )
 by, tot = total_trials()
 print("試した数の合計", tot)

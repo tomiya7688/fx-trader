@@ -3,6 +3,7 @@
 import sys
 import numpy as np
 import pandas as pd
+
 sys.path.insert(0, "/home/user/fx-trader/scripts/research")
 from llref_lib import load_signals, simulate, metrics, show, day_index
 
@@ -40,7 +41,19 @@ def m(t, label):
 
 def show2(rows):
     d = pd.DataFrame(rows)
-    cols = ["label", "n", "trades_day", "per_trade", "per_trade_w", "trade_win", "days", "day_win", "day_win_lo", "day_sharpe", "worst_day"]
+    cols = [
+        "label",
+        "n",
+        "trades_day",
+        "per_trade",
+        "per_trade_w",
+        "trade_win",
+        "days",
+        "day_win",
+        "day_win_lo",
+        "day_sharpe",
+        "worst_day",
+    ]
     for c in cols:
         if c not in d:
             d[c] = np.nan
@@ -59,20 +72,27 @@ if __name__ == "__main__":
         rows.append(m(t[t.sym != "SOL"], f"{k} 凍結 BTC・ETHのみ"))
         for s in ("BTC", "ETH", "SOL"):
             rows.append(m(t[t.sym == s], f"{k}   {s}"))
-    print("== 期間ごと"); show2(rows)
+    print("== 期間ごと")
+    show2(rows)
     rows = []
     for k, d in D.items():
         for lag in (1, 2, 3):
             t = run(d, lag=lag)
-            rows.append(m(t[t.sym != "SOL"], f"{k} 凍結BTC・ETH 遅れ{lag}秒(追加の遅延{lag-1}秒)"))
+            rows.append(
+                m(t[t.sym != "SOL"], f"{k} 凍結BTC・ETH 遅れ{lag}秒(追加の遅延{lag - 1}秒)")
+            )
         for lab, ex in (("入りに1bpの不利", 1.0), ("入りと出に各1bpの不利", 2.0)):
             t = run(d, extra=ex)
             rows.append(m(t[t.sym != "SOL"], f"{k} 凍結BTC・ETH {lab}"))
-    print("\n== 遅れと不利な約定"); show2(rows)
+    print("\n== 遅れと不利な約定")
+    show2(rows)
     # 崩れる条件: 全期間をまとめて(BTC・ETH)
     allt = []
     for k, d in D.items():
-        t = run(d); t = t[t.sym != "SOL"].copy(); t["period"] = k; allt.append(t)
+        t = run(d)
+        t = t[t.sym != "SOL"].copy()
+        t["period"] = k
+        allt.append(t)
     A = pd.concat(allt)
     A["date"] = pd.to_datetime(A.ts + 9 * 3600 - 7 * 3600, unit="s")  # 日本時間7時区切りの日
     A["month"] = A.date.dt.strftime("%Y-%m")
@@ -80,8 +100,11 @@ if __name__ == "__main__":
     A["wd"] = A.date.dt.dayofweek
     dv = A.groupby("day").sd_bp.transform("mean")
     A["volq"] = pd.qcut(dv.rank(method="first"), 4, labels=["静", "やや静", "やや荒", "荒"])
-    A["pxq"] = A.groupby(["period", "sym"]).g_px.transform(lambda s: pd.qcut(s.rank(method="first"), 3, labels=["安", "中", "高"]))
+    A["pxq"] = A.groupby(["period", "sym"]).g_px.transform(
+        lambda s: pd.qcut(s.rank(method="first"), 3, labels=["安", "中", "高"])
+    )
     for col in ("month", "hour", "wd", "volq", "pxq", "sym", "period"):
         rows = [m(g, f"{col}={v}") for v, g in A.groupby(col, observed=True)]
-        print(f"\n== 崩れる条件: {col}"); show2(rows)
+        print(f"\n== 崩れる条件: {col}")
+        show2(rows)
     A.to_pickle("/tmp/llref_f1_all.pkl")

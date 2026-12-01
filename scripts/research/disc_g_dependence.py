@@ -31,10 +31,16 @@ def series(tf):
             out[f"{s}.{v}.abs"] = r.abs().to_numpy()
             out[f"{s}.{v}.dvol"] = np.log(vol + 1).diff().to_numpy()
             if v == "bn":
-                q = pd.Series(pan["bn_qvol"][si]); tk = pd.Series(pan["bn_taker_q"][si])
+                q = pd.Series(pan["bn_qvol"][si])
+                tk = pd.Series(pan["bn_taker_q"][si])
                 if tf > 1:
                     q = q.rolling(tf, min_periods=1).sum().iloc[tf - 1 :: tf].reset_index(drop=True)
-                    tk = tk.rolling(tf, min_periods=1).sum().iloc[tf - 1 :: tf].reset_index(drop=True)
+                    tk = (
+                        tk.rolling(tf, min_periods=1)
+                        .sum()
+                        .iloc[tf - 1 :: tf]
+                        .reset_index(drop=True)
+                    )
                 out[f"{s}.bn.taker"] = ((2 * tk - q) / q).to_numpy()
     return pd.DataFrame(out)
 
@@ -105,7 +111,7 @@ def transfer_entropy(x, y, k=3):
 results = {}
 total = 0
 TFS = {"5分": (1, 6), "1時間": (12, 6), "1日": (288, 5)}
-for name in (sys.argv[1:] or list(TFS)):
+for name in sys.argv[1:] or list(TFS):
     tf, lagmax = TFS[name]
     df = series(tf)
     cols = list(df.columns)
@@ -153,5 +159,10 @@ for name in (sys.argv[1:] or list(TFS)):
     print(f"== {name} 転送エントロピー {len(te_rows)}組 上位5")
     for te, a, b in te_rows[:5]:
         print(f"  {a} -> {b} TE={te:.5f}")
-record_trials("g_dependence", total, "グレンジャー+相互情報量(遅れ1-3)+転送エントロピー、時間幅=" + ",".join(sys.argv[1:] or list(TFS)))
+record_trials(
+    "g_dependence",
+    total,
+    "グレンジャー+相互情報量(遅れ1-3)+転送エントロピー、時間幅="
+    + ",".join(sys.argv[1:] or list(TFS)),
+)
 print("試した数", total)

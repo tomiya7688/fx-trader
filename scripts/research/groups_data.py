@@ -10,8 +10,13 @@ import numpy as np
 import pandas as pd
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-SCAN = os.environ.get("GROUPS_SCAN", "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/")
-CACHE = os.environ.get("GROUPS_CACHE", "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/groups/")
+SCAN = os.environ.get(
+    "GROUPS_SCAN", "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/"
+)
+CACHE = os.environ.get(
+    "GROUPS_CACHE",
+    "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/groups/",
+)
 os.makedirs(CACHE, exist_ok=True)
 CRYPTO5 = ["BTC", "ETH", "XRP", "SOL"]
 FX6 = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "NZD_JPY"]
@@ -46,8 +51,13 @@ def gmo_hourly(sym):
         z = np.load(f)
         return pd.Series(z["c"], index=z["t"])
     c = _ro("fx_trader")
-    rows = c.execute("select start_ms, close from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' order by start_ms", (sym,)).fetchall()
-    s = pd.Series([float(r[1]) for r in rows], index=pd.to_datetime([r[0] for r in rows], unit="ms"))
+    rows = c.execute(
+        "select start_ms, close from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' order by start_ms",
+        (sym,),
+    ).fetchall()
+    s = pd.Series(
+        [float(r[1]) for r in rows], index=pd.to_datetime([r[0] for r in rows], unit="ms")
+    )
     h = s.resample("1h").last().ffill(limit=6)
     t = h.index.as_unit("ms").asi8
     np.savez(f, t=t, c=h.values)
@@ -79,8 +89,14 @@ def hourly_prices(syms, start_ms=None):
 # }
 def yahoo_daily(sym):
     c = _ro("yahoo_aux")
-    rows = c.execute("select start_ms, close from bars where source='yahoo_1d' and symbol=? order by start_ms", (sym,)).fetchall()
-    s = pd.Series([float(r[1]) for r in rows], index=pd.to_datetime([r[0] for r in rows], unit="ms").normalize())
+    rows = c.execute(
+        "select start_ms, close from bars where source='yahoo_1d' and symbol=? order by start_ms",
+        (sym,),
+    ).fetchall()
+    s = pd.Series(
+        [float(r[1]) for r in rows],
+        index=pd.to_datetime([r[0] for r in rows], unit="ms").normalize(),
+    )
     return s[~s.index.duplicated(keep="last")]
 
 
@@ -89,7 +105,10 @@ def yahoo_daily(sym):
 # }
 def ecb_daily(series_id):
     c = _ro("external")
-    rows = c.execute("select date, value from series where source='ecb' and series_id=? order by date", (series_id,)).fetchall()
+    rows = c.execute(
+        "select date, value from series where source='ecb' and series_id=? order by date",
+        (series_id,),
+    ).fetchall()
     return pd.Series([r[1] for r in rows], index=pd.to_datetime([r[0] for r in rows]))
 
 
@@ -98,7 +117,10 @@ def ecb_daily(series_id):
 # }
 def coinbase_daily(sym):
     c = _ro("external")
-    rows = c.execute("select date, value from series where source='coinbase' and series_id=? order by date", (f"{sym}-USD_close",)).fetchall()
+    rows = c.execute(
+        "select date, value from series where source='coinbase' and series_id=? order by date",
+        (f"{sym}-USD_close",),
+    ).fetchall()
     return pd.Series([r[1] for r in rows], index=pd.to_datetime([r[0] for r in rows]))
 
 

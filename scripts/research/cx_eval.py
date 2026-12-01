@@ -30,7 +30,9 @@ def name_of(key):
 def stream_of(tt, pp, fee, name, group):
     if len(tt) == 0:
         return None
-    return streams_from_trades(name, group, (np.asarray(tt) * 1000).astype(np.int64), np.asarray(pp) - fee)
+    return streams_from_trades(
+        name, group, (np.asarray(tt) * 1000).astype(np.int64), np.asarray(pp) - fee
+    )
 
 
 # {
@@ -53,7 +55,10 @@ def load(paths):
     for p in paths:
         for k, v in pickle.load(open(p, "rb")).items():
             d.setdefault(k, []).append(v)
-    return {k: (np.concatenate([a for a, _ in v]), np.concatenate([b for _, b in v])) for k, v in d.items()}
+    return {
+        k: (np.concatenate([a for a, _ in v]), np.concatenate([b for _, b in v]))
+        for k, v in d.items()
+    }
 
 
 def cmd_design(path):
@@ -80,7 +85,9 @@ def cmd_design(path):
         sym, kind, src, W, thr, lag, hold = key
         for lg in (1, 3):
             fixed.append({"sym": sym, "sig": [kind, src, W, thr], "lag": lg, "hold": hold})
-        print(f"選択 {name_of(key)}: 稼働{m['days']}日 日勝率{m['win_rate']*100:.0f}% シャープ{m['sharpe']:.2f} 平均{m['bp_per_trade']:+.1f}bp/回 {m['trades_per_day']:.0f}回/日")
+        print(
+            f"選択 {name_of(key)}: 稼働{m['days']}日 日勝率{m['win_rate'] * 100:.0f}% シャープ{m['sharpe']:.2f} 平均{m['bp_per_trade']:+.1f}bp/回 {m['trades_per_day']:.0f}回/日"
+        )
     json.dump(fixed, open(os.path.join(HERE, "cx_fixed.json"), "w"), indent=1)
     print("固定した設定", len(fixed))
 
@@ -96,9 +103,12 @@ def cmd_apply(paths, fee):
         for key in fixed_keys(tr):
             s = stream_of(*tr[key], fee, name_of(key), key[0])
             if s is None:
-                print(name_of(key), "取引なし"); continue
+                print(name_of(key), "取引なし")
+                continue
             m = metrics_of(s, int(s.days[0]), int(s.days[-1]))
-            print(f"{name_of(key)} 稼働{m['days']}/{m['cal_days']}日 勝率{m['win_rate']*100:.0f}% 全日勝率{m['cal_win']*100:.0f}% シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f} {m['trades_per_day']:.0f}回/日 {m['bp_per_trade']:+.1f}bp/回")
+            print(
+                f"{name_of(key)} 稼働{m['days']}/{m['cal_days']}日 勝率{m['win_rate'] * 100:.0f}% 全日勝率{m['cal_win'] * 100:.0f}% シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f} {m['trades_per_day']:.0f}回/日 {m['bp_per_trade']:+.1f}bp/回"
+            )
 
 
 def cmd_streams(out, paths, fee):
@@ -135,17 +145,25 @@ def cmd_corr(paths, fee):
             (same if keys[i][0] == keys[j][0] else cross).append(c[i, j])
             if keys[i][0] == keys[j][0] and keys[i][1] != keys[j][1]:
                 kinds.append(c[i, j])
-    print(f"流れ{n}本 同じ銘柄の相関 平均{np.mean(same):.2f}(中央{np.median(same):.2f}) 違う銘柄の相関 平均{np.mean(cross):.2f}(中央{np.median(cross):.2f}) 同じ銘柄で型が違う 平均{np.mean(kinds):.2f}")
-    for label, sel in (("全部", lambda k: True), ("jumpだけ", lambda k: k[1] == "jump"), ("flowだけ", lambda k: k[1] == "flow"),
-                       ("銘柄ごと1本(jump multi)", lambda k: k[1] == "jump" and k[2] == "multi"),
-                       ("銘柄ごとjump_multi+flow_multi", lambda k: k[2] == "multi" and k[1] in ("jump", "flow"))):
+    print(
+        f"流れ{n}本 同じ銘柄の相関 平均{np.mean(same):.2f}(中央{np.median(same):.2f}) 違う銘柄の相関 平均{np.mean(cross):.2f}(中央{np.median(cross):.2f}) 同じ銘柄で型が違う 平均{np.mean(kinds):.2f}"
+    )
+    for label, sel in (
+        ("全部", lambda k: True),
+        ("jumpだけ", lambda k: k[1] == "jump"),
+        ("flowだけ", lambda k: k[1] == "flow"),
+        ("銘柄ごと1本(jump multi)", lambda k: k[1] == "jump" and k[2] == "multi"),
+        ("銘柄ごとjump_multi+flow_multi", lambda k: k[2] == "multi" and k[1] in ("jump", "flow")),
+    ):
         idx = [i for i, k in enumerate(keys) if sel(k)]
         if not idx:
             continue
         port = X[:, idx].mean(1)
         act = book.active[:, idx].any(1)
         m = daily_metrics(port[act], act[act])
-        print(f"等配分[{label}]({len(idx)}本): 稼働{m['days']}日 日勝率{m['win_rate']*100:.0f}% シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f}")
+        print(
+            f"等配分[{label}]({len(idx)}本): 稼働{m['days']}日 日勝率{m['win_rate'] * 100:.0f}% シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f}"
+        )
 
 
 if __name__ == "__main__":
@@ -154,7 +172,8 @@ if __name__ == "__main__":
     args = sys.argv[2:]
     if "--fee" in args:
         i = args.index("--fee")
-        fee = float(args[i + 1]); args = args[:i] + args[i + 2 :]
+        fee = float(args[i + 1])
+        args = args[:i] + args[i + 2 :]
     if c == "design":
         cmd_design(args[0])
     elif c == "apply":

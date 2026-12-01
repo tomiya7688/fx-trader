@@ -58,14 +58,35 @@ def metrics(st, all_days):
             daily[pos[d]] += v
             n += k
     if n == 0:
-        return dict(n=0, per=0.0, daywin=0.0, lo=0.0, sharpe=0.0, sortino=0.0, worst=0.0, tpd=0.0, h1=0.0, h2=0.0)
+        return dict(
+            n=0,
+            per=0.0,
+            daywin=0.0,
+            lo=0.0,
+            sharpe=0.0,
+            sortino=0.0,
+            worst=0.0,
+            tpd=0.0,
+            h1=0.0,
+            h2=0.0,
+        )
     sd = daily.std(ddof=1)
     dn = np.sqrt(np.mean(np.minimum(daily, 0) ** 2))
     k = int((daily > 0).sum())
     half = nd // 2
-    return dict(n=n, per=float(daily.sum() / n), daywin=k / nd, lo=sl.wilson_lo(k, nd), sharpe=float(daily.mean() / sd) if sd > 0 else 0.0,
-                sortino=float(daily.mean() / dn) if dn > 0 else 0.0, worst=float(daily.min()), tpd=n / nd,
-                h1=float((daily[:half] > 0).mean()) if half else 0.0, h2=float((daily[half:] > 0).mean()), daily=daily)
+    return dict(
+        n=n,
+        per=float(daily.sum() / n),
+        daywin=k / nd,
+        lo=sl.wilson_lo(k, nd),
+        sharpe=float(daily.mean() / sd) if sd > 0 else 0.0,
+        sortino=float(daily.mean() / dn) if dn > 0 else 0.0,
+        worst=float(daily.min()),
+        tpd=n / nd,
+        h1=float((daily[:half] > 0).mean()) if half else 0.0,
+        h2=float((daily[half:] > 0).mean()),
+        daily=daily,
+    )
 
 
 # {
@@ -100,5 +121,8 @@ if __name__ == "__main__":
             for sn, fs in SETS.items():
                 m = metrics(stream(cache, dates, cfg, fs), days)
                 rows.append((cfg, sn, m))
-        json.dump([(list(c), s, {k: v for k, v in m.items() if k != "daily"}) for c, s, m in rows], open("/tmp/slow_dev_rows.json", "w"))
+        json.dump(
+            [(list(c), s, {k: v for k, v in m.items() if k != "daily"}) for c, s, m in rows],
+            open("/tmp/slow_dev_rows.json", "w"),
+        )
         print(len(rows), "rows,", len(days), "days")

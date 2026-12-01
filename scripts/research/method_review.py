@@ -44,7 +44,9 @@ def add_new(rows):
             continue
         d = B.load_grid(s)
         lc = np.log(d["close"])
-        E = pd.DataFrame({"fd": XF.fracdiff(lc), "rskew": XF.return_skew(lc), "vov": XF.vol_of_vol(lc)})
+        E = pd.DataFrame(
+            {"fd": XF.fracdiff(lc), "rskew": XF.return_skew(lc), "vov": XF.vol_of_vol(lc)}
+        )
         if "high" in d:
             E["rratio"] = XF.range_ratio(d["high"], d["low"])
         by[s] = (E, ts, Fs)
@@ -70,7 +72,12 @@ def stack1(rows, h, base_cols):
     names = list(rows[0][2].columns)
     for s, hh, Fs, ts, fw, sig in rows:
         idx = np.arange(300, len(fw) - h - 2, STEP)
-        ok = Fs.iloc[idx][base_cols].notna().all(axis=1).values & np.isfinite(fw[idx + 1]) & np.isfinite(sig[idx]) & (sig[idx] > 0)
+        ok = (
+            Fs.iloc[idx][base_cols].notna().all(axis=1).values
+            & np.isfinite(fw[idx + 1])
+            & np.isfinite(sig[idx])
+            & (sig[idx] > 0)
+        )
         idx = idx[ok]
         X.append(Fs.iloc[idx].fillna(0.0).values)
         y = fw[idx + 1]
@@ -80,7 +87,16 @@ def stack1(rows, h, base_cols):
         T.append(ts[idx])
         S += [s] * len(idx)
         Z.append(np.clip(y / (sig[idx] * np.sqrt(h)), -5, 5))
-    return np.vstack(X), np.concatenate(Y), np.concatenate(T), np.array(S), np.concatenate(Z), names, np.concatenate(Y0), np.concatenate(SG)
+    return (
+        np.vstack(X),
+        np.concatenate(Y),
+        np.concatenate(T),
+        np.array(S),
+        np.concatenate(Z),
+        names,
+        np.concatenate(Y0),
+        np.concatenate(SG),
+    )
 
 
 # {
@@ -94,21 +110,45 @@ def prepare(kind, h, fs):
     rows = [r for r in data if r[1] == h]
     if "new" in fs:
         rows = add_new(rows)
-    base_cols = [c for c in rows[0][2].columns if not c.startswith(B.EXT_RE[:0]) and not __import__("re").match(B.EXT_RE, c) and c not in NEW_COLS]
+    base_cols = [
+        c
+        for c in rows[0][2].columns
+        if not c.startswith(B.EXT_RE[:0])
+        and not __import__("re").match(B.EXT_RE, c)
+        and c not in NEW_COLS
+    ]
     X, Y, T, S, Z, names, Y0, SG = stack1(rows, h, base_cols)
     LAST_SG[0] = SG
     if "vol" in fs:
         # 1本あたりの変動の水準(対数)。値幅の期待値(費用との比)に効く
-        X = np.hstack([X, np.log(SG * 1e4)[:, None]]); names = names + ["lsig"]
+        X = np.hstack([X, np.log(SG * 1e4)[:, None]])
+        names = names + ["lsig"]
     if "mac" in fs:
         M, mn = mac_feats(T, S, kind)
-        X = np.hstack([X, M]); names = names + mn
+        X = np.hstack([X, M])
+        names = names + mn
     return X, Y, T, S, Z, names, Y0
 
 
 DAY = 86_400_000
-_MAC_SERIES = {"vix": "^VIX", "spx": "^GSPC", "ixic": "^IXIC", "n225": "^N225", "dxy": "DX-Y.NYB", "tnx": "^TNX", "gold": "GC=F", "oil": "CL=F"}
-_COT_BASE = {"EUR_JPY": "099741", "GBP_JPY": "096742", "AUD_JPY": "232741", "CAD_JPY": "090741", "NZD_JPY": "112741", "USD_JPY": "098662"}
+_MAC_SERIES = {
+    "vix": "^VIX",
+    "spx": "^GSPC",
+    "ixic": "^IXIC",
+    "n225": "^N225",
+    "dxy": "DX-Y.NYB",
+    "tnx": "^TNX",
+    "gold": "GC=F",
+    "oil": "CL=F",
+}
+_COT_BASE = {
+    "EUR_JPY": "099741",
+    "GBP_JPY": "096742",
+    "AUD_JPY": "232741",
+    "CAD_JPY": "090741",
+    "NZD_JPY": "112741",
+    "USD_JPY": "098662",
+}
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 
@@ -121,10 +161,14 @@ def _daily_table(name, t, close, kinds):
     c = pd.Series(close, dtype=float)
     cols = {}
     for k in kinds:
-        if k == "1d": cols[f"{name}_1d"] = np.log(c / c.shift(1))
-        if k == "5d": cols[f"{name}_5d"] = np.log(c / c.shift(5))
-        if k == "z20": cols[f"{name}_z20"] = (c - c.rolling(20).mean()) / (c.rolling(20).std() + 1e-12)
-        if k == "d1": cols[f"{name}_d1"] = c.diff()
+        if k == "1d":
+            cols[f"{name}_1d"] = np.log(c / c.shift(1))
+        if k == "5d":
+            cols[f"{name}_5d"] = np.log(c / c.shift(5))
+        if k == "z20":
+            cols[f"{name}_z20"] = (c - c.rolling(20).mean()) / (c.rolling(20).std() + 1e-12)
+        if k == "d1":
+            cols[f"{name}_d1"] = c.diff()
     return t + 2 * DAY, {a: b.values for a, b in cols.items()}
 
 
@@ -136,10 +180,13 @@ def _daily_table(name, t, close, kinds):
 # }
 def mac_feats(T, S, kind):
     import sqlite3
+
     cx = sqlite3.connect(f"file:{ROOT}/data/yahoo_aux.sqlite3?mode=ro", uri=True)
     tables = []
     for nm, sym in _MAC_SERIES.items():
-        r = cx.execute("select start_ms, close from bars where symbol=? order by start_ms", (sym,)).fetchall()
+        r = cx.execute(
+            "select start_ms, close from bars where symbol=? order by start_ms", (sym,)
+        ).fetchall()
         a = np.array([(x, float(y)) for x, y in r])
         kinds = ("1d", "z20") if nm == "vix" else ("d1", "z20") if nm == "tnx" else ("1d", "5d")
         tables.append(_daily_table(nm, a[:, 0].astype(np.int64), a[:, 1], kinds))
@@ -153,26 +200,39 @@ def mac_feats(T, S, kind):
 
     for avail, d in tables:
         for k, v in d.items():
-            cols.append(lookup(avail, v, T)); names.append(k)
+            cols.append(lookup(avail, v, T))
+            names.append(k)
     if kind == "cr":
-        r = ex.execute("select date, value from series where series_id='crypto_fng' order by date").fetchall()
-        t = np.array([np.datetime64(d, "ms").astype(np.int64) for d, _ in r]); v = np.array([x for _, x in r]) / 100.0
-        cols.append(lookup(t + 2 * DAY, v, T)); names.append("fng")
-        cols.append(lookup(t + 2 * DAY, np.r_[np.full(7, np.nan), v[7:] - v[:-7]], T)); names.append("fng_d7")
+        r = ex.execute(
+            "select date, value from series where series_id='crypto_fng' order by date"
+        ).fetchall()
+        t = np.array([np.datetime64(d, "ms").astype(np.int64) for d, _ in r])
+        v = np.array([x for _, x in r]) / 100.0
+        cols.append(lookup(t + 2 * DAY, v, T))
+        names.append("fng")
+        cols.append(lookup(t + 2 * DAY, np.r_[np.full(7, np.nan), v[7:] - v[:-7]], T))
+        names.append("fng_d7")
     else:
+
         def cot_net(code):
-            r = ex.execute("select date, lev_long, lev_short, oi from cot where code=? order by date", (code,)).fetchall()
+            r = ex.execute(
+                "select date, lev_long, lev_short, oi from cot where code=? order by date", (code,)
+            ).fetchall()
             t = np.array([np.datetime64(d, "ms").astype(np.int64) for d, *_ in r])
             net = pd.Series([(a - b) / o for _, a, b, o in r])
             z = ((net - net.rolling(52).mean()) / (net.rolling(52).std() + 1e-12)).values
             return t + 5 * DAY, z
+
         ja, jz = cot_net("097741")
-        cols.append(lookup(ja, jz, T)); names.append("cot_jpy")
+        cols.append(lookup(ja, jz, T))
+        names.append("cot_jpy")
         rel = np.full(len(T), np.nan)
         for sname in set(S):
-            ba, bz = cot_net(_COT_BASE[sname]); m = S == sname
+            ba, bz = cot_net(_COT_BASE[sname])
+            m = S == sname
             rel[m] = lookup(ba, bz, T[m]) - lookup(ja, jz, T[m])
-        cols.append(rel); names.append("cot_rel")
+        cols.append(rel)
+        names.append("cot_rel")
     M = np.column_stack(cols)
     return np.nan_to_num(M, nan=0.0), names
 
@@ -260,7 +320,9 @@ def m_ridge_t(c):
     a = max(c.n_in - c.gap, 100)
     best = None
     for al in (10, 100, 1000, 10000, 100000):
-        auc = roc_auc_score(c.yb[c.n_in:], Ridge(alpha=al).fit(c.Xs[:a], c.Ztr[:a]).predict(c.Xs[c.n_in:]))
+        auc = roc_auc_score(
+            c.yb[c.n_in :], Ridge(alpha=al).fit(c.Xs[:a], c.Ztr[:a]).predict(c.Xs[c.n_in :])
+        )
         if best is None or auc > best[0]:
             best = (auc, al)
     return Ridge(alpha=best[1]).fit(c.Xs, c.Ztr).predict(c.Xts)
@@ -291,7 +353,9 @@ def m_enet(c):
 #   "戻り値": {"value": "上がる確率-0.5"}
 # }
 def m_logit_qt(c):
-    qt = QuantileTransformer(n_quantiles=200, output_distribution="normal", subsample=60000, random_state=0).fit(c.Xtr)
+    qt = QuantileTransformer(
+        n_quantiles=200, output_distribution="normal", subsample=60000, random_state=0
+    ).fit(c.Xtr)
     a, b = np.clip(qt.transform(c.Xtr), -4, 4), np.clip(qt.transform(c.Xte), -4, 4)
     return _logit_fit(a, c.yb).predict_proba(b)[:, 1] - 0.5
 
@@ -305,7 +369,7 @@ def _inner(c):
     if "inner" not in c.cache:
         a = max(c.n_in - c.gap, 100)
         m = _logit_fit(c.Xs[:a], c.yb[:a])
-        c.cache["inner"] = (m, m.predict_proba(c.Xs[c.n_in:])[:, 1], c.yb[c.n_in:])
+        c.cache["inner"] = (m, m.predict_proba(c.Xs[c.n_in :])[:, 1], c.yb[c.n_in :])
     return c.cache["inner"]
 
 
@@ -338,7 +402,9 @@ def m_logit_iso(c):
 #   "戻り値": {"value": "上がる確率-0.5"}
 # }
 def m_et(c):
-    m = ExtraTreesClassifier(n_estimators=100, min_samples_leaf=400, max_features=0.33, n_jobs=2, random_state=0)
+    m = ExtraTreesClassifier(
+        n_estimators=100, min_samples_leaf=400, max_features=0.33, n_jobs=2, random_state=0
+    )
     return m.fit(c.Xtr, c.yb).predict_proba(c.Xte)[:, 1] - 0.5
 
 
@@ -348,7 +414,9 @@ def m_et(c):
 #   "戻り値": {"value": "予測"}
 # }
 def m_knn(c):
-    cols = [c.names.index(n) for n in ("z1", "z3", "z6", "z12", "z36", "z72", "z288") if n in c.names]
+    cols = [
+        c.names.index(n) for n in ("z1", "z3", "z6", "z12", "z36", "z72", "z288") if n in c.names
+    ]
     m = KNeighborsRegressor(n_neighbors=300, n_jobs=2).fit(c.Xs[:, cols], c.Ztr)
     return m.predict(c.Xts[:, cols])
 
@@ -360,7 +428,9 @@ def m_knn(c):
 # }
 def _aux(c, X, s):
     # メタラベルの二段目の入力: 一段目のスコアの大きさ、変動の水準・変化、時刻
-    cols = [X[:, c.names.index(n)] for n in ("rv12_288", "rv72_288", "h_sin", "h_cos") if n in c.names]
+    cols = [
+        X[:, c.names.index(n)] for n in ("rv12_288", "rv72_288", "h_sin", "h_cos") if n in c.names
+    ]
     return np.column_stack([np.abs(s), *cols])
 
 
@@ -373,8 +443,8 @@ def m_meta(c):
     # 一段目=ロジット。後ろ20%で「一段目の向きが当たったか」を二段目で学ぶ。最終の自信=二段目の当たる確率
     _, ph, _ = _inner(c)
     sh = ph - 0.5
-    right = ((sh > 0) == (c.yb[c.n_in:] == 1)).astype(int)
-    A = _aux(c, c.Xs[c.n_in:], sh)
+    right = ((sh > 0) == (c.yb[c.n_in :] == 1)).astype(int)
+    A = _aux(c, c.Xs[c.n_in :], sh)
     mu, sd = A.mean(0), A.std(0) + 1e-9
     m2 = LogisticRegression(C=0.1, max_iter=300).fit((A - mu) / sd, right)
     st = _full_logit(c)
@@ -410,7 +480,9 @@ def m_ridge_w(c):
 
 def _qt_data(c):
     if "qt" not in c.cache:
-        qt = QuantileTransformer(n_quantiles=200, output_distribution="normal", subsample=60000, random_state=0).fit(c.Xtr)
+        qt = QuantileTransformer(
+            n_quantiles=200, output_distribution="normal", subsample=60000, random_state=0
+        ).fit(c.Xtr)
         c.cache["qt"] = (np.clip(qt.transform(c.Xtr), -4, 4), np.clip(qt.transform(c.Xte), -4, 4))
     return c.cache["qt"]
 
@@ -431,7 +503,9 @@ def m_logit_qt_platt(c):
     h = max(n_in - gap, 100)
     m = LogisticRegression(C=0.05, max_iter=300).fit(a[:h], c.yb[:h])
     lg = lambda p: np.log(np.clip(p, 1e-6, 1 - 1e-6) / (1 - np.clip(p, 1e-6, 1 - 1e-6)))[:, None]
-    cal = LogisticRegression(C=1e6, max_iter=200).fit(lg(m.predict_proba(a[n_in:])[:, 1]), c.yb[n_in:])
+    cal = LogisticRegression(C=1e6, max_iter=200).fit(
+        lg(m.predict_proba(a[n_in:])[:, 1]), c.yb[n_in:]
+    )
     full = LogisticRegression(C=0.05, max_iter=300).fit(a, c.yb)
     return cal.predict_proba(lg(full.predict_proba(b)[:, 1]))[:, 1] - 0.5
 
@@ -453,17 +527,37 @@ def m_ev_net(c):
 
 def m_ev_et(c):
     # 期待値の順位: ExtraTreesの上がる確率 × 予想される値幅(Ridge)。向きの模型だけを木の組に替える
-    m = ExtraTreesClassifier(n_estimators=100, min_samples_leaf=400, max_features=0.33, n_jobs=2, random_state=0)
+    m = ExtraTreesClassifier(
+        n_estimators=100, min_samples_leaf=400, max_features=0.33, n_jobs=2, random_state=0
+    )
     p = m.fit(c.Xtr, c.yb).predict_proba(c.Xte)[:, 1]
     mag = Ridge(alpha=0.03 * len(c.Ytr)).fit(c.Xs, np.log(np.abs(c.Ytr) * 1e4 + 1.0)).predict(c.Xts)
     return (2 * p - 1) * np.exp(mag)
 
 
 METHODS = {
-    "reversal": (m_reversal, False), "logit": (m_logit, True), "ridge": (m_ridge, False),
-    "ridge_y": (m_ridge_y, False), "ridge_t": (m_ridge_t, False), "enet": (m_enet, False), "logit_qt": (m_logit_qt, True),
-    "logit_platt": (m_logit_platt, True), "logit_iso": (m_logit_iso, True), "et": (m_et, True),
-    "knn": (m_knn, False), "meta": (m_meta, False), "ens_lin": (m_ens_lin, False), "ridge_sign": (m_ridge_sign, False), "ridge_rank": (m_ridge_rank, False), "ridge_w": (m_ridge_w, False), "ridge_sign_qt": (m_ridge_sign_qt, False), "logit_qt_c": (m_logit_qt_c, True), "ev": (m_ev, False), "ev_et": (m_ev_et, False), "ev_net": (m_ev_net, False), "logit_qt_platt": (m_logit_qt_platt, True),
+    "reversal": (m_reversal, False),
+    "logit": (m_logit, True),
+    "ridge": (m_ridge, False),
+    "ridge_y": (m_ridge_y, False),
+    "ridge_t": (m_ridge_t, False),
+    "enet": (m_enet, False),
+    "logit_qt": (m_logit_qt, True),
+    "logit_platt": (m_logit_platt, True),
+    "logit_iso": (m_logit_iso, True),
+    "et": (m_et, True),
+    "knn": (m_knn, False),
+    "meta": (m_meta, False),
+    "ens_lin": (m_ens_lin, False),
+    "ridge_sign": (m_ridge_sign, False),
+    "ridge_rank": (m_ridge_rank, False),
+    "ridge_w": (m_ridge_w, False),
+    "ridge_sign_qt": (m_ridge_sign_qt, False),
+    "logit_qt_c": (m_logit_qt_c, True),
+    "ev": (m_ev, False),
+    "ev_et": (m_ev_et, False),
+    "ev_net": (m_ev_net, False),
+    "logit_qt_platt": (m_logit_qt_platt, True),
 }
 
 
@@ -538,7 +632,11 @@ def evaluate(s, Y, T, cost, prob, Y0=None):
     ok = np.isfinite(s)
     p, y, t = s[ok], Y[ok], T[ok]
     yb = (y > 0).astype(int)
-    r = {"n": int(ok.sum()), "auc": roc_auc_score(yb, p), "acc": float(((p > 0) == (yb == 1)).mean())}
+    r = {
+        "n": int(ok.sum()),
+        "auc": roc_auc_score(yb, p),
+        "acc": float(((p > 0) == (yb == 1)).mean()),
+    }
     conf = np.abs(p)
     gross_all = np.sign(p) * y * 1e4
     for sh in (0.5, 0.2, 0.1, 0.05, 0.02):
@@ -546,13 +644,19 @@ def evaluate(s, Y, T, cost, prob, Y0=None):
         g = gross_all[m]
         net = g - cost
         mean, se, lo, hi = B.day_boot(net, t[m], nb=300)
-        r[sh] = dict(acc=float((g > 0).mean()), net=float(mean), t=float(mean / se) if se > 0 else np.nan)
+        r[sh] = dict(
+            acc=float((g > 0).mean()), net=float(mean), t=float(mean / se) if se > 0 else np.nan
+        )
     if prob:
         pp = np.clip(p + 0.5, 1e-4, 1 - 1e-4)
         lg = np.log(pp / (1 - pp))[:, None]
         r["slope"] = float(LogisticRegression(C=1e6, max_iter=200).fit(lg, yb).coef_[0, 0])
         bins = np.minimum((pp * 10).astype(int), 9)
-        e = [abs(pp[bins == k].mean() - yb[bins == k].mean()) * (bins == k).mean() for k in range(10) if (bins == k).any()]
+        e = [
+            abs(pp[bins == k].mean() - yb[bins == k].mean()) * (bins == k).mean()
+            for k in range(10)
+            if (bins == k).any()
+        ]
         r["ece"] = float(np.sum(e))
         hi_c = conf >= np.quantile(conf, 0.9)
         r["pred_top10"] = float((np.abs(p[hi_c]) + 0.5).mean())
@@ -565,8 +669,17 @@ def evaluate(s, Y, T, cost, prob, Y0=None):
     for sh in (0.2, 0.1):
         m = trailing_trades(conf, t, sh)
         net = gross_all[m] - cost
-        nd, wr, sharpe, worst, _ = daily_stats(net, t[m]) if m.sum() else (0, np.nan, np.nan, np.nan, None)
-        r[f"d{sh}"] = dict(trades=int(m.sum()), net=float(net.mean()) if m.sum() else np.nan, days=nd, win=wr, sharpe=sharpe, worst=worst)
+        nd, wr, sharpe, worst, _ = (
+            daily_stats(net, t[m]) if m.sum() else (0, np.nan, np.nan, np.nan, None)
+        )
+        r[f"d{sh}"] = dict(
+            trades=int(m.sum()),
+            net=float(net.mean()) if m.sum() else np.nan,
+            days=nd,
+            win=wr,
+            sharpe=sharpe,
+            worst=worst,
+        )
     return r
 
 
@@ -579,13 +692,13 @@ def fmt(name, r, prob):
     a = r
     s = f"{name:11s} AUC{a['auc']:.4f} 正解{a['acc']:.4f} |"
     for sh in (0.5, 0.2, 0.1, 0.05, 0.02):
-        s += f" {int(sh*100):2d}%:{a[sh]['acc']:.3f}/{a[sh]['net']:+5.1f}"
+        s += f" {int(sh * 100):2d}%:{a[sh]['acc']:.3f}/{a[sh]['net']:+5.1f}"
     s += f" | 遅れ0の10%:{a.get('net0_10', float('nan')):+5.1f} rho{a['decile_rho']:+.2f}"
     if prob:
         s += f" 傾き{a['slope']:.2f} ECE{a['ece']:.4f} 上10%予測{a['pred_top10']:.3f}実{a['act_top10']:.3f}"
     for sh in (0.2, 0.1):
         d = a[f"d{sh}"]
-        s += f" | 日{int(sh*100)}%:勝{d['win']*100:.0f}% Sh{d['sharpe']:+.2f} 平均{d['net']:+.1f}"
+        s += f" | 日{int(sh * 100)}%:勝{d['win'] * 100:.0f}% Sh{d['sharpe']:+.2f} 平均{d['net']:+.1f}"
     return s
 
 
@@ -613,18 +726,40 @@ def main():
     if a.mode == "run":
         t0 = time.time()
         X, Y, T, S, Z, names, Y0 = prepare(a.kind, a.h, a.fs)
-        print(f"{a.kind} h={a.h} fs={a.fs} 行{len(Y)} 特徴{len(names)} ({time.time()-t0:.0f}s)", flush=True)
+        print(
+            f"{a.kind} h={a.h} fs={a.fs} 行{len(Y)} 特徴{len(names)} ({time.time() - t0:.0f}s)",
+            flush=True,
+        )
         P = walk(X, Y, Z, T, names, a.h, methods, cap=a.cap, qstep=a.qstep)
         old = dict(np.load(path)) if os.path.exists(path) else {}
-        old.update({"Y": Y, "T": T, "S": S, "Y0": Y0}); old.update({f"s_{m}": v for m, v in P.items()})
+        old.update({"Y": Y, "T": T, "S": S, "Y0": Y0})
+        old.update({f"s_{m}": v for m, v in P.items()})
         np.savez(path, **old)
-        print(f"保存 {path} ({time.time()-t0:.0f}s)")
+        print(f"保存 {path} ({time.time() - t0:.0f}s)")
     z = np.load(path)
-    print(f"#### {a.kind} 先{a.h*5}分 特徴={tag} (1本遅れ、費用{cost}bp、四半期の歩進)")
+    print(f"#### {a.kind} 先{a.h * 5}分 特徴={tag} (1本遅れ、費用{cost}bp、四半期の歩進)")
     for k in z.files:
-        if k.startswith("s_") and (a.mode == "report" and (a.methods == "reversal,logit,ridge" or k[2:] in methods) or a.mode == "run" and k[2:] in methods):
+        if k.startswith("s_") and (
+            a.mode == "report"
+            and (a.methods == "reversal,logit,ridge" or k[2:] in methods)
+            or a.mode == "run"
+            and k[2:] in methods
+        ):
             m = k[2:]
-            print(fmt(m, evaluate(z[k], z["Y"], z["T"], cost, METHODS[m][1] if m in METHODS else False, z["Y0"]), METHODS[m][1] if m in METHODS else False))
+            print(
+                fmt(
+                    m,
+                    evaluate(
+                        z[k],
+                        z["Y"],
+                        z["T"],
+                        cost,
+                        METHODS[m][1] if m in METHODS else False,
+                        z["Y0"],
+                    ),
+                    METHODS[m][1] if m in METHODS else False,
+                )
+            )
 
 
 if __name__ == "__main__":

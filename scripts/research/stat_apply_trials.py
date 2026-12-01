@@ -44,7 +44,12 @@ def family(m, names, label, trial_counts, cscv_s=16, b=B):
     srs = np.array([st[j]["sr"] for j in ok])
     var_sr = float(np.var(srs, ddof=1)) if len(srs) > 1 else 0.0
     p = np.array([st[j]["p_one"] for j in ok])
-    bh, by, ho, bo = io.benjamini_hochberg(p), io.benjamini_yekutieli(p), io.holm(p), io.bonferroni(p)
+    bh, by, ho, bo = (
+        io.benjamini_hochberg(p),
+        io.benjamini_yekutieli(p),
+        io.holm(p),
+        io.bonferroni(p),
+    )
     mm = m[:, ok]
     rc = io.whites_reality_check(mm, b)
     spa = io.hansen_spa(mm, b)
@@ -53,9 +58,16 @@ def family(m, names, label, trial_counts, cscv_s=16, b=B):
     rows = []
     for i, j in enumerate(ok):
         s = st[j]
-        r = {"name": names[j], **{kk: s[kk] for kk in ("n", "sr", "win", "win_lo", "psr0", "mintrl", "t_hac")}}
+        r = {
+            "name": names[j],
+            **{kk: s[kk] for kk in ("n", "sr", "win", "win_lo", "psr0", "mintrl", "t_hac")},
+        }
         r["p_one"] = float(p[i])
-        r["bh"], r["by"], r["holm"] = bool(bh["reject"][i]), bool(by["reject"][i]), bool(ho["reject"][i])
+        r["bh"], r["by"], r["holm"] = (
+            bool(bh["reject"][i]),
+            bool(by["reject"][i]),
+            bool(ho["reject"][i]),
+        )
         r["rw_p"] = float(rw["adj_p"][i])
         for nt in trial_counts:
             r[f"dsr_N{nt}"] = io.dsr(s["sr"], nt, var_sr, s["n"], s["skew"], s["kurt"])
@@ -153,9 +165,15 @@ for sym in sorted({m["symbol"] for m in meta}):
     idx = [j for j, m in enumerate(meta) if m["symbol"] == sym]
     v = [series_stats(ma[:, j]) for j in idx]
     v = [x["sr"] for x in v if x]
-    ca["by_symbol_mean_sr"][sym] = {"n": len(idx), "mean_sr": float(np.mean(v)), "max_sr": float(np.max(v))}
+    ca["by_symbol_mean_sr"][sym] = {
+        "n": len(idx),
+        "mean_sr": float(np.mean(v)),
+        "max_sr": float(np.max(v)),
+    }
 ca["walk_forward"] = walk_forward(ma, names)
-ends = [int(np.searchsorted(np.arange(first, last + 1), x)) for x in range(first + 365, last, 365)] + [len(ma)]
+ends = [
+    int(np.searchsorted(np.arange(first, last + 1), x)) for x in range(first + 365, last, 365)
+] + [len(ma)]
 ca["expanding"] = expanding_tests(ma, ends)
 results["A_trials"] = ca
 
@@ -176,7 +194,9 @@ if tr.exists() and len(list((ROOT / "data" / "stat_methods" / "hy").glob("*.npz"
         cols.append(v)
     mb = np.column_stack(cols)
     cnt = df.groupby(["sym", "w", "thr", "hold", "lag"]).size()
-    cb = family(mb, keys, "B: 先行遅行の仕様の格子(採取日のみ、手数料0)", [len(keys), 121, 500], cscv_s=8)
+    cb = family(
+        mb, keys, "B: 先行遅行の仕様の格子(採取日のみ、手数料0)", [len(keys), 121, 500], cscv_s=8
+    )
     # 手数料往復2bpを引いた版(取引数で差し引く)
     mb2 = []
     for (sym, w, thr, hold, lag), g in df.groupby(["sym", "w", "thr", "hold", "lag"]):
@@ -184,15 +204,31 @@ if tr.exists() and len(list((ROOT / "data" / "stat_methods" / "hy").glob("*.npz"
         s = (g.pnl_bp - 2.0).groupby(g.day).sum()
         v[np.searchsorted(days, s.index.values)] = s.values
         mb2.append(v)
-    cb2 = family(np.column_stack(mb2), keys, "B2: 同、手数料往復2bpを引く", [len(keys), 121, 500], cscv_s=8)
+    cb2 = family(
+        np.column_stack(mb2), keys, "B2: 同、手数料往復2bpを引く", [len(keys), 121, 500], cscv_s=8
+    )
     cb["sampled_days"] = int(len(days))
     cb["fee2"] = {k: cb2[k] for k in ("reality_check_p", "spa_p", "n_reject", "pbo")}
     cb["fee2"]["top"] = cb2["rows"][:5]
     cb["trades_total"] = int(len(df))
-    cb["spec_row"] = [r for r in cb["rows"] if r["name"].endswith("w10_k3_h30_d1") or r["name"].endswith("w10_k3_h30_d3")]
+    cb["spec_row"] = [
+        r
+        for r in cb["rows"]
+        if r["name"].endswith("w10_k3_h30_d1") or r["name"].endswith("w10_k3_h30_d3")
+    ]
     results["B_leadlag_grid"] = cb
-    np.savez_compressed(ROOT / "data" / "stat_methods" / "leadlag_grid_matrix.npz", m=mb, days=days, keys=np.array(keys))
-    cnts = {k: int(v) for k, v in zip([f"{a}_w{b}_k{c:g}_h{d}_d{e}" for a, b, c, d, e in cnt.index], cnt.values, strict=True)}
+    np.savez_compressed(
+        ROOT / "data" / "stat_methods" / "leadlag_grid_matrix.npz",
+        m=mb,
+        days=days,
+        keys=np.array(keys),
+    )
+    cnts = {
+        k: int(v)
+        for k, v in zip(
+            [f"{a}_w{b}_k{c:g}_h{d}_d{e}" for a, b, c, d, e in cnt.index], cnt.values, strict=True
+        )
+    }
     results["B_trade_counts_spec"] = {k: v for k, v in cnts.items() if "_w10_k3_h30_" in k}
 
 # (C) 為替・暗号資産の流れ20本、(D) 端の流れ
@@ -205,18 +241,55 @@ if CRFX:
 if EDGE:
     ss = [s for s in load_streams(EDGE)]
     md, f1 = matrix_from_streams(ss, 17000)
-    results["D_edge"] = family(md, [s.name for s in ss], "D: edge流れ(dev/full/wf、2016以降)", [len(ss), 121, 500])
+    results["D_edge"] = family(
+        md, [s.name for s in ss], "D: edge流れ(dev/full/wf、2016以降)", [len(ss), 121, 500]
+    )
 
 OUT.write_text(json.dumps(results, ensure_ascii=False, indent=1, default=float))
 for key, v in results.items():
     if isinstance(v, dict) and "rows" in v:
-        print(key, v["label"], "k=", v["k_valid"], "days=", v["days"], "var_sr=", round(v["var_sr"], 5))
-        print("  RC p=", round(v["reality_check_p"], 3), "SPA", {a: round(b, 3) for a, b in v["spa_p"].items()}, "PBO", v["pbo"])
+        print(
+            key,
+            v["label"],
+            "k=",
+            v["k_valid"],
+            "days=",
+            v["days"],
+            "var_sr=",
+            round(v["var_sr"], 5),
+        )
+        print(
+            "  RC p=",
+            round(v["reality_check_p"], 3),
+            "SPA",
+            {a: round(b, 3) for a, b in v["spa_p"].items()},
+            "PBO",
+            v["pbo"],
+        )
         print("  reject", v["n_reject"], "emax", {a: round(b, 3) for a, b in v["emax_sr"].items()})
         for r in v["rows"][:6]:
             dk = [k for k in r if k.startswith("dsr_N")]
-            print("   ", r["name"], f"SR={r['sr']:.3f} n={r['n']} win={r['win']:.2f} psr={r['psr0']:.3f}", " ".join(f"{k}={r[k]:.3f}" for k in dk), f"rw={r['rw_p']:.3f} bh={r['bh']} by={r['by']}")
+            print(
+                "   ",
+                r["name"],
+                f"SR={r['sr']:.3f} n={r['n']} win={r['win']:.2f} psr={r['psr0']:.3f}",
+                " ".join(f"{k}={r[k]:.3f}" for k in dk),
+                f"rw={r['rw_p']:.3f} bh={r['bh']} by={r['by']}",
+            )
         if v.get("walk_forward"):
-            print("  WF", {a: v["walk_forward"][a] for a in ("picks", "distinct", "mean")}, "psr0", v["walk_forward"]["stat"] and round(v["walk_forward"]["stat"]["psr0"], 3), "win", v["walk_forward"]["stat"] and round(v["walk_forward"]["stat"]["win"], 3))
+            print(
+                "  WF",
+                {a: v["walk_forward"][a] for a in ("picks", "distinct", "mean")},
+                "psr0",
+                v["walk_forward"]["stat"] and round(v["walk_forward"]["stat"]["psr0"], 3),
+                "win",
+                v["walk_forward"]["stat"] and round(v["walk_forward"]["stat"]["win"], 3),
+            )
         if v.get("expanding"):
-            print("  expanding", [(e["k"], round(e["rc_p"], 2), round(e["spa_p"], 2), round(e["rw_min_adj_p"], 2)) for e in v["expanding"]])
+            print(
+                "  expanding",
+                [
+                    (e["k"], round(e["rc_p"], 2), round(e["spa_p"], 2), round(e["rw_min_adj_p"], 2))
+                    for e in v["expanding"]
+                ],
+            )

@@ -12,8 +12,26 @@ from fx_trader.discovery.validate import evaluate
 from scipy import stats as st
 
 ds = load_ds()
-core = [n for n in ds.names if any(n.startswith(p) for p in (
-    "own_rg_sum_", "own_rg_std_", "own_ab_mean_", "own_tk_mean_", "own_lvol_rel_", "own_pos_", "mkt_rg_sum_", "mkt_ab_mean_", "own_gap_mean_", "own_stale_mean_")) and n.split("_")[-1] in ("3", "12", "48", "288")]
+core = [
+    n
+    for n in ds.names
+    if any(
+        n.startswith(p)
+        for p in (
+            "own_rg_sum_",
+            "own_rg_std_",
+            "own_ab_mean_",
+            "own_tk_mean_",
+            "own_lvol_rel_",
+            "own_pos_",
+            "mkt_rg_sum_",
+            "mkt_ab_mean_",
+            "own_gap_mean_",
+            "own_stale_mean_",
+        )
+    )
+    and n.split("_")[-1] in ("3", "12", "48", "288")
+]
 print("場面の特徴", len(core), flush=True)
 j = [ds.names.index(n) for n in core]
 X = ds.X[:, j].astype(np.float64)
@@ -34,7 +52,9 @@ def table(lab, name, key=(12, 1)):
         if m.sum() < 500:
             continue
         mu, sd = yy[m].mean(), yy[m].std()
-        out.append((c, int(m.sum()), mu, mu / (sd / np.sqrt(m.sum())), float((yy[m] > 0).mean()), sd))
+        out.append(
+            (c, int(m.sum()), mu, mu / (sd / np.sqrt(m.sum())), float((yy[m] > 0).mean()), sd)
+        )
     return out
 
 
@@ -67,6 +87,7 @@ def fp_kmeans(k):
         sc = StandardScaler().fit(Xtr)
         km = MiniBatchKMeans(k, random_state=0, n_init=3, batch_size=4096).fit(sc.transform(Xtr))
         return km.predict(sc.transform(Xtr)), km.predict(sc.transform(Xte))
+
     return f
 
 
@@ -74,8 +95,13 @@ def fp_gmm(k):
     def f(Xtr, Xte):
         sc = StandardScaler().fit(Xtr)
         pca = PCA(10, random_state=0).fit(sc.transform(Xtr))
-        g = GaussianMixture(k, covariance_type="full", random_state=0, max_iter=60).fit(pca.transform(sc.transform(Xtr))[::2])
-        return g.predict(pca.transform(sc.transform(Xtr))), g.predict(pca.transform(sc.transform(Xte)))
+        g = GaussianMixture(k, covariance_type="full", random_state=0, max_iter=60).fit(
+            pca.transform(sc.transform(Xtr))[::2]
+        )
+        return g.predict(pca.transform(sc.transform(Xtr))), g.predict(
+            pca.transform(sc.transform(Xte))
+        )
+
     return f
 
 
@@ -83,7 +109,10 @@ ntests = 0
 rows = []
 Xs = StandardScaler().fit_transform(X[ok])
 idx_ok = np.flatnonzero(ok)
-for name, mk in (("kmeans8", lambda: KMeans(8, n_init=2, random_state=0)), ("kmeans20", lambda: KMeans(20, n_init=2, random_state=0))):
+for name, mk in (
+    ("kmeans8", lambda: KMeans(8, n_init=2, random_state=0)),
+    ("kmeans20", lambda: KMeans(20, n_init=2, random_state=0)),
+):
     lab = np.full(len(y), -1)
     lab[idx_ok] = mk().fit_predict(Xs)
     for key in ((12, 1), (48, 1)):
@@ -101,8 +130,15 @@ for k in (6, 12):
             rows.append((f"gmm{k}", key, c, n, mu, t, hit, sd))
 # HMM(市場の1時間系列: BTCの1時間リターンと絶対値の2変量。時間順に並べた行のうちBTC)
 from hmmlearn.hmm import GaussianHMM
+
 btc = (ds.sym == 0) & ok
-Xb = np.column_stack([ds.X[btc][:, ds.names.index("own_rg_sum_12")], ds.X[btc][:, ds.names.index("own_ab_mean_12")], ds.X[btc][:, ds.names.index("own_ab_mean_288")]])
+Xb = np.column_stack(
+    [
+        ds.X[btc][:, ds.names.index("own_rg_sum_12")],
+        ds.X[btc][:, ds.names.index("own_ab_mean_12")],
+        ds.X[btc][:, ds.names.index("own_ab_mean_288")],
+    ]
+)
 Xb = (Xb - Xb.mean(0)) / Xb.std(0)
 for k in (3, 5):
     h = GaussianHMM(k, covariance_type="full", n_iter=50, random_state=0).fit(Xb)
@@ -114,6 +150,7 @@ for k in (3, 5):
             rows.append((f"hmm{k}(BTC)", key, c, n, mu, t, hit, sd))
 # UMAP + HDBSCAN(30000行の標本)
 import hdbscan, umap
+
 rng = np.random.default_rng(0)
 sub = rng.choice(len(Xs), 15000, replace=False)
 emb = umap.UMAP(n_components=5, n_neighbors=30, min_dist=0.0, random_state=0).fit_transform(Xs[sub])
@@ -131,7 +168,16 @@ rej, padj = bh_fdr(pv, 0.05)
 print("場面×目標の検定", ntests, "FDR通過", int(rej.sum()))
 sc = sorted(zip(rows, rej, padj), key=lambda x: -abs(x[0][5]))
 for r, rj, pa in sc[:15]:
-    print(r[0], r[1], "場面", r[2], "n", r[3], f"平均{r[4]:+.1f}bp t={r[5]:.1f} 上げ率{r[6]:.3f} sd={r[7]:.0f}", "FDR" if rj else "")
+    print(
+        r[0],
+        r[1],
+        "場面",
+        r[2],
+        "n",
+        r[3],
+        f"平均{r[4]:+.1f}bp t={r[5]:.1f} 上げ率{r[6]:.3f} sd={r[7]:.0f}",
+        "FDR" if rj else "",
+    )
 print("--- 逐次(年ごとに過去だけで場面を作り、向きを決める。2023-2026)")
 for nm, f in (("kmeans20", fp_kmeans(20)), ("gmm12", fp_gmm(12))):
     for key in ((12, 1), (48, 1)):

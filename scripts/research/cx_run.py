@@ -43,7 +43,11 @@ def load_leader(src, sym):
             s = int(z["start"]) - T0
             a, b = max(s, 0), min(s + 86400, N)
             if b > a:
-                px[a:b], bv[a:b], sv[a:b] = z["p"][a - s : b - s], z["bv"][a - s : b - s], z["sv"][a - s : b - s]
+                px[a:b], bv[a:b], sv[a:b] = (
+                    z["p"][a - s : b - s],
+                    z["bv"][a - s : b - s],
+                    z["sv"][a - s : b - s],
+                )
                 got += 1
         d += dt.timedelta(days=1)
     return (px, bv, sv) if got else None
@@ -56,7 +60,9 @@ def load_gmo(sym):
         f = f"{CACHE}/g_{sym}_{d}.npz"
         if os.path.exists(f):
             z = np.load(f)
-            ts.append(z["t"]); ps.append(z["p"]); ss.append(z["s"])
+            ts.append(z["t"])
+            ps.append(z["p"])
+            ss.append(z["s"])
         d += dt.timedelta(days=1)
     if not ts:
         return None
@@ -131,7 +137,8 @@ def simulate(sig, gsplit, lag, hold):
         m = np.searchsorted(ot, tx)
         if m >= len(ot) or ot[m] - tx > 5:
             continue
-        out_t.append(ot[m]); out_p.append(np.log(op[m] / entry) * sig[i] * 1e4)
+        out_t.append(ot[m])
+        out_p.append(np.log(op[m] / entry) * sig[i] * 1e4)
         last = i
     return np.array(out_t), np.array(out_p)
 
@@ -148,12 +155,16 @@ def build_sigs(sym, lead, book, cfgs):
             continue
         key = (kind, src, W, thr)
         if kind in ("jump", "jumpbook"):
-            lps = cache.setdefault(("lp", src), np.mean([ffill_log(lead[s][0]) for s in names], axis=0))
+            lps = cache.setdefault(
+                ("lp", src), np.mean([ffill_log(lead[s][0]) for s in names], axis=0)
+            )
             sg = window_sig(lps, W, thr)
             if kind == "jumpbook":
                 sg = np.where(np.sign(book) == sg, sg, 0).astype(np.int8)
         else:
-            net = cache.setdefault(("net", src), sum(lead[s][1].astype(np.float64) - lead[s][2] for s in names))
+            net = cache.setdefault(
+                ("net", src), sum(lead[s][1].astype(np.float64) - lead[s][2] for s in names)
+            )
             sg = flow_sig(net, W, thr)
         res[key] = sg
     return res
@@ -176,10 +187,15 @@ if __name__ == "__main__":
     for sym in SYMS.split(","):
         g = load_gmo(sym)
         if g is None:
-            print(sym, "GMOなし"); continue
+            print(sym, "GMOなし")
+            continue
         t, p, s = g
         gsplit = (t[s > 0], p[s > 0], t[s < 0], p[s < 0])
-        lead = {src: x for src in ("bn_spot", "bn_perp", "bybit", "okx") if (x := load_leader(src, sym)) is not None}
+        lead = {
+            src: x
+            for src in ("bn_spot", "bn_perp", "bybit", "okx")
+            if (x := load_leader(src, sym)) is not None
+        }
         book = load_book(sym)
         if MODE == "fixed":
             fx = json.load(open(os.path.join(os.path.dirname(__file__), "cx_fixed.json")))

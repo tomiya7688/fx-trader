@@ -42,7 +42,11 @@ def sec_similarity():
         # geo_d<深さ> は、同じ群分けの層の名前の軸と同じ値になるので、重複を除く
         g["key"] = g.w.round(6).astype(str) + "|" + g.b.round(6).astype(str)
         g["dup"] = g.axis.str.match(r"geo_d\d")
-        g = g.sort_values(["dup", "z"], ascending=[True, False]).drop_duplicates("key").sort_values("z", ascending=False)
+        g = (
+            g.sort_values(["dup", "z"], ascending=[True, False])
+            .drop_duplicates("key")
+            .sort_values("z", ascending=False)
+        )
         t = pd.DataFrame({"軸": g.axis, "資産数": g.n, "群数": g.groups, "群内相関": g.w.map(f), "群間相関": g.b.map(f), "差": g["diff"].map(f),
                           "比": g.ratio.map(lambda x: f(x, 2)), "シルエット": g.sil.map(f), "z": g.z.map(lambda x: f(x, 1)), "p": g.p.map(f),
                           "前半差": g.diff_h1.map(f), "後半差": g.diff_h2.map(f), "直近差": g.diff_recent.map(f), "群の1期前→自分": g.grp_lag_corr.map(f)})  # fmt: skip
@@ -50,13 +54,34 @@ def sec_similarity():
     dy = pd.DataFrame(d["dynamic"])
     for p, g in dy.groupby("panel"):
         g = g.sort_values("diff", ascending=False)
-        t = pd.DataFrame({"軸": g.axis, "評価日数": g.n_dates, "次の窓の差": g["diff"].map(f), "誤差": g.se.map(f), "前半": g.diff_h1.map(f), "後半": g.diff_h2.map(f), "直近": g.diff_recent.map(f)})
+        t = pd.DataFrame(
+            {
+                "軸": g.axis,
+                "評価日数": g.n_dates,
+                "次の窓の差": g["diff"].map(f),
+                "誤差": g.se.map(f),
+                "前半": g.diff_h1.map(f),
+                "後半": g.diff_h2.map(f),
+                "直近": g.diff_recent.map(f),
+            }
+        )
         out.append(f"#### 次の窓での評価(過去の窓で決めた群): {p}\n\n" + md(t.head(10)))
     st = pd.DataFrame(d["streams"])
     if len(st):
         st = st.sort_values("diff", ascending=False)
-        t = pd.DataFrame({"軸": st.axis, "同群の組": st.pairs_w, "別群の組": st.pairs_b, "同群の日損益相関": st.corr_w.map(f), "別群": st.corr_b.map(f), "差": st["diff"].map(f)})
-        out.append("#### 成績の似方(同じ手法・時間幅の別銘柄の流れの日損益の相関)\n\n" + md(t.head(10)))
+        t = pd.DataFrame(
+            {
+                "軸": st.axis,
+                "同群の組": st.pairs_w,
+                "別群の組": st.pairs_b,
+                "同群の日損益相関": st.corr_w.map(f),
+                "別群": st.corr_b.map(f),
+                "差": st["diff"].map(f),
+            }
+        )
+        out.append(
+            "#### 成績の似方(同じ手法・時間幅の別銘柄の流れの日損益の相関)\n\n" + md(t.head(10))
+        )
     return "\n\n".join(out)
 
 
@@ -96,11 +121,28 @@ def sec_pred_summary(kind):
         cells.setdefault((mod, h), {})[v] = m
     variants = [v for v in next(iter(cells.values())) if v != "base"]
     rows = []
-    keys = [("acc", "正解率", 1), ("auc", "AUC", 1), ("ece", "ECE", -1), ("c20_acc", "上位20%正解率", 1), ("c20_net", "費用後bp", 1), ("c20_daywin", "日勝率", 1), ("c20_daysharpe", "日シャープ", 1), ("c20_r365_net", "直近365日の費用後bp", 1)]
+    keys = [
+        ("acc", "正解率", 1),
+        ("auc", "AUC", 1),
+        ("ece", "ECE", -1),
+        ("c20_acc", "上位20%正解率", 1),
+        ("c20_net", "費用後bp", 1),
+        ("c20_daywin", "日勝率", 1),
+        ("c20_daysharpe", "日シャープ", 1),
+        ("c20_r365_net", "直近365日の費用後bp", 1),
+    ]
     for v in variants:
-        row = {"変種": v, "列の増分": next(iter(cells.values()))[v]["ncols"] - next(iter(cells.values()))["base"]["ncols"]}
+        row = {
+            "変種": v,
+            "列の増分": next(iter(cells.values()))[v]["ncols"]
+            - next(iter(cells.values()))["base"]["ncols"],
+        }
         for key, name, sign in keys:
-            d = [c[v][key] - c["base"][key] for c in cells.values() if c[v].get(key) is not None and c["base"].get(key) is not None]
+            d = [
+                c[v][key] - c["base"][key]
+                for c in cells.values()
+                if c[v].get(key) is not None and c["base"].get(key) is not None
+            ]
             better = sum(1 for x in d if x * sign > 0)
             row[f"Δ{name}"] = f"{sum(d) / len(d):+.4f} ({better}/{len(d)})"
         rows.append(row)
@@ -126,7 +168,11 @@ def sec_integrate(name):
         row["日シャープ(all)"] = f(v["all"]["sharpe"], 3)
         row["最悪bp(all)"] = f(v["all"]["worst_bp"], 0)
         row["平均bp(all)"] = f(v["all"]["mean_bp"], 2)
-        b = r["ctx C0 場面なし(定数)"] if k.startswith("ctx ") and "ctx C0 場面なし(定数)" in r else base
+        b = (
+            r["ctx C0 場面なし(定数)"]
+            if k.startswith("ctx ") and "ctx C0 場面なし(定数)" in r
+            else base
+        )
         row["日勝率差(all)"] = f(v["all"]["win_rate"] - b["all"]["win_rate"], 3)
         row["日シャープ差(all)"] = f(v["all"]["sharpe"] - b["all"]["sharpe"], 3)
         rows.append(row)
