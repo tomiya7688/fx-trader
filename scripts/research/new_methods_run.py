@@ -116,7 +116,7 @@ def fam_cal_day(d):
     st = np.where((ts // MIN) % 1440 == 22 * 60)[0]
     st = st[st + 1441 < d["n"]]
     jst = pd.to_datetime(ts[st] + 9 * 3_600_000 + 24 * 3_600_000, unit="ms")  # 保有する日の日付(日本時間)
-    dow, dom = jst.dayofweek.to_numpy(), jst.day.to_numpy()
+    dow, dom = jst.day_of_week.to_numpy(), jst.day.to_numpy()
     keys = {"dow": dow, "dom5": (dom - 1) // 5}
     for a, (_, _, cost) in ASSETS.items():
         c = d["gmo"][a]
@@ -332,7 +332,41 @@ def fam_fx(d):
     return rows
 
 
-FAMS = {"cal_hour": fam_cal_hour, "cal_day": fam_cal_day, "revert": fam_revert, "basis": fam_basis, "posit": fam_posit, "pair": fam_pair, "xsec": fam_xsec, "fx": fam_fx}
+# {
+#   "責務": {"fam_basis2": "ベーシスの収れんを、約定できる条件に厳しくして測り直す(GMOの足が入りの時刻と出の時刻に実在する・遅れ3分・最後の約定価格の売買差の跳ね返りを避けるため保有を長く)"},
+#   "処理": ["合図の時刻・入り・出の3本とも、GMOに約定のある分足であること", "米ドル円が3分以上更新されない時間は合図を出さない"],
+#   "引数": {"d": "load_allの結果"},
+#   "戻り値": {"rows": "流れの表のリスト"}
+# }
+def fam_basis2(d):
+    rows = []
+    ts = d["ts"]
+    n = d["n"]
+    for a, (gs, bs, cost) in ASSETS.items():
+        if not bs:
+            continue
+        c = d["gmo"][a]
+        has = np.zeros(n, dtype=bool)
+        con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+        q = pd.read_sql_query("select start_ms ts_ms from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms>=?", con, params=(gs, T0))
+        con.close()
+        i = ((q["ts_ms"].to_numpy() - T0) // MIN).astype(np.int64)
+        has[i[(i >= 0) & (i < n)]] = True
+        b = np.log(c) - np.log(d["bn"][a]) - np.log(d["usdjpy"])
+        s = pd.Series(b)
+        z = ((s - s.rolling(1440, min_periods=700).mean()) / s.rolling(1440, min_periods=700).std()).to_numpy()
+        live = d["fx_age"] <= 3
+        for zt in (2.0, 3.0):
+            idx = np.where((np.abs(z) > zt) & live & has)[0]
+            for h in (60, 240):
+                idx2 = idx[(idx + 3 + h < n)]
+                idx2 = idx2[has[idx2 + 3] & has[idx2 + 3 + h]]
+                e, r = hold_trades(c, idx2, -np.sign(z[idx2]), h, delay=3)
+                _emit(rows, f"{a}_basis2_z{zt}_h{h}", f"basis2_{a}", ts[e], r, cost)
+    return rows
+
+
+FAMS = {"cal_hour": fam_cal_hour, "cal_day": fam_cal_day, "revert": fam_revert, "basis": fam_basis, "basis2": fam_basis2, "posit": fam_posit, "pair": fam_pair, "xsec": fam_xsec, "fx": fam_fx}
 
 
 # {
