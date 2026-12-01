@@ -1069,6 +1069,8 @@ def check_decision_results(record):
     assert set(criteria) == {
         "interval_low_positive",
         "win_days",
+        # 取引した日の割合の下限(2026-12-01に追加。勝ちの日は取引した日で数える)
+        "traded_days",
         "beats_baseline",
         "interval_low_corrected",
         "beats_random",
@@ -1667,7 +1669,7 @@ def eod_trained(fx_template, tmp_path_factory):
     #   },
     #   "戻り値": {"bundles": "元の関数の戻り値"}
     # }
-    def fit(features, labels, methods, train_rows, calibrate_rows, *args):
+    def fit(features, labels, methods, train_rows, calibrate_rows, *args, **kwargs):
         fits.append((features.ts_ms[train_rows], features.ts_ms[calibrate_rows]))
         return real_fit(features, labels, methods, train_rows, calibrate_rows, *args)
 
@@ -1859,7 +1861,7 @@ def day_trained(tmp_path_factory):
     #   },
     #   "戻り値": {"bundles": "元の関数の戻り値"}
     # }
-    def fit(features, labels, methods, train_rows, calibrate_rows, *args):
+    def fit(features, labels, methods, train_rows, calibrate_rows, *args, **kwargs):
         fits.append((features.ts_ms[train_rows], features.ts_ms[calibrate_rows]))
         return real_fit(features, labels, methods, train_rows, calibrate_rows, *args)
 

@@ -194,6 +194,8 @@ def test_final_check_scores_only_holdout_and_records_once(trained, monkeypatch):
     assert set(record["criteria"]) == {
         "interval_low_positive",
         "win_days",
+        # 版の設定に取引した日の割合の下限があるので、その条件も記録する(2026-12-01に追加)
+        "traded_days",
         "beats_baseline",
         "interval_low_corrected",
         "beats_random",
