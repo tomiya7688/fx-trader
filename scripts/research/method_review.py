@@ -346,11 +346,11 @@ def main():
         X, Y, T, S, Z, names = prepare(a.kind, a.h, a.fs)
         print(f"{a.kind} h={a.h} fs={a.fs} 行{len(Y)} 特徴{len(names)} ({time.time()-t0:.0f}s)", flush=True)
         P = walk(X, Y, Z, T, names, a.h, methods, cap=a.cap)
-        old = dict(np.load(path, allow_pickle=True)) if os.path.exists(path) else {}
+        old = dict(np.load(path)) if os.path.exists(path) else {}
         old.update({"Y": Y, "T": T, "S": S}); old.update({f"s_{m}": v for m, v in P.items()})
         np.savez(path, **old)
         print(f"保存 {path} ({time.time()-t0:.0f}s)")
-    z = np.load(path, allow_pickle=True)
+    z = np.load(path)
     print(f"#### {a.kind} 先{a.h*5}分 特徴={tag} (1本遅れ、費用{cost}bp、四半期の歩進)")
     for k in z.files:
         if k.startswith("s_") and (a.mode == "report" and (a.methods == "reversal,logit,ridge" or k[2:] in methods) or a.mode == "run" and k[2:] in methods):
