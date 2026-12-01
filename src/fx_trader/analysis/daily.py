@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"daily": "日単位の分析。日勝率とWilson区間、日損益の自己相関、日シャープ、最悪の日、ドローダウンの深さ・期間・回復、ブロック再抽出の区間"},
 #   "補足": ["日の境界は日本時間7:00。取引の無い日は数えません"]
@@ -23,7 +24,9 @@ def daily_series(ts_ms, net):
 # }
 def autocorr(x, max_lag: int = 3) -> dict[int, float]:
     x = np.asarray(x, dtype=float)
-    return {k: pearson(x[:-k], x[k:]) if len(x) > k + 3 else float("nan") for k in range(1, max_lag + 1)}
+    return {
+        k: pearson(x[:-k], x[k:]) if len(x) > k + 3 else float("nan") for k in range(1, max_lag + 1)
+    }
 
 
 # {

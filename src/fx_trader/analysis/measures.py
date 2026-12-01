@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"measures": "予測の質の指標。自信別の正解率、較正(十分位・Brier・ECE・傾き)、情報係数(IC・順位IC・減衰)"},
 #   "補足": ["確率pは『上がる確率』または『その向きが当たる確率』。呼び出し側が結果(0/1)と対にします"]
@@ -27,7 +28,9 @@ def accuracy_by_coverage(conf, correct, net=None, coverages=COVERAGES) -> list[d
     for cov in coverages:
         k = max(1, ceil(cov * len(c))) if len(c) else 0
         if k == 0:
-            rows.append({"coverage": cov, "n": 0, "accuracy": float("nan"), "net_mean_bp": float("nan")})
+            rows.append(
+                {"coverage": cov, "n": 0, "accuracy": float("nan"), "net_mean_bp": float("nan")}
+            )
             continue
         rows.append({
             "coverage": cov, "n": int(k), "accuracy": float(c[:k].mean()),
@@ -73,7 +76,14 @@ def calibration(p, o, bins: int = 10) -> dict:
     p, o = p[m], o[m]
     n = len(p)
     if n < bins:
-        return {"n": n, "deciles": [], "brier": float("nan"), "ece": float("nan"), "slope": float("nan"), "intercept": float("nan")}
+        return {
+            "n": n,
+            "deciles": [],
+            "brier": float("nan"),
+            "ece": float("nan"),
+            "slope": float("nan"),
+            "intercept": float("nan"),
+        }
     order = np.argsort(p, kind="stable")
     rows, ece = [], 0.0
     for idx in np.array_split(order, bins):
@@ -81,7 +91,14 @@ def calibration(p, o, bins: int = 10) -> dict:
         rows.append({"n": int(len(idx)), "p_mean": pm, "rate": r})
         ece += len(idx) / n * abs(pm - r)
     slope, icpt = calibration_slope(p, o)
-    return {"n": n, "deciles": rows, "brier": float(((p - o) ** 2).mean()), "ece": float(ece), "slope": slope, "intercept": icpt}
+    return {
+        "n": n,
+        "deciles": rows,
+        "brier": float(((p - o) ** 2).mean()),
+        "ece": float(ece),
+        "slope": slope,
+        "intercept": icpt,
+    }
 
 
 # {
@@ -109,5 +126,11 @@ def ic_decay(p, y, s, step_ms: int, lags=(0, 1, 2, 4, 8, 16)) -> list[dict]:
             continue
         a, b = p[: len(p) - m], y[m:]
         same = s[: len(p) - m] == s[m:]
-        out.append({"lag_rows": int(m), "lag_min": float(m * step_ms / 60_000), "rank_ic": spearman(a[same], b[same])})
+        out.append(
+            {
+                "lag_rows": int(m),
+                "lag_min": float(m * step_ms / 60_000),
+                "rank_ic": spearman(a[same], b[same]),
+            }
+        )
     return out

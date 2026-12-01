@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"data": "分析の入力(取引の一覧、予測のnpz)を、共通の列の束 Trades と PredSet に読み込む"},
 #   "補足": ["損益の単位はbp。時刻はUTCミリ秒です", "日ごとの損益だけのCSV(stream,day,pnl_bp)も読めますが、時刻の分析は飛ばします"]
@@ -9,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from fx_trader.analysis.core import DAY_MS, HOUR_MS
+from fx_trader.analysis.core import DAY_MS, HOUR_MS, top_mask
 
 _TS_MS = ("ts_ms", "time_ms")
 _TS_S = ("ts_s", "ts", "time_s", "timestamp")
@@ -62,12 +63,14 @@ class Trades:
     #   "引数": {"mask": "真偽の配列"},
     #   "戻り値": {"trades": "絞った Trades"}
     # }
-    def select(self, mask) -> "Trades":
+    def select(self, mask) -> Trades:
         m = np.asarray(mask, dtype=bool)
         kw = {k: getattr(self, k)[m] for k in (
             "ts_ms", "sym", "method", "side", "conf", "gross", "cost", "net", "hold_s", "mae", "mfe", "lag"
         )}  # fmt: skip
-        return Trades(extra={k: v[m] for k, v in self.extra.items()}, time_resolved=self.time_resolved, **kw)
+        return Trades(
+            extra={k: v[m] for k, v in self.extra.items()}, time_resolved=self.time_resolved, **kw
+        )
 
 
 # {
@@ -80,6 +83,11 @@ def make_trades(ts_ms, sym=None, method=None, side=None, conf=None, gross=None, 
     ts = np.asarray(ts_ms, dtype=np.int64)
     n = len(ts)
 
+    # {
+    #   "責務": {"col": "任意の列を長さnの配列にする。無ければnan埋め"},
+    #   "引数": {"x": "列かNone", "dtype": "型"},
+    #   "戻り値": {"a": "配列"}
+    # }
     def col(x, dtype=float):
         return np.full(n, np.nan) if x is None else np.asarray(x, dtype=dtype)
 
@@ -143,8 +151,15 @@ def load_trades_csv(path: Path) -> Trades:
         raise ValueError("CSVが空です")
     cols = set(rows[0].keys())
 
+    # {
+    #   "責務": {"num": "CSVの列を数値の配列にする。空欄は既定値"},
+    #   "引数": {"name": "列名", "default": "空欄の値"},
+    #   "戻り値": {"a": "浮動小数の配列"}
+    # }
     def num(name, default=np.nan):
-        return np.array([float(r[name]) if r[name] not in ("", None) else default for r in rows], dtype=float)
+        return np.array(
+            [float(r[name]) if r[name] not in ("", None) else default for r in rows], dtype=float
+        )
 
     tm, ts_ = _pick(cols, _TS_MS), _pick(cols, _TS_S)
     resolved = True
@@ -153,7 +168,9 @@ def load_trades_csv(path: Path) -> Trades:
     elif ts_:
         ts = (num(ts_) * 1000).astype(np.int64)
     elif "day" in cols:
-        ts = (num("day").astype(np.int64) * DAY_MS + 10 * HOUR_MS)  # 取引日の中ほど。(ts+2h)//日 が day に戻る
+        ts = (
+            num("day").astype(np.int64) * DAY_MS + 10 * HOUR_MS
+        )  # 取引日の中ほど。(ts+2h)//日 が day に戻る
         resolved = False
     else:
         raise ValueError("時刻の列(ts_ms, ts_s, または day)がありません")
@@ -204,7 +221,11 @@ def load_pred_npz(path: Path, methods=None) -> list[PredSet]:
         if k not in d.files:
             raise ValueError(f"npzに {k} がありません")
     y, t, s = d["Y"].astype(float), d["T"].astype(np.int64), d["S"].astype(str)
-    names = methods or [k for k in d.files if k not in ("Y", "T", "S") and d[k].dtype.kind == "f" and d[k].shape == y.shape]
+    names = methods or [
+        k
+        for k in d.files
+        if k not in ("Y", "T", "S") and d[k].dtype.kind == "f" and d[k].shape == y.shape
+    ]
     if not names:
         raise ValueError("確率の列(logit, gbm など)がありません")
     order = np.lexsort((t, s))
@@ -258,7 +279,9 @@ def scene_proxies(ps: PredSet, horizon_min: float, window: int = 8):
             continue
         known = np.full(m, np.nan)
         known[k:] = y[: m - k]  # 行iで確定済みの最新はi-k行目
-        w = np.lib.stride_tricks.sliding_window_view(np.concatenate([np.full(window - 1, np.nan), known]), window)
+        w = np.lib.stride_tricks.sliding_window_view(
+            np.concatenate([np.full(window - 1, np.nan), known]), window
+        )
         a = np.abs(w).sum(1)
         v = np.abs(w).mean(1)
         tr = np.abs(w.sum(1)) / np.where(a > 0, a, np.nan)
@@ -275,8 +298,7 @@ def scene_proxies(ps: PredSet, horizon_min: float, window: int = 8):
 def preds_to_trades(ps: PredSet, coverage: float, cost_bp: float, horizon_min: float,
                     events=None) -> Trades:  # fmt: skip
     conf_abs = np.abs(ps.p - 0.5)
-    thr = np.quantile(conf_abs, 1 - coverage) if coverage < 1 else -1.0
-    m = (conf_abs >= thr) & (ps.p != 0.5)
+    m = top_mask(conf_abs, coverage) & (ps.p != 0.5)
     side = np.where(ps.p > 0.5, 1.0, -1.0)
     gross = side * ps.y * 1e4
     vol, trend = scene_proxies(ps, horizon_min)
@@ -300,7 +322,11 @@ def event_offset_min(ts_ms, events) -> np.ndarray:
     ts = np.asarray(ts_ms, dtype=np.int64)
     if len(ev) == 0:
         return np.full(len(ts), np.nan)
-    i = np.clip(np.searchsorted(ev, ts), 1, len(ev) - 1) if len(ev) > 1 else np.zeros(len(ts), dtype=int)
+    i = (
+        np.clip(np.searchsorted(ev, ts), 1, len(ev) - 1)
+        if len(ev) > 1
+        else np.zeros(len(ts), dtype=int)
+    )
     cand = np.stack([ev[np.clip(i - 1, 0, len(ev) - 1)], ev[i]])
     d = ts[None, :] - cand
     j = np.argmin(np.abs(d), axis=0)

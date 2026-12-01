@@ -44,14 +44,16 @@ class Calibrator:
     #   "エラー": {"ValueError": "kindが違う、または上下の片方しかない"}
     # }
     @classmethod
-    def fit(cls, kind: str, p: np.ndarray, up: np.ndarray) -> "Calibrator":
+    def fit(cls, kind: str, p: np.ndarray, up: np.ndarray) -> Calibrator:
         up = np.asarray(up, dtype=int)
         if len(set(up.tolist())) < 2:
             raise ValueError("上と下の両方の行が要ります")
         if kind == "platt":
             return cls(kind, LogisticRegression(C=1e6, max_iter=200).fit(logit(p)[:, None], up))
         if kind == "isotonic":
-            return cls(kind, IsotonicRegression(out_of_bounds="clip", y_min=0.01, y_max=0.99).fit(p, up))
+            return cls(
+                kind, IsotonicRegression(out_of_bounds="clip", y_min=0.01, y_max=0.99).fit(p, up)
+            )
         raise ValueError(f"知らない較正です: {kind}")
 
     # {
@@ -88,5 +90,7 @@ def ece(p: np.ndarray, up: np.ndarray, bins: int = 10) -> float:
 #   "戻り値": {"slope": "傾き"}
 # }
 def slope(p: np.ndarray, up: np.ndarray) -> float:
-    model = LogisticRegression(C=1e6, max_iter=200).fit(logit(p)[:, None], np.asarray(up, dtype=int))
+    model = LogisticRegression(C=1e6, max_iter=200).fit(
+        logit(p)[:, None], np.asarray(up, dtype=int)
+    )
     return float(model.coef_[0, 0])

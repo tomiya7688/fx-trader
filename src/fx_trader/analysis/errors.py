@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"errors": "誤りの分析。自信が高いのに外れた取引(確信ミス)の特徴、連敗の長さの分布、損失が集中する日と時間"},
 #   "補足": ["自信の列が無い時は、費用後の損失が最も大きい5%を確信ミスの代わりにします"]
@@ -85,7 +86,12 @@ def loss_concentration(tr) -> dict:
     total = float(neg.sum())
     out = {"total_loss": total, "loss_days": int(len(neg)), "days": int(len(keys))}
     if len(neg) == 0:
-        out.update(top5pct_days_share=float("nan"), worst10_days_share=float("nan"), worst_days=[], hours=[])
+        out.update(
+            top5pct_days_share=float("nan"),
+            worst10_days_share=float("nan"),
+            worst_days=[],
+            hours=[],
+        )
         return out
     k5 = max(1, int(np.ceil(0.05 * len(keys))))
     out["top5pct_days_share"] = float(neg[:k5].sum() / total)
@@ -100,6 +106,12 @@ def loss_concentration(tr) -> dict:
         tl = loss_by_h.sum()
         for k in range(24):
             if cnt[k]:
-                hours.append({"hour": k, "loss_share": float(loss_by_h[k] / tl) if tl else float("nan"), "trade_share": float(cnt[k] / len(h))})
+                hours.append(
+                    {
+                        "hour": k,
+                        "loss_share": float(loss_by_h[k] / tl) if tl else float("nan"),
+                        "trade_share": float(cnt[k] / len(h)),
+                    }
+                )
     out["hours"] = hours
     return out

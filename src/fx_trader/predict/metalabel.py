@@ -40,13 +40,17 @@ class MetaLabeler:
     #   "エラー": {"ValueError": "当たりと外れの両方がない"}
     # }
     @classmethod
-    def fit(cls, score: np.ndarray, aux: np.ndarray, up: np.ndarray, c: float = 0.1) -> "MetaLabeler":
+    def fit(
+        cls, score: np.ndarray, aux: np.ndarray, up: np.ndarray, c: float = 0.1
+    ) -> MetaLabeler:
         right = ((np.asarray(score) > 0) == (np.asarray(up) == 1)).astype(int)
         if right.min() == right.max():
             raise ValueError("当たりと外れの両方が要ります")
         x = _inputs(np.asarray(score, dtype=np.float64), np.asarray(aux, dtype=np.float64))
         mean, spread = x.mean(axis=0), x.std(axis=0) + 1e-9
-        return cls(mean, spread, LogisticRegression(C=c, max_iter=300).fit((x - mean) / spread, right))
+        return cls(
+            mean, spread, LogisticRegression(C=c, max_iter=300).fit((x - mean) / spread, right)
+        )
 
     # {
     #   "責務": {"confidence": "向きが当たる確率を返す"},

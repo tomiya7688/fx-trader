@@ -8,7 +8,6 @@
 #   ]
 # }
 from collections.abc import Callable, Iterable, Mapping, Sequence
-from statistics import NormalDist
 from typing import Any
 
 import numpy as np
@@ -239,32 +238,6 @@ def conformal_margin(
 
 
 # {
-#   "責務": {"wilson_interval": "勝ちの割合の信頼区間(ウィルソン)を求める"},
-#   "処理": ["正規分布の近似の点zを求める", "ウィルソンの式で下側と上側を求める"],
-#   "引数": {"wins": "勝った数", "total": "全体の数", "level": "区間に含める割合(両側)"},
-#   "戻り値": {"interval": "(下側, 上側)。全体が0ならNone"},
-#   "エラー": {"ValueError": "勝った数が0から全体の間にない"},
-#   "補足": [
-#     "勝ちの日の割合80%の判定は、点の推定ではなく下側でも見ます",
-#     "市場が開いた日の数が少ないと、80%でも下側は大きく下がります",
-#     "日ごとの結果は独立とみなしているため、実際よりも狭くなる場合があります"
-#   ]
-# }
-def wilson_interval(wins: int, total: int, level: float = 0.9) -> tuple[float, float] | None:
-    if total == 0:
-        return None
-    if not 0 <= wins <= total:
-        raise ValueError("勝った数は0から全体の数の間にします")
-    z = float(NormalDist().inv_cdf(0.5 + level / 2))
-    share = wins / total
-    centre = (share + z * z / (2 * total)) / (1 + z * z / total)
-    half = (
-        z * np.sqrt(share * (1 - share) / total + z * z / (4 * total * total)) / (1 + z * z / total)
-    )
-    return float(max(0.0, centre - half)), float(min(1.0, centre + half))
-
-
-# {
 #   "責務": {"booked_days": "取引の損益を入れる日と、日ごとの値を返す"},
 #   "処理": ["日に分けた値があればその値、なければ決済した日に全部にする"],
 #   "引数": {"trade": "取引", "day_of": "UTCのエポックミリ秒から、順に並ぶ日を返す関数"},
@@ -406,7 +379,6 @@ def bootstrap_interval(
 #     "performance": {
 #       "days": "市場が開いた日の数",
 #       "win_day_ratio": "開いた日のうち、勝ちの日の割合",
-#       "win_day_interval": "勝ちの日の割合の90%の区間(ウィルソン)。開いた日がなければNone",
 #       "mean": "日の平均損益",
 #       "interval": "日の平均損益の90%の区間(下側, 上側)。指定がFalseならNone",
 #       "worst": "1日の損益の最小",
@@ -441,7 +413,6 @@ def daily_performance(
     return {
         "days": len(days),
         "win_day_ratio": _mean(values > 0),
-        "win_day_interval": wilson_interval(int((values > 0).sum()), len(days)),
         "mean": _mean(values),
         "interval": bootstrap_interval(pnl) if interval else None,
         "worst": min(pnl, default=None),

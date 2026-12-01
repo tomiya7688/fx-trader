@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"methods": "手法間の分析。日損益と誤りの相関行列、有効な独立本数、手法を足した時の上積み(限界貢献)、日勝率の下限を目的にした貪欲な組み合わせ探索"},
 #   "補足": ["合算は、各手法を日損益の標準偏差で割って(リスクをそろえて)足し、稼働のある日だけ数えます", "貪欲探索は同じデータで選ぶので過大です。前半で選び後半で測る結果も併記します"]
@@ -21,7 +22,9 @@ def daily_matrix(tr):
     flat = di * len(names) + mi
     P = np.bincount(flat, weights=tr.net, minlength=size).reshape(len(ud), len(names))
     C = np.bincount(flat, minlength=size).reshape(len(ud), len(names))
-    L = np.bincount(flat, weights=(tr.net < 0).astype(float), minlength=size).reshape(len(ud), len(names))
+    L = np.bincount(flat, weights=(tr.net < 0).astype(float), minlength=size).reshape(
+        len(ud), len(names)
+    )
     A = C > 0
     E = np.where(A, L / np.maximum(C, 1), np.nan)
     return list(names), ud, P, A, E
@@ -52,14 +55,24 @@ def pairwise_corr(X, A, min_common: int = 20) -> np.ndarray:
 def effective_n(corr) -> dict:
     n = corr.shape[0]
     if n < 2:
-        return {"n": n, "mean_corr": float("nan"), "effective_n": float(n), "limit_inf": float("nan")}
+        return {
+            "n": n,
+            "mean_corr": float("nan"),
+            "effective_n": float(n),
+            "limit_inf": float("nan"),
+        }
     off = corr[~np.eye(n, dtype=bool)]
     off = off[np.isfinite(off)]
     rho = float(off.mean()) if len(off) else float("nan")
     if not np.isfinite(rho):
         return {"n": n, "mean_corr": rho, "effective_n": float("nan"), "limit_inf": float("nan")}
     eff = n / (1 + (n - 1) * max(rho, 0.0))
-    return {"n": n, "mean_corr": rho, "effective_n": float(eff), "limit_inf": float(1 / rho) if rho > 0 else float("inf")}
+    return {
+        "n": n,
+        "mean_corr": rho,
+        "effective_n": float(eff),
+        "limit_inf": float(1 / rho) if rho > 0 else float("inf"),
+    }
 
 
 # {
@@ -84,12 +97,24 @@ def _weights(P, A, rows) -> np.ndarray:
 def _portfolio(P, A, cols, w, rows) -> dict:
     cols = [c for c in cols if w[c] > 0]
     if not cols:
-        return {"n_days": 0, "win_rate": float("nan"), "wilson_lo": float("nan"), "sharpe": float("nan"), "mean": float("nan")}
+        return {
+            "n_days": 0,
+            "win_rate": float("nan"),
+            "wilson_lo": float("nan"),
+            "sharpe": float("nan"),
+            "mean": float("nan"),
+        }
     act = A[:, cols].any(1) & rows
     x = (P[:, cols] * w[cols]).sum(1)[act]
     n = len(x)
     if n == 0:
-        return {"n_days": 0, "win_rate": float("nan"), "wilson_lo": float("nan"), "sharpe": float("nan"), "mean": float("nan")}
+        return {
+            "n_days": 0,
+            "win_rate": float("nan"),
+            "wilson_lo": float("nan"),
+            "sharpe": float("nan"),
+            "mean": float("nan"),
+        }
     wins = int((x > 0).sum())
     sd = x.std(ddof=1) if n > 1 else float("nan")
     return {"n_days": n, "win_rate": wins / n, "wilson_lo": wilson(wins, n)[0],
@@ -130,7 +155,11 @@ def greedy_select(P, A, names, rows=None, max_k: int = 10):
             if j in chosen or w[j] == 0:
                 continue
             r = _portfolio(P, A, chosen + [j], w, rows)
-            if np.isfinite(r["wilson_lo"]) and r["wilson_lo"] > best + 1e-12 and (cand is None or r["wilson_lo"] > cand[1]["wilson_lo"]):
+            if (
+                np.isfinite(r["wilson_lo"])
+                and r["wilson_lo"] > best + 1e-12
+                and (cand is None or r["wilson_lo"] > cand[1]["wilson_lo"])
+            ):
                 cand = (j, r)
         if cand is None:
             break

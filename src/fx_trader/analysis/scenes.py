@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"scenes": "場面別の分析。時間帯(日本時間)、曜日、月、年、銘柄、値動きの水準、トレンド/レンジ、イベント前後ごとに、件数・平均・t値と、試した数で補正したp値を出す"},
 #   "補足": ["t値は同じ日をまとめた頑健な標準誤差です(同じ日の取引は独立でないため)", "補正は、場面の族の中の数と、全場面の数の両方のBonferroniです"]
@@ -73,7 +74,13 @@ def scene_report(tr, min_n: int = 30, alpha: float = 0.05, event_window_min: flo
         for lab in sorted({k for k in keys if k != ""}):
             m = keys == lab
             n = int(m.sum())
-            row = {"label": lab, "n": n, "mean": float(net[m].mean()), "median": float(np.median(net[m])), "win_rate": float((net[m] > 0).mean())}
+            row = {
+                "label": lab,
+                "n": n,
+                "mean": float(net[m].mean()),
+                "median": float(np.median(net[m])),
+                "win_rate": float((net[m] > 0).mean()),
+            }
             if n >= min_n:
                 ct = cluster_t(net[m], days[m])
                 row.update(t=ct["t"], p=two_sided_p(ct["t"]), tested=True)
@@ -86,11 +93,22 @@ def scene_report(tr, min_n: int = 30, alpha: float = 0.05, event_window_min: flo
         out[name] = rows
         flat += [(name, r) for r in rows if r["tested"]]
     k_all = len(flat)
-    for name, r in flat:
+    for _name, r in flat:
         r["p_all"] = min(1.0, r["p"] * k_all)
         r["significant"] = bool(r["p_all"] < alpha)
     ranked = sorted(flat, key=lambda x: x[1]["t"] if np.isfinite(x[1]["t"]) else 0.0)
-    pick = lambda items: [{"family": f, **{k: r[k] for k in ("label", "n", "mean", "t", "p_all")}} for f, r in items]  # noqa: E731
+
+    # {
+    #   "責務": {"pick": "(族, 行)の並びを、報告用の辞書の並びにする"},
+    #   "引数": {"items": "(族の名前, 行)の配列"},
+    #   "戻り値": {"rows": "辞書の配列"}
+    # }
+    def pick(items):
+        return [
+            {"family": f, **{k: r[k] for k in ("label", "n", "mean", "t", "p_all")}}
+            for f, r in items
+        ]
+
     return {
         "families": out, "tested": k_all, "alpha": alpha,
         "strongest": pick(ranked[::-1][:5]), "weakest": pick(ranked[:5]),

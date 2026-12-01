@@ -1,10 +1,20 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"robust": "頑健性の分析。前半と後半、年別、四半期別、ラベルずらしの対照、符号反転の検定、試した数の補正(Bonferroni)"},
 #   "補足": ["四半期ごとの再学習の成績との差は、予測が歩進で作られていれば、四半期ごとの成績のばらつきとして現れます"]
 # }
 import numpy as np
 
-from fx_trader.analysis.core import bonferroni_z, cluster_t, day_index, group_sum, jst_parts, spearman, two_sided_p
+from fx_trader.analysis.core import (
+    bonferroni_z,
+    cluster_t,
+    day_index,
+    group_sum,
+    jst_parts,
+    spearman,
+    top_mask,
+    two_sided_p,
+)
 
 
 # {
@@ -29,7 +39,13 @@ def split_halves(tr) -> dict:
     cut = np.median(np.unique(d))
     a, b = d <= cut, d > cut
     r1, r2 = _period_row("前半", tr.net[a], d[a]), _period_row("後半", tr.net[b], d[b])
-    return {"first": r1, "second": r2, "same_sign": bool(np.sign(r1["mean"]) == np.sign(r2["mean"]) and r1["n"] > 0 and r2["n"] > 0)}
+    return {
+        "first": r1,
+        "second": r2,
+        "same_sign": bool(
+            np.sign(r1["mean"]) == np.sign(r2["mean"]) and r1["n"] > 0 and r2["n"] > 0
+        ),
+    }
 
 
 # {
@@ -40,7 +56,10 @@ def split_halves(tr) -> dict:
 def by_period(tr, min_n: int = 10) -> dict:
     parts = jst_parts(tr.ts_ms)
     d = day_index(tr.ts_ms)
-    years = [_period_row(str(y), tr.net[parts["year"] == y], d[parts["year"] == y]) for y in sorted(set(parts["year"]))]
+    years = [
+        _period_row(str(y), tr.net[parts["year"] == y], d[parts["year"] == y])
+        for y in sorted(set(parts["year"]))
+    ]
     q = parts["year"] * 10 + (parts["month"] - 1) // 3 + 1
     quarters = []
     for k in sorted(set(q)):
@@ -69,7 +88,11 @@ def sign_flip_test(days, net, runs: int = 2000, seed: int = 0) -> dict:
     obs = s.sum() / n
     signs = rng.choice([-1.0, 1.0], size=(runs, len(s)))
     null = (signs * s).sum(1) / n
-    return {"observed_mean": float(obs), "p_value": float(((null >= obs).sum() + 1) / (runs + 1)), "null_std": float(null.std())}
+    return {
+        "observed_mean": float(obs),
+        "p_value": float(((null >= obs).sum() + 1) / (runs + 1)),
+        "null_std": float(null.std()),
+    }
 
 
 # {
@@ -92,7 +115,7 @@ def label_shift(ps, coverage: float, cost_bp: float, shifts=(0, 50, 100, 200, 40
             continue
         p, y = np.concatenate(pp), np.concatenate(yy)
         conf = np.abs(p - 0.5)
-        sel = conf >= np.quantile(conf, 1 - coverage)
+        sel = top_mask(conf, coverage)
         side = np.where(p > 0.5, 1.0, -1.0)
         net = side * y * 1e4 - cost_bp
         rows.append({"shift": int(m), "accuracy": float(((side > 0) == (y > 0))[sel].mean()), "mean_net_bp": float(net[sel].mean()),
@@ -107,5 +130,10 @@ def label_shift(ps, coverage: float, cost_bp: float, shifts=(0, 50, 100, 200, 40
 # }
 def bonferroni_check(t: float, tried: int, alpha: float = 0.05) -> dict:
     z = bonferroni_z(alpha, tried)
-    return {"tried": int(tried), "required_z": float(z), "t": t, "passes": bool(np.isfinite(t) and t > z),
-            "p_corrected": float(min(1.0, two_sided_p(t) * tried)) if np.isfinite(t) else float("nan")}
+    return {
+        "tried": int(tried),
+        "required_z": float(z),
+        "t": t,
+        "passes": bool(np.isfinite(t) and t > z),
+        "p_corrected": float(min(1.0, two_sided_p(t) * tried)) if np.isfinite(t) else float("nan"),
+    }

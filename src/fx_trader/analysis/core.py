@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"core": "分析の共通部品。日の境界、信頼区間、順位、クラスタ頑健なt値、ドローダウン、再抽出"},
 #   "補足": ["日の境界は日本時間7:00(UTC22:00)です", "すべて純粋関数で、乱数は引数のseedだけで決まります"]
@@ -131,7 +132,12 @@ def cluster_t(x, groups) -> dict[str, float]:
     x = np.asarray(x, dtype=float)
     n = len(x)
     if n < 2:
-        return {"mean": float(x.mean()) if n else float("nan"), "se": float("nan"), "t": float("nan"), "clusters": n}
+        return {
+            "mean": float(x.mean()) if n else float("nan"),
+            "se": float("nan"),
+            "t": float("nan"),
+            "clusters": n,
+        }
     _, inv = np.unique(np.asarray(groups), return_inverse=True)
     g = int(inv.max()) + 1
     mean = float(x.mean())
@@ -178,7 +184,11 @@ def drawdown(days, pnl) -> dict[str, float | None]:
     after = np.nonzero(cum[t + 1 :] >= peak[t])[0]
     if len(after):
         j = t + 1 + int(after[0])
-        return {"depth": depth, "duration_days": int(dd[j] - dd[p]), "recovery_days": int(dd[j] - dd[t])}
+        return {
+            "depth": depth,
+            "duration_days": int(dd[j] - dd[p]),
+            "recovery_days": int(dd[j] - dd[t]),
+        }
     return {"depth": depth, "duration_days": int(dd[-1] - dd[p]), "recovery_days": None}
 
 
@@ -187,7 +197,9 @@ def drawdown(days, pnl) -> dict[str, float | None]:
 #   "引数": {"x": "日損益", "stat": "配列から数を返す関数", "block": "ブロックの長さ(日)", "runs": "回数", "seed": "乱数の種"},
 #   "戻り値": {"interval": "(2.5%点, 97.5%点)"}
 # }
-def block_bootstrap(x, stat, block: int = 5, runs: int = 1000, seed: int = 0) -> tuple[float, float]:
+def block_bootstrap(
+    x, stat, block: int = 5, runs: int = 1000, seed: int = 0
+) -> tuple[float, float]:
     x = np.asarray(x, dtype=float)
     n = len(x)
     if n < 2 * block:
@@ -223,3 +235,17 @@ def skew_kurt(x) -> tuple[float, float]:
         return (float("nan"), float("nan"))
     z = (x - x.mean()) / x.std()
     return (float((z**3).mean()), float((z**4).mean() - 3.0))
+
+
+# {
+#   "責務": {"top_mask": "値が大きい上位 frac の割合(同値でも件数は ceil(frac*n) 件)を真にした配列を返す"},
+#   "引数": {"x": "値(自信)", "frac": "割合(0〜1)"},
+#   "戻り値": {"mask": "真偽の配列"}
+# }
+def top_mask(x, frac: float) -> np.ndarray:
+    x = np.asarray(x, dtype=float)
+    m = np.zeros(len(x), dtype=bool)
+    k = min(len(x), max(1, ceil(frac * len(x)))) if len(x) else 0
+    if k:
+        m[np.argsort(-x, kind="stable")[:k]] = True
+    return m

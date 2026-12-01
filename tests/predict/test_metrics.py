@@ -251,7 +251,6 @@ def test_no_open_days():
     assert performance == {
         "days": 0,
         "win_day_ratio": None,
-        "win_day_interval": None,
         "mean": None,
         "interval": None,
         "worst": None,
@@ -388,27 +387,6 @@ def test_conformal_margin_restores_target_coverage():
     # 範囲が広すぎる時は負(狭める)
     assert conformal_margin([-5.0] * 50, [5.0] * 50, change[:50], 0.8) < 0
     assert conformal_margin([], [], [], 0.8) is None
-
-
-def test_wilson_interval():
-    from fx_trader.predict.metrics import wilson_interval
-
-    low, high = wilson_interval(80, 100, 0.9)
-    assert low < 0.8 < high
-    assert low == pytest.approx(0.7267, abs=0.002)
-    # 日数が少ないと、同じ80%でも下側が大きく下がる
-    assert wilson_interval(8, 10)[0] < low
-    assert wilson_interval(0, 0) is None
-    assert wilson_interval(0, 5)[0] == 0.0
-    with pytest.raises(ValueError):
-        wilson_interval(6, 5)
-
-
-def test_daily_performance_reports_win_day_interval():
-    performance = daily_performance([trade(1000, 1.0)], day_of, [0, 1, 2, 3])
-    low, high = performance["win_day_interval"]
-    assert 0.0 <= low < performance["win_day_ratio"] < high <= 1.0
-    assert daily_performance([], day_of, [])["win_day_interval"] is None
 
 
 def test_block_bootstrap_widens_interval_for_autocorrelated_days():

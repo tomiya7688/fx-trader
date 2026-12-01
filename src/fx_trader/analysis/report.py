@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"report": "分析の入口。取引の一覧または予測から全分析を実行し、辞書(JSON化できる)と日本語の文章にする"},
 #   "補足": ["純粋関数です。ファイル入出力は data.py と command.py にあります"]
@@ -7,7 +8,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from fx_trader.analysis import daily, errors, measures, methods, pnl, robust, scenes
-from fx_trader.analysis.core import day_index, group_sum
+from fx_trader.analysis.core import day_index
 from fx_trader.analysis.data import PredSet, Trades, preds_to_trades
 
 
@@ -118,7 +119,11 @@ def _f(x, d: int = 2, pct: bool = False) -> str:
 #   "戻り値": {"lines": "文字列の配列"}
 # }
 def format_trades(r: dict, title: str = "取引の分析") -> list[str]:
-    L = [f"== {title} (取引{r['n']}件" + (f"、入力{r['n_input']}件" if r["n"] != r["n_input"] else "") + ") =="]
+    L = [
+        f"== {title} (取引{r['n']}件"
+        + (f"、入力{r['n_input']}件" if r["n"] != r["n_input"] else "")
+        + ") =="
+    ]
     if r["n"] == 0:
         return L + ["取引がありません"]
     p = r["pnl"]
@@ -129,43 +134,104 @@ def format_trades(r: dict, title: str = "取引の分析") -> list[str]:
           f"  t値(日クラスタ) {_f(p['t'])} p={_f(p['p'], 4)} (日数{p['clusters']})"]  # fmt: skip
     if r.get("cost_sensitivity"):
         cs = r["cost_sensitivity"]
-        L.append("  費用感度: " + " ".join(f"x{x['mult']:g}→平均{_f(x['mean'])}(PF{_f(x['profit_factor'])})" for x in cs["rows"]) + f" / 平均が0になる費用倍率 {_f(cs['breakeven_mult'])}")
+        L.append(
+            "  費用感度: "
+            + " ".join(
+                f"x{x['mult']:g}→平均{_f(x['mean'])}(PF{_f(x['profit_factor'])})"
+                for x in cs["rows"]
+            )
+            + f" / 平均が0になる費用倍率 {_f(cs['breakeven_mult'])}"
+        )
     if r.get("lag_sensitivity"):
-        L.append("  約定遅れ感度: " + " ".join(f"遅れ{x['lag']:g}→平均{_f(x['mean'])}(勝率{_f(x['win_rate'], 1, True)},n={x['n']})" for x in r["lag_sensitivity"]) + (f" ※主分析は遅れ{r['lag_used']:g}" if "lag_used" in r else ""))
+        L.append(
+            "  約定遅れ感度: "
+            + " ".join(
+                f"遅れ{x['lag']:g}→平均{_f(x['mean'])}(勝率{_f(x['win_rate'], 1, True)},n={x['n']})"
+                for x in r["lag_sensitivity"]
+            )
+            + (f" ※主分析は遅れ{r['lag_used']:g}" if "lag_used" in r else "")
+        )
     if r.get("mae_mfe"):
         m = r["mae_mfe"]
-        L.append(f"  MAE 平均{_f(m['mae_mean'])}/最大{_f(m['mae_max'])}  MFE 平均{_f(m['mfe_mean'])}/最大{_f(m['mfe_max'])}  取りこぼし(MFE-損益)平均 {_f(m['giveback_mean'])}")
+        L.append(
+            f"  MAE 平均{_f(m['mae_mean'])}/最大{_f(m['mae_max'])}  MFE 平均{_f(m['mfe_mean'])}/最大{_f(m['mfe_max'])}  取りこぼし(MFE-損益)平均 {_f(m['giveback_mean'])}"
+        )
     else:
         L.append("  MAE/MFE: 列なし(入力にmae_bp, mfe_bpがあれば出す)")
     if r.get("hold"):
         h = r["hold"]
-        L.append(f"  保有 平均{_f(h['mean_s'], 0)}秒 中央値{_f(h['median_s'], 0)}秒 損益との相関 {_f(h['corr_with_net'])}")
+        L.append(
+            f"  保有 平均{_f(h['mean_s'], 0)}秒 中央値{_f(h['median_s'], 0)}秒 損益との相関 {_f(h['corr_with_net'])}"
+        )
     if r.get("accuracy"):
         L += ["", "[正解率(取引の自信別)] カバレッジ:件数/正解率/平均損益bp"]
-        L.append("  " + " | ".join(f"{x['coverage'] * 100:g}%:{x['n']}/{_f(x['accuracy'], 1, True)}/{_f(x['net_mean_bp'])}" for x in r["accuracy"]))
+        L.append(
+            "  "
+            + " | ".join(
+                f"{x['coverage'] * 100:g}%:{x['n']}/{_f(x['accuracy'], 1, True)}/{_f(x['net_mean_bp'])}"
+                for x in r["accuracy"]
+            )
+        )
         c = r["calibration"]
-        L.append(f"  較正(取引の自信): Brier {_f(c['brier'], 4)} ECE {_f(c['ece'], 4)} 傾き {_f(c['slope'])}")
+        L.append(
+            f"  較正(取引の自信): Brier {_f(c['brier'], 4)} ECE {_f(c['ece'], 4)} 傾き {_f(c['slope'])}"
+        )
     s = r["scenes"]
-    L += ["", f"[場面別] 検定した場面{s['tested']}個。補正p(全体)<{s['alpha']}は{s['significant_count']}個"]
+    L += [
+        "",
+        f"[場面別] 検定した場面{s['tested']}個。補正p(全体)<{s['alpha']}は{s['significant_count']}個",
+    ]
     for lab, items in (("強い", s["strongest"]), ("弱い", s["weakest"])):
         for x in items[:3]:
-            L.append(f"  {lab}: {x['family']} {x['label']} n={x['n']} 平均{_f(x['mean'])} t={_f(x['t'])} 補正p={_f(x['p_all'], 3)}")
+            L.append(
+                f"  {lab}: {x['family']} {x['label']} n={x['n']} 平均{_f(x['mean'])} t={_f(x['t'])} 補正p={_f(x['p_all'], 3)}"
+            )
     for fam, rows in s["families"].items():
-        if fam in ("時間帯(日本時間)", "曜日", "年", "値動きの水準", "トレンド/レンジ", "イベント前後", "銘柄", "月"):
-            L.append(f"  {fam}: " + " ".join(f"{x['label']}({x['n']}){_f(x['mean'], 1)}" for x in rows))
+        if fam in (
+            "時間帯(日本時間)",
+            "曜日",
+            "年",
+            "値動きの水準",
+            "トレンド/レンジ",
+            "イベント前後",
+            "銘柄",
+            "月",
+        ):
+            L.append(
+                f"  {fam}: " + " ".join(f"{x['label']}({x['n']}){_f(x['mean'], 1)}" for x in rows)
+            )
     e = r["errors"]
     cm, ls, lc = e["confident_misses"], e["loss_streaks"], e["loss_concentration"]
     if cm["mode"] == "conf":
-        L += ["", f"[誤り] 確信ミス(自信上位10%): 選んだ{cm['n_selected']}件中の外れ{cm['n_misses']}件 外れ率{_f(cm['miss_rate'], 1, True)}(全体{_f(cm['base_miss_rate'], 1, True)})"]
+        L += [
+            "",
+            f"[誤り] 確信ミス(自信上位10%): 選んだ{cm['n_selected']}件中の外れ{cm['n_misses']}件 外れ率{_f(cm['miss_rate'], 1, True)}(全体{_f(cm['base_miss_rate'], 1, True)})",
+        ]
     else:
-        L += ["", f"[誤り] 自信の列が無いので、費用後の大損(下位5%)の{cm['n_misses']}件を確信ミスの代わりに見る"]
+        L += [
+            "",
+            f"[誤り] 自信の列が無いので、費用後の大損(下位5%)の{cm['n_misses']}件を確信ミスの代わりに見る",
+        ]
     for x in cm["lifts"][:4]:
-        L.append(f"  特徴: {x['family']} {x['label']} 確信ミス中{_f(x['share_in_misses'], 1, True)} 全体{_f(x['share_in_all'], 1, True)} lift={_f(x['lift'])}")
-    L.append(f"  連敗: 負け率{_f(ls['loss_rate'], 1, True)} 最大{ls['max_streak']}連敗(独立なら約{_f(ls['expected_max_iid'], 1)}) 平均{_f(ls['mean_streak'])} 分布 " + " ".join(f"{k}連:{v}" for k, v in list(ls["streak_count"].items())[:10]))
-    L.append(f"  損失の集中: 最悪5%の日が全損失の{_f(lc['top5pct_days_share'], 1, True)}、最悪10日が{_f(lc['worst10_days_share'], 1, True)}")
+        L.append(
+            f"  特徴: {x['family']} {x['label']} 確信ミス中{_f(x['share_in_misses'], 1, True)} 全体{_f(x['share_in_all'], 1, True)} lift={_f(x['lift'])}"
+        )
+    L.append(
+        f"  連敗: 負け率{_f(ls['loss_rate'], 1, True)} 最大{ls['max_streak']}連敗(独立なら約{_f(ls['expected_max_iid'], 1)}) 平均{_f(ls['mean_streak'])} 分布 "
+        + " ".join(f"{k}連:{v}" for k, v in list(ls["streak_count"].items())[:10])
+    )
+    L.append(
+        f"  損失の集中: 最悪5%の日が全損失の{_f(lc['top5pct_days_share'], 1, True)}、最悪10日が{_f(lc['worst10_days_share'], 1, True)}"
+    )
     hs = sorted(lc["hours"], key=lambda x: -x["loss_share"])[:3]
     if hs:
-        L.append("  損失が多い時間(日本時間): " + " ".join(f"{x['hour']:02d}時(損失{_f(x['loss_share'], 1, True)}/取引{_f(x['trade_share'], 1, True)})" for x in hs))
+        L.append(
+            "  損失が多い時間(日本時間): "
+            + " ".join(
+                f"{x['hour']:02d}時(損失{_f(x['loss_share'], 1, True)}/取引{_f(x['trade_share'], 1, True)})"
+                for x in hs
+            )
+        )
     d = r["daily"]
     dd = d["drawdown"]
     L += ["", f"[日単位] {d['n_days']}日 日勝率 {_f(d['win_rate'], 1, True)} Wilson {_f(d['win_wilson'][0], 1, True)}〜{_f(d['win_wilson'][1], 1, True)} / 5日ブロック再抽出 {_f(d['win_block_ci'][0], 1, True)}〜{_f(d['win_block_ci'][1], 1, True)}",
@@ -175,23 +241,52 @@ def format_trades(r: dict, title: str = "取引の分析") -> list[str]:
     m = r.get("methods")
     if m:
         L += ["", f"[手法間] 手法{len(m['names'])}本"]
-        L.append(f"  日損益の平均相関 {_f(m['eff_pnl']['mean_corr'])} → 有効な独立本数 {_f(m['eff_pnl']['effective_n'], 1)}(上限1/ρ={_f(m['eff_pnl']['limit_inf'], 1)}) / 誤りの平均相関 {_f(m['eff_error']['mean_corr'])} → {_f(m['eff_error']['effective_n'], 1)}")
+        L.append(
+            f"  日損益の平均相関 {_f(m['eff_pnl']['mean_corr'])} → 有効な独立本数 {_f(m['eff_pnl']['effective_n'], 1)}(上限1/ρ={_f(m['eff_pnl']['limit_inf'], 1)}) / 誤りの平均相関 {_f(m['eff_error']['mean_corr'])} → {_f(m['eff_error']['effective_n'], 1)}"
+        )
         mg = m["marginal"]
-        L.append(f"  全手法合算(リスク等分): 日勝率 {_f(mg['all']['win_rate'], 1, True)} Wilson下限 {_f(mg['all']['wilson_lo'], 1, True)} 日シャープ {_f(mg['all']['sharpe'])}")
-        L.append("  限界貢献(足すと良い順、Wilson下限の差): " + " ".join(f"{x['method']}:{_f(x['d_wilson_lo'] * 100, 1)}pt" for x in mg["rows"][:4]) + " … 悪い側 " + " ".join(f"{x['method']}:{_f(x['d_wilson_lo'] * 100, 1)}pt" for x in mg["rows"][-2:]))
+        L.append(
+            f"  全手法合算(リスク等分): 日勝率 {_f(mg['all']['win_rate'], 1, True)} Wilson下限 {_f(mg['all']['wilson_lo'], 1, True)} 日シャープ {_f(mg['all']['sharpe'])}"
+        )
+        L.append(
+            "  限界貢献(足すと良い順、Wilson下限の差): "
+            + " ".join(f"{x['method']}:{_f(x['d_wilson_lo'] * 100, 1)}pt" for x in mg["rows"][:4])
+            + " … 悪い側 "
+            + " ".join(f"{x['method']}:{_f(x['d_wilson_lo'] * 100, 1)}pt" for x in mg["rows"][-2:])
+        )
         if m["greedy"]:
-            L.append("  貪欲(日勝率の下限が目的、同じデータで選ぶので過大): " + " → ".join(f"+{x['added']}[{_f(x['win_rate'], 1, True)}/下限{_f(x['wilson_lo'], 1, True)}]" for x in m["greedy"]))
+            L.append(
+                "  貪欲(日勝率の下限が目的、同じデータで選ぶので過大): "
+                + " → ".join(
+                    f"+{x['added']}[{_f(x['win_rate'], 1, True)}/下限{_f(x['wilson_lo'], 1, True)}]"
+                    for x in m["greedy"]
+                )
+            )
             g = m["greedy_oos"]
-            L.append(f"  前半で選び後半で測る: 選択{len(g['selected_first_half'])}本 前半の日勝率 {_f(g['first_half']['win_rate'] if g['first_half'] else None, 1, True)} → 後半 {_f(g['second_half']['win_rate'], 1, True)}(下限{_f(g['second_half']['wilson_lo'], 1, True)}, {g['second_half']['n_days']}日)")
+            L.append(
+                f"  前半で選び後半で測る: 選択{len(g['selected_first_half'])}本 前半の日勝率 {_f(g['first_half']['win_rate'] if g['first_half'] else None, 1, True)} → 後半 {_f(g['second_half']['win_rate'], 1, True)}(下限{_f(g['second_half']['wilson_lo'], 1, True)}, {g['second_half']['n_days']}日)"
+            )
     b = r["robust"]
     h1, h2 = b["halves"]["first"], b["halves"]["second"]
-    L += ["", f"[頑健性] 前半 平均{_f(h1['mean'])}(日勝率{_f(h1['daily_win_rate'], 1, True)},t={_f(h1['t'])}) 後半 平均{_f(h2['mean'])}(日勝率{_f(h2['daily_win_rate'], 1, True)},t={_f(h2['t'])}) 符号一致={'はい' if b['halves']['same_sign'] else 'いいえ'}"]
-    L.append("  年別: " + " ".join(f"{x['label']}:{_f(x['mean'], 1)}(n={x['n']})" for x in b["periods"]["years"]))
+    L += [
+        "",
+        f"[頑健性] 前半 平均{_f(h1['mean'])}(日勝率{_f(h1['daily_win_rate'], 1, True)},t={_f(h1['t'])}) 後半 平均{_f(h2['mean'])}(日勝率{_f(h2['daily_win_rate'], 1, True)},t={_f(h2['t'])}) 符号一致={'はい' if b['halves']['same_sign'] else 'いいえ'}",
+    ]
+    L.append(
+        "  年別: "
+        + " ".join(f"{x['label']}:{_f(x['mean'], 1)}(n={x['n']})" for x in b["periods"]["years"])
+    )
     pq = b["periods"]
-    L.append(f"  四半期: {len(pq['quarters'])}期 プラスの割合 {_f(pq['quarter_positive_share'], 1, True)} 四半期平均の平均 {_f(pq['quarter_mean_of_means'])} 全体平均 {_f(pq['pooled_mean'])}")
-    L.append(f"  符号反転の対照: 観測平均 {_f(b['sign_flip']['observed_mean'])} p={_f(b['sign_flip']['p_value'], 4)}")
+    L.append(
+        f"  四半期: {len(pq['quarters'])}期 プラスの割合 {_f(pq['quarter_positive_share'], 1, True)} 四半期平均の平均 {_f(pq['quarter_mean_of_means'])} 全体平均 {_f(pq['pooled_mean'])}"
+    )
+    L.append(
+        f"  符号反転の対照: 観測平均 {_f(b['sign_flip']['observed_mean'])} p={_f(b['sign_flip']['p_value'], 4)}"
+    )
     bf = b["bonferroni"]
-    L.append(f"  Bonferroni(試した数{bf['tried']}): 必要z={_f(bf['required_z'])} t={_f(bf['t'])} → {'通過' if bf['passes'] else '不通過'} 補正p={_f(bf['p_corrected'], 4)}")
+    L.append(
+        f"  Bonferroni(試した数{bf['tried']}): 必要z={_f(bf['required_z'])} t={_f(bf['t'])} → {'通過' if bf['passes'] else '不通過'} 補正p={_f(bf['p_corrected'], 4)}"
+    )
     return L
 
 
@@ -202,13 +297,39 @@ def format_trades(r: dict, title: str = "取引の分析") -> list[str]:
 # }
 def format_pred(r: dict, title: str) -> list[str]:
     c = r["calibration"]
-    L = [f"##### {title} #####", f"[予測] {r['n']}行 銘柄{len(r['symbols'])} 間隔{r['step_min']:g}分 上がった率{_f(r['base_up_rate'], 1, True)} 費用{r['cost_bp']:g}bp(取引化は上位{r['coverage'] * 100:g}%)"]
-    L.append("  正解率(自信別) カバレッジ:件数/正解率/費用後平均bp: " + " | ".join(f"{x['coverage'] * 100:g}%:{x['n']}/{_f(x['accuracy'], 2, True)}/{_f(x['net_mean_bp'])}" for x in r["accuracy"]))
-    L.append(f"  較正 Brier {_f(c['brier'], 5)} ECE {_f(c['ece'], 5)} 傾き {_f(c['slope'])}(1が理想) 切片 {_f(c['intercept'], 3)}")
-    L.append("  十分位(予測→実際): " + " ".join(f"{x['p_mean']:.3f}→{x['rate']:.3f}" for x in c["deciles"]))
-    L.append(f"  IC {_f(r['ic']['ic'], 4)} 順位IC {_f(r['ic']['rank_ic'], 4)} / 銘柄別順位IC " + " ".join(f"{s}:{_f(v['rank_ic'], 3)}" for s, v in r["ic_by_symbol"].items()))
-    L.append("  順位ICの減衰(予測から遅れて始まる先のリターン): " + " ".join(f"{x['lag_min']:g}分:{_f(x['rank_ic'], 4)}" for x in r["ic_decay"]))
-    L.append("  ラベルずらしの対照(0が本物): " + " | ".join(f"{x['shift']}行:正解率{_f(x['accuracy'], 2, True)}/平均{_f(x['mean_net_bp'])}bp/IC{_f(x['rank_ic'], 4)}" for x in r["label_shift"]))
+    L = [
+        f"##### {title} #####",
+        f"[予測] {r['n']}行 銘柄{len(r['symbols'])} 間隔{r['step_min']:g}分 上がった率{_f(r['base_up_rate'], 1, True)} 費用{r['cost_bp']:g}bp(取引化は上位{r['coverage'] * 100:g}%)",
+    ]
+    L.append(
+        "  正解率(自信別) カバレッジ:件数/正解率/費用後平均bp: "
+        + " | ".join(
+            f"{x['coverage'] * 100:g}%:{x['n']}/{_f(x['accuracy'], 2, True)}/{_f(x['net_mean_bp'])}"
+            for x in r["accuracy"]
+        )
+    )
+    L.append(
+        f"  較正 Brier {_f(c['brier'], 5)} ECE {_f(c['ece'], 5)} 傾き {_f(c['slope'])}(1が理想) 切片 {_f(c['intercept'], 3)}"
+    )
+    L.append(
+        "  十分位(予測→実際): "
+        + " ".join(f"{x['p_mean']:.3f}→{x['rate']:.3f}" for x in c["deciles"])
+    )
+    L.append(
+        f"  IC {_f(r['ic']['ic'], 4)} 順位IC {_f(r['ic']['rank_ic'], 4)} / 銘柄別順位IC "
+        + " ".join(f"{s}:{_f(v['rank_ic'], 3)}" for s, v in r["ic_by_symbol"].items())
+    )
+    L.append(
+        "  順位ICの減衰(予測から遅れて始まる先のリターン): "
+        + " ".join(f"{x['lag_min']:g}分:{_f(x['rank_ic'], 4)}" for x in r["ic_decay"])
+    )
+    L.append(
+        "  ラベルずらしの対照(0が本物): "
+        + " | ".join(
+            f"{x['shift']}行:正解率{_f(x['accuracy'], 2, True)}/平均{_f(x['mean_net_bp'])}bp/IC{_f(x['rank_ic'], 4)}"
+            for x in r["label_shift"]
+        )
+    )
     return L
 
 
