@@ -1,3 +1,4 @@
+# ruff: noqa: E501, E741
 # 日の勝率に効く型の広い探索(為替の時間帯・イベント・暦・日足・急変、株/指数の日足)
 # 使い方: python3 scripts/research/edge_scan.py OUT_DIR
 # 入力: 5分格子のnpz(SCAN_DIR)、data/external.sqlite3(イベント)、data/yahoo_aux.sqlite3(日足)
@@ -87,9 +88,14 @@ def fam_tod(delay=1):
     cols, specs = [], []
     for h in holds:
         cols.append(pool(ret(ie, ie + h)))
-        specs += [f"tod 開始{((420 + s * 5) % 1440) // 60:02d}:{((420 + s * 5) % 60):02d}JST 保有{h * 5}分" for s in starts]
+        specs += [
+            f"tod 開始{((420 + s * 5) % 1440) // 60:02d}:{((420 + s * 5) % 60):02d}JST 保有{h * 5}分"
+            for s in starts
+        ]
     G = np.concatenate(cols, 1)
-    return dict(days=DAYS, G=G, specs=specs, cost=FX_COST, S=None, starts=np.tile(starts, len(holds)))
+    return dict(
+        days=DAYS, G=G, specs=specs, cost=FX_COST, S=None, starts=np.tile(starts, len(holds))
+    )
 
 
 _CACHE = {}
@@ -160,7 +166,9 @@ def fam_event(delay=1):
         for h in (6, 12, 24, 48):
             r = ret(ie + 3 + delay, ie + 3 + delay + h)
             defs.append((f"後 固定向き 保有{h * 5}分", pool(r), None))
-            defs.append((f"後 初動追随 保有{h * 5}分", pool(np.sign(first) * r), pool(np.abs(first))))
+            defs.append(
+                (f"後 初動追随 保有{h * 5}分", pool(np.sign(first) * r), pool(np.abs(first)))
+            )
         for name, g, s in defs:
             col = np.full(nd, np.nan)
             sc = np.full(nd, np.nan)
@@ -244,7 +252,12 @@ def fam_volcomp(delay=1):
     ratio = np.nanmean(v5 / v20, 0)
     ie0 = I0 + 24 + delay
     cols, specs, scol = [], [], []
-    for cname, cond in (("縮小<0.6", ratio < 0.6), ("縮小<0.8", ratio < 0.8), ("拡大>1.5", ratio > 1.5), ("拡大>2.0", ratio > 2.0)):
+    for cname, cond in (
+        ("縮小<0.6", ratio < 0.6),
+        ("縮小<0.8", ratio < 0.8),
+        ("拡大>1.5", ratio > 1.5),
+        ("拡大>2.0", ratio > 2.0),
+    ):
         for k in (1, 3):
             sg = np.full_like(sig_px, np.nan)
             sg[:, k:] = (sig_px[:, k:] - sig_px[:, :-k]) * 1e4
@@ -300,7 +313,10 @@ def load_daily():
     c = sqlite3.connect(f"file:{ROOT / 'data/yahoo_aux.sqlite3'}?mode=ro", uri=True)
     out = {}
     for sym in ("^N225", "^GSPC", "^IXIC", "^VIX", "SPY", "QQQ", "1321.T"):
-        rows = c.execute("select start_ms, open, close from bars where source='yahoo_1d' and symbol=? order by start_ms", (sym,)).fetchall()
+        rows = c.execute(
+            "select start_ms, open, close from bars where source='yahoo_1d' and symbol=? order by start_ms",
+            (sym,),
+        ).fetchall()
         a = np.array([(r[0] // DAY, float(r[1]), float(r[2])) for r in rows])
         out[sym] = (a[:, 0].astype(int), a[:, 1], a[:, 2])
     return out
@@ -311,7 +327,11 @@ def fam_equity(delay=1, mode="index"):
     dd = load_daily()
     us = mode == "us"
     etf = mode in ("us", "jp")
-    lo = dd["SPY" if us else "1321.T"][0][0] if etf else min(dd[k][0][0] for k in ("^N225", "^GSPC", "^IXIC", "^VIX"))
+    lo = (
+        dd["SPY" if us else "1321.T"][0][0]
+        if etf
+        else min(dd[k][0][0] for k in ("^N225", "^GSPC", "^IXIC", "^VIX"))
+    )
     hi = max(dd[k][0][-1] for k in ("^N225", "^GSPC", "^IXIC", "^VIX", "SPY", "1321.T"))
     days = np.arange(lo, hi + 1)
 
@@ -333,8 +353,16 @@ def fam_equity(delay=1, mode="index"):
     bd = pd.Series(wd < 5, index=dt)
     rs = bd.groupby(ym).cumsum().values
     re_ = bd[::-1].groupby(ym[::-1]).cumsum().values[::-1]
-    cal = {"全日": np.ones(len(days), bool), "月曜": wd == 0, "火曜": wd == 1, "水曜": wd == 2, "木曜": wd == 3, "金曜": wd == 4,
-           "月末月初(末2初3営業日)": ((rs <= 3) | (re_ <= 2)) & (wd < 5), "五十日": np.isin(dom, [5, 10, 15, 20, 25, 30])}
+    cal = {
+        "全日": np.ones(len(days), bool),
+        "月曜": wd == 0,
+        "火曜": wd == 1,
+        "水曜": wd == 2,
+        "木曜": wd == 3,
+        "金曜": wd == 4,
+        "月末月初(末2初3営業日)": ((rs <= 3) | (re_ <= 2)) & (wd < 5),
+        "五十日": np.isin(dom, [5, 10, 15, 20, 25, 30]),
+    }
     cols, specs, scol = [], [], []
 
     def add(name, g, s=None):
@@ -342,7 +370,11 @@ def fam_equity(delay=1, mode="index"):
         scol.append(np.full(len(days), np.nan) if s is None else s)
         specs.append(name)
 
-    for inst, nm in ((("SPY", "SPY"), ("QQQ", "QQQ")) if us else ((("1321.T", "日本ETF1321"),) if mode == "jp" else (("^N225", "日経"),))):
+    for inst, nm in (
+        (("SPY", "SPY"), ("QQQ", "QQQ"))
+        if us
+        else ((("1321.T", "日本ETF1321"),) if mode == "jp" else (("^N225", "日経"),))
+    ):
         o, c, pc = O[inst], C[inst], prevc[inst]
         tg = {"日中(寄→引)": (c - o) / o * 1e4, "夜間(前引→寄)": (o - pc) / pc * 1e4}
         own_prev = np.full(len(days), np.nan)
@@ -361,25 +393,58 @@ def fam_equity(delay=1, mode="index"):
             lag = 1 if tn.startswith("夜間") else 0
             op = np.concatenate([np.full(lag, np.nan), own_prev[: len(own_prev) - lag]])
             vx = np.concatenate([np.full(lag, np.nan), vix_ch[: len(vix_ch) - lag]])
-            add(f"eq[{nm}] {tn} 前日の自分の動きに追随" + ("(1日遅れ)" if lag else ""), np.sign(op) * g, np.abs(op))
-            add(f"eq[{nm}] {tn} 前日のVIX変化に追随" + ("(1日遅れ)" if lag else ""), np.sign(vx) * g, np.abs(vx))
+            add(
+                f"eq[{nm}] {tn} 前日の自分の動きに追随" + ("(1日遅れ)" if lag else ""),
+                np.sign(op) * g,
+                np.abs(op),
+            )
+            add(
+                f"eq[{nm}] {tn} 前日のVIX変化に追随" + ("(1日遅れ)" if lag else ""),
+                np.sign(vx) * g,
+                np.abs(vx),
+            )
         gap = (o - pc) / pc * 1e4
         add(f"eq[{nm}] 日中 寄りのギャップに追随", np.sign(gap) * tg["日中(寄→引)"], np.abs(gap))
         if not us:
             usr = np.full(len(days), np.nan)
             usr[1:] = ((C["^GSPC"] - prevc["^GSPC"]) / prevc["^GSPC"] * 1e4)[:-1]
-            add("eq[日経] 日中 米株の前夜の動きに追随", np.sign(usr) * tg["日中(寄→引)"], np.abs(usr))
-            add("eq[日経] 日中 米株の前夜と寄りのギャップが同向の時に追随", np.where(np.sign(usr) == np.sign(gap), np.sign(usr) * tg["日中(寄→引)"], np.nan), np.abs(usr))
+            add(
+                "eq[日経] 日中 米株の前夜の動きに追随",
+                np.sign(usr) * tg["日中(寄→引)"],
+                np.abs(usr),
+            )
+            add(
+                "eq[日経] 日中 米株の前夜と寄りのギャップが同向の時に追随",
+                np.where(np.sign(usr) == np.sign(gap), np.sign(usr) * tg["日中(寄→引)"], np.nan),
+                np.abs(usr),
+            )
         else:
-            jp = ((C["^N225"] - prevc["^N225"]) / prevc["^N225"] * 1e4)
-            add(f"eq[{nm}] 日中 同日の日経の動きに追随", np.sign(jp) * tg["日中(寄→引)"], np.abs(jp))
-    return dict(days=days, G=np.stack(cols, 1), specs=specs, cost=EQ_COST, S=np.stack(scol, 1),
-                dev_end=19724 if etf else DEV_END, wf_start=19358 if etf else WF_START)
+            jp = (C["^N225"] - prevc["^N225"]) / prevc["^N225"] * 1e4
+            add(
+                f"eq[{nm}] 日中 同日の日経の動きに追随", np.sign(jp) * tg["日中(寄→引)"], np.abs(jp)
+            )
+    return dict(
+        days=days,
+        G=np.stack(cols, 1),
+        specs=specs,
+        cost=EQ_COST,
+        S=np.stack(scol, 1),
+        dev_end=19724 if etf else DEV_END,
+        wf_start=19358 if etf else WF_START,
+    )
 
 
 FAMS = {
-    "tod": fam_tod, "cal": fam_cal, "event": fam_event, "daily": fam_daily, "jpyfactor": fam_jpyfactor,
-    "volcomp": fam_volcomp, "shock": fam_shock, "equity": fam_equity, "equity_us": lambda d=1: fam_equity(d, "us"), "equity_jp": lambda d=1: fam_equity(d, "jp"),
+    "tod": fam_tod,
+    "cal": fam_cal,
+    "event": fam_event,
+    "daily": fam_daily,
+    "jpyfactor": fam_jpyfactor,
+    "volcomp": fam_volcomp,
+    "shock": fam_shock,
+    "equity": fam_equity,
+    "equity_us": lambda d=1: fam_equity(d, "us"),
+    "equity_jp": lambda d=1: fam_equity(d, "jp"),
 }
 
 
@@ -421,7 +486,11 @@ def conf_table(g, s, sgn, cost):
     for cov in (1.0, 0.5, 0.2, 0.1):
         thr = np.quantile(ss, 1 - cov) if cov < 1 else -np.inf
         m = ss >= thr
-        out[cov] = (int(m.sum()), round(float((gg[m] > cost).mean()), 3), round(float(gg[m].mean() - cost), 2))
+        out[cov] = (
+            int(m.sum()),
+            round(float((gg[m] > cost).mean()), 3),
+            round(float(gg[m].mean() - cost), 2),
+        )
     return out
 
 
@@ -445,11 +514,17 @@ def describe(fname, fam, k, sgn, delay_fams):
     mid = len(half) // 2
     s1, s2 = stats(net[half[:mid]]), stats(net[half[mid:]])
     acc = float(((sgn * G[:, k])[act] > 0).mean())
-    d = dict(spec=fam["specs"][k], sign=int(sgn), accuracy_gross=round(acc, 3), years=by_year(days, net),
-             half1=(round(s1["mean"], 2), round(s1["t"], 2)), half2=(round(s2["mean"], 2), round(s2["t"], 2)),
-             cost15=round(float((sgn * G[:, k])[act].mean() - cost * 1.5), 2),
-             conf=conf_table(G[:, k], None if fam["S"] is None else fam["S"][:, k], sgn, cost),
-             calib=calib(G[:, k], None if fam["S"] is None else fam["S"][:, k], sgn))
+    d = dict(
+        spec=fam["specs"][k],
+        sign=int(sgn),
+        accuracy_gross=round(acc, 3),
+        years=by_year(days, net),
+        half1=(round(s1["mean"], 2), round(s1["t"], 2)),
+        half2=(round(s2["mean"], 2), round(s2["t"], 2)),
+        cost15=round(float((sgn * G[:, k])[act].mean() - cost * 1.5), 2),
+        conf=conf_table(G[:, k], None if fam["S"] is None else fam["S"][:, k], sgn, cost),
+        calib=calib(G[:, k], None if fam["S"] is None else fam["S"][:, k], sgn),
+    )
     dl = {}
     if fname in delay_fams:
         for dly in DELAYS:
@@ -465,14 +540,20 @@ def describe(fname, fam, k, sgn, delay_fams):
 # {"責務": {"to_stream": "日ごとの純損益から流れ(Stream)を作る(取引のあった日だけ)"}, "戻り値": {"s": "Stream"}}
 def to_stream(name, group, days, net):
     ok = np.isfinite(net)
-    return Stream(name, group, days[ok].astype(np.int64), net[ok], np.ones(int(ok.sum()), dtype=np.int64))
+    return Stream(
+        name, group, days[ok].astype(np.int64), net[ok], np.ones(int(ok.sum()), dtype=np.int64)
+    )
 
 
 # {"責務": {"main": "全家族を回し、開発で選ぶ・全期間で選ぶ・歩進の3通りの成績と、補正後の有意性を出す"}}
 def main():
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
-    fx_delay = {k: v for k, v in FAMS.items() if k in ("tod", "cal", "event", "daily", "jpyfactor", "volcomp", "shock")}
+    fx_delay = {
+        k: v
+        for k, v in FAMS.items()
+        if k in ("tod", "cal", "event", "daily", "jpyfactor", "volcomp", "shock")
+    }
     fams = {}
     for name, fn in FAMS.items():
         fams[name] = fn(1)
@@ -494,23 +575,56 @@ def main():
         net_d = sg[kd] * G[:, kd] - cost
         net_f = sf[kf] * G[:, kf] - cost
         net_w, picks = walk_forward(days, G, cost, fam.get("wf_start", WF_START))
-        r = dict(K=len(fam["specs"]),
-                 dev_pick=dict(spec=fam["specs"][kd], dev=stats(np.where(dev, net_d, np.nan)), test=stats(np.where(~dev, net_d, np.nan)), dev_end=int(dev_end),
-                               dev_t=float(t[kd]), dev_sig_after_bonf=bool(t[kd] > zN)),
-                 full_pick=dict(spec=fam["specs"][kf], all=stats(net_f), t=float(tf[kf]), sig_after_bonf=bool(tf[kf] > zN)),
-                 walk_forward=stats(net_w), wf_pick_changes=int(len(set(picks))),
-                 wf_spec_most=fam["specs"][max(set(picks), key=picks.count)] if picks and max(picks) >= 0 else None)
+        r = dict(
+            K=len(fam["specs"]),
+            dev_pick=dict(
+                spec=fam["specs"][kd],
+                dev=stats(np.where(dev, net_d, np.nan)),
+                test=stats(np.where(~dev, net_d, np.nan)),
+                dev_end=int(dev_end),
+                dev_t=float(t[kd]),
+                dev_sig_after_bonf=bool(t[kd] > zN),
+            ),
+            full_pick=dict(
+                spec=fam["specs"][kf],
+                all=stats(net_f),
+                t=float(tf[kf]),
+                sig_after_bonf=bool(tf[kf] > zN),
+            ),
+            walk_forward=stats(net_w),
+            wf_pick_changes=int(len(set(picks))),
+            wf_spec_most=fam["specs"][max(set(picks), key=picks.count)]
+            if picks and max(picks) >= 0
+            else None,
+        )
         te = r["dev_pick"]["test"]
-        r["dev_pick"]["test_p_adj"] = float(min(1.0, 0.5 * math.erfc(te["t"] / math.sqrt(2)) * nfam)) if np.isfinite(te["t"]) else None
+        r["dev_pick"]["test_p_adj"] = (
+            float(min(1.0, 0.5 * math.erfc(te["t"] / math.sqrt(2)) * nfam))
+            if np.isfinite(te["t"])
+            else None
+        )
         r["dev_pick"]["detail"] = describe(fname, fam, kd, sg[kd], fx_delay)
         if kf != kd:
             r["full_pick"]["detail"] = describe(fname, fam, kf, sf[kf], fx_delay)
         report["families"][fname] = r
         grp = f"edge:{fname}"
-        streams_all += [to_stream(f"edge:{fname}:dev", grp, days, net_d), to_stream(f"edge:{fname}:full", grp, days, net_f),
-                        to_stream(f"edge:{fname}:wf", grp, days, net_w)]
-        print(fname, "dev", fam["specs"][kd], "dev_t", round(t[kd], 2), "test", {k: round(v, 3) for k, v in te.items()},
-              "| WF", {k: round(v, 3) for k, v in r["walk_forward"].items()}, flush=True)
+        streams_all += [
+            to_stream(f"edge:{fname}:dev", grp, days, net_d),
+            to_stream(f"edge:{fname}:full", grp, days, net_f),
+            to_stream(f"edge:{fname}:wf", grp, days, net_w),
+        ]
+        print(
+            fname,
+            "dev",
+            fam["specs"][kd],
+            "dev_t",
+            round(t[kd], 2),
+            "test",
+            {k: round(v, 3) for k, v in te.items()},
+            "| WF",
+            {k: round(v, 3) for k, v in r["walk_forward"].items()},
+            flush=True,
+        )
     # 上位の仕様(全期間のt)を家族をまたいで並べる(参考)
     allrows = []
     for fname, fam in fams.items():
@@ -530,7 +644,9 @@ def main():
             streams_sel.append(s)
     save_streams(streams_all, out / "edge_streams_all.csv")
     save_streams(streams_sel, out / "edge_streams_sel.csv")
-    (out / "edge_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8")
+    (out / "edge_report.json").write_text(
+        json.dumps(report, ensure_ascii=False, indent=1, default=str), encoding="utf-8"
+    )
     print("選別した歩進の流れ:", [s.name for s in streams_sel])
 
 

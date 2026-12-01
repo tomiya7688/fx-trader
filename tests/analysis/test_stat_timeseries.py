@@ -177,7 +177,7 @@ def test_granger_te_mi():
     for i in range(1, 1500):
         y[i] = 0.5 * x[i - 1] + 0.2 * y[i - 1] + rng.normal()
     g = ts.granger_causality(y, x, 2)
-    ref = grangercausalitytests(np.column_stack([y, x]), 2, verbose=False)[2][0]["ssr_ftest"]
+    ref = grangercausalitytests(np.column_stack([y, x]), 2)[2][0]["ssr_ftest"]
     assert g["f"] == pytest.approx(ref[0], rel=1e-6) and g["p"] == pytest.approx(ref[1], rel=1e-4)
     assert ts.granger_causality(x, y, 2)["p"] > 0.01
     a = ts.transfer_entropy(x, y, 3, 100)

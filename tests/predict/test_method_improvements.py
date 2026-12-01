@@ -112,3 +112,19 @@ def test_tuned_ridge_shrinks_hard_on_noise():
     x = rng.normal(size=(4000, 30))
     z = rng.normal(size=4000)
     assert select_alpha(x, z, (z > 0).astype(int), gap=5) >= 10.0
+
+
+def test_trade_mask_keeps_only_high_vol_rows():
+    from fx_trader.predict.selection import trade_mask, trailing_share_mask
+
+    rng = np.random.default_rng(7)
+    ts = np.arange(0, 60 * 86_400_000, 600_000, dtype=np.int64)
+    conf = rng.uniform(size=len(ts))
+    vol = rng.uniform(size=len(ts))
+    both = trade_mask(conf, vol, ts, 0.2, 0.5)
+    only = trade_mask(conf, vol, ts, 0.2, None)
+    assert np.array_equal(only, trailing_share_mask(conf, ts, 0.2))
+    assert both.sum() < only.sum()
+    late = ts >= 35 * 86_400_000
+    # 取引にした行の変動の平均は、選別しない時より高い
+    assert vol[both & late].mean() > vol[only & late].mean() + 0.1

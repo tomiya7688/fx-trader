@@ -42,3 +42,27 @@ def trailing_share_mask(
         rows = order[hi : np.searchsorted(sorted_day, d + 1)]
         mask[rows] = conf[rows] >= threshold
     return mask
+
+
+# {
+#   "責務": {"trade_mask": "自信が直前の上位shareで、かつ変動が直前の上位vol_shareの行だけを取引にする(高ボラ選別)"},
+#   "処理": ["自信の閾値と変動の閾値は、どちらも直前days日の分布だけから決める", "vol_shareがNoneなら自信だけで選ぶ"],
+#   "引数": {
+#     "conf": "自信", "vol": "変動の大きさ(1本の変動やATR)", "ts_ms": "時刻",
+#     "share": "自信の上位の割合", "vol_share": "変動の上位の割合(Noneは使わない)", "days": "遡る日数"
+#   },
+#   "戻り値": {"mask": "取引する行"},
+#   "補足": ["費用は一定なので、値幅が大きい局面ほど費用の比が小さくなる。選別は、予想の向きと無関係に費用の比を下げる"]
+# }
+def trade_mask(
+    conf: np.ndarray,
+    vol: np.ndarray,
+    ts_ms: np.ndarray,
+    share: float,
+    vol_share: float | None = 0.25,
+    days: int = 30,
+) -> np.ndarray:
+    mask = trailing_share_mask(conf, ts_ms, share, days)
+    if vol_share is not None:
+        mask &= trailing_share_mask(vol, ts_ms, vol_share, days)
+    return mask

@@ -96,6 +96,7 @@ def prepare(kind, h, fs):
         rows = add_new(rows)
     base_cols = [c for c in rows[0][2].columns if not c.startswith(B.EXT_RE[:0]) and not __import__("re").match(B.EXT_RE, c) and c not in NEW_COLS]
     X, Y, T, S, Z, names, Y0, SG = stack1(rows, h, base_cols)
+    LAST_SG[0] = SG
     if "vol" in fs:
         # 1本あたりの変動の水準(対数)。値幅の期待値(費用との比)に効く
         X = np.hstack([X, np.log(SG * 1e4)[:, None]]); names = names + ["lsig"]
@@ -178,6 +179,8 @@ def mac_feats(T, S, kind):
 
 # 実行中の銘柄種別の費用(bp)。mainが設定する
 COST_NOW = [2.0]
+# 直近のprepareの、行ごとの1本の変動(帯・高ボラ選別の分析用)
+LAST_SG = [None]
 
 
 # {

@@ -1,3 +1,4 @@
+# ruff: noqa: E501, E741
 # 見つけた流れを既存の流れ(streams_cr_fx.csv)に足した時の、統合の日勝率の変化と、日損益の相関を出す
 # 使い方: python3 scripts/research/edge_integrate.py EDGE_DIR BASE_CSV CONFIG_TOML
 #   EDGE_DIR に edge_streams_all.csv がある前提。結果は EDGE_DIR/integrate_report.json と標準出力
@@ -30,8 +31,24 @@ def merge_csv(paths, keep, out):
 
 # {"責務": {"integrate": "統合コマンドを実行して、統合・等配分の日勝率などをJSONで受け取る"}, "引数": {"csv": "流れのCSV", "config": "設定のtoml"}, "戻り値": {"res": "JSONの辞書"}}
 def integrate(csv_path, config):
-    cmd = [str(ROOT / ".venv/bin/python"), "-m", "fx_trader", "--config", str(config), "integrate", "--streams", str(csv_path), "--json"]
-    r = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, env={**os.environ, "PYTHONPATH": str(ROOT / "src")})
+    cmd = [
+        str(ROOT / ".venv/bin/python"),
+        "-m",
+        "fx_trader",
+        "--config",
+        str(config),
+        "integrate",
+        "--streams",
+        str(csv_path),
+        "--json",
+    ]
+    r = subprocess.run(
+        cmd,
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={**os.environ, "PYTHONPATH": str(ROOT / "src")},
+    )
     if r.returncode != 0:
         raise RuntimeError(r.stderr[-500:])
     return json.loads(r.stdout)
@@ -61,8 +78,11 @@ def main():
         out[name] = dict(integrated=res["integrated"], equal_weight=res["equal_weight"])
         i = res["integrated"]
         e = res["equal_weight"]
-        print(f"{name}: 統合 稼働{i['days']}日 日勝率{i['win_rate'] * 100:.1f}%(下限{i['win_low'] * 100:.1f}) 日シャープ{i['sharpe']:.3f} 最悪{i['worst_bp']:.0f}bp 見送り{i['abstain_days']}"
-              f" | 等配分 日勝率{e['win_rate'] * 100:.1f}% シャープ{e['sharpe']:.3f}", flush=True)
+        print(
+            f"{name}: 統合 稼働{i['days']}日 日勝率{i['win_rate'] * 100:.1f}%(下限{i['win_low'] * 100:.1f}) 日シャープ{i['sharpe']:.3f} 最悪{i['worst_bp']:.0f}bp 見送り{i['abstain_days']}"
+            f" | 等配分 日勝率{e['win_rate'] * 100:.1f}% シャープ{e['sharpe']:.3f}",
+            flush=True,
+        )
     # 日損益の相関: 新しい流れ(歩進)と、基準の群(cr60m等)の等配分
     streams = load_streams(allp) + [s for s in load_streams(base)]
     book = build_book(streams)
@@ -92,7 +112,9 @@ def main():
     print("\t".join([""] + [lab[:14] for lab in labels]))
     for a, lab in enumerate(labels):
         print(lab[:14] + "\t" + "\t".join("-" if np.isnan(x) else f"{x:.2f}" for x in C[a]))
-    (edge / "integrate_report.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+    (edge / "integrate_report.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

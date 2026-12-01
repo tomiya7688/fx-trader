@@ -104,13 +104,13 @@ def ljung_box(x, lags: int = 10, dof_adj: int = 0) -> dict:
 
 # {
 #   "責務": {"adf_test": "拡張Dickey-Fuller検定(statsmodels)。帰無は単位根"},
-#   "引数": {"x": "系列", "regression": "c(定数)、ct(定数+傾き)、n(なし)", "autolag": "AIC等の遅れ選択"},
+#   "引数": {"x": "系列", "regression": "c(定数)、ct(定数+傾き)、n(なし)", "autolag": "AIC等の遅れ選択", "maxlag": "遅れの上限(速さのため既定10)"},
 #   "戻り値": {"result": "統計量、p値、使った遅れ、臨界値"}
 # }
-def adf_test(x, regression: str = "c", autolag: str = "AIC") -> dict:
+def adf_test(x, regression: str = "c", autolag: str = "AIC", maxlag: int = 10) -> dict:
     from statsmodels.tsa.stattools import adfuller
 
-    r = adfuller(np.asarray(x, float), regression=regression, autolag=autolag)
+    r = adfuller(np.asarray(x, float), maxlag=maxlag, regression=regression, autolag=autolag)
     return {"stat": float(r[0]), "p": float(r[1]), "lags": int(r[2]), "crit": r[4]}
 
 
@@ -139,7 +139,7 @@ def engle_granger(y, x) -> dict:
     from statsmodels.tsa.stattools import coint
 
     y, x = np.asarray(y, float), np.asarray(x, float)
-    stat, p, _ = coint(y, x, trend="c", autolag="aic")
+    stat, p, _ = coint(y, x, trend="c", maxlag=10, autolag="aic")
     a = np.column_stack([np.ones_like(x), x])
     coef = np.linalg.lstsq(a, y, rcond=None)[0]
     res = y - a @ coef

@@ -7,6 +7,7 @@ import sys
 import numpy as np
 
 sys.path.insert(0, __file__.rsplit("/", 1)[0])
+import method_review as MR  # noqa: E402
 from fx_trader.integration.combiner import Policy, run_combiner  # noqa: E402
 from fx_trader.integration.metrics import daily_metrics, format_row  # noqa: E402
 from fx_trader.integration.streams import build_book, save_streams, streams_from_trades  # noqa: E402
@@ -18,14 +19,18 @@ COST = {"cr": 2.0, "fx": 1.0}
 
 # {
 #   "責務": {"make_streams": "保存した予測から、手法ごとの流れ(銘柄別)を作る"},
-#   "引数": {"folder": "npzのある場所", "methods": "手法名", "tag": "特徴の組の名前", "share": "上位の割合", "cells": "(kind, h)の一覧"},
+#   "引数": {"folder": "npzのある場所", "methods": "手法名", "tag": "特徴の組の名前", "share": "上位の割合", "cells": "(kind, h)の一覧", "vol_share": "高ボラ選別で残す割合(0は使わない)"},
 #   "戻り値": {"streams": "Streamの一覧"}
 # }
-def make_streams(folder, methods, tag, share, cells):
+def make_streams(folder, methods, tag, share, cells, vol_share=0.0):
     out = []
     for kind, h in cells:
         z = np.load(f"{folder}mr_{kind}_{h}_{tag}.npz")
         Y, T, S = z["Y"], z["T"], z["S"]
+        sg = None
+        if vol_share > 0:
+            MR.prepare(kind, h, "base")
+            sg = MR.LAST_SG[0]
         for m in methods:
             if f"s_{m}" not in z.files:
                 continue
@@ -36,6 +41,11 @@ def make_streams(folder, methods, tag, share, cells):
             idx = np.where(ok)[0]
             order = idx[np.argsort(T[idx], kind="stable")]
             mask[order] = trailing_share_mask(np.abs(s[order]), T[order], share)
+            if sg is not None:
+                # 変動が直前30日の上位vol_shareの時だけ建てる(高ボラ選別)
+                vm = np.zeros(len(s), dtype=bool)
+                vm[order] = trailing_share_mask(sg[order], T[order], vol_share)
+                mask &= vm
             for sym in sorted(set(S)):
                 sel = mask & (S == sym)
                 if not sel.any():
@@ -78,13 +88,14 @@ def main():
     ap.add_argument("methods")
     ap.add_argument("--tag", default="base")
     ap.add_argument("--share", type=float, default=0.1)
+    ap.add_argument("--vol-share", type=float, default=0.0)
     a = ap.parse_args()
     folder = a.folder.rstrip("/") + "/"
     cells = [("cr", 12), ("cr", 48), ("fx", 12), ("fx", 48)]
     methods = a.methods.split(",")
     allst = []
     for m in methods:
-        st = make_streams(folder, [m], a.tag, a.share, cells)
+        st = make_streams(folder, [m], a.tag, a.share, cells, a.vol_share)
         allst += st
         print(summarize(f"{m}", st))
         for kind in ("cr", "fx"):

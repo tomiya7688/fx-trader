@@ -1,3 +1,4 @@
+# ruff: noqa: E501, E741
 # {
 #   "責務": {
 #     "rule_scan": "規則型の流れ(時間帯・暦・指標・日足)を、仕様の数で補正して選び、未来を使わない歩進で測る共通部品"
@@ -44,7 +45,9 @@ def wilson_lower(wins: int, n: int) -> float:
     if n == 0:
         return float("nan")
     z, p = 1.96, wins / n
-    return (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
+    return (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (
+        1 + z * z / n
+    )
 
 
 # {
@@ -62,7 +65,15 @@ def day_stats(net) -> dict:
     sd = x.std(ddof=1)
     k = int((x > 0).sum())
     sharpe = float(x.mean() / sd) if sd > 0 else 0.0
-    return dict(n=n, mean=float(x.mean()), t=sharpe * math.sqrt(n), sharpe=sharpe, win=k / n, win_lo=wilson_lower(k, n), worst=float(x.min()))
+    return dict(
+        n=n,
+        mean=float(x.mean()),
+        t=sharpe * math.sqrt(n),
+        sharpe=sharpe,
+        win=k / n,
+        win_lo=wilson_lower(k, n),
+        worst=float(x.min()),
+    )
 
 
 # {
@@ -90,7 +101,9 @@ def spec_tstats(gross, mask, cost: float, n_min: int = 30):
 #   "戻り値": {"net": "日ごとの純損益(取引しない日はNaN)", "picks": "期間ごとに選んだ仕様の番号(選べない期間は-1)"},
 #   "補足": {"1": "選ぶ時のt値が0以下なら、その期間は建てません(見送り)"}
 # }
-def walk_forward_select(days, gross, cost: float, period_ids: Sequence[int], start_day: int, n_min: int = 40):
+def walk_forward_select(
+    days, gross, cost: float, period_ids: Sequence[int], start_day: int, n_min: int = 40
+):
     days = np.asarray(days)
     pid = np.asarray(period_ids)
     net = np.full(len(days), np.nan)
