@@ -1,0 +1,10 @@
+stream,group,day,pnl_bp,trades
+S3_btc_btceth,slow_leadlag,20240,-24.986251,3
+S3_btc_btceth,slow_leadlag,20244,-5.525954,6
+S3_btc_btceth,slow_leadlag,20248,-3.042644,2
+S3_btc_btceth,slow_leadlag,20252,58.278701,8
+S3_btc_btceth,slow_leadlag,20272,-41.792422,4
+S3_btc_btceth,slow_leadlag,20284,-37.389798,14
+S3_btc_btceth,slow_leadlag,20312,102.467370,2
+S3_btc_btceth,slow_leadlag,20324,454.364836,12
+S3_btc_btceth,slow_leadlag,20328,-16.455395,2

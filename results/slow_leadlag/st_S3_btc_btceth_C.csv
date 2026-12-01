@@ -1,0 +1,4 @@
+stream,group,day,pnl_bp,trades
+S3_btc_btceth_C,slow_leadlag,20144,247.853807,109
+S3_btc_btceth_C,slow_leadlag,20150,-134.300869,149
+S3_btc_btceth_C,slow_leadlag,20156,-227.737951,20
