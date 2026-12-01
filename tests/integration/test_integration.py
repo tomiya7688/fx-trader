@@ -131,3 +131,17 @@ def test_adaptive_methods_downweight_bad_stream_and_do_not_use_future():
         b2 = with_vol_regime(build_book([_stream("good", g2, "a"), _stream("bad", bad, "b")]))
         r2 = run_combiner(b2, pol)
         assert np.allclose(res.weights[:-1], r2.weights[:-1]), method
+
+
+def test_meta_selects_method_by_performance_and_keeps_floor():
+    from fx_trader.integration.combiner import run_meta
+    from fx_trader.integration.streams import with_vol_regime
+
+    rng = np.random.default_rng(11)
+    s = [_stream(f"s{i}", rng.normal(0.5 + 0.3 * (i % 2), 1, 400), f"g{i}") for i in range(6)]
+    book = with_vol_regime(build_book(s))
+    pol = Policy(min_sharpe=-9, max_weight=1.0, group_cap=1.0, warmup_days=40)
+    res, lam = run_meta(book, pol, methods=("select", "ewma", "hedge"), floor=0.09)
+    assert lam.shape == (len(book.days), 3)
+    assert np.allclose(lam.sum(1), 1.0) and lam[100:].min() >= 0.09 / 3 - 1e-9
+    assert res.active.any()

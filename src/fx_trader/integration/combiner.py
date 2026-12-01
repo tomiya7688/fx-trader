@@ -15,7 +15,7 @@ from dataclasses import asdict, dataclass
 import numpy as np
 
 from fx_trader.integration.streams import StreamBook
-from fx_trader.integration.weighting import raw_scores
+from fx_trader.integration.weighting import decay_weights, raw_scores
 
 
 # {
@@ -127,30 +127,83 @@ def weights_for_day(book: StreamBook, t: int, policy: Policy) -> np.ndarray:
 
 
 # {
+#   "責務": {"weight_matrix": "方式の重みを全期間について出す(見送りの判定の前の、素の重み)"},
+#   "引数": {"book": "表", "policy": "方針"},
+#   "戻り値": {"W": "日×流れの重み"}
+# }
+def weight_matrix(book: StreamBook, policy: Policy) -> np.ndarray:
+    t_n, n = book.pnl.shape
+    out = np.zeros((t_n, n))
+    for t in range(policy.warmup_days, t_n):
+        out[t] = weights_for_day(book, t, policy)
+    return out
+
+
+# {
+#   "責務": {"_finish": "素の重みの行列から、評価モード(見送り)をかけて結果にまとめる"},
+#   "引数": {"book": "表", "W": "日×流れの素の重み", "policy": "方針"},
+#   "戻り値": {"result": "CombinerResult"}
+# }
+def _finish(book: StreamBook, W: np.ndarray, policy: Policy) -> CombinerResult:
+    t_n, n = W.shape
+    weights = np.zeros((t_n, n))
+    virtual = np.einsum("tn,tn->t", book.pnl, W)
+    active = np.zeros(t_n, dtype=bool)
+    selected = (W > 0).sum(1)
+    k = policy.abstain_lookback
+    for t in range(policy.warmup_days, t_n):
+        if selected[t] == 0:
+            continue
+        if t >= k and virtual[t - k : t].mean() <= policy.abstain_floor_bp:
+            continue
+        weights[t] = W[t]
+        # 選んだ流れのどれかが実際に取引をした日だけを、稼働日として数える(取引の無い日は勝ちにも負けにも数えない)
+        active[t] = bool((book.active[t] & (W[t] > 0)).any())
+    pnl = np.where(active, virtual, 0.0)
+    return CombinerResult(book.days, weights, pnl, virtual, active, selected)
+
+
+# {
 #   "責務": {"run_combiner": "全期間を日ごとに進めて、重み・損益・見送りを出す"},
 #   "引数": {"book": "StreamBook", "policy": "方針"},
 #   "戻り値": {"result": "CombinerResult"}
 # }
 def run_combiner(book: StreamBook, policy: Policy) -> CombinerResult:
     policy.validate()
-    t_n, n = book.pnl.shape
-    weights = np.zeros((t_n, n))
-    virtual = np.zeros(t_n)
-    active = np.zeros(t_n, dtype=bool)
-    selected = np.zeros(t_n, dtype=int)
-    for t in range(t_n):
-        if t < policy.warmup_days:
-            continue
-        w = weights_for_day(book, t, policy)
-        selected[t] = int((w > 0).sum())
-        virtual[t] = float(book.pnl[t] @ w)
-        if selected[t] == 0:
-            continue
-        k = policy.abstain_lookback
-        if t >= k and virtual[t - k : t].mean() <= policy.abstain_floor_bp:
-            continue
-        weights[t] = w
-        # 選んだ流れのどれかが実際に取引をした日だけを、稼働日として数える(取引の無い日は勝ちにも負けにも数えない)
-        active[t] = bool((book.active[t] & (w > 0)).any())
-    pnl = np.where(active, virtual, 0.0)
-    return CombinerResult(book.days, weights, pnl, virtual, active, selected)
+    return _finish(book, weight_matrix(book, policy), policy)
+
+
+# {
+#   "責務": {"run_meta": "重みの方式そのものを、統合システムが直近の成績で選ぶ(方式の重み付け)"},
+#   "処理": [
+#     "各方式の重みの行列を出し、各方式が『建てていたら』の日損益を求める",
+#     "第t日の方式の重みは、直前の日までの、基準化した損益の減衰つき累積のsoftmax(eta倍)。方式が悪くても0にせず、参考として小さく残す(下限floor)",
+#     "最終の重み = Σ 方式の重み × その方式の流れの重み。そのあと評価モードをかける"
+#   ],
+#   "引数": {"book": "表", "policy": "基準の方針", "methods": "方式の一覧", "eta": "方式の選びの強さ", "floor": "各方式の重みの下限(合計1に対して)"},
+#   "戻り値": {"result": "CombinerResult", "method_weights": "日×方式の重み"}
+# }
+def run_meta(
+    book: StreamBook,
+    policy: Policy,
+    methods=("select", "ewma", "hedge", "mv", "ctx"),
+    eta: float = 3.0,
+    floor: float = 0.05,
+):
+    from dataclasses import replace
+
+    policy.validate()
+    mats = [weight_matrix(book, replace(policy, method=m)) for m in methods]
+    virt = np.stack([np.einsum("tn,tn->t", book.pnl, W) for W in mats], axis=1)
+    t_n, k = virt.shape
+    lam = np.full((t_n, k), 1.0 / k)
+    for t in range(policy.warmup_days + 10, t_n):
+        lo = max(0, t - policy.lookback_days)
+        v = virt[lo:t]
+        dws = decay_weights(len(v), policy.halflife_days)
+        score = eta * ((v / (v.std(0) + 1e-9)) * dws[:, None]).sum(0) / dws.sum()
+        e = np.exp(score - score.max())
+        p = e / e.sum()
+        lam[t] = floor / k + (1 - floor) * p
+    W = sum(lam[:, [j]] * mats[j] for j in range(k))
+    return _finish(book, W, policy), lam

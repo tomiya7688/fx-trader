@@ -5,7 +5,7 @@ import sys
 import numpy as np
 import pandas as pd
 
-from fx_trader.integration.combiner import Policy, run_combiner
+from fx_trader.integration.combiner import Policy, run_combiner, run_meta
 from fx_trader.integration.metrics import daily_metrics, format_row
 from fx_trader.integration.streams import (
     build_book, load_streams, streams_from_trades, with_vol_regime,
@@ -36,4 +36,9 @@ for label, sset in (("60%級の流れだけ", others), ("先行遅行だけ", ll
         res = run_combiner(book, pol)
         a = res.active & keep
         m = daily_metrics(res.pnl[keep], a[keep])
-        print(format_row(f"{label}/{method}", m))
+        print(format_row(f"{label}/{method}", m), flush=True)
+    pol = Policy(min_sharpe=0.0, max_weight=0.6, group_cap=0.8, abstain_lookback=10)
+    res, lam = run_meta(book, pol)
+    a = res.active & keep
+    print(format_row(f"{label}/meta(方式を統合が選ぶ)", daily_metrics(res.pnl[keep], a[keep])), flush=True)
+    print("  方式の重みの平均(select,ewma,hedge,mv,ctx):", np.round(lam[keep].mean(0), 2), flush=True)

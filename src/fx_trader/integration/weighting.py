@@ -103,7 +103,7 @@ def _mv_scores(x, act, policy) -> np.ndarray:
     sw = dw.sum()
     mu = (dw[:, None] * xs).sum(0) / sw
     xc = xs - mu
-    cov = (dw[:, None, None] * (xc[:, :, None] * xc[:, None, :])).sum(0) / sw
+    cov = ((dw[:, None] * xc).T @ xc) / sw
     d = np.diag(np.diag(cov))
     cov = (1 - policy.mv_shrink) * cov + policy.mv_shrink * d
     ne = sw**2 / (dw**2).sum()
