@@ -25,7 +25,8 @@ from fx_trader.integration.weighting import decay_weights, raw_scores
 #     "min_sharpe": "選ぶのに必要な日のシャープ", "max_weight": "1流れの重みの上限(合計1に対して)",
 #     "group_cap": "同じ仲間の重みの合計の上限", "vol_target_bp": "合算の日の標準偏差の目標(bp)。Noneは使わない",
 #     "max_leverage": "目標に合わせる時の倍率の上限", "abstain_lookback": "評価モードの判定の日数",
-#     "abstain_floor_bp": "評価モードに入る、直近の平均の上限(これ以下で見送り)", "warmup_days": "最初に見送る日数", "method": "重みの方式(select/ewma/hedge/mv/ctx/multi/hier/pool。weighting.py。epは期待損益の層でexpected_profit.py)", "halflife_days": "成績の半減期", "eta": "hedgeの学習率", "shrink_k": "平均を0へ縮める有効日数", "ctx_k": "場面別の成績を全体へ縮める日数", "mv_shrink": "共分散を対角へ縮める割合", "hierarchical": "Trueなら、仲間(商品の種類)ごとの予算の割合を、仲間の成績で自動に決め、その中で流れへ配分する"
+#     "abstain_floor_bp": "評価モードに入る、直近の平均の上限(これ以下で見送り)", "warmup_days": "最初に見送る日数", "method": "重みの方式(select/ewma/hedge/mv/ctx/multi/hier/pool。weighting.py。epは期待損益の層でexpected_profit.py)", "halflife_days": "成績の半減期", "eta": "hedgeの学習率", "shrink_k": "平均を0へ縮める有効日数", "ctx_k": "場面別の成績を全体へ縮める日数", "mv_shrink": "共分散を対角へ縮める割合", "hierarchical": "Trueなら、仲間(商品の種類)ごとの予算の割合を、仲間の成績で自動に決め、その中で流れへ配分する",
+#     "ep_power": "方式epの素点のべき(1で通常。大きいほど期待損益の大きい流れへ集中)", "ep_risk": "方式epの素点で、分散で割る度合い(1=ケリー型、0=期待損益そのもの)", "ep_notional_jpy": "方式epで、1回の建玉の総額(円)。あれば最小注文に届かない流れを外して配り直す。Noneは配り直さない"
 #   }
 # }
 @dataclass(frozen=True)
@@ -47,6 +48,9 @@ class Policy:
     ctx_k: float = 20.0
     mv_shrink: float = 0.5
     hierarchical: bool = False
+    ep_power: float = 1.0
+    ep_risk: float = 0.5
+    ep_notional_jpy: float | None = None
 
     # {
     #   "責務": {"validate": "値の範囲を確かめる"},
@@ -174,6 +178,13 @@ def weights_for_day(book: StreamBook, t: int, policy: Policy) -> np.ndarray:
         if w.sum() <= 0:
             return w
     w = _cap_weights(w / w.sum(), book.groups, policy)
+    if policy.method == "ep" and policy.ep_notional_jpy is not None and book.symbols is not None:
+        # 最小注文に届かない流れを外し、残りへ配り直す(粉のような建玉を作らない)
+        from fx_trader.integration.expected_profit import realloc_min_order
+
+        w = realloc_min_order(
+            w, book.symbols, policy.ep_notional_jpy, lambda v: _cap_weights(v / v.sum(), book.groups, policy)
+        )
     if policy.vol_target_bp is not None and w.sum() > 0:
         port = x @ w
         sd = port.std()

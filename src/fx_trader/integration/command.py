@@ -4,11 +4,14 @@
 # }
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
 
 from fx_trader.integration.combiner import Policy, run_combiner, run_meta
+from fx_trader.integration.expected_profit import CostModel, attach_costs, plan_orders
+from fx_trader.integration.expected_profit_eval import DEFAULT_YEN
 from fx_trader.integration.metrics import (
     block_bootstrap_win,
     daily_metrics,
@@ -69,7 +72,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--abstain-lookback", type=int, default=d.abstain_lookback)
     parser.add_argument("--warmup", type=int, default=d.warmup_days)
     parser.add_argument(
-        "--method", default=d.method, choices=("equal", "select", "ewma", "hedge", "mv", "ctx", "adaptive", "multi", "hier", "pool")
+        "--method", default=d.method, choices=("equal", "select", "ewma", "hedge", "mv", "ctx", "adaptive", "multi", "hier", "pool", "ep"),
+        help="重みの方式。epは期待損益(費用後・区間・最小注文)の層",
+    )
+    parser.add_argument(
+        "--costs", choices=("none", "gmo"), default="none",
+        help="gmo: 流れの名前の銘柄(BTC/ETH/XRP/SOL/DOGE)に、GMOの実測スプレッド・レバレッジ手数料・滑りの追加費用を引く(損益に費用が入っていない流れ用)",
     )
     parser.add_argument("--meta", action="store_true", help="方式そのものを統合システムが選ぶ(等配分も候補)")
     parser.add_argument("--halflife", type=float, default=d.halflife_days, help="成績の半減期(日)")
@@ -117,6 +125,8 @@ def run(args: argparse.Namespace) -> int:
 
         streams = gate_streams_for_integrate(streams)
     book = build_book(streams)
+    if args.costs == "gmo":
+        book = attach_costs(book, CostModel())
     if args.method in ("ctx", "hier"):
         book = with_vol_regime(book)
     policy = Policy(
@@ -124,6 +134,8 @@ def run(args: argparse.Namespace) -> int:
         max_weight=args.max_weight, group_cap=args.group_cap, vol_target_bp=args.vol_target,
         abstain_lookback=args.abstain_lookback, warmup_days=args.warmup, method=args.method, hierarchical=args.hierarchical,
         halflife_days=args.halflife,
+        # 期待損益の層: 1回の建玉の総額(円)。最小注文に届かない流れを外して配り直す
+        ep_notional_jpy=args.frac * args.leverage * (args.budget or DEFAULT_YEN["budget"]),
     )  # fmt: skip
     res = run_meta(book, policy)[0] if args.meta else run_combiner(book, policy)
     warm = np.arange(len(book.days)) >= policy.warmup_days
@@ -141,7 +153,12 @@ def run(args: argparse.Namespace) -> int:
     if len(x) >= 10:
         out["integrated"]["win_bootstrap_90"] = block_bootstrap_win(x)
     out["integrated_extended"] = extended_metrics(res.pnl[res.active])
-    record = review_run(book, res, policy.key(), int(__import__("time").time() * 1000))
+    yen_cfg = {
+        "budget": args.budget or DEFAULT_YEN["budget"], "frac": args.frac, "lev": args.leverage, "cap": args.loss_cap,
+    }  # fmt: skip
+    record = review_run(
+        book, res, policy.key(), int(__import__("time").time() * 1000), policy, yen_cfg
+    )
     out["review"] = record
     if args.review_out:
         save_review(record, args.review_out)
@@ -198,5 +215,12 @@ def run(args: argparse.Namespace) -> int:
         )
     for line in format_review(record):
         print(line)
+    if args.method == "ep" or args.meta:
+        ep_policy = replace(policy, method="ep")
+        for o in plan_orders(book, ep_policy, yen_cfg["budget"], args.frac, args.leverage)[:5]:
+            print(
+                f"[次の日の注文計画] {o['stream']}: {o['action']} 建玉{o['notional_jpy']:,.0f}円 期待{o['expected_bp']:+.1f}bp"
+                f"(下限{o['lower_bp']:+.1f}) 期待損益{o['expected_yen']:+,.0f}円 理由:{o['reason']}"
+            )
     print(f"80%に必要な日シャープ(正規近似): {out['required_sharpe_80']:.2f}  方針: {policy.key()}")
     return 0

@@ -171,8 +171,39 @@ def ep_weights(book: StreamBook, lo: int, t: int, policy) -> np.ndarray:
     )
     frac = size_fraction(f["mu"], f["lower"], f["exp_cost"])
     sharpe = np.where(f["sd"] > 0, f["mu"] / np.where(f["sd"] > 0, f["sd"], 1.0), 0.0)
-    score = frac * np.maximum(f["mu"], 0.0) / np.where(f["sd"] > 0, f["sd"], 1.0) ** 2
+    score = (
+        frac
+        * np.maximum(f["mu"], 0.0)
+        / np.where(f["sd"] > 0, f["sd"], 1.0) ** (2.0 * policy.ep_risk)
+    )
+    if policy.ep_power != 1.0:
+        score = score**policy.ep_power
     return np.where(f["ok"] & (sharpe >= policy.min_sharpe), score, 0.0)
+
+
+# {
+#   "責務": {"realloc_min_order": "1回の建玉が最小注文に届かない流れを、弱い順に外し、残りへ配り直す"},
+#   "処理": [
+#     "建玉 = 総額N × 重み。最小注文に届かない流れのうち、届かない度合いが最大(建玉/最小注文が最小)の1本を外す",
+#     "残りを合計1へ戻して上限(cap_fn)をかけ直し、全部が届くまで繰り返す",
+#     "1本も残せなければ全部0(予算が最小注文より小さい)"
+#   ],
+#   "引数": {"w": "重み(合計1以下)", "symbols": "流れごとの銘柄", "n_total": "1回の建玉の総額(円)", "cap_fn": "合計1の重みへ上限をかける関数"},
+#   "戻り値": {"w": "配り直した重み"}
+# }
+def realloc_min_order(w, symbols, n_total: float, cap_fn):
+    w = np.array(w, dtype=float)
+    floor = np.array([MIN_ORDER_JPY.get(s, 0.0) if s else 0.0 for s in symbols])
+    for _ in range(len(w)):
+        bad = (w > 0) & (n_total * w < floor)
+        if not bad.any():
+            break
+        ratio = np.where(bad, n_total * w / np.where(floor > 0, floor, 1.0), np.inf)
+        w[int(np.argmin(ratio))] = 0.0
+        if w.sum() <= 0:
+            break
+        w = cap_fn(w)
+    return w
 
 
 # {
@@ -188,7 +219,9 @@ def ep_weights(book: StreamBook, lo: int, t: int, policy) -> np.ndarray:
 def yen_days(net_pnl, weights, symbols, budget: float, frac: float, lev: float, cap: float):
     n_total = frac * lev * budget
     notional = weights * n_total
-    floor = np.array([MIN_ORDER_JPY.get(s, 0.0) if s else 0.0 for s in (symbols or [None] * weights.shape[1])])
+    floor = np.array(
+        [MIN_ORDER_JPY.get(s, 0.0) if s else 0.0 for s in (symbols or [None] * weights.shape[1])]
+    )
     can = (notional >= floor[None, :]) & (weights > 0)
     skipped = int(((weights > 0) & ~can).sum())
     yen = (np.where(can, notional, 0.0) * net_pnl * 1e-4).sum(1)
@@ -246,3 +279,56 @@ def plan_orders(book: StreamBook, policy, budget: float, frac: float, lev: float
             }
         )  # fmt: skip
     return sorted(rows, key=lambda r: -r["expected_yen"])
+
+
+# {
+#   "責務": {"expected_from_forecast": "予想(上がる確率p・期待される値幅)から、費用と金額を入れた期待損益(bp・円)と区間、注文の可否・金額を出す(予想の層 predict/expected_value.py と decision.py の次の段)"},
+#   "処理": [
+#     "期待幅(bp) = (2p-1) × 予想される値幅(bp)。向きは符号(predict.decision.beyond_costと同じ規則で、費用を超える時だけ建てる)",
+#     "往復の費用 = 手数料 + 滑り + スプレッド(中値の予想なので、損益にスプレッドは入っていない)。期待損益 = |期待幅| - 費用",
+#     "標準誤差 = √((2×値幅)²×p(1-p)/標本数 + ((2p-1)×値幅×値幅の誤差率)²)。下限 = 期待損益 - z×標準誤差",
+#     "金額の割合はsize_fraction(見送り・縮め・満額)。建玉 = 予算上限 × 割合。最小注文に届かなければ見送り",
+#     "期待損益(円) = 建玉 × 期待損益(bp) × 1e-4。下限の円も出す"
+#   ],
+#   "引数": {
+#     "prob_up": "上がる確率(配列)", "magnitude_bp": "予想される値幅(bp、配列)", "symbol": "銘柄(費用・最小注文の表引き)",
+#     "model": "CostModel。省略は損益にスプレッドが入っていない前提", "n_eff": "確率の較正に使った有効な標本数", "mag_cv": "値幅の誤差率(予想の相対誤差)",
+#     "max_notional_jpy": "1回の建玉の上限(円)", "z": "区間の幅(標準誤差の倍数)"
+#   },
+#   "戻り値": {"out": "side・edge_bp・cost_bp・net_bp・lower_bp・frac・notional_jpy・expected_yen・lower_yen・actionの辞書(配列)"},
+#   "補足": ["actionは、take(下限が正)・shrink(下限が負で縮める)・skip(費用の余裕に届かない・最小注文に届かない)"]
+# }
+def expected_from_forecast(
+    prob_up,
+    magnitude_bp,
+    symbol,
+    model=None,
+    n_eff=200.0,
+    mag_cv=0.3,
+    max_notional_jpy=200_000.0,
+    z=EP_Z,
+):
+    from fx_trader.predict.decision import beyond_cost
+
+    model = model or CostModel(spread_included=False)
+    p = np.asarray(prob_up, dtype=float)
+    m = np.asarray(magnitude_bp, dtype=float)
+    cost = model.per_trade_bp(symbol)
+    edge = (2.0 * p - 1.0) * m
+    side = beyond_cost(edge, np.full_like(edge, cost))
+    net = np.abs(edge) - cost
+    se = np.sqrt(
+        (2.0 * m) ** 2 * p * (1.0 - p) / max(n_eff, 1.0) + ((2.0 * p - 1.0) * m * mag_cv) ** 2
+    )
+    lower = net - z * se
+    frac = np.where(side != 0, size_fraction(net, lower, np.full_like(net, cost)), 0.0)
+    notional = frac * max_notional_jpy
+    floor = MIN_ORDER_JPY.get(symbol, 0.0) if symbol else 0.0
+    notional = np.where(notional >= floor, notional, 0.0)
+    frac = np.where(notional > 0, frac, 0.0)
+    action = np.where(frac == 0, "skip", np.where(lower < 0, "shrink", "take"))
+    return {
+        "side": side, "edge_bp": edge, "cost_bp": np.full_like(edge, cost), "net_bp": net,
+        "lower_bp": lower, "frac": frac, "notional_jpy": notional,
+        "expected_yen": notional * net * 1e-4, "lower_yen": notional * lower * 1e-4, "action": action,
+    }  # fmt: skip

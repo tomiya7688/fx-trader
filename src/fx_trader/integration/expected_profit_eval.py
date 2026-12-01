@@ -19,10 +19,12 @@ from fx_trader.integration.combiner import (
     Policy,
     run_combiner,
     run_meta,
-    weight_matrix,
 )
 from fx_trader.integration.expected_profit import (
     EP_Z,
+    MIN_ORDER_JPY,
+    CostModel,
+    realloc_min_order,
     size_fraction,
     yen_days,
 )
@@ -46,7 +48,9 @@ WINDOWS = (90, 180, 365)
 #   "引数": {"book": "費用後のStreamBook", "halflife": "半減期(日)", "shrink_k": "縮めの有効日数", "min_active": "予想に必要な稼働日数"},
 #   "戻り値": {"f": "mu・lower・sd・ne・exp_cost・frac・ok の日×流れの配列の辞書"}
 # }
-def forecast_all(book: StreamBook, halflife: float = 45.0, shrink_k: float = 20.0, min_active: int = 20):
+def forecast_all(
+    book: StreamBook, halflife: float = 45.0, shrink_k: float = 20.0, min_active: int = 20
+):
     t_n, n = book.pnl.shape
     lam = 0.5 ** (1.0 / halflife)
     sw, sw2, sx, sxx, st, cnt = (np.zeros(n) for _ in range(6))
@@ -63,7 +67,11 @@ def forecast_all(book: StreamBook, halflife: float = 45.0, shrink_k: float = 20.
         ne = np.where(good, sw**2 / np.where(sw2 > 0, sw2, 1.0), 0.0)
         good &= sd > 1e-9
         mu = np.where(good, m * ne / (ne + shrink_k), 0.0)
-        out["mu"][t], out["sd"][t], out["ne"][t] = mu, np.where(good, sd, 0.0), np.where(good, ne, 0.0)
+        out["mu"][t], out["sd"][t], out["ne"][t] = (
+            mu,
+            np.where(good, sd, 0.0),
+            np.where(good, ne, 0.0),
+        )
         out["lower"][t] = np.where(good, mu - EP_Z * sd / np.sqrt(ne + shrink_k), 0.0)
         out["exp_cost"][t] = np.where(good, st / np.where(sw > 0, sw, 1.0) * cb, 0.0)
         ok[t] = good
@@ -104,7 +112,11 @@ def calibration_summary(pred, real, bins: int = 10) -> dict:
         s = idx == k
         if s.any():
             rows.append(
-                {"pred_mean": float(p[s].mean()), "real_mean": float(r[s].mean()), "n": int(s.sum())}
+                {
+                    "pred_mean": float(p[s].mean()),
+                    "real_mean": float(r[s].mean()),
+                    "n": int(s.sum()),
+                }
             )
     pos = p > 0
     return {
@@ -152,7 +164,7 @@ def portfolio_forecast(book, res: CombinerResult, f, halflife=45.0, shrink_k=20.
 #   "処理": [
 #     "流れ×日: 層が見送った(金額0)行の実現の平均・負だった割合・合計と、建てた行の実現の平均を比べる",
 #     "日: 評価モードで見送った日の『建てていたら』の損益の合計・負だった割合",
-#     "四半期ごと: 実際の平均の重みと、事後の最適(平均正の流れを 平均/分散 で配分)の、全変動距離と、損益のシャープの効率、事後最適との差(後悔、bp)、期間中の最良の単体との差"
+#     "四半期ごと: 実際の平均の重みと、事後の最適比(平均正の流れを 平均/分散 で配分)の全変動距離、損益のシャープの効率(実際÷最適比)、四半期で事後に最良だった単体との差(後悔、bp合計)"
 #   ],
 #   "引数": {"book": "費用後のStreamBook", "res": "CombinerResult", "f": "forecast_allの結果", "quarter_days": "四半期の日数"},
 #   "戻り値": {"quality": "skip(流れ×日)、abstain(日)、allocation(四半期)の辞書"}
@@ -174,6 +186,8 @@ def decision_quality(book, res: CombinerResult, f, quarter_days: int = 91) -> di
 
     selected = res.weights.sum(1) > 0
     abst_days = ~res.active & (res.selected > 0) & ~selected
+    # 建てていたら損益が動いた日だけを数える(どの流れも取引が無い日は除く)
+    abst_days &= res.virtual != 0
     vv = res.virtual[abst_days]
     abstain = {"n": int(abst_days.sum())}
     if abst_days.any():
@@ -193,8 +207,12 @@ def decision_quality(book, res: CombinerResult, f, quarter_days: int = 91) -> di
             wa = res.weights[ts]
             avg = wa.mean(0)
             avg = avg / avg.sum() if avg.sum() > 0 else avg
-            mj = np.array([xs[a[:, j], j].mean() if a[:, j].sum() >= 3 else 0.0 for j in range(xs.shape[1])])
-            vj = np.array([xs[a[:, j], j].var() if a[:, j].sum() >= 3 else 0.0 for j in range(xs.shape[1])])
+            mj = np.array(
+                [xs[a[:, j], j].mean() if a[:, j].sum() >= 3 else 0.0 for j in range(xs.shape[1])]
+            )
+            vj = np.array(
+                [xs[a[:, j], j].var() if a[:, j].sum() >= 3 else 0.0 for j in range(xs.shape[1])]
+            )
             raw = np.where((mj > 0) & (vj > 1e-9), mj / np.where(vj > 1e-9, vj, 1.0), 0.0)
             if raw.sum() <= 0:
                 continue
@@ -212,7 +230,6 @@ def decision_quality(book, res: CombinerResult, f, quarter_days: int = 91) -> di
                 {
                     "quarter": int(q), "days": int(len(ts)), "tv_distance": tv,
                     "sharpe_actual": sh(real_act), "sharpe_optimal": sh(real_opt),
-                    "regret_vs_optimal_bp": float(real_opt.sum() - real_act.sum()),
                     "regret_vs_best_single_bp": best_single - float(real_act.sum()),
                 }
             )  # fmt: skip
@@ -221,7 +238,9 @@ def decision_quality(book, res: CombinerResult, f, quarter_days: int = 91) -> di
         alloc["mean_tv"] = float(np.mean([r["tv_distance"] for r in rows]))
         eff = [r["sharpe_actual"] / r["sharpe_optimal"] for r in rows if r["sharpe_optimal"] > 1e-9]
         alloc["mean_efficiency"] = float(np.mean(eff)) if eff else None
-        alloc["total_regret_vs_optimal_bp"] = float(sum(r["regret_vs_optimal_bp"] for r in rows))
+        alloc["total_regret_vs_best_single_bp"] = float(
+            sum(r["regret_vs_best_single_bp"] for r in rows)
+        )
     return {"skip": stats(skip), "taken": stats(take), "abstain_days": abstain, "allocation": alloc}
 
 
@@ -266,8 +285,10 @@ def yen_metrics(yen, days, daymask, active, budget: float) -> dict:
 # }
 def evaluate_weights(book, weights, daymask, yen_cfg=None) -> dict:
     cfg = {**DEFAULT_YEN, **(yen_cfg or {})}
-    yen, skipped = yen_days(book.pnl, weights, book.symbols, cfg["budget"], cfg["frac"], cfg["lev"], cfg["cap"])
-    traded = (weights > 0).any(1) & daymask
+    yen, skipped = yen_days(
+        book.pnl, weights, book.symbols, cfg["budget"], cfg["frac"], cfg["lev"], cfg["cap"]
+    )
+    traded = (book.active & (weights > 0)).any(1) & daymask
     yen = np.where(traded, yen, 0.0)
     return {
         "yen": yen, "skipped": skipped,
@@ -281,7 +302,9 @@ def evaluate_weights(book, weights, daymask, yen_cfg=None) -> dict:
 #   "戻り値": {"W": "日×流れの重み(1か0)"}
 # }
 def walk_forward_top_single(f, warmup: int) -> np.ndarray:
-    score = np.where(f["ok"] & (f["mu"] > 0), f["mu"] / np.where(f["sd"] > 0, f["sd"], 1.0), -np.inf)
+    score = np.where(
+        f["ok"] & (f["mu"] > 0), f["mu"] / np.where(f["sd"] > 0, f["sd"], 1.0), -np.inf
+    )
     w = np.zeros_like(score)
     for t in range(warmup, len(score)):
         j = int(np.argmax(score[t]))
@@ -291,68 +314,121 @@ def walk_forward_top_single(f, warmup: int) -> np.ndarray:
 
 
 # {
+#   "責務": {"realloc_matrix": "重みの行列(日×流れ)に、日ごとに最小注文の配り直しをかける(層を持たない方式にも同じ金額の決め方を当てる比較用)"},
+#   "引数": {"W": "日×流れの重み", "book": "StreamBook", "policy": "Policy(上限の設定)", "n_total": "1回の建玉の総額(円)"},
+#   "戻り値": {"W": "配り直した重み"}
+# }
+def realloc_matrix(W, book, policy: Policy, n_total: float) -> np.ndarray:
+    from fx_trader.integration.combiner import _cap_weights
+
+    out = np.array(W, dtype=float)
+    for t in range(len(out)):
+        if out[t].sum() > 0:
+            s0 = out[t].sum()
+            out[t] = realloc_min_order(
+                out[t] / s0, book.symbols, n_total,
+                lambda v: _cap_weights(v / v.sum(), book.groups, policy),
+            )  # fmt: skip
+    return out
+
+
+# {
 #   "責務": {"compare_arms": "同じ日・同じ実現(費用後)で、層あり/なし・等配分・単体上位を比べる(統合は単体と等配分に負けない)"},
 #   "処理": [
-#     "層あり: 費用後の表に方式ep、メタ(epを腕に含む)",
-#     "層なし(費用を見ない): 粗利の表で既存の方式(select/ewma/adaptive/multi/メタ)が重みを決め、実現は費用後で測る",
-#     "層なし(費用後の履歴): 費用後の表に既存の方式。方式の差だけを見る",
-#     "等配分(費用後)、歩進の単体上位、事後の最良の単体(後知恵の参考)"
+#     "層あり: 費用後の表に方式ep(最小注文の配り直しあり/なし)、メタ(epを腕に含む。配り直し)",
+#     "層なし(費用を見ない): 粗利の表で既存の方式(adaptive/select/ewma/multi/メタ)が重みを決め、実現は費用後・最小注文で測る。配り直しだけを足した版も並べる",
+#     "層なし(費用後の履歴): 費用後の表に既存の方式。方式の差だけを見る(配り直しの有無も)",
+#     "等配分(配り直しの有無)、歩進の単体上位、事後の最良の単体(後知恵の参考)"
 #   ],
 #   "引数": {"gross": "粗利のStreamBook(費用を引く前)", "net": "費用後のStreamBook", "policy": "基準のPolicy", "yen_cfg": "円の設定", "meta": "メタの腕も走らせるか"},
-#   "戻り値": {"arms": "{名前: {kind, skipped, metrics}}", "yen": "{名前: 日の円の損益}", "daymask": "評価した日"}
+#   "戻り値": {"arms": "{名前: {kind, skipped_min_order, metrics}}", "yen": "{名前: 日の円の損益}", "daymask": "評価した日", "n_total": "1回の建玉の総額"}
 # }
 def compare_arms(gross, net, policy: Policy, yen_cfg=None, meta: bool = True) -> dict:
+    cfg = {**DEFAULT_YEN, **(yen_cfg or {})}
+    n_total = cfg["frac"] * cfg["lev"] * cfg["budget"]
     warm = np.arange(len(net.days)) >= policy.warmup_days
     daymask = net.active.any(1) & warm
     arms, series = {}, {}
 
-    def add(name, kind, weights_book, weights):
-        r = evaluate_weights(net, weights, daymask, yen_cfg)
+    def add(name, kind, weights):
+        r = evaluate_weights(net, weights, daymask, cfg)
         arms[name] = {"kind": kind, "skipped_min_order": r["skipped"], "metrics": r["metrics"]}
         series[name] = r["yen"]
 
-    for m in ("ep", "adaptive", "select", "ewma", "multi"):
-        add(f"層あり:{m}(費用後の表)" if m == "ep" else f"層なし・費用後の履歴:{m}", "net", net, run_combiner(net, replace(policy, method=m)).weights)
-    for m in ("adaptive", "select", "ewma", "multi"):
-        add(f"層なし・費用を見ない:{m}", "gross", gross, run_combiner(gross, replace(policy, method=m)).weights)
+    def meth(book, m, pol=policy):
+        return run_combiner(book, replace(pol, method=m)).weights
+
+    ep_pol = replace(policy, method="ep", ep_notional_jpy=n_total)
+    add("層あり:ep(最小注文の配り直しあり)", "layer", run_combiner(net, ep_pol).weights)
+    add("層あり:ep(配り直しなし)", "layer", meth(net, "ep", replace(policy, ep_notional_jpy=None)))
     if meta:
-        add("層あり:メタ(epを腕に含む)", "net", net, run_meta(net, policy)[0].weights)
-        add("層なし・費用を見ない:メタ", "gross", gross, run_meta(gross, policy)[0].weights)
-    add("等配分(費用後)", "reference", net, weight_matrix(net, replace(policy, method="equal")))
+        mw = run_meta(net, replace(policy, ep_notional_jpy=n_total))[0].weights
+        add(
+            "層あり:メタ(epを腕に含む、配り直しあり)",
+            "layer",
+            realloc_matrix(mw, net, policy, n_total),
+        )
+    for m in ("adaptive", "select", "ewma", "multi"):
+        add(f"層なし・費用を見ない:{m}", "no_layer", meth(gross, m))
+    for m in ("adaptive", "ewma"):
+        add(
+            f"層なし・費用を見ない+配り直し:{m}",
+            "no_layer",
+            realloc_matrix(meth(gross, m), net, policy, n_total),
+        )
+    if meta:
+        add(
+            "層なし・費用を見ない:メタ",
+            "no_layer",
+            run_meta(gross, replace(policy, ep_notional_jpy=None))[0].weights,
+        )
+    for m in ("adaptive", "select", "ewma", "multi"):
+        add(f"費用後の履歴・既存方式:{m}", "net_baseline", meth(net, m))
+    for m in ("adaptive", "ewma"):
+        add(
+            f"費用後の履歴+配り直し:{m}",
+            "net_baseline",
+            realloc_matrix(meth(net, m), net, policy, n_total),
+        )
+    eq = meth(net, "equal")
+    add("等配分(費用後)", "reference", eq)
+    add("等配分(費用後)+配り直し", "reference", realloc_matrix(eq, net, policy, n_total))
     f = forecast_all(net, policy.halflife_days, policy.shrink_k, policy.min_active)
-    add("単体上位(歩進)", "reference", net, walk_forward_top_single(f, policy.warmup_days))
+    add("単体上位(歩進)", "reference", walk_forward_top_single(f, policy.warmup_days))
     tot = (net.pnl * net.active)[daymask].sum(0)
     sd = np.where(net.pnl[daymask].std(0) > 0, net.pnl[daymask].std(0), 1.0)
     j = int(np.argmax(tot / sd))
     wbest = np.zeros_like(net.pnl)
     wbest[:, j] = 1.0
     wbest[~warm] = 0.0
-    add(f"単体上位(事後の後知恵:{net.names[j]})", "hindsight", net, wbest)
-    return {"arms": arms, "yen": series, "daymask": daymask}
+    add(f"単体上位(事後の後知恵:{net.names[j]})", "hindsight", wbest)
+    return {"arms": arms, "yen": series, "daymask": daymask, "n_total": n_total}
 
 
 # {
-#   "責務": {"quarterly_refit": "層の設定(半減期×縮め)を、四半期ごとに、その四半期より前の成績だけで選び直した前向きの系列を返す"},
+#   "責務": {"quarterly_refit": "層の設定(半減期・縮め・期待損益への偏り)を、四半期ごとに、その四半期より前の成績だけで選び直した前向きの系列を返す"},
 #   "処理": [
 #     "設定の全組み合わせで、方式epの統合を全期間走らせる(各日の重みは履歴だけなので、設定ごとの系列は前向き)",
 #     "四半期の開始日より前の日の円の損益から、複数の指標(日平均・Wilson下限・シャープ・最悪・DD・破産)の順位平均が最小の設定を選ぶ",
 #     "その四半期の日を、選んだ設定の系列でつなぐ。履歴が足りない四半期は基準の設定"
 #   ],
-#   "引数": {"net": "費用後のStreamBook", "policy": "基準のPolicy", "grid": "[(半減期, 縮め)の一覧]", "yen_cfg": "円の設定", "quarter_days": "四半期の日数", "min_hist": "選ぶのに必要な過去の日数"},
-#   "戻り値": {"yen": "つないだ日の円の損益", "chosen": "四半期ごとの選んだ設定", "per_config": "設定ごとの全期間の指標", "weights": "つないだ重み", "daymask": "評価した日"}
+#   "引数": {"net": "費用後のStreamBook", "policy": "基準のPolicy", "grid": "Policyの上書き(辞書)の一覧。先頭が基準", "yen_cfg": "円の設定", "quarter_days": "四半期の日数", "min_hist": "選ぶのに必要な過去の日数"},
+#   "戻り値": {"yen": "つないだ日の円の損益", "chosen": "四半期ごとの選んだ設定", "per_config": "設定ごとの全期間の指標", "weights": "つないだ重み", "daymask": "評価した日", "metrics": "つないだ系列の指標"}
 # }
-def quarterly_refit(net, policy: Policy, grid, yen_cfg=None, quarter_days: int = 91, min_hist: int = 40):
+def quarterly_refit(
+    net, policy: Policy, grid, yen_cfg=None, quarter_days: int = 91, min_hist: int = 40
+):
     cfg = {**DEFAULT_YEN, **(yen_cfg or {})}
+    n_total = cfg["frac"] * cfg["lev"] * cfg["budget"]
     warm = np.arange(len(net.days)) >= policy.warmup_days
     daymask = net.active.any(1) & warm
     ys, ws = [], []
-    for hl, k in grid:
-        res = run_combiner(net, replace(policy, method="ep", halflife_days=hl, shrink_k=k))
-        y = evaluate_weights(net, res.weights, daymask, cfg)["yen"]
-        ys.append(y)
+    for over in grid:
+        res = run_combiner(net, replace(policy, method="ep", ep_notional_jpy=n_total, **over))
+        ev = evaluate_weights(net, res.weights, daymask, cfg)
+        ys.append(ev["yen"])
         ws.append(res.weights)
     ys = np.stack(ys, 1)
-    base = grid.index((policy.halflife_days, policy.shrink_k)) if (policy.halflife_days, policy.shrink_k) in grid else 0
     first = int(net.days[daymask][0])
     qid = (net.days - first) // quarter_days
     out_y = np.zeros(len(net.days))
@@ -362,18 +438,25 @@ def quarterly_refit(net, policy: Policy, grid, yen_cfg=None, quarter_days: int =
         cur = (qid == q) & daymask
         start = int(net.days[cur][0])
         past = daymask & (net.days < start)
-        pick = base
+        pick = 0
         if past.sum() >= min_hist:
             m = summarize_days(ys[past], np.full(len(grid), cfg["budget"]))
             rank, _ = pareto_optimum(m)
             pick = int(np.argmin(rank))
         out_y[cur] = ys[cur, pick]
         out_w[cur] = ws[pick][cur]
-        chosen.append({"quarter": int(q), "start_day": start, "config": list(grid[pick])})
+        chosen.append({"quarter": int(q), "start_day": start, "config": grid[pick]})
     per = {}
     for i, g in enumerate(grid):
-        per[f"hl{g[0]}_k{g[1]}"] = yen_metrics(ys[:, i], net.days, daymask, (ws[i] > 0).any(1) & daymask, cfg["budget"]).get("全期間")
-    return {"yen": out_y, "chosen": chosen, "per_config": per, "weights": out_w, "daymask": daymask}
+        key = ",".join(f"{k}={v}" for k, v in g.items())
+        per[key] = yen_metrics(
+            ys[:, i], net.days, daymask, (net.active & (ws[i] > 0)).any(1) & daymask, cfg["budget"]
+        )
+    traded = (net.active & (out_w > 0)).any(1) & daymask
+    return {
+        "yen": out_y, "chosen": chosen, "per_config": per, "weights": out_w, "daymask": daymask,
+        "metrics": yen_metrics(out_y, net.days, daymask, traded, cfg["budget"]),
+    }  # fmt: skip
 
 
 # {
@@ -389,7 +472,9 @@ def quarterly_refit(net, policy: Policy, grid, yen_cfg=None, quarter_days: int =
 def expected_profit_review(book, res: CombinerResult, policy: Policy, yen_cfg=None) -> dict:
     f = forecast_all(book, policy.halflife_days, policy.shrink_k, policy.min_active)
     cfg = {**DEFAULT_YEN, **(yen_cfg or {})}
-    pf = portfolio_forecast(book, res, f, policy.halflife_days, policy.shrink_k, policy.lookback_days)
+    pf = portfolio_forecast(
+        book, res, f, policy.halflife_days, policy.shrink_k, policy.lookback_days
+    )
     act = res.active
     rec: dict = {"yen_cfg": cfg, "n_active_days": int(act.sum())}
     if act.sum() < 20:
@@ -418,3 +503,102 @@ def expected_profit_review(book, res: CombinerResult, policy: Policy, yen_cfg=No
         yen=ev["metrics"], min_order_skipped=ev["skipped"],
     )  # fmt: skip
     return rec
+
+
+# {
+#   "責務": {"trade_level_study": "取引1件ごとの層の測定。合図の強さ(z)から歩進で期待損益を出し、実測の滑り(金額別)を引いて、建てる/見送る/縮めるを決め、実現と突き合わせる"},
+#   "処理": [
+#     "銘柄×遅れごとに、時刻順に、過去の取引だけで 損益bp = a + b×z を最小二乗で当てはめる(refit_s秒ごとに更新)。平均の標準誤差も出す",
+#     "往復の費用の予測 = 往復の手数料 + 過去の取引の金額別の滑り(実測)の中央値。実現の費用は、その取引の実測の滑り + 手数料",
+#     "期待損益(純) = 予測の粗利 - 費用の予測。size_fractionで 見送り・縮め・満額 を決め、建玉 = 基準の建玉 × 割合(最小注文に届かなければ見送り)",
+#     "層なし = 全取引を基準の建玉で建てる。円の損益 = 建玉 × 実現の純bp × 1e-4。日(日本時間7:00境)の合計から日勝率とWilson下限"
+#   ],
+#   "引数": {
+#     "trades": "列 sym,lag,ts_s,pnl_bp,z の表(pandas)", "slips": "取引ごとの実測の滑り(bp、往復)。tradesと同じ並び", "notional_jpy": "基準の建玉(円)",
+#     "model": "CostModel(手数料)", "refit_s": "更新の間隔(秒)", "min_n": "当てはめに必要な過去の取引数"
+#   },
+#   "戻り値": {"study": "行数・較正・見送りの正しさ・層あり/なしの円の損益と日勝率の辞書"},
+#   "補足": ["損益は約定価格どうし(スプレッドを含む)・手数料前。予想の層(確率・値幅)ではなく合図の強さからの予想で、予想→期待損益→決定→実現の一連を取引単位で測る"]
+# }
+def trade_level_study(
+    trades, slips, notional_jpy: float = 100_000.0, model: CostModel | None = None,
+    refit_s: float = 14 * 86400.0, min_n: int = 200,
+) -> dict:  # fmt: skip
+    from fx_trader.integration.streams import trading_day
+
+    model = model or CostModel()
+    n = len(trades)
+    mu_net = np.full(n, np.nan)
+    low_net = np.full(n, np.nan)
+    cost_pred = np.zeros(n)
+    sym = trades["sym"].to_numpy()
+    lag = trades["lag"].to_numpy()
+    ts = trades["ts_s"].to_numpy(dtype=float)
+    y = trades["pnl_bp"].to_numpy(dtype=float)
+    x = trades["z"].to_numpy(dtype=float)
+    sl = np.asarray(slips, dtype=float)
+    fee = np.array([2.0 * model.fee_bp.get(s, 0.0) for s in sym])
+    for key in set(zip(sym, lag, strict=True)):
+        idx = np.where((sym == key[0]) & (lag == key[1]))[0]
+        idx = idx[np.argsort(ts[idx])]
+        t0 = ts[idx[0]]
+        blk = np.floor((ts[idx] - t0) / refit_s).astype(int)
+        for b in np.unique(blk):
+            cur = idx[blk == b]
+            past = idx[blk < b]
+            if len(past) < min_n:
+                continue
+            xp, yp = x[past], y[past]
+            xm = xp.mean()
+            sxx = ((xp - xm) ** 2).sum()
+            beta = ((xp - xm) * (yp - yp.mean())).sum() / sxx if sxx > 0 else 0.0
+            a = yp.mean() - beta * xm
+            s = float(np.sqrt(((yp - a - beta * xp) ** 2).sum() / max(len(past) - 2, 1)))
+            cp = float(np.median(sl[past])) + fee[cur[0]]
+            se = s * np.sqrt(1.0 / len(past) + (x[cur] - xm) ** 2 / max(sxx, 1e-12))
+            mu = a + beta * x[cur] - cp
+            mu_net[cur] = mu
+            low_net[cur] = mu - EP_Z * se
+            cost_pred[cur] = cp
+    ok = np.isfinite(mu_net)
+    real = y - sl - fee
+    frac = np.where(
+        ok, size_fraction(np.nan_to_num(mu_net), np.nan_to_num(low_net), cost_pred), 0.0
+    )
+    floor = np.array([MIN_ORDER_JPY.get(s, 0.0) for s in sym])
+    notional = np.where(frac * notional_jpy >= floor, frac * notional_jpy, 0.0)
+    day = trading_day((ts * 1000).astype(np.int64))
+
+    def daily(per_trade_yen, mask):
+        ud, inv = np.unique(day[mask], return_inverse=True)
+        d = np.bincount(inv, per_trade_yen[mask])
+        return d
+
+    yen_layer = notional * real * 1e-4
+    yen_base = np.where(ok, notional_jpy * real * 1e-4, 0.0)
+    dl, db = daily(yen_layer, ok), daily(yen_base, ok)
+
+    def summ(d):
+        return {
+            "total_yen": float(d.sum()), "days": int(len(d)),
+            "win_days": float((d > 0).mean()) if len(d) else None,
+            "win_low": wilson(int((d > 0).sum()), len(d))[0] if len(d) else None,
+        }  # fmt: skip
+
+    skip = ok & (notional == 0)
+    take = ok & (notional > 0)
+    return {
+        "n_trades": int(n), "n_forecast": int(ok.sum()),
+        "calibration": calibration_summary(mu_net[ok], real[ok]),
+        "skip": {
+            "n": int(skip.sum()), "mean_real_bp": float(real[skip].mean()) if skip.any() else None,
+            "share_negative": float((real[skip] <= 0).mean()) if skip.any() else None,
+            "sum_real_bp": float(real[skip].sum()) if skip.any() else None,
+        },
+        "taken": {
+            "n": int(take.sum()), "mean_real_bp": float(real[take].mean()) if take.any() else None,
+            "share_negative": float((real[take] <= 0).mean()) if take.any() else None,
+        },
+        "layer": summ(dl), "always_trade": summ(db), "notional_jpy": notional_jpy,
+        "mean_net_all_bp": float(real[ok].mean()) if ok.any() else None,
+    }  # fmt: skip
