@@ -2266,6 +2266,13 @@ def build_parser() -> argparse.ArgumentParser:
     )
     compare_adaptive.add_argument("--record", action="store_true", help="試した数を保存する")
     compare_adaptive.set_defaults(run=_compare_adaptive)
+    integrate = commands.add_parser(
+        "integrate", help="手法×銘柄の日の損益の流れを選び合算し、日の勝率を測る"
+    )
+    from fx_trader.integration import command as integrate_command
+
+    integrate_command.add_arguments(integrate)
+    integrate.set_defaults(run=lambda _context, args: integrate_command.run(args))
     report = commands.add_parser("report", help="予測の試行のレポートを出す")
     report.set_defaults(run=_report)
     ledger = commands.add_parser(
