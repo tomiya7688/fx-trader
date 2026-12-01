@@ -13,8 +13,8 @@
 
 | 区分 | 件数 | 内容 |
 | --- | --- | --- |
-| 設計書 `docs/features/*.md` | 59 | 手法・分析・運用の文書 |
-| `src/fx_trader` の手法の部品 | 約110ファイル | predict 56、strategies 25、engine 13、integration 17、relative 7、groups 6、macro_context 10、analysis 18、discovery 6 のうち、手法に当たるものを下の表にまとめました |
+| 設計書 `docs/features/*.md` | 64 | 手法・分析・運用の文書（この文書を含む） |
+| `src/fx_trader` の手法の部品 | 158ファイル | predict 58、strategies 25、engine 13、integration 17、relative 6、groups 5、macro_context 9、analysis 19、discovery 6。手法に当たるものを下の表にまとめました（口座・記録・運用の部品は対象外） |
 | 提案書の案 | 107行（P 85、PL 9、PR 7、E 6。重複する番号を含む） | 未検証 33、却下 26、採用 7、探索で発見 6、補強 3、測定済み・その他 32 |
 | 既存の流れ（`results/streams/`、今回より前） | 15ファイル・約 560本（先行遅行の72本を含む） | 下の表の「済」 |
 | 今回の流れ（`results/streams/flow_*.csv.gz`） | 9ファイル・1302本 | 下の表の「新」 |

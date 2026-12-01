@@ -72,14 +72,13 @@ def integrate_set(streams, ctx=None):
     n_act = np.maximum(book.active.sum(1), 1)
     eq = np.where(book.active.any(1), book.pnl.sum(1) / n_act, 0.0)
     n_all = NCAL - pol.warmup_days
-    one = np.ones(int(s.sum()), dtype=bool)
     r = {
         "n_streams": len(book.names), "days_scored": int(warm.sum()), "meta_active": int(s.sum()),
         "meta": stats(meta.pnl[s], meta.active[s], n_all),
         "same_days": {
-            "equal": stats(eq[s], one, n_all),
-            "topk5": stats(tk5.pnl[s], one, n_all),
-            "top1": stats(tk1.pnl[s], one, n_all),
+            "equal": stats(eq[s], eq[s] != 0, n_all),
+            "topk5": stats(tk5.pnl[s], tk5.pnl[s] != 0, n_all),
+            "top1": stats(tk1.pnl[s], tk1.pnl[s] != 0, n_all),
         },
         "topk5_own_days": stats(tk5.pnl[warm & tk5.active], tk5.active[warm & tk5.active], n_all),
     }  # fmt: skip
