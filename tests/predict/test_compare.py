@@ -2074,7 +2074,10 @@ def test_orchestration_cli_and_report(tmp_path, orch, capsys):
     predict = tmp_path / "predict.toml"
     missing = json.dumps((tmp_path / "none" / "cot.csv").as_posix())
     predict.write_text(
-        REAL_CONFIG.read_text(encoding="utf-8").replace('"data/external/cot.csv"', missing),
+        REAL_CONFIG.read_text(encoding="utf-8")
+        .replace('"data/external/cot.csv"', missing)
+        # 追加の予想役は既定で無効なので、このテストでは有効にする
+        .replace("extra_experts = []", 'extra_experts = ["analog", "rating", "cot"]'),
         encoding="utf-8",
     )
     command = [*options(tmp_path, db)[:-1], str(predict), *arguments]

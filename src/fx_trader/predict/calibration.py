@@ -93,7 +93,7 @@ _SPLIT_SHARE = 0.6
 #   "責務": {"_shrink_factor": "補正の期間の中で、前半で当てはめた較正の、後半での傾きを返す(0から1)"},
 #   "処理": [
 #     "時間順の行を前半と後半に分け、前半でPlattを当てはめる",
-#     "後半で、実際の上げを較正後の対数オッズで回帰した傾きを、0から1に収めて返す"
+#     "後半で、実際の上げを較正後の対数オッズで回帰した傾きに標準誤差を足した値を、0から1に収めて返す(雑音だけで縮めない)"
 #   ],
 #   "引数": {"p": "予測確率(時間順)", "up": "上がったか(1/0)"},
 #   "戻り値": {"factor": "1なら縮めない。行が足りない、片方の向きしかない、前半の傾きが0以下なら1"},
@@ -111,7 +111,11 @@ def _shrink_factor(p: np.ndarray, up: np.ndarray) -> float:
         return 1.0
     z = first.decision_function(logit(p[cut:])[:, None])
     later = LogisticRegression(C=1e6, max_iter=200).fit(z[:, None], up[cut:])
-    return float(min(1.0, max(0.0, later.coef_[0, 0])))
+    # 傾きの標準誤差(情報量の平方根の逆数)。雑音で1未満に出ただけの時は縮めない
+    q = later.predict_proba(z[:, None])[:, 1]
+    information = float((q * (1 - q) * (z - z.mean()) ** 2).sum())
+    error = 1.0 / np.sqrt(information) if information > 0 else 0.0
+    return float(min(1.0, max(0.0, later.coef_[0, 0] + error)))
 
 
 # {

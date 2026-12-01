@@ -70,7 +70,8 @@ def test_orchestration_values():
     assert values.rating_timeframe_min == {15: 5, 60: 15, 240: 60, 1440: 60, 11440: 60}
     assert (values.analog_source, values.analog_window) == ("fxcm", 40)
     assert (values.analog_neighbors, values.analog_library_step_min) == (100, 30)
-    assert values.extra_experts == ("analog", "rating", "cot")
+    # 既定は無効(測っていない手法を、既定で合算に入れない)
+    assert values.extra_experts == ()
 
 
 @pytest.mark.parametrize(
@@ -133,11 +134,11 @@ def test_orchestration_values():
         ('"240" = 60', '"0240" = 60'),
         ('"240" = 60', "slow = 60"),
         ("[orchestration.rating_timeframe_min]", "[orchestration.other]"),
-        ('extra_experts = ["analog", "rating", "cot"]', 'extra_experts = ["analog", "news"]'),
-        ('extra_experts = ["analog", "rating", "cot"]', 'extra_experts = ["rating", "rating"]'),
-        ('extra_experts = ["analog", "rating", "cot"]', 'extra_experts = "rating"'),
-        ('extra_experts = ["analog", "rating", "cot"]', "extra_experts = [1]"),
-        ('extra_experts = ["analog", "rating", "cot"]', ""),
+        ("extra_experts = []", 'extra_experts = ["analog", "news"]'),
+        ("extra_experts = []", 'extra_experts = ["rating", "rating"]'),
+        ("extra_experts = []", 'extra_experts = "rating"'),
+        ("extra_experts = []", "extra_experts = [1]"),
+        ("extra_experts = []", ""),
     ],
 )
 def test_rejects_bad_orchestration_values(tmp_path, old, new):
@@ -543,9 +544,7 @@ def test_position_mode_horizon_is_accepted(tmp_path):
 def test_accepts_empty_extra_experts(tmp_path, text, expected):
     path = tmp_path / "predict.toml"
     path.write_text(
-        REAL.read_text(encoding="utf-8").replace(
-            'extra_experts = ["analog", "rating", "cot"]', text
-        ),
+        REAL.read_text(encoding="utf-8").replace("extra_experts = []", text),
         encoding="utf-8",
     )
     assert load_predict_config(path).orchestration.extra_experts == expected

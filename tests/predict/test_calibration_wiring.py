@@ -96,3 +96,26 @@ def test_platt_shrinks_when_the_skill_fades_over_time():
     assert np.abs(fitted.apply(raw) - 0.5).mean() < np.abs(plain.apply(raw) - 0.5).mean()
     # 行が少ない時は縮めない
     assert Calibrator.fit("platt", raw[:150], up[:150]).shrink == 1.0
+
+
+def test_shrink_is_about_one_for_stationary_data_and_about_half_when_skill_halves():
+    rng = np.random.default_rng(6)
+    rows = 6000
+    raw = np.clip(rng.normal(0.5, 0.2, rows), 0.02, 0.98)
+    z = 0.8 * (raw - 0.5)
+    stationary = (rng.random(rows) < 0.5 + z).astype(int)
+    factors = []
+    for seed in range(20):
+        r = np.random.default_rng(seed)
+        up = (r.random(rows) < 0.5 + z).astype(int)
+        factors.append(Calibrator.fit("platt", raw, up).shrink)
+    assert np.mean(factors) > 0.95
+    assert Calibrator.fit("platt", raw, stationary).shrink > 0.85
+    # 前半の傾きが後半で半分になる
+    half = np.where(np.arange(rows) < rows * 0.6, 1.0, 0.5)
+    fade = []
+    for seed in range(20):
+        r = np.random.default_rng(100 + seed)
+        up = (r.random(rows) < 0.5 + z * half).astype(int)
+        fade.append(Calibrator.fit("platt", raw, up).shrink)
+    assert 0.35 < np.mean(fade) < 0.75
