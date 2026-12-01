@@ -19,7 +19,7 @@ _STD_WINDOW = 288
 
 
 # {
-#   "責務": {"fracdiff_weights": "分数階差分の重み(w0=1, wk=-w(k-1)*(d-k+1)/k)を返す"},
+#   "責務": {"fracdiff_weights": "分数階差分の重み(wk=-w(k-1)*(d-k+1)/k。w0は和が0になるよう置き換える)を返す"},
 #   "引数": {"order": "差分の次数(0〜1)", "width": "重みの本数"},
 #   "戻り値": {"weights": "長さwidthの重み。先頭が現在の値にかかる"}
 # }
@@ -27,6 +27,8 @@ def fracdiff_weights(order: float, width: int) -> np.ndarray:
     w = np.ones(width)
     for k in range(1, width):
         w[k] = -w[k - 1] * (order - k + 1) / k
+    # 重みの和を0にする(価格の水準に依らない、長い記憶を持つ過去との差の重み付き和にする)
+    w[0] = -w[1:].sum()
     return w
 
 
