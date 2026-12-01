@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # 遅れの幅と優位の寿命の表を作る: slow_xcorr.pyのpickleから、先行元×追随側の組ごとに、純粋な遅れの応答(先行元自身のその後の動きを調整)・半減/9割到達の秒・Hayashi-Yoshidaの遅れ・時間帯別・荒さ別・前後半を出す
 # 使い方: python slow_report_xcorr.py xcorr.pickle [開始日 終了日]  (標準出力にMarkdownの表)
 import pickle  # 自分で書いた出力だけを読む(外部のpickleは読まない)
@@ -92,7 +93,10 @@ if __name__ == "__main__":
                 cum = cond[:, 0] / np.maximum(cond[:, 1], 1)
                 nb = int(cond[0, 1])
                 hy = a["hy"] / len(a["byday"]) if a["hy"] is not None else None
-                hypk = sl.HY_LAGS[int(np.argmax(hy))] if hy is not None else None
+                hypk = None
+                if hy is not None:  # HYの相関が、同時(遅れ0)の半分を下回る最初の遅れ(秒)
+                    below = [lg for lg, v in zip(sl.HY_LAGS, hy) if v < 0.5 * hy[0]]
+                    hypk = below[0] if below else ">300"
                 rows.append(
                     (
                         sym,
@@ -113,7 +117,7 @@ if __name__ == "__main__":
         print(
             "| 追随 | 種別 | 約定/日 | 同時β | "
             + " | ".join(f"β{h}" for h in H)
-            + " | 5割秒 | 9割秒 | 大きな動き数 | 条件付き300秒(bp) | HYの山(秒) |"
+            + " | 5割秒 | 9割秒 | 大きな動き数 | 条件付き300秒(bp) | HY半減(秒) |"
         )
         print("|" + "---|" * (9 + len(H)))
         for r in rows:

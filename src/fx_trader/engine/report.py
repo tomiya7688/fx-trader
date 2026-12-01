@@ -99,7 +99,7 @@ def write_findings(store, path: Path, meta: dict, limit: int = 40):
     L.append(
         "\n注意: ここに並ぶのは、全期間を使った**探索の結果**で、そのまま採用ではない。採用は、`engine validate` の未来を使わない逐次の検証（[エンジンの検証](engine-validation.md)）と、既存の仮説→検証→採用の流れ（[提案書](proposals.md)）を通ってからである。\n"
     )
-    L.append(f"## 上位の関連（自明を除く。手法一致3以上、FDR通過、score順）\n")
+    L.append("## 上位の関連（自明を除く。手法一致3以上、FDR通過、score順）\n")
     L.append(
         f"自明な関連（実現変動の持続: 同じ資産・同じ円クロス群の変動の特徴が次の日の変動を説明する）は {len(triv)} 件あり、下の「自明な関連」に分けた。\n"
     )

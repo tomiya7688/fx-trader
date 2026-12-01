@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # 遅延に強い先行遅行の共通部品: 日のnpz(slow_extract.pyの出力)を読み、先行元の1秒の価格・追随側の約定を取り出し、遅れ別の応答と取引の再現を行う
 import glob
 import os
@@ -21,10 +22,12 @@ LAG_EDGES = [
 ]
 CUM_H = [1, 2, 3, 5, 10, 20, 30, 60, 120, 300]  # 累積応答の長さ(秒)
 HY_LAGS = [0, 1, 2, 3, 5, 10, 20, 30, 60, 120, 300]
-# 手数料の仮定(片道bp)。BTC・ETHのレバレッジは0、SOLは3(利用者の情報)。他のレバレッジ・現物はGMO公開情報で未確認のため安全側の仮定
-FEE_LEV = {"BTC": 0.0, "ETH": 0.0}
+# 手数料(片道bp、テイカー)。GMOの公開ページ(coin.z.com/jp/corp/guide/fees/ 、2026-12-01に取得)の抽出: レバレッジはBTC・ETH・XRP・LTC・BCHが無料、他は0.03%(=3bp。利用者の情報のSOL 3bpとも一致)。現物はBTC・ETH・XRPが0.05%、他は0.09%
+# ページの抽出は小さなモデルによる要約で、銘柄の区分に曖昧さがあるため、運用前に公式で再確認する
+FEE_LEV = {"BTC": 0.0, "ETH": 0.0, "XRP": 0.0, "LTC": 0.0, "BCH": 0.0}
 FEE_LEV_DEFAULT = 3.0
-FEE_SPOT = 5.0
+FEE_SPOT = {"BTC": 5.0, "ETH": 5.0, "XRP": 5.0}
+FEE_SPOT_DEFAULT = 9.0
 
 
 # {
@@ -33,7 +36,7 @@ FEE_SPOT = 5.0
 #   "戻り値": "片道のbp"
 # }
 def fee_one_way(sym, kind):
-    return FEE_SPOT if kind == "S" else FEE_LEV.get(sym, FEE_LEV_DEFAULT)
+    return FEE_SPOT.get(sym, FEE_SPOT_DEFAULT) if kind == "S" else FEE_LEV.get(sym, FEE_LEV_DEFAULT)
 
 
 # {
@@ -236,7 +239,7 @@ def make_signals(lead, w, A, zm, gap, T=3600):
 #   "責務": {"simulate_follow": "合図ごとに、追随側へ遅れdelay秒後以降の同じ向きの最初の約定で入り、hold秒後以降の逆向きの最初の約定で出る取引を再現する(約定価格にスプレッドが入っている)"},
 #   "引数": {"t0": "その日の開始", "sig_i": "合図の秒の添字", "dirn": "向き", "gmo": "(t,p,side,q)", "delay": "合図の秒が確定してからの遅れ(秒)", "hold": "保有(秒)", "max_wait": "入りを待つ上限(秒)", "slip_bp": "入りの不利(bp)", "fee": "片道の手数料(bp)"},
 #   "戻り値": "(入りの時刻, 損益bp(費用後), 合図の番号, 入りの約定の添字, 出の約定の添字) の配列5つ",
-#   "補足": "重なりは合図の間隔(make_signalsのgap)で避ける。入れなかった合図は捨てる(再挑戦しない)"
+#   "補足": "重なりは合図の間隔(make_signalsのgap)と、建玉がある間の合図の破棄で避ける。入れなかった合図は捨てる(再挑戦しない)"
 # }
 def simulate_follow(t0, sig_i, dirn, gmo, delay, hold, max_wait=30.0, slip_bp=0.0, fee=0.0):
     t, p, s, _ = gmo
@@ -268,6 +271,13 @@ def simulate_follow(t0, sig_i, dirn, gmo, delay, hold, max_wait=30.0, slip_bp=0.
         xi = ex_pool[np.minimum(k2, len(tx) - 1)]
         ent_i[m[okk]], ex_i[m[okk]] = ei[okk], xi[okk]
     ok = ent_i >= 0
+    # 建玉がある間に出た合図は捨てる(判断部品と同じ。薄い追随側で出が遅れた時に重ならないようにする)
+    busy_until = -1e18
+    for n in np.where(ok)[0]:
+        if t0 + sig_i[n] + 1.0 <= busy_until:
+            ok[n] = False
+        else:
+            busy_until = t[ex_i[n]]
     g = (lp[ex_i[ok]] - lp[ent_i[ok]]) * dirn[ok] * 1e4
     return t[ent_i[ok]], g - slip_bp - 2 * fee, np.where(ok)[0], ent_i[ok], ex_i[ok]
 

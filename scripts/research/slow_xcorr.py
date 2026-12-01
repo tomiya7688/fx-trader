@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # 先行遅行の「遅れの幅」と「優位の寿命」の測定: 日ごとに、先行元×追随側の全組で、遅れ別の応答・Hayashi-Yoshida・大きな動きの後の条件付き応答を計算し、日ごとのpickleに保存する
 # 使い方: nice -n 10 python slow_xcorr.py npzフォルダ 出力pickle
 import os

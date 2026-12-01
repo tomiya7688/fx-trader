@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # 遅れの応答を、グループ別・時間帯別・荒さ別・前後半別に集計する(slow_report_xcorr.pyの続き)
 # 使い方: python slow_report_groups.py xcorr.pickle 先行元(mkt など) [開始日 終了日]
 import pickle  # 自分で書いた出力だけを読む(外部のpickleは読まない)
@@ -44,16 +45,24 @@ if __name__ == "__main__":
         days = [d for d in days if sys.argv[3] <= d <= sys.argv[4]]
     agg = collect(cache, days)
     grp = load_groups()
-    pairs = {(sym, kind): a for (l, sym, kind), a in agg.items() if l == ld or (ld == "own" and l == f"bs_{sym}")}
+    pairs = {
+        (sym, kind): a
+        for (l, sym, kind), a in agg.items()
+        if l == ld or (ld == "own" and l == f"bs_{sym}")
+    }
     print(f"先行元 {ld}、日数 {len(days)}")
     # 銘柄ごとの流動性(約定/日)と遅れの関係
     xs, ys = [], []
-    print("\n### 流動性と遅れ(レバレッジ)\n| 銘柄 | 約定/日 | β60 | β300 | 5割秒 | 9割秒 |\n|---|---|---|---|---|---|")
+    print(
+        "\n### 流動性と遅れ(レバレッジ)\n| 銘柄 | 約定/日 | β60 | β300 | 5割秒 | 9割秒 |\n|---|---|---|---|---|---|"
+    )
     for (sym, kind), a in sorted(pairs.items(), key=lambda x: -x[1]["n"]):
         if kind != "JPY":
             continue
         b, t50, t90 = summarize(a["reg"].sum(1))
-        print(f"| {sym} | {a['n'] / len(a['byday']):.0f} | {b[7]:.2f} | {b[-1]:.2f} | {t50:.0f} | {t90:.0f} |")
+        print(
+            f"| {sym} | {a['n'] / len(a['byday']):.0f} | {b[7]:.2f} | {b[-1]:.2f} | {t50:.0f} | {t90:.0f} |"
+        )
         if np.isfinite(t50):
             xs.append(np.log(a["n"] / len(a["byday"])))
             ys.append(t50)
@@ -69,11 +78,17 @@ if __name__ == "__main__":
                 b, t50, t90 = summarize(a["reg"].sum(1))
                 buckets.setdefault(v, []).append((sym, b[-1], b[7], t50, t90))
         if buckets:
-            print(f"\n### 群の軸: {axis}(レバレッジ、BTC・ETH以外)\n| 群 | 銘柄 | β60の平均 | β300の平均 | 5割秒の平均 | 9割秒の平均 |\n|---|---|---|---|---|---|")
+            print(
+                f"\n### 群の軸: {axis}(レバレッジ、BTC・ETH以外)\n| 群 | 銘柄 | β60の平均 | β300の平均 | 5割秒の平均 | 9割秒の平均 |\n|---|---|---|---|---|---|"
+            )
             for v, r in sorted(buckets.items()):
-                print(f"| {v} | {','.join(x[0] for x in r)} | {np.nanmean([x[2] for x in r]):.2f} | {np.nanmean([x[1] for x in r]):.2f} | {np.nanmean([x[3] for x in r]):.0f} | {np.nanmean([x[4] for x in r]):.0f} |")
+                print(
+                    f"| {v} | {','.join(x[0] for x in r)} | {np.nanmean([x[2] for x in r]):.2f} | {np.nanmean([x[1] for x in r]):.2f} | {np.nanmean([x[3] for x in r]):.0f} | {np.nanmean([x[4] for x in r]):.0f} |"
+                )
     # 時間帯別・荒さ別・前後半別(銘柄をまとめた応答。DOGE・XRP・ADA・SOLのレバレッジの平均)
-    pick = [k for k in pairs if k[1] == "JPY" and k[0] in ("DOGE", "XRP", "ADA", "SOL", "LINK", "DOT")]
+    pick = [
+        k for k in pairs if k[1] == "JPY" and k[0] in ("DOGE", "XRP", "ADA", "SOL", "LINK", "DOT")
+    ]
     if pick:
         print("\n### 時間帯・荒さ・前後半(レバレッジのDOGE,XRP,ADA,SOL,LINK,DOTの平均のβ60/β300)")
         for g, lab in enumerate(["0-6時", "6-12時", "12-18時", "18-24時"]):

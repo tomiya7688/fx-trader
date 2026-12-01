@@ -88,7 +88,7 @@ def report(P, Y, T, cost, n_tried):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("kind", choices=["cr", "fx"])
-    ap.add_argument("cmd", choices=["compare", "groups", "binance"])
+    ap.add_argument("cmd", choices=["compare", "groups", "binance", "adopted"])
     ap.add_argument("--h", type=int, default=12)
     ap.add_argument("--cap", type=int, default=0)
     ap.add_argument("--fold-q", type=int, default=1)
@@ -192,6 +192,12 @@ def main():
         for k, (P, Yu, T, nf) in out.items():
             log(f"[{k}] 特徴{nf}")
             report({f"{m}": P[m] for m in P}, Yu, T, cost, n_tried)
+    elif a.cmd == "adopted":
+        # 採用した基準(logit + gbm0 + 平均)の歩進の評価。新しい案の対照として使う
+        out = B.adopted_baseline(
+            a.kind, a.h, cap=a.cap, fold_q=a.fold_q, n_tried=3 * 2 * 2, shuffle=a.shuffle, log=log
+        )
+        report(out["P"], out["Y"], out["T"], cost, 3 * 2 * 2)
     elif a.cmd == "binance":
         import binance_exp
 

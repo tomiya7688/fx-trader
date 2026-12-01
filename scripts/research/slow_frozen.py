@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # 凍結した仕様の測定: 別の期間の日ごとのnpzに、同じ仕様を適用し、追加の遅延・入りの不利・金額・手数料の感度を測る。日損益の流れをCSV(integration/streams.py の save_streams)にも出す
 # 使い方: nice -n 10 python slow_frozen.py spec.json npzフォルダ 開始日 終了日 出力のtrades.pkl
 # spec.json: {"name":..., "lead":"mkt|bs_BTC|bs_ETH|comp_BTC|own", "w":30, "a":10, "zm":2.5, "delay":5, "hold":120, "set":[["XRP","JPY"],...], "catch": 追随残量の下限bp(省略可)}

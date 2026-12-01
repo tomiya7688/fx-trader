@@ -29,7 +29,7 @@ CR_COST_BP = 4.0
 # }
 def load_variants(d: Path, tag, hn, y, ts):
     v = {}
-    for m in ("B", "BR", "BRs", "BC"):
+    for m in ("B", "BR", "BRs", "BC", "BX"):
         if not (d / f"p_{tag}_{hn}_{m}_eq.npy").exists():
             continue
         ps = {
@@ -74,7 +74,7 @@ if __name__ == "__main__":
             a["slope"] = float(np.mean([c["slope"] for c in cals]))
             a["cov"] = {}
             for cv in COVS:
-                rs = [r["cov"][cv] for r in byt.values() if cv in r["cov"]]
+                rs = [r["cov"][cv] for r in byt.values() if cv in r.get("cov", {})]
                 if not rs:
                     continue
                 nn = np.array([r["n"] for r in rs], dtype=float)
@@ -103,7 +103,7 @@ if __name__ == "__main__":
         }
     outp.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=float))
     for hn, r in res.items():
-        for name in ("B_hl365", "BR_hl365", "B_sel", "BR_sel", "BR_eq"):
+        for name in [k for k in r["agg"] if k.endswith(("_hl365", "_sel"))]:
             a = r["agg"][name]
             c = a["cov"].get(0.2, {})
             s = c.get("stream", {})

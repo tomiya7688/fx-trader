@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {
 #     "slow_leadlag_engine": "遅れの幅が数秒〜数分ある先行遅行(大型の暗号資産の動き→GMOの遅れて動く銘柄)の売買を、約定を1件ずつ受けて判断する(研究と運用で同じ部品)"
@@ -53,6 +54,10 @@ class SlowLeadLagEngine:
     trades: list[Trade] = field(default_factory=list)
     name: str = ""
 
+    # {
+    #   "責務": {"__post_init__": "内部の状態(先行元ごとの最後の価格・秒の集計・直近の窓の変化・入り待ち・建玉)を初期化する"},
+    #   "副作用": {"内部状態": "各フィールドを空に作る"}
+    # }
     def __post_init__(self) -> None:
         s = self.settings
         self._last: dict[str, float] = {}  # 先行元ごとの最後の価格(対数)
@@ -120,7 +125,11 @@ class SlowLeadLagEngine:
                 self._pending = None
                 self._position = (Fill(ts, price, side), direction, z)
 
-    # 1秒を確定し、窓の変化と直前の変動から合図を判断する
+    # {
+    #   "責務": {"_close_second": "1秒を確定し、窓の変化と直前の変動から合図を判断する"},
+    #   "引数": {"sec": "確定する秒", "v": "その秒の最後の先行価格(対数、bp)"},
+    #   "副作用": {"_pending": "合図が出て建玉が無ければ入り待ちを作る", "_last_signal": "合図の秒を記録"}
+    # }
     def _close_second(self, sec: int, v: float) -> None:
         s = self.settings
         self._hist.append(v)

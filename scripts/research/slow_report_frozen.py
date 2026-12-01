@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # 凍結した仕様の結果の表: slow_frozen.pyのpickleから、追加の遅延・入りの不利・金額・手数料の感度と、前半・後半・直近の窓を並べる。日損益の流れのCSVも出す
 # 使い方: python slow_report_frozen.py trades.pkl 流れの名前 出力csv(省略可) [開始日 終了日]
 import pickle  # 自分で書いた出力だけを読む(外部のpickleは読まない)
@@ -28,7 +29,10 @@ def collect(cache, dates, feemul=1.0):
             o["sym"].append(r["sym"] + ("_" + r["kind"]))
             for nt, v in r["slip"].items():
                 o["slip"].setdefault(nt, []).append(v)
-    return {k: {a: (np.array(b) if a != "slip" and a != "sym" else b) for a, b in v.items()} for k, v in out.items()}
+    return {
+        k: {a: (np.array(b) if a != "slip" and a != "sym" else b) for a, b in v.items()}
+        for k, v in out.items()
+    }
 
 
 # {
@@ -46,7 +50,7 @@ def row(o, days, slip=0.0, nt=None, mask=None):
     if mask is not None:
         pnl, ts = pnl[mask], ts[mask]
     m = sl.summarize(ts, pnl, days)
-    s = f"{m['n']} | {m['tpd']:.0f} | {m['per_trade']:.2f} | {m['win_rate']*100:.0f}% | {m['daywin']*100:.1f}% | {m['lo']*100:.1f}% | {m['sharpe']:.2f} | {m['worst']:.0f}"
+    s = f"{m['n']} | {m['tpd']:.0f} | {m['per_trade']:.2f} | {m['win_rate'] * 100:.0f}% | {m['daywin'] * 100:.1f}% | {m['lo'] * 100:.1f}% | {m['sharpe']:.2f} | {m['worst']:.0f}"
     return s, m
 
 
@@ -59,11 +63,20 @@ if __name__ == "__main__":
         dates = [d for d in dates if sys.argv[4] <= d <= sys.argv[5]]
     import datetime as dt
 
-    days = sorted({int(sl.day_index(dt.datetime.fromisoformat(d).replace(tzinfo=dt.timezone.utc).timestamp() + 3600)) for d in dates})
+    days = sorted(
+        {
+            int(
+                sl.day_index(
+                    dt.datetime.fromisoformat(d).replace(tzinfo=dt.timezone.utc).timestamp() + 3600
+                )
+            )
+            for d in dates
+        }
+    )
     o = collect(cache, dates)
-    hdr = "| 取引 | 取引/日 | 1回bp | 勝ち取引 | 日勝率 | 下限 | 日シャープ | 最悪の日bp |\n|---|---|---|---|---|---|---|---|"
+    hdr = "取引数 | 取引/日 | 1回bp | 勝ち取引 | 日勝率 | 下限 | 日シャープ | 最悪の日bp |\n|---|---|---|---|---|---|---|---|---|"
     print(f"## {name}: 日数 {len(days)} ({dates[0]}〜{dates[-1]})")
-    print("\n### 追加の遅延(手数料込み、不利なし)\n" + "| 追加の遅延 | " + hdr.replace("| 取引 |", "| 取引 |", 1))
+    print("\n### 追加の遅延(手数料込み、不利なし)\n" + "| 追加の遅延 | " + hdr)
     for ex in sorted(o):
         print(f"| {ex}秒 | {row(o[ex], days)[0]} |")
     print("\n### 入りの不利(追加の遅延0)")
@@ -79,16 +92,27 @@ if __name__ == "__main__":
     ts = o[0.0]["ts"]
     di = sl.day_index(ts)
     half = days[len(days) // 2]
-    last = days[-max(1, len(days) // 4):]
-    for lab, mk, dd in (("前半", di < half, [d for d in days if d < half]), ("後半", di >= half, [d for d in days if d >= half]),
-                        ("直近1/4", np.isin(di, last), last)):
+    last = days[-max(1, len(days) // 4) :]
+    for lab, mk, dd in (
+        ("前半", di < half, [d for d in days if d < half]),
+        ("後半", di >= half, [d for d in days if d >= half]),
+        ("直近1/4", np.isin(di, last), last),
+    ):
         print(f"| {lab} | {row(o[0.0], dd, mask=mk)[0]} |")
     print("\n### 銘柄別(追加の遅延0)")
     syms = np.array(o[0.0]["sym"])
     for s in sorted(set(syms)):
         print(f"| {s} | {row(o[0.0], days, mask=(syms == s))[0]} |")
     if csvp:
-        m = row(o[0.0], days)[1]
-        st = streams_from_trades(name, "slow_leadlag", (np.array(o[0.0]["ts"]) * 1000).astype(np.int64), o[0.0]["gross"] - o[0.0]["fee"])
+        # 日損益の流れ。サンプルの取引日(days)に入る取引だけを日ごとに足す(日の端の2時間ぶんの取引日は除く)
+        ts = np.array(o[0.0]["ts"])
+        pnl = o[0.0]["gross"] - o[0.0]["fee"]
+        keep = np.isin(sl.day_index(ts), days)
+        st = streams_from_trades(
+            name, "slow_leadlag", (ts[keep] * 1000).astype(np.int64), pnl[keep]
+        )
         save_streams([st], Path(csvp))
+        Path(csvp + ".days").write_text(
+            ",".join(str(int(d) + 1) for d in days)
+        )  # integration/streams.py の取引日の番号は、ここの日の番号より1大きい
         print("csv", csvp, len(st.days), "日")

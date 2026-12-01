@@ -77,7 +77,7 @@ def run(args) -> int:
         eng.log("[run] 新しい日が無いので、走査は省略")
         return 0
     out = runner.run_screen(eng, args.k, args.fast, args.max_targets)
-    s1, cands = out["s1"], S.pick_candidates(out["s1"], args.k)
+    cands = S.pick_candidates(out["s1"], args.k)
     best_t = []
     for r in out["rows"]:
         if r["j"] not in best_t:

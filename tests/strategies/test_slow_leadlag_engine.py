@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # 遅れに強い先行遅行の判断部品のテスト: 合図・入り・出、複数の先行元の平均、費用、研究の一括計算(slow_lib)との一致
 import sys
 from pathlib import Path
@@ -6,7 +7,9 @@ import numpy as np
 
 from fx_trader.strategies.slow_leadlag_engine import SlowLeadLagEngine, SlowSettings
 
-SET = SlowSettings(sources=("A",), window=5, abs_bp=5.0, z_mult=4.0, trail=60, delay=2.0, hold=10.0, max_wait=20.0)
+SET = SlowSettings(
+    sources=("A",), window=5, abs_bp=5.0, z_mult=4.0, trail=60, delay=2.0, hold=10.0, max_wait=20.0
+)
 
 
 def _calm(n, seed=0, base=100.0, vol=2e-5):
@@ -91,7 +94,15 @@ def test_matches_research_batch():
     t = np.array([x[0] for x in gmo])
     p = np.array([x[1] for x in gmo])
     sd = np.array([x[2] for x in gmo])
-    tin, pnl, _, _, _ = sl.simulate_follow(0.0, si[si > 100], dr[si > 100], (t, p, sd, np.ones(len(t))), SET.delay, SET.hold, SET.max_wait)
+    tin, pnl, _, _, _ = sl.simulate_follow(
+        0.0,
+        si[si > 100],
+        dr[si > 100],
+        (t, p, sd, np.ones(len(t))),
+        SET.delay,
+        SET.hold,
+        SET.max_wait,
+    )
     assert len(tin) == len(e.trades) == 1
     assert abs(tin[0] - e.trades[0].entry.ts) < 1e-9
     assert abs(pnl[0] - e.trades[0].pnl_bp) < 1e-6

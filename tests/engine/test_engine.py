@@ -9,7 +9,14 @@ from fx_trader.engine import interact as I
 from fx_trader.engine import methods as M
 from fx_trader.engine import screen as S
 from fx_trader.engine import validate as V
-from fx_trader.engine.catalog import Paths, SeriesSpec, build_catalog, date_to_day, load_daily, load_stream_table
+from fx_trader.engine.catalog import (
+    Paths,
+    SeriesSpec,
+    build_catalog,
+    date_to_day,
+    load_daily,
+    load_stream_table,
+)
 from fx_trader.engine.store import EngineStore
 
 

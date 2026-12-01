@@ -10,12 +10,10 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
-import pandas as pd
 
 from fx_trader.engine import features as F
 from fx_trader.engine.catalog import (
     Paths,
-    SeriesSpec,
     build_catalog,
     find_scratch,
     load_daily,

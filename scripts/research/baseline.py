@@ -568,20 +568,47 @@ def evaluate_scores(score, Y, T, cost_bp, n_tried=1, shares=(0.05, 0.10), prob=F
     return res
 
 
-# {
-#   "責務": {"adopted_baseline": "採用した基準の手法名と設定(結果の表は docs/features/research-structure-scan.md の「基準の見直し」)"},
-#   "引数": {},
-#   "戻り値": {"cfg": "手法名、手法の構成、特徴の群"}
-# }
-def adopted_baseline():
-    return ADOPTED
-
-
 ADOPTED = {
-    "methods": ["logit", "gbm_tuned", "ridge"],
-    "ensemble": "標準化したスコアの平均",
-    "groups": [],
+    "methods": ["logit", "gbm0"],
+    "avg": "base_avg",
+    "groups": (),
+    "理由": "試した20手法のどれも、gbm0(深さ3・葉800・lr0.05・150反復・L2=10)を、補正後の下限で有意に上回らない。線形(logit)とGBMの2つの平均を並べ、新しい案は両方を超えることを求める",
 }
+
+
+# {
+#   "責務": {"adopted_baseline": "採用した基準(logit + gbm0 + 2つの標準化スコアの平均)の歩進の予測と評価を返す。新しい手法・特徴の比較の対照に使う"},
+#   "処理": ["特徴を作り(既定は基本特徴のみ)", "四半期(fold_q 四半期)ごとの歩進で logit と gbm0 のスコアを作る", "標準化スコアの平均 base_avg を足す", "evaluate_scores で評価する"],
+#   "引数": {"kind": "cr か fx", "h": "先の幅(5分の本数)", "cap": "学習の最大行数(0で無制限。為替は30000以上を推奨)", "fold_q": "1回の検証の四半期数", "n_tried": "試した数(補正用。新しい案を比べる時は、その数を足す)", "shuffle": "ラベルずらしの対照", "log": "進捗を出す関数"},
+#   "戻り値": {"out": "P(手法名→スコア), Y, T, S, res(手法名→evaluate_scores の結果)"},
+#   "副作用": {"log": "進捗を出力(重い学習。同時に1件だけ実行する)"},
+#   "補足": ["費用は暗号2bp、為替1bp(COST_BP)", "暗号の行は、直前の1日に取引のない5分がない行(基本特徴の欠けで自然に効く)"]
+# }
+def adopted_baseline(kind, h=12, cap=0, fold_q=1, n_tried=1, shuffle=False, log=print):
+    data = build(kind, hs=(h,), groups=ADOPTED["groups"])
+    rows = [r for r in data if r[1] == h]
+    base_cols = [c for c in rows[0][2].columns if not re.match(EXT_RE, c)]
+    X, Y, T, S, Z, names = stack(rows, h, base_cols)
+    P, Yu, stats = walk_forward(
+        X,
+        Y,
+        T,
+        S,
+        Z,
+        h,
+        COST_BP[kind],
+        ADOPTED["methods"],
+        cap=cap,
+        fold_q=fold_q,
+        shuffle=shuffle,
+        log=log,
+    )
+    P[ADOPTED["avg"]] = ensemble_scores(P, ADOPTED["methods"])
+    res = {
+        m: evaluate_scores(v, Yu, T, COST_BP[kind], n_tried, prob=m in ("logit", "gbm0"))
+        for m, v in P.items()
+    }
+    return {"P": P, "Y": Yu, "T": T, "S": S, "res": res}
 
 
 # {

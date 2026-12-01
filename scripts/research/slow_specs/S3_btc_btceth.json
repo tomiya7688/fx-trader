@@ -1,0 +1,1 @@
+{"name": "S3_btc_btceth", "lead": "bs_BTC", "w": 10, "a": 20, "zm": 2.5, "delay": 5, "hold": 30, "set": [["BTC", "JPY"], ["ETH", "JPY"]]}

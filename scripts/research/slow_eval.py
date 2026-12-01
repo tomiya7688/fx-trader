@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # 走査結果(slow_scan.pyのpickle)から、追随側の集合ごとの日損益の流れを作り、複数の指標で並べる
 # 使い方: python slow_eval.py dev scan.pickle 開始日 終了日   (開発期間の表。構成の選択に使う)
 #         python slow_eval.py spec scan.pickle spec.json 開始日 終了日 (凍結した仕様の別期間の測定)
@@ -16,6 +17,12 @@ ALTS = ["XRP", "DOGE", "LTC", "ADA", "DOT", "LINK", "ATOM", "BCH", "XLM"]
 SETS = {
     "lev_alts": [(s, "JPY") for s in ALTS if s != "XLM"],
     "lev_alts+SOL": [(s, "JPY") for s in ALTS if s != "XLM"] + [("SOL", "JPY")],
+    "lev_fee3": [(s, "JPY") for s in ("DOGE", "ADA", "DOT", "LINK", "ATOM", "SOL")],
+    "spot_major": [("BTC", "S"), ("ETH", "S"), ("XRP", "S")],
+    "spot_small": [
+        (s, "S") for s in ("DOGE", "ADA", "DOT", "LINK", "ATOM", "LTC", "BCH", "XLM", "SOL")
+    ],
+    "lev_free": [(s, "JPY") for s in ("XRP", "LTC", "BCH")],
     "spot_alts": [(s, "S") for s in ALTS] + [("SOL", "S")],
     "lev_BTCETH": [("BTC", "JPY"), ("ETH", "JPY")],
     "lev_XRP_DOGE": [("XRP", "JPY"), ("DOGE", "JPY")],
@@ -73,6 +80,12 @@ def metrics(st, all_days):
     sd = daily.std(ddof=1)
     dn = np.sqrt(np.mean(np.minimum(daily, 0) ** 2))
     k = int((daily > 0).sum())
+    act = np.zeros(nd, bool)
+    for d, (kk, _) in st.items():
+        if d in pos and kk > 0:
+            act[pos[d]] = True
+    na = int(act.sum())
+    ka = int((daily[act] > 0).sum()) if na else 0
     half = nd // 2
     return dict(
         n=n,
@@ -83,6 +96,9 @@ def metrics(st, all_days):
         sortino=float(daily.mean() / dn) if dn > 0 else 0.0,
         worst=float(daily.min()),
         tpd=n / nd,
+        active=na / nd,
+        daywin_a=ka / max(na, 1),
+        lo_a=sl.wilson_lo(ka, na),
         h1=float((daily[:half] > 0).mean()) if half else 0.0,
         h2=float((daily[half:] > 0).mean()),
         daily=daily,
