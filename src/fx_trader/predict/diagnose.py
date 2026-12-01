@@ -17,6 +17,7 @@ import numpy as np
 from fx_trader.predict.config import GuardConfig
 from fx_trader.predict.diagnose_frame import Frame
 from fx_trader.predict.diagnose_methods import (
+    ABSTAINING_METHODS,
     DEFAULT_METHODS,
     PROBABILITY_METHODS,
     MethodRegistry,
@@ -168,7 +169,7 @@ def diagnose(
         folds = make_folds(frame, options)
         for name, fit in used.items():
             say(f"前向きの予測 {name}")
-            scored[name] = score_method(frame, folds, fit)
+            scored[name] = score_method(frame, folds, fit, name in ABSTAINING_METHODS)
     for stage, run in (
         ("decile", decile_stage),
         ("scene", scene_stage),
@@ -334,6 +335,12 @@ def _render_decile(stage: Mapping[str, Any]) -> list[str]:
                 )
             )
         for share, edge in row["edges"].items():
+            for delay, late in edge.get("delayed", {}).items():
+                lines.append(
+                    f"      約定が{delay}分遅れ(両端{float(share):.0%}): n={late['n']} "
+                    f"費用前 {_f(late['gross_bp'], 2, True)} 差引 {_f(late['net_bp'], 2, True)} "
+                    f"下限 {_f(late['lower_bp'], 2, True)}"
+                )
             lines.append(
                 f"    両端{float(share):.0%}: n={edge['n']} 的中 {_f(edge['hit'])} "
                 f"費用前 {_f(edge['gross_bp'], 2, True)} "

@@ -5,7 +5,7 @@
 from dataclasses import replace
 
 import numpy as np
-from diagnose_data import FAST, year_start_ms
+from diagnose_data import DAY_MS, FAST, year_start_ms
 
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.diagnose import diagnose
@@ -153,3 +153,45 @@ def test_no_edge_in_noise():
         assert not result["decile"]["edge"]
         assert abs(row["accuracy"] - 0.5) < 0.03
         assert all(not edge["edge"] for edge in row["edges"].values())
+
+
+# {"責務": {"test_gate": "直前の1日に取引のない5分がある行は、特徴をnanにする(参照実装の行の条件)"}}
+def test_rows_after_an_empty_five_minutes_are_dropped_for_a_day():
+    own, lead = _series(7, 8, False), _series(8, 8, False)
+    gap = 4 * 1440 + 600
+    flat = own.close.copy()
+    flat[gap : gap + 10] = flat[gap - 1]
+    high, low = own.high.copy(), own.low.copy()
+    high[gap : gap + 10] = low[gap : gap + 10] = flat[gap : gap + 10]
+    broken = Series(own.ts_ms, np.r_[flat[0], flat[:-1]], high, low, flat, own.spread)
+    ts = own.ts_ms[np.arange(3 * 1440 + 4, 8 * 1440 - 10, 15)] + MINUTE_MS
+    ts = ts[ts % (5 * MINUTE_MS) == 0]
+    table = capitulation_features(broken, lead, ts)
+    minute = (ts - own.ts_ms[0]) // MINUTE_MS
+    inside = (minute > gap) & (minute < gap + 10 + 1440 - 5)
+    after = minute > gap + 10 + 1440 + 10
+    assert np.isnan(table[inside]).all()
+    assert np.isfinite(table[after]).all()
+    assert capitulation_features(own, lead, ts)[inside].shape == table[inside].shape
+    assert np.isfinite(capitulation_features(own, lead, ts)[inside]).all()
+
+
+# {"責務": {"test_quarterly": "四半期の予測は、その四半期の始まり以後の結果を使わない"}}
+def test_quarterly_retraining_uses_only_results_known_at_the_quarter_start():
+    frame = _pool("XRP", True, days=560)
+    train = np.flatnonzero(frame.ts_ms < year_start_ms(2021))
+    start = int(np.datetime64("2021-04-01", "ms").astype("int64"))
+    nxt = int(np.datetime64("2021-07-01", "ms").astype("int64"))
+    in_q2 = np.flatnonzero((frame.ts_ms >= start) & (frame.ts_ms < start + 20 * DAY_MS))
+    in_q3 = np.flatnonzero(frame.ts_ms >= nxt)
+    # 四半期の始まり以後に確定する結果を壊した行を、同じ手法に渡す
+    changed = {
+        name: replace(item, ret_bp=np.where(item.avail_ms > start, -item.ret_bp, item.ret_bp))
+        for name, item in {**frame.peers, "XRP": frame}.items()
+    }
+    other = replace(changed["XRP"], peers={k: v for k, v in changed.items() if k != "XRP"})
+    registry = default_registry()
+    base = registry.build(frame, [CAPITULATION])[0][CAPITULATION](frame, train)
+    broken = registry.build(other, [CAPITULATION])[0][CAPITULATION](other, train)
+    np.testing.assert_allclose(base(in_q2), broken(in_q2))
+    assert not np.allclose(base(in_q3), broken(in_q3))

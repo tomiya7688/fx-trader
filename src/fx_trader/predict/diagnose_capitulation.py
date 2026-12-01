@@ -8,6 +8,7 @@
 #     "BTCの動きは、行の時刻に合わせて、BTCの足から同じ式で作ります(他の銘柄の特徴に渡す)",
 #     "build_featuresのothersは15分の変化率1列だけなので、ここで別に作ります(本番の特徴と版は不変)",
 #     "参照実装は scripts/research/evalm.py。出来高の特徴は、足に出来高がないので除きます",
+#     "直前の1日に取引のない5分がある行を除く条件が、参照実装の優位の源です(設計書の原因の節)",
 #     "設計は docs/features/capitulation-leadlag.md です"
 #   ]
 # }
@@ -29,6 +30,9 @@ LEAD_SYMBOL = "BTC"
 # 特徴を作る5分の格子の間隔(分)と、1行で読む格子の点の数(1日=288本の動きと、その直前の1点と現在)
 LATTICE_MIN = 5
 WINDOW = 290
+# 取引が途切れていないことを求める直近の5分の本数(1日)。参照実装は、直前の1日の5分足に
+# 欠け(取引のない5分)がある行を作らない(rolling(288)が欠けで未定義になるため)
+ACTIVE_BARS = 288
 # 自分の動きを見る本数(5分の本数)。1=5分、3=15分、36=3時間、288=1日
 Z_BARS = (1, 3, 6, 12, 36, 72, 288)
 # BTCの動きとして他の銘柄に渡す本数
@@ -55,10 +59,15 @@ FEATURE_NAMES = (*OWN_NAMES, *LEAD_NAMES)
 
 # {
 #   "責務": {"_dense_log_close": "終値の対数を1分ごとの密な配列にする(短い欠けは直前の値で埋める)"},
-#   "引数": {"series": "1分足"},
-#   "戻り値": {"base": "配列の先頭の分の開始時刻(ms)", "dense": "対数の終値。作れない分はnan"}
+#   "引数": {"series": "1分足", "traded_ms": "取引があった分の開始時刻。なければ値幅のある分"},
+#   "戻り値": {
+#     "base": "配列の先頭の分の開始時刻(ms)", "dense": "対数の終値。作れない分はnan",
+#     "busy": "その分で終わる直近5分の、値幅のある分の数(0なら取引のない5分)"
+#   }
 # }
-def _dense_log_close(series: Series) -> tuple[int, np.ndarray]:
+def _dense_log_close(
+    series: Series, traded_ms: np.ndarray | None = None
+) -> tuple[int, np.ndarray, np.ndarray]:
     base = int(series.ts_ms[0])
     size = int((series.ts_ms[-1] - base) // MINUTE_MS) + 1
     dense = np.full(size, np.nan)
@@ -68,21 +77,37 @@ def _dense_log_close(series: Series) -> tuple[int, np.ndarray]:
     last = np.maximum.accumulate(np.where(valid, np.arange(size), -1))
     fillable = ~valid & (last >= 0) & (np.arange(size) - last <= _FILL_MAX_MIN)
     dense[fillable] = dense[last[fillable]]
-    return base, dense
+    # 値幅のある分(取引があった分)の印。埋めた平らな足と、足のない分は0
+    busy = np.zeros(size)
+    if traded_ms is None:
+        busy[slot] = (series.high > series.low).astype(float)
+    else:
+        real = (np.asarray(traded_ms) - base) // MINUTE_MS
+        busy[real[(real >= 0) & (real < size)]] = 1.0
+    total = np.cumsum(busy)
+    recent = total - np.r_[np.zeros(LATTICE_MIN), total[:-LATTICE_MIN]]
+    return base, dense, recent
 
 
 # {
 #   "責務": {"_windows": "各行の時刻から5分ずつ過去へさかのぼった、対数の終値の窓を作る"},
-#   "引数": {"dense": "_dense_log_closeの結果", "ts_ms": "行の予測の時刻(5分の格子上)"},
-#   "戻り値": {"windows": "行×WINDOW。最後の列が現在。足がない点はnan"}
+#   "引数": {
+#     "dense": "_dense_log_closeの結果", "ts_ms": "行の予測の時刻(5分の格子上)",
+#     "which": "1なら対数の終値、2なら直近5分の値幅のある分の数"
+#   },
+#   "戻り値": {"windows": "行×WINDOW。最後の列が現在。足がない点はnan(値幅の数は範囲外が0)"}
 # }
-def _windows(dense: tuple[int, np.ndarray], ts_ms: np.ndarray) -> np.ndarray:
-    base, values = dense
+def _windows(
+    dense: tuple[int, np.ndarray, np.ndarray], ts_ms: np.ndarray, which: int = 1
+) -> np.ndarray:
+    base, values = dense[0], dense[which]
     back = np.arange(WINDOW - 1, -1, -1) * LATTICE_MIN * MINUTE_MS
     # 時刻Tの点は、Tで終わる1分足(開始はT-1分)の終値
     slot = (ts_ms[:, None] - back[None, :] - MINUTE_MS - base) // MINUTE_MS
     inside = (slot >= 0) & (slot < len(values))
-    return np.where(inside, values[np.clip(slot, 0, len(values) - 1)], np.nan)
+    return np.where(
+        inside, values[np.clip(slot, 0, len(values) - 1)], np.nan if which == 1 else 0.0
+    )
 
 
 # {
@@ -163,32 +188,38 @@ def _time_columns(ts_ms: np.ndarray) -> dict[str, np.ndarray]:
 #   "責務": {"capitulation_features": "行ごとの、急落後の反発の特徴(自分の動きとBTCの動き)を作る"},
 #   "処理": [
 #     "自分の足とBTCの足から、行の時刻までの5分の格子の窓を作る(チャンクごと)",
+#     "直前の1日に取引のない5分がある行は、値をnanにする(参照実装の行の条件。下の補足)",
 #     "自分の特徴と、BTCのk本の動き(m_z)を、同じ式で作って並べる"
 #   ],
 #   "引数": {
 #     "own": "自分の1分足", "lead": "BTCの1分足(自分がBTCなら同じもの)",
-#     "ts_ms": "行の予測の時刻(5分の格子上)"
+#     "ts_ms": "行の予測の時刻(5分の格子上)",
+#     "traded_ms": "自分の、取引があった分の開始時刻(埋めた足を除く)。なければ値幅のある分"
 #   },
 #   "戻り値": {"matrix": "行×FEATURE_NAMES。作れない値はnan"},
 #   "エラー": {"ValueError": "時刻が5分の格子の上にない"}
 # }
-def capitulation_features(own: Series, lead: Series, ts_ms: np.ndarray) -> np.ndarray:
+def capitulation_features(
+    own: Series, lead: Series, ts_ms: np.ndarray, traded_ms: np.ndarray | None = None
+) -> np.ndarray:
     ts_ms = np.asarray(ts_ms, dtype=np.int64)
     if len(ts_ms) and (ts_ms % (LATTICE_MIN * MINUTE_MS)).any():
         raise ValueError(f"予測の時刻が{LATTICE_MIN}分の格子の上にありません")
-    own_dense = _dense_log_close(own)
-    lead_dense = own_dense if lead is own else _dense_log_close(lead)
+    own_dense = _dense_log_close(own, traded_ms)
+    lead_dense = own_dense if lead is own else _dense_log_close(lead, None)
     out = np.full((len(ts_ms), len(FEATURE_NAMES)), np.nan)
     for start in range(0, len(ts_ms), _CHUNK):
         part = ts_ms[start : start + _CHUNK]
         columns, _ = _own_block(_windows(own_dense, part))
+        # 直前の1日(288本の5分)に、取引のない5分が1本でもある行は作らない(薄い時間帯を除く)
+        quiet = (_windows(own_dense, part, 2)[:, -ACTIVE_BARS:] <= 0).any(axis=1)
         lead_columns = (
             columns if lead_dense is own_dense else _own_block(_windows(lead_dense, part))[0]
         )
         columns = columns | _time_columns(part)
         columns |= {f"m_z{k}": lead_columns[f"z{k}"] for k in LEAD_BARS}
         for number, name in enumerate(FEATURE_NAMES):
-            out[start : start + len(part), number] = columns[name]
+            out[start : start + len(part), number] = np.where(quiet, np.nan, columns[name])
     out[~np.isfinite(out).all(axis=1)] = np.nan
     return out
 

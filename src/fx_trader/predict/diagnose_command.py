@@ -20,10 +20,11 @@ from fx_trader.predict.diagnose import STAGES, DiagnoseOptions, diagnose
 from fx_trader.predict.diagnose_frame import Frame, build_frame
 from fx_trader.predict.diagnose_methods import DEFAULT_METHODS, default_registry, resolve_names
 from fx_trader.predict.guard import DIAGNOSE_KIND
+from fx_trader.predict.series import load_equity_series
 from fx_trader.predict.sessions import rule_of, venue_market
 from fx_trader.predict.trials import market_key
 from fx_trader.storage import Store
-from fx_trader.strategies.command import _boundary, _load
+from fx_trader.strategies.command import _assumed_price_type, _boundary, _load
 
 _DAY_MS = 86_400_000
 # 特徴の計算の前に、行の開始より前から読む日数(最長の特徴の履歴と余裕)
@@ -189,6 +190,7 @@ def run_diagnose(
         max_rows=max_rows,
         atr_multiple=config.atr_multiple,
         symbol=symbol,
+        traded_ms=_traded_minutes(store, config, source, symbol, first_ms, end_ms),
     )
     pool = POOL_SYMBOLS if "pooled_ridge" in names else ()
     if "capitulation_pool" in names:
@@ -278,6 +280,24 @@ def _year_start(year: int) -> int:
 
 
 # {
+#   "責務": {"_traded_minutes": "取引があった1分足の開始時刻を返す(約定の足を埋める前の足)"},
+#   "処理": ["仮定のスプレッドで読む取得元だけ、埋める前の足を読む", "他はNone(足が全部実在)"],
+#   "引数": {
+#     "store": "保存先", "config": "設定", "source": "取得元", "symbol": "銘柄",
+#     "first_ms": "行の開始", "end_ms": "終わり(含まない。最終確認の境目)"
+#   },
+#   "戻り値": {"traded_ms": "開始時刻の配列かNone"}
+# }
+def _traded_minutes(store, config, source, symbol, first_ms, end_ms):
+    assumed = _assumed_price_type(store, source, symbol, end_ms)
+    rate = config.assumed_spread_rates.get(trading_venue(source, symbol))
+    if assumed != "trade" or rate is None:
+        return None
+    start = max(0, first_ms - _LEAD_DAYS * _DAY_MS)
+    return load_equity_series(store, source, symbol, start, end_ms, rate).ts_ms
+
+
+# {
 #   "責務": {"_peer_frames": "銘柄をプールする学習のために、同じ取得元の他の銘柄の行を作る"},
 #   "処理": [
 #     "対象の銘柄がPOOL_SYMBOLSにない時は、空を返す(pooled_ridgeは飛ばされる)",
@@ -335,5 +355,6 @@ def _peer_frames(
             end_ms=end_ms,
             atr_multiple=config.atr_multiple,
             symbol=other,
+            traded_ms=_traded_minutes(store, config, source, other, first_ms, end_ms),
         )
     return peers
