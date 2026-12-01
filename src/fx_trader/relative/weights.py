@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"weights": "時間減衰(半減期つき)の重みと、未来を使わない指数移動の平均・分散・相関"},
 #   "補足": ["半減期の単位は、呼び出し側の足の本数", "ewm_* の時刻tの値は、t以前だけから決まる(shiftは呼び出し側で行う)"]
@@ -52,7 +53,9 @@ def ewm_var(x, half_life: float) -> np.ndarray:
         first = ok & np.isnan(m)
         d = np.where(ok & ~first, xt - m, 0.0)
         m = np.where(first, xt, np.where(ok, m + a * d, m))
-        v = np.where(first, 0.0, np.where(ok, (1 - a) * (np.where(np.isnan(v), 0.0, v) + a * d * d), v))
+        v = np.where(
+            first, 0.0, np.where(ok, (1 - a) * (np.where(np.isnan(v), 0.0, v) + a * d * d), v)
+        )
         out[t] = v
     return out
 

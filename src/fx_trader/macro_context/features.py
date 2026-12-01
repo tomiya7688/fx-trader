@@ -9,7 +9,8 @@
 import numpy as np
 
 from fx_trader.macro_context.timing import asof_value
-from fx_trader.macro_context.universe import ASIA_CLOSE, EU_CLOSE, US_TOP
+from fx_trader.macro_context.breadth import breadth_stats, return_matrix
+from fx_trader.macro_context.universe import ASIA_CLOSE, EU_CLOSE
 
 _CRYPTO_EQ = ("COIN", "MSTR", "MARA", "RIOT", "CLSK")
 
@@ -89,11 +90,11 @@ def build_features(panel, days):
     if cr:
         feat["us_crypto_eq_r"] = _mean_on_days(cr, days)
     # 個別株の散らばり・集中度
-    tops = [(panel[s][0], log_ret(panel[s][1])) for s in US_TOP if s in panel]
-    if tops:
-        disp, share_up, mega_minus_rest = _breadth_obs(tops, panel)
-        for nm, (od, ov) in (("us_top_disp", disp), ("us_top_up", share_up), ("us_mega_minus_rest", mega_minus_rest)):
-            feat[nm], _ = asof_value(od, ov, days)
+    bd, bm, bnames = return_matrix(panel)
+    if len(bd):
+        st = breadth_stats(bm, bnames)
+        for nm, key in (("us_top_disp", "disp"), ("us_top_up", "up"), ("us_mega_minus_rest", "mega_minus_rest"), ("us_top_eq", "eq"), ("us_top3_share", "top3_share")):
+            feat[nm], _ = asof_value(bd, st[key], days)
     return feat, (age_us if age_us is not None else np.full(len(days), -1))
 
 
@@ -137,24 +138,3 @@ def _mean_on_days(series, days):
     mean = np.where(cnt > 0, acc / np.maximum(cnt, 1), np.nan)
     v, _ = asof_value(all_d, mean, days)
     return v
-
-
-# {
-#   "責務": {"_breadth_obs": "大型株の収益を日付ごとにそろえ、散らばり(標準偏差)・上昇した割合・大型上位3の平均−残りの平均を返す"},
-#   "引数": {"tops": "(日の番号, 収益)のリスト", "panel": "パネル"},
-#   "戻り値": {"disp": "(日, 散らばり)", "up": "(日, 上昇割合)", "mega": "(日, 上位3−残り)"}
-# }
-def _breadth_obs(tops, panel, mega=("NVDA", "MSFT", "AAPL")):
-    names = [s for s in US_TOP if s in panel]
-    all_d = np.unique(np.concatenate([panel[s][0] for s in names]))
-    m = np.full((len(all_d), len(names)), np.nan)
-    for j, s in enumerate(names):
-        m[np.searchsorted(all_d, panel[s][0]), j] = log_ret(panel[s][1])
-    n_ok = np.isfinite(m).sum(1)
-    with np.errstate(all="ignore"):
-        disp = np.where(n_ok >= 6, np.nanstd(m, axis=1), np.nan)
-        up = np.where(n_ok >= 6, np.nanmean(m > 0, axis=1) * 1.0, np.nan)
-        mi = [names.index(s) for s in mega if s in names]
-        ri = [j for j in range(len(names)) if j not in mi]
-        g = np.where(n_ok >= 6, np.nanmean(m[:, mi], axis=1) - np.nanmean(m[:, ri], axis=1), np.nan) if mi else np.full(len(all_d), np.nan)
-    return (all_d, disp), (all_d, up), (all_d, g)

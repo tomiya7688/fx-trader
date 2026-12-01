@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"cross_section": "暗号資産・株・商品の横断面。市場因子(平均か主成分1)と固有の動きへの分解、相対強弱の順位、横断面のモメンタム/反転の得点"},
 #   "補足": ["市場因子の主成分は、各ブロックの先頭までの指数減衰の共分散だけから求める(未来を使わない)", "betaは直前までの指数移動の共分散から求め、1本ずらして使う"]
@@ -12,7 +13,9 @@ from fx_trader.relative.strength import rank_scores
 #   "引数": {"ret": "(T,N)収益(nan可)", "method": "mean(平均)かpc1(主成分1)", "half_life": "pc1の共分散の半減期(本数)", "block": "pc1の負荷を更新する間隔(本数)", "min_obs": "pc1を始めるまでの本数"},
 #   "戻り値": {"f": "(T,)市場因子", "load": "(T,N)使った負荷(合計1)"}
 # }
-def market_factor(ret, method: str = "mean", half_life: float = 2000.0, block: int = 24, min_obs: int = 500):
+def market_factor(
+    ret, method: str = "mean", half_life: float = 2000.0, block: int = 24, min_obs: int = 500
+):
     ret = np.asarray(ret, dtype=float)
     t_len, n = ret.shape
     ok = ~np.isnan(ret)

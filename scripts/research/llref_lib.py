@@ -78,8 +78,9 @@ def simulate(df, bn, gb, gs, lag=1, hold=30, mask=None, target=None, revert=None
         if target is not None:
             cond |= pnl_path >= target
         if revert is not None:
-            pk = np.maximum.accumulate(np.maximum(d[i] * bn[i, kf:ks[-1] + 1], 0))[1:]
-            cond |= (pk - m) >= revert
+            rel = d[i] * (bn[i, kf:ks[-1] + 1] - bn[i, kf])  # 入った秒からのBinanceの有利な動き(bp)
+            pk = np.maximum.accumulate(np.maximum(rel, 0))[1:]
+            cond |= (pk - rel[1:]) >= revert
         if stop is not None:
             cond |= pnl_path <= -stop
         cond &= ~np.isnan(pnl_path)

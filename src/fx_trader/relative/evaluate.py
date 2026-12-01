@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"evaluate": "相対値の特徴を使った予測と流れの評価。四半期ごとの歩進(未来を使わない再学習)、正解率・自信別の正解率・較正・費用後の期待値・日の勝率とシャープ・前半後半・直近の窓・補正後の有意性"},
 #   "補足": [
@@ -34,7 +35,9 @@ def quarter_ids(ts_ms) -> np.ndarray:
 #   "引数": {"x": "(N,F)特徴", "y": "(N,)0/1", "ts_ms": "(N,)決定時刻(昇順)", "horizon_ms": "ラベルの先読み期間", "half_life_days": "重みの半減期(日)。Noneで均等", "c": "L2の強さの逆数", "min_train": "学習の最小行数", "first_ts_ms": "予測を始める時刻(これより前の四半期は予測しない)"},
 #   "戻り値": {"p": "(N,)歩進の上昇確率。予測できない行はnan"}
 # }
-def walk_forward_logit(x, y, ts_ms, horizon_ms, half_life_days=None, c=0.05, min_train=2000, first_ts_ms=None):
+def walk_forward_logit(
+    x, y, ts_ms, horizon_ms, half_life_days=None, c=0.05, min_train=2000, first_ts_ms=None
+):
     from sklearn.linear_model import LogisticRegression
 
     x = np.asarray(x, dtype=float)
@@ -79,8 +82,17 @@ def calibration(p, y) -> dict:
             ece += m.mean() * abs(p[m].mean() - y[m].mean())
     z = np.log(p / (1 - p))
     zc = z - z.mean()
-    slope = float((zc * (y - y.mean())).sum() / (zc * zc).sum() * 4.0) if (zc * zc).sum() > 0 else float("nan")
-    return {"brier": brier, "ece": float(ece), "slope": slope, "base_brier": float(y.mean() * (1 - y.mean()))}
+    slope = (
+        float((zc * (y - y.mean())).sum() / (zc * zc).sum() * 4.0)
+        if (zc * zc).sum() > 0
+        else float("nan")
+    )
+    return {
+        "brier": brier,
+        "ece": float(ece),
+        "slope": slope,
+        "base_brier": float(y.mean() * (1 - y.mean())),
+    }
 
 
 # {
@@ -135,7 +147,7 @@ def mean_t_stat(x, block: int = 5) -> tuple[float, float]:
     xc = x - x.mean()
     nb = n // block
     sums = xc[: nb * block].reshape(nb, block).sum(1)
-    se = math.sqrt((sums**2).sum() / (nb * block) ** 2 * (n / (nb * block)) ** 0) if nb else float("nan")
+    se = math.sqrt((sums**2).sum()) / (nb * block)  # ブロック和の二乗和 / n'^2 の平方根
     t = x.mean() / se if se > 0 else float("nan")
     return float(t), float(0.5 * math.erfc(t / math.sqrt(2))) if not math.isnan(t) else float("nan")
 
@@ -159,7 +171,11 @@ def stream_report(days, pnl, active, n_trials: int = 1) -> dict:
         out[f"r{w}"] = daily_metrics(pnl[-w:], act[-w:]) if len(pnl) > w else None
     out["ext"] = extended_metrics(xs)
     t, p = mean_t_stat(xs)
-    out["t"], out["p"], out["p_bonf"] = t, p, (min(1.0, p * n_trials) if not math.isnan(p) else float("nan"))
+    out["t"], out["p"], out["p_bonf"] = (
+        t,
+        p,
+        (min(1.0, p * n_trials) if not math.isnan(p) else float("nan")),
+    )
     return out
 
 
@@ -168,7 +184,9 @@ def stream_report(days, pnl, active, n_trials: int = 1) -> dict:
 #   "引数": {"p": "歩進の確率(nanは対象外)", "fwd_bp": "先の収益(bp)", "ts_ms": "決定時刻", "cost_bp": "1取引の費用(bp)", "hours": "保有の時間(h)", "coverages": "自信別の割合", "n_trials": "試した数"},
 #   "戻り値": {"report": "辞書: n, acc, cal, cov(割合ごとの正解率・費用後の1取引の期待値・日の指標)"}
 # }
-def prediction_report(p, fwd_bp, ts_ms, cost_bp, hours, coverages=(1.0, 0.5, 0.2, 0.1, 0.05, 0.02), n_trials=1) -> dict:
+def prediction_report(
+    p, fwd_bp, ts_ms, cost_bp, hours, coverages=(1.0, 0.5, 0.2, 0.1, 0.05, 0.02), n_trials=1
+) -> dict:
     p = np.asarray(p, dtype=float)
     fwd = np.asarray(fwd_bp, dtype=float)
     ts_ms = np.asarray(ts_ms)
@@ -183,8 +201,12 @@ def prediction_report(p, fwd_bp, ts_ms, cost_bp, hours, coverages=(1.0, 0.5, 0.2
     rep["cal"] = calibration(p[ok], y[ok])
     rep["cov"] = {}
     for cv in coverages:
-        thr = causal_threshold(np.where(ok, conf, np.nan), qid, cv) if cv < 1 else np.full(len(p), -1.0)
-        m = ok & (conf >= thr) & ((thr < np.inf))
+        thr = (
+            causal_threshold(np.where(ok, conf, np.nan), qid, cv)
+            if cv < 1
+            else np.full(len(p), -1.0)
+        )
+        m = ok & (conf >= thr) & (thr < np.inf)
         if m.sum() < 30:
             continue
         pnl, side = trade_pnl(p, fwd, cost_bp, m)
@@ -197,9 +219,13 @@ def prediction_report(p, fwd_bp, ts_ms, cost_bp, hours, coverages=(1.0, 0.5, 0.2
         idx = np.searchsorted(alldays, days)
         full[idx], fa[idx] = d, act
         rep["cov"][cv] = {
-            "n": int(m.sum()), "acc": float(((p[m] > 0.5) == (y[m] > 0)).mean()),
-            "gross_bp": float(gross[m].mean()), "net_bp": float(pnl[m].mean()),
+            "n": int(m.sum()),
+            "acc": float(((p[m] > 0.5) == (y[m] > 0)).mean()),
+            "gross_bp": float(gross[m].mean()),
+            "net_bp": float(pnl[m].mean()),
             "stream": stream_report(alldays, full, fa, n_trials),
-            "days": alldays, "daily": full, "active": fa,
+            "days": alldays,
+            "daily": full,
+            "active": fa,
         }
     return rep

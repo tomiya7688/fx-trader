@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"relative_fetch": "通貨の相対値の研究用に、HistDataの28ペアの1分足(買値)とBinance現物の1分足を、作業用の場所へ取り、終値だけの小さな配列にする"},
 #   "補足": ["data/ には書かない。出力先は引数で渡す", "終値(bid)だけをnpzにし、zipは捨てる"]
@@ -62,7 +63,14 @@ def _hd_zip(pair, year, month=None):
     date = f"{year}" if not month else f"{year}"
     dm = f"{year}" if not month else f"{year}{month:02d}"
     form = urllib.parse.urlencode(
-        {"tk": m.group(1).decode(), "date": date, "datemonth": dm, "platform": "ASCII", "timeframe": "M1", "fxpair": pair}
+        {
+            "tk": m.group(1).decode(),
+            "date": date,
+            "datemonth": dm,
+            "platform": "ASCII",
+            "timeframe": "M1",
+            "fxpair": pair,
+        }
     ).encode()
     body = _get("https://www.histdata.com/get.php", data=form, ref=page)
     if body is None or body[:2] != b"PK":
@@ -137,7 +145,9 @@ def fetch_binance(sym, out: Path, start=(2022, 6)):
         body = _get(url, tries=2)
         if body is not None:
             z = zipfile.ZipFile(io.BytesIO(body))
-            arr = np.loadtxt(io.StringIO(z.read(z.namelist()[0]).decode()), delimiter=",", usecols=(0, 4, 7))
+            arr = np.loadtxt(
+                io.StringIO(z.read(z.namelist()[0]).decode()), delimiter=",", usecols=(0, 4, 7)
+            )
             t = arr[:, 0].astype(np.int64)
             t = np.where(t > 10**14, t // 1000, t)  # 2025年以降はマイクロ秒
             ts_all.append(t)
@@ -148,7 +158,9 @@ def fetch_binance(sym, out: Path, start=(2022, 6)):
             y, m = y + 1, 1
     if not ts_all:
         return 0
-    np.savez_compressed(dest, ts=np.concatenate(ts_all), close=np.concatenate(cl_all), qv=np.concatenate(qv_all))
+    np.savez_compressed(
+        dest, ts=np.concatenate(ts_all), close=np.concatenate(cl_all), qv=np.concatenate(qv_all)
+    )
     return int(sum(len(t) for t in ts_all))
 
 

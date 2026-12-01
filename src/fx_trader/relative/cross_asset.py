@@ -1,3 +1,4 @@
+# ruff: noqa: E501
 # {
 #   "責務": {"cross_asset": "資産クラス間(円の強弱とリスクオン/オフ)の関係。相互相関による先行遅行、非同期の約定のHayashi-Yoshida(既存の leadlag_estimators を再利用)"},
 #   "補足": ["lagged_xcorr の遅れk>0は『xが先、yがk本あとに追随』"]
@@ -50,9 +51,9 @@ def hy_lead_lag(tx, x, ty, y, lags, n_boot: int = 100) -> dict:
 
 
 # {
-#   "責務": {"risk_regime_score": "円の強弱と、リスク資産(株・暗号資産など)の収益の指数移動の相関から、リスクオン度(円安=リスクオンなら正)を出す"},
+#   "責務": {"risk_regime_score": "円の強弱と、リスク資産(株・暗号資産など)の収益の指数移動の相関の符号を反転した値(円が強い時にリスク資産が下がる関係が強いほど正)を出す"},
 #   "引数": {"jpy": "(T,)円の強弱の変化", "risk": "(T,)リスク資産の収益", "half_life": "半減期(本数)"},
-#   "戻り値": {"score": "(T,)相関(-1〜1)。円が強い時にリスク資産が下がるなら負が大きい"}
+#   "戻り値": {"score": "(T,)-1〜1。正は、円高とリスク資産安が連動(リスクオフ型)"}
 # }
 def risk_regime_score(jpy, risk, half_life: float) -> np.ndarray:
     from fx_trader.relative.weights import ewm_corr
