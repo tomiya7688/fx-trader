@@ -80,3 +80,19 @@ def test_range_conformalize_moves_coverage_to_nominal():
     assert abs(after - 0.8) < abs(before - 0.8)
     assert abs(after - 0.8) < 0.04
     assert (low <= mid).all() and (mid <= high).all()
+
+
+def test_platt_shrinks_when_the_skill_fades_over_time():
+    rng = np.random.default_rng(5)
+    rows = 4000
+    raw = np.clip(rng.normal(0.5, 0.2, rows), 0.02, 0.98)
+    # 前半は順位に力があり、後半は力が消える(時間が進むと傾きが下がる)
+    edge = np.where(np.arange(rows) < rows * 0.6, 0.6, 0.0)
+    up = (rng.random(rows) < 0.5 + edge * (raw - 0.5)).astype(int)
+    fitted = Calibrator.fit("platt", raw, up)
+    assert fitted.shrink < 0.7
+    # 縮めた確率は、縮めない確率より、五分五分に近い
+    plain = Calibrator(fitted.kind, fitted._model)
+    assert np.abs(fitted.apply(raw) - 0.5).mean() < np.abs(plain.apply(raw) - 0.5).mean()
+    # 行が少ない時は縮めない
+    assert Calibrator.fit("platt", raw[:150], up[:150]).shrink == 1.0

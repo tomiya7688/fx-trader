@@ -77,7 +77,8 @@ def test_resume_requirement_uses_the_longer_of_overlapping_reasons():
     assert resume_requirement(config, ["G7"]) == (3, 30)
     assert resume_requirement(config, ["G6"]) == (10, 100)
     assert resume_requirement(config, ["G1"]) == (10, 100)
-    assert resume_requirement(config, ["G3"]) == (20, 200)
+    # loss_streak は、日勝率のWilson下限(day_win)でも判定するので、日数は10(旧20)
+    assert resume_requirement(config, ["G3"]) == (10, 100)
     assert resume_requirement(config, ["S2"]) == (20, 200)
     # 日数と件数は、それぞれ長いほうを使う
     assert resume_requirement(config, ["G7", "G1"]) == (10, 100)

@@ -111,11 +111,13 @@ def test_a_price_update_rule_uses_the_trading_day_of_the_clock(store):
 # ---- 全体の停止ルール(取引日の終わり)
 
 
-def test_g3_three_losing_days_in_a_row_stops_at_the_day_end(store):
+def test_g3_low_day_win_rate_stops_at_the_day_end(store):
     manager = make(store, MODEL, *PRACTICE)
-    losses = [trade(D0 + i, -1, "real") for i in range(3)]
-    assert manager.on_day_end(day_end(D0 + 1), data(losses[:2])) == []
-    changes = manager.on_day_end(day_end(D0 + 2), data(losses))
+    # 10取引日で勝ちが3日(日勝率のWilson上限が0.6未満)。3連敗だけでは止めない
+    days = [trade(D0 + i, 1 if i < 3 else -1, "real") for i in range(10)]
+    assert manager.on_day_end(day_end(D0 + 2), data(days[:3])) == []
+    assert manager.on_day_end(day_end(D0 + 8), data(days[:9])) == []
+    changes = manager.on_day_end(day_end(D0 + 9), data(days))
     assert kinds(changes) == [("all", "evaluation", ("stop", ["G3"]))]
 
 

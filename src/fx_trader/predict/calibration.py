@@ -37,13 +37,18 @@ class Calibrator:
     kind: str
     _model: object
     constant: float | None = None
+    shrink: float = 1.0
+    base: float = 0.5
 
     # {
     #   "責務": {"fit": "予測確率と実際の上げ(1/0)から較正を作る"},
     #   "引数": {"kind": "platt か isotonic", "p": "予測確率", "up": "上がったか(1/0)"},
     #   "戻り値": {"calibrator": "Calibrator"},
     #   "エラー": {"ValueError": "kindが違う、または上下の片方しかない"},
-    #   "補足": ["plattの傾きが0以下(順位が逆か無い)なら、向きを反転させないよう、上げ率の定数にする"]
+    #   "補足": [
+    #     "plattの傾きが0以下(順位が逆か無い)なら、向きを反転させないよう、上げ率の定数にする",
+    #     "plattは、補正の期間の前半で当てはめ後半で測った傾き(時間が進むと傾きが下がる非定常性)で、対数オッズを上げ率の側へ縮める。入力は時間順にする"
+    #   ]
     # }
     @classmethod
     def fit(cls, kind: str, p: np.ndarray, up: np.ndarray) -> Calibrator:
@@ -54,7 +59,7 @@ class Calibrator:
             model = LogisticRegression(C=1e6, max_iter=200).fit(logit(p)[:, None], up)
             # 順位に力が無い(傾きが0以下)時は、確率を上げ率の定数にして、逆向きの自信を作らない
             constant = None if model.coef_[0, 0] > 0 else float(up.mean())
-            return cls(kind, model, constant)
+            return cls(kind, model, constant, _shrink_factor(p, up), float(up.mean()))
         if kind == "isotonic":
             return cls(
                 kind, IsotonicRegression(out_of_bounds="clip", y_min=0.01, y_max=0.99).fit(p, up)
@@ -70,8 +75,43 @@ class Calibrator:
         if self.constant is not None:
             return np.full(len(np.asarray(p)), self.constant, dtype=np.float64)
         if self.kind == "platt":
-            return self._model.predict_proba(logit(p)[:, None])[:, 1]
+            if self.shrink >= 1.0:
+                return self._model.predict_proba(logit(p)[:, None])[:, 1]
+            base = float(logit(np.array([self.base]))[0])
+            z = self._model.decision_function(logit(p)[:, None])
+            return 1.0 / (1.0 + np.exp(-(self.shrink * z + (1.0 - self.shrink) * base)))
         return self._model.predict(np.asarray(p, dtype=np.float64))
+
+
+# 傾きを測るのに必要な、補正の行の最小の数(前半の当てはめと後半の測定の両方)
+_MIN_SPLIT_ROWS = 200
+# 補正の期間の前半の割合
+_SPLIT_SHARE = 0.6
+
+
+# {
+#   "責務": {"_shrink_factor": "補正の期間の中で、前半で当てはめた較正の、後半での傾きを返す(0から1)"},
+#   "処理": [
+#     "時間順の行を前半と後半に分け、前半でPlattを当てはめる",
+#     "後半で、実際の上げを較正後の対数オッズで回帰した傾きを、0から1に収めて返す"
+#   ],
+#   "引数": {"p": "予測確率(時間順)", "up": "上がったか(1/0)"},
+#   "戻り値": {"factor": "1なら縮めない。行が足りない、片方の向きしかない、前半の傾きが0以下なら1"},
+#   "補足": ["補正の期間と検証の期間の間でも、傾きは下がる(実測で約0.4から0.7)ので、同じ縮めを当てる"]
+# }
+def _shrink_factor(p: np.ndarray, up: np.ndarray) -> float:
+    p, up = np.asarray(p, dtype=np.float64), np.asarray(up, dtype=int)
+    cut = int(len(p) * _SPLIT_SHARE)
+    if min(cut, len(p) - cut) < _MIN_SPLIT_ROWS:
+        return 1.0
+    if len(set(up[:cut].tolist())) < 2 or len(set(up[cut:].tolist())) < 2:
+        return 1.0
+    first = LogisticRegression(C=1e6, max_iter=200).fit(logit(p[:cut])[:, None], up[:cut])
+    if not first.coef_[0, 0] > 0:
+        return 1.0
+    z = first.decision_function(logit(p[cut:])[:, None])
+    later = LogisticRegression(C=1e6, max_iter=200).fit(z[:, None], up[cut:])
+    return float(min(1.0, max(0.0, later.coef_[0, 0])))
 
 
 # {
