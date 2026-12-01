@@ -7,7 +7,7 @@ from fx_trader.ledger.analytics import (
     abstain_share,
     account_ids,
     by_account,
-    day_win_summary,
+    traded_day_summary,
     direction_metrics,
     group_metrics,
     join_outcomes,
@@ -207,13 +207,20 @@ def test_abstain_share_counts_declined_decisions_by_reason():
     assert empty["total"] == 0 and empty["share"] is None and empty["by_reason"] == []
 
 
-def test_day_win_summary_counts_win_loss_flat_and_streak():
+def test_traded_day_summary_counts_win_loss_flat_and_streak():
     pnls = {1: 300.0, 2: -100.0, 3: -50.0, 4: 0.0, 5: 20.0, 6: -10_000.0}
-    summary = day_win_summary(pnls, open_days=8, loss_limit_yen=10_000.0)
+    summary = traded_day_summary(pnls, open_days=8, loss_limit_yen=10_000.0)
     assert (summary["days"], summary["win_days"], summary["loss_days"]) == (6, 2, 3)
     assert summary["flat_days"] == 1
     # 勝ち2、負け3。引き分けは分母に入れない
     assert summary["win_rate"] == pytest.approx(2 / 5)
+    # 判定の正本(guard)と同じ定義(引き分けも分母)の割合は、勝ち2÷6日
+    from fx_trader.predict.guard import win_day_summary
+
+    assert summary["win_rate_all_days"] == pytest.approx(2 / 6)
+    assert summary["win_rate_all_days"] == pytest.approx(
+        win_day_summary(list(pnls.values()), 0.8, 1.645)["ratio"]
+    )
     # 建てなかった2日は別に併記し、稼働日に対する割合は下がる
     assert summary["idle_days"] == 2
     assert summary["win_rate_open"] == pytest.approx(2 / 8)
@@ -222,16 +229,16 @@ def test_day_win_summary_counts_win_loss_flat_and_streak():
     assert summary["max_loss_streak"] == 2
 
 
-def test_day_win_summary_empty_and_invalid():
-    empty = day_win_summary({})
+def test_traded_day_summary_empty_and_invalid():
+    empty = traded_day_summary({})
     assert empty["days"] == 0 and empty["win_rate"] is None and empty["worst_day"] is None
     assert empty["idle_days"] is None and empty["limit_breaches"] is None
     with pytest.raises(ValueError):
-        day_win_summary({1: 1.0, 2: 1.0}, open_days=1)
+        traded_day_summary({1: 1.0, 2: 1.0}, open_days=1)
     with pytest.raises(ValueError):
-        day_win_summary({1: 1.0}, loss_limit_yen=0.0)
+        traded_day_summary({1: 1.0}, loss_limit_yen=0.0)
     with pytest.raises(ValueError):
-        day_win_summary({1: float("nan")})
+        traded_day_summary({1: float("nan")})
 
 
 def test_trade_day_pnls_split_at_seven_jst_for_short_holds():

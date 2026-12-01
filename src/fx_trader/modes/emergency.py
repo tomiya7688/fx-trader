@@ -75,3 +75,14 @@ def consecutive_failures(orders: Sequence[Order]) -> int:
 # }
 def order_failures_exceeded(config: ModesConfig, orders: Sequence[Order]) -> bool:
     return consecutive_failures(orders) >= config.order_failure_limit
+
+
+# {
+#   "責務": {"stale_quote": "気配が古すぎて、その合図で新規を建ててはいけないかを返す"},
+#   "処理": ["今の時刻と気配の時刻の差が、設定の秒数を超えたら真にする"],
+#   "引数": {"config": "設定", "quote_ts_ms": "気配の時刻", "now_ms": "今の時刻"},
+#   "戻り値": {"stale": "古ければTrue。緊急停止にはしない(price_gapは60秒のまま実口座を守る)"},
+#   "補足": ["数秒保有では、数秒の気配の遅れで合図が無効になるため、緊急停止より短い基準を、合図ごとに当てます"]
+# }
+def stale_quote(config: ModesConfig, quote_ts_ms: int, now_ms: int) -> bool:
+    return now_ms - quote_ts_ms > config.signal_stale_s * 1000

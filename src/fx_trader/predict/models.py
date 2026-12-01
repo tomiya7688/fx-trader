@@ -27,6 +27,11 @@ from sklearn.preprocessing import StandardScaler
 
 from fx_trader.predict.calibration import DEFAULT_KIND, Calibrator, apply_any
 from fx_trader.predict.metrics import conformal_margin
+from fx_trader.predict.timeweight import (
+    fit_calibrator_weighted,
+    sample_weight_kwargs,
+    weighted_conformal_margin,
+)
 
 # 表の特徴で単体で学習する手法と、その平均の組み合わせと時系列の手法を含む手法の全部
 BASE_METHODS = ("logistic", "boosting", "random_forest", "extra_trees", "mlp")
@@ -104,7 +109,9 @@ class DirectionModel:
     #   ],
     #   "引数": {
     #     "x": "学習の特徴", "direction": "学習の方向(1、-1、0)",
-    #     "x_calibrate": "補正の特徴", "direction_calibrate": "補正の方向"
+    #     "x_calibrate": "補正の特徴", "direction_calibrate": "補正の方向",
+    #     "sample_weight": "学習の行ごとの時間減衰の重み(省略は全部同じ)",
+    #     "calibrate_weight": "補正の行ごとの重み(省略は全部同じ。新しい行を重くして直近で当てはめる)"
     #   },
     #   "戻り値": [],
     #   "副作用": {"self": "分類器と単調回帰を置き換える。失敗した場合は変えない"},
@@ -116,13 +123,20 @@ class DirectionModel:
         direction: np.ndarray,
         x_calibrate: np.ndarray,
         direction_calibrate: np.ndarray,
+        sample_weight: np.ndarray | None = None,
+        calibrate_weight: np.ndarray | None = None,
     ) -> None:
         x, up = _moved_rows(x, direction, "学習")
         x_calibrate, up_calibrate = _moved_rows(x_calibrate, direction_calibrate, "補正")
-        classifier = _fitted(self.kind, _classifier(self.kind, self.seed, len(up)), x, up)
-        calibrator = Calibrator.fit(
-            getattr(self, "calibration", DEFAULT_KIND), _raw_up(classifier, x_calibrate), up_calibrate
-        )
+        # 時間減衰の標本重み(timeweight.decay_weights)。変化なしの行を除いた行に合わせる
+        w = None if sample_weight is None else np.asarray(sample_weight)[direction != 0]
+        classifier = _fitted(self.kind, _classifier(self.kind, self.seed, len(up)), x, up, w)
+        kind = getattr(self, "calibration", DEFAULT_KIND)
+        if calibrate_weight is None:
+            calibrator = Calibrator.fit(kind, _raw_up(classifier, x_calibrate), up_calibrate)
+        else:
+            wc = np.asarray(calibrate_weight)[direction_calibrate != 0]
+            calibrator = fit_calibrator_weighted(kind, _raw_up(classifier, x_calibrate), up_calibrate, wc)
         self._classifier, self._calibrator = classifier, calibrator
 
     # {
@@ -156,15 +170,15 @@ class RangeModel:
     # {
     #   "責務": {"fit": "変化なしを含む全行で、3つの分位点を学習する"},
     #   "処理": ["分位点ごとに回帰を作って学習する"],
-    #   "引数": {"x": "学習の特徴", "change": "値の変化。有限の値"},
+    #   "引数": {"x": "学習の特徴", "change": "値の変化。有限の値", "sample_weight": "行ごとの時間減衰の重み(省略は全部同じ)"},
     #   "戻り値": [],
     #   "副作用": {"self": "学習済みの回帰を置き換える"}
     # }
-    def fit(self, x: np.ndarray, change: np.ndarray) -> None:
+    def fit(self, x: np.ndarray, change: np.ndarray, sample_weight: np.ndarray | None = None) -> None:
         self._models = tuple(
             HistGradientBoostingRegressor(
                 loss="quantile", quantile=quantile, early_stopping=False, random_state=self.seed
-            ).fit(x, change)
+            ).fit(x, change, sample_weight=sample_weight)
             for quantile in _QUANTILES
         )
 
@@ -185,15 +199,21 @@ class RangeModel:
     # {
     #   "責務": {"conformalize": "補正の期間の実績で、範囲の被覆を名目にそろえる広げ幅を求めて保存する(CQR)"},
     #   "処理": ["広げる前の範囲を求める", "metrics.conformal_marginで広げ幅を求める"],
-    #   "引数": {"x": "補正の特徴", "change": "補正の期間の実際の変化", "target": "名目の被覆(既定0.8)"},
+    #   "引数": {"x": "補正の特徴", "change": "補正の期間の実際の変化", "target": "名目の被覆(既定0.8)", "sample_weight": "行ごとの時間減衰の重み。渡すと重みつきの共形化(直近の行を重く見る)"},
     #   "戻り値": [],
     #   "副作用": {"self.margin": "広げ幅を置き換える。負なら範囲を狭める"},
     #   "補足": ["補正の期間は学習に使っていない期間にします。方向と取引の判定は変わりません"]
     # }
-    def conformalize(self, x: np.ndarray, change: np.ndarray, target: float = 0.8) -> None:
+    def conformalize(
+        self, x: np.ndarray, change: np.ndarray, target: float = 0.8,
+        sample_weight: np.ndarray | None = None,
+    ) -> None:
         self.margin = 0.0
         low, _, high = self.predict(x)
-        margin = conformal_margin(low, high, change, target)
+        if sample_weight is None:
+            margin = conformal_margin(low, high, change, target)
+        else:
+            margin = weighted_conformal_margin(low, high, change, target, sample_weight)
         self.margin = 0.0 if margin is None else float(margin)
 
 
@@ -228,17 +248,20 @@ class MoveModel:
     #     "大きさの目標(変化の絶対値)と変化の目標を、それぞれの分位点で切る",
     #     "2つの回帰を学習する"
     #   ],
-    #   "引数": {"x": "学習の特徴", "change": "値の変化。有限の値"},
+    #   "引数": {"x": "学習の特徴", "change": "値の変化。有限の値", "sample_weight": "行ごとの時間減衰の重み(省略は全部同じ)"},
     #   "戻り値": [],
     #   "副作用": {"self": "2つの回帰を置き換える。失敗した場合は変えない"},
     #   "エラー": {"NotEnoughData": "学習の行がない"}
     # }
-    def fit(self, x: np.ndarray, change: np.ndarray) -> None:
+    def fit(self, x: np.ndarray, change: np.ndarray, sample_weight: np.ndarray | None = None) -> None:
         change = np.asarray(change, dtype=np.float64)
         if not len(change):
             raise NotEnoughData("大きさと変化の学習の行がありません")
         size, signed = (
-            _fitted(self.kind, _regressor(self.kind, self.seed, len(change)), x, _clipped(target))
+            _fitted(
+                self.kind, _regressor(self.kind, self.seed, len(change)), x, _clipped(target),
+                sample_weight,
+            )
             for target in (np.abs(change), change)
         )
         self._size, self._change = size, signed
@@ -492,16 +515,16 @@ def _regressor(kind: str, seed: int, rows: int):
 #   ],
 #   "引数": {
 #     "kind": "BASE_METHODSのどれか", "estimator": "学習前の分類器か回帰",
-#     "x": "学習の特徴", "target": "学習の目標"
+#     "x": "学習の特徴", "target": "学習の目標", "sample_weight": "行ごとの重み(Noneは全部同じ)"
 #   },
 #   "戻り値": {"estimator": "学習済みの、渡したものと同じ分類器か回帰"},
 #   "副作用": {"estimator": "学習した状態にする"}
 # }
-def _fitted(kind: str, estimator, x: np.ndarray, target: np.ndarray):
+def _fitted(kind: str, estimator, x: np.ndarray, target: np.ndarray, sample_weight=None):
     with warnings.catch_warnings():
         if kind == "mlp":
             warnings.simplefilter("ignore", ConvergenceWarning)
-        estimator.fit(x, target)
+        estimator.fit(x, target, **sample_weight_kwargs(estimator, sample_weight))
     if kind in _FORESTS:
         # 並列の予測は足し算の順序が毎回変わり、同じ入力でも端の桁が変わる
         estimator.set_params(n_jobs=1)

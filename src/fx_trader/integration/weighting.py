@@ -9,10 +9,14 @@
 #     "ewma: 指数の減衰つきの平均と分散を、縮めた日シャープで評価。重みは 縮めた平均/分散(ケリー型)",
 #     "hedge: 指数加重(Hedge)。基準化した損益の減衰つき累積を、指数で重みにする(後悔の上限がある逐次学習)",
 #     "mv: 縮めた共分散と縮めた平均から、平均分散の最適(接点)を出し、負を0にする",
+#     "adaptive: predict.adaptive_blend と同じ考え方。縮めた平均の信頼下限(平均−z×標準誤差)の正の部分を、分散で割る。下限が0以下の流れは0",
 #     "ctx: 今日と同じ場面(context)だった過去の日だけの成績を、全体の成績へ縮めて使う(場面ごとの強さ)"
 #   ]
 # }
 import numpy as np
+
+# adaptive方式の、信頼下限の倍率(predict.adaptive_blendの既定と同じ)
+ADAPTIVE_Z = 1.0
 
 
 # {
@@ -42,7 +46,7 @@ def _wstats(v: np.ndarray, w: np.ndarray) -> tuple[float, float, float]:
 # {
 #   "責務": {"raw_scores": "方式ごとに、流れの重みの素点(0以上)を返す"},
 #   "引数": {
-#     "method": "select/ewma/hedge/mv/ctx", "x": "履歴の損益(日×流れ)", "act": "履歴の稼働(日×流れ)",
+#     "method": "select/ewma/hedge/mv/ctx/adaptive", "x": "履歴の損益(日×流れ)", "act": "履歴の稼働(日×流れ)",
 #     "policy": "Policy(半減期・縮め・eta等)", "ctx_hist": "履歴の場面(日)。ctx方式のみ", "ctx_now": "今日の場面"
 #   },
 #   "戻り値": {"score": "長さ流れ数の素点"}
@@ -69,6 +73,13 @@ def raw_scores(method, x, act, policy, ctx_hist=None, ctx_now=None) -> np.ndarra
             if sd > 1e-9:
                 m *= ne / (ne + policy.shrink_k)
                 s[j] = max(0.0, m) / sd**2 if m / sd >= policy.min_sharpe else 0.0
+        elif method == "adaptive":
+            # predict.adaptive_blendの、縮めた平均の信頼下限(z=1)を日の損益に当てはめる
+            m, sd, ne = _wstats(v, w)
+            if sd > 1e-9:
+                level = m * ne / (ne + policy.shrink_k)
+                lower = level - ADAPTIVE_Z * sd / (ne + policy.shrink_k) ** 0.5
+                s[j] = max(0.0, lower) / sd**2
         elif method == "hedge":
             m, sd, ne = _wstats(v, w)
             if sd > 1e-9:

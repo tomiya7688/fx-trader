@@ -208,8 +208,8 @@ analog_source = "fxcm"  # 類似チャートの過去の形の元にする、長
 analog_window = 40  # 類似チャートの形にする、予測の間隔で区切った終値の変化の本数
 analog_neighbors = 100  # 類似チャートで平均する、近い過去の形の数
 analog_library_step_min = 30  # 類似チャートの過去の形の間隔(分)。予測の間隔がより長ければその区切りだけ
-# 合算に足す追加の予想役。類似チャート、テクニカル総合、建玉の偏り。空なら足さない
-extra_experts = ["analog", "rating", "cot"]
+# 合算に足す追加の予想役。類似チャート、テクニカル総合、建玉の偏り。空なら足さない(既定は無効。有効にするなら ["analog", "rating", "cot"])
+extra_experts = []
 
 # テクニカル総合の指標を計算する足の長さ(分)。キーは予想の時間幅(分)
 [orchestration.rating_timeframe_min]

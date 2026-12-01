@@ -29,6 +29,7 @@ from fx_trader.predict.diagnose_capitulation import (
 from fx_trader.predict.diagnose_extra import calendar_columns, lag_columns, range_change_column
 from fx_trader.predict.diagnose_frame import Frame
 from fx_trader.predict.expected_value import ExpectedValueModel
+from fx_trader.predict import timeweight as tw
 
 # 学習の行から作る予測関数。行の番号を受け取り、行ごとの予測(float64)を返す
 Predict = Callable[[np.ndarray], np.ndarray]
@@ -242,6 +243,41 @@ def _target(frame: Frame, rows: np.ndarray) -> np.ndarray:
 
 
 # {
+#   "責務": {"_weighted": "時間減衰の標本重み(半減期)つきで学習する。半減期は timeweight の既定(なし/日数/auto)に従う"},
+#   "処理": [
+#     "既定がなし(None)なら重みなしで学習する(従来と同じ)",
+#     "autoなら、学習の行の内側の歩進(最後の3四半期)で候補の半減期を比べて選ぶ。基準は学習の行の最後の時刻で、未来を使わない",
+#     "重みは学習の最後の時刻を基準に、新しい行ほど大きくする"
+#   ],
+#   "引数": {"frame": "行", "rows": "学習の行", "build": "build(学習の行, 重みかNone) が予測関数を返す関数"},
+#   "戻り値": {"predict": "予測関数"}
+# }
+def _weighted(frame: Frame, rows: np.ndarray, build: Callable[[np.ndarray, np.ndarray | None], Predict]) -> Predict:
+    halflife = tw.default_halflife()
+    ts = frame.ts_ms[rows]
+    ref = float(ts.max())
+    if halflife == "auto":
+        gap = 2.0 * frame.horizon_min * 60_000.0
+
+        def fit_score(train, w, val):
+            return build(rows[train], w)(rows[val])
+
+        halflife, _ = tw.select_halflife(ts, frame.ret_bp[rows] > 0, fit_score, ref, gap_ms=gap)
+    weight = None if halflife is None else tw.decay_weights(ts, ref, halflife)
+    return build(rows, weight)
+
+
+# {
+#   "責務": {"_fixed_halflife": "autoを使わない手法(プールする手法)用に、既定の半減期を日数かNoneで返す。autoは365日"},
+#   "引数": {},
+#   "戻り値": {"halflife_days": "日数かNone"}
+# }
+def _fixed_halflife() -> float | None:
+    halflife = tw.default_halflife()
+    return 365.0 if halflife == "auto" else halflife
+
+
+# {
 #   "責務": {"_linear": "縮めた線形(Ridge)の手法の作り方を返す"},
 #   "引数": {"names": "使う特徴の名前。Noneなら全部"},
 #   "戻り値": {"make": "手法の作り方"},
@@ -255,11 +291,14 @@ def _linear(names: Sequence[str] | None) -> Make:
         columns = [frame.names.index(name) for name in chosen]
 
         def fit(_frame: Frame, rows: np.ndarray) -> Predict:
-            standardize = _standardizer(frame, rows, columns)
-            model = Ridge(alpha=RIDGE_PER_ROW * len(rows)).fit(
-                standardize(rows), _target(frame, rows)
-            )
-            return lambda selected: model.predict(standardize(selected))
+            def build(sub: np.ndarray, w: np.ndarray | None) -> Predict:
+                standardize = _standardizer(frame, sub, columns)
+                model = Ridge(alpha=RIDGE_PER_ROW * len(sub)).fit(
+                    standardize(sub), _target(frame, sub), sample_weight=w
+                )
+                return lambda selected: model.predict(standardize(selected))
+
+            return _weighted(frame, rows, build)
 
         return fit
 
@@ -275,13 +314,16 @@ def _boost(frame: Frame) -> Fit:
     columns = list(range(len(frame.names)))
 
     def fit(_frame: Frame, rows: np.ndarray) -> Predict:
-        standardize = _standardizer(frame, rows, columns)
-        model = HistGradientBoostingRegressor(
-            max_depth=3, max_iter=80, learning_rate=0.05, l2_regularization=50.0,
-            min_samples_leaf=int(min(400, max(20, len(rows) // 20))), random_state=0,
-        )  # fmt: skip
-        model.fit(standardize(rows), _target(frame, rows))
-        return lambda selected: model.predict(standardize(selected))
+        def build(sub: np.ndarray, w: np.ndarray | None) -> Predict:
+            standardize = _standardizer(frame, sub, columns)
+            model = HistGradientBoostingRegressor(
+                max_depth=3, max_iter=80, learning_rate=0.05, l2_regularization=50.0,
+                min_samples_leaf=int(min(400, max(20, len(sub) // 20))), random_state=0,
+            )  # fmt: skip
+            model.fit(standardize(sub), _target(frame, sub), sample_weight=w)
+            return lambda selected: model.predict(standardize(selected))
+
+        return _weighted(frame, rows, build)
 
     return fit
 
@@ -301,20 +343,23 @@ def _boost(frame: Frame) -> Fit:
 # }
 def _logit_rank(frame: Frame) -> Fit:
     def fit(_frame: Frame, rows: np.ndarray) -> Predict:
-        train = np.nan_to_num(frame.matrix[rows])
-        transform = QuantileTransformer(
-            n_quantiles=min(200, len(rows)), output_distribution="normal",
-            subsample=60_000, random_state=0,
-        ).fit(train)  # fmt: skip
+        def build(sub: np.ndarray, w: np.ndarray | None) -> Predict:
+            train = np.nan_to_num(frame.matrix[sub])
+            transform = QuantileTransformer(
+                n_quantiles=min(200, len(sub)), output_distribution="normal",
+                subsample=60_000, random_state=0,
+            ).fit(train)  # fmt: skip
 
-        def ranked(selected: np.ndarray) -> np.ndarray:
-            return np.clip(transform.transform(np.nan_to_num(frame.matrix[selected])), -4, 4)
+            def ranked(selected: np.ndarray) -> np.ndarray:
+                return np.clip(transform.transform(np.nan_to_num(frame.matrix[selected])), -4, 4)
 
-        up = (frame.ret_bp[rows] > 0).astype(int)
-        if up.min() == up.max():
-            return lambda selected: np.zeros(len(selected))
-        model = LogisticRegression(C=0.05, max_iter=300).fit(ranked(rows), up)
-        return lambda selected: model.predict_proba(ranked(selected))[:, 1] - 0.5
+            up = (frame.ret_bp[sub] > 0).astype(int)
+            if up.min() == up.max():
+                return lambda selected: np.zeros(len(selected))
+            model = LogisticRegression(C=0.05, max_iter=300).fit(ranked(sub), up, sample_weight=w)
+            return lambda selected: model.predict_proba(ranked(selected))[:, 1] - 0.5
+
+        return _weighted(frame, rows, build)
 
     return fit
 
@@ -332,10 +377,13 @@ def _ridge_sign(frame: Frame) -> Fit:
     columns = list(range(len(frame.names)))
 
     def fit(_frame: Frame, rows: np.ndarray) -> Predict:
-        standardize = _standardizer(frame, rows, columns)
-        sign = np.where(frame.ret_bp[rows] > 0, 1.0, -1.0)
-        model = Ridge(alpha=RIDGE_PER_ROW * len(rows)).fit(standardize(rows), sign)
-        return lambda selected: model.predict(standardize(selected))
+        def build(sub: np.ndarray, w: np.ndarray | None) -> Predict:
+            standardize = _standardizer(frame, sub, columns)
+            sign = np.where(frame.ret_bp[sub] > 0, 1.0, -1.0)
+            model = Ridge(alpha=RIDGE_PER_ROW * len(sub)).fit(standardize(sub), sign, sample_weight=w)
+            return lambda selected: model.predict(standardize(selected))
+
+        return _weighted(frame, rows, build)
 
     return fit
 
@@ -355,12 +403,15 @@ def _ridge_sign(frame: Frame) -> Fit:
 # }
 def _ev_rank(frame: Frame) -> Fit:
     def fit(_frame: Frame, rows: np.ndarray) -> Predict:
-        train = np.nan_to_num(frame.matrix[rows])
-        try:
-            model = ExpectedValueModel.fit(train, frame.ret_bp[rows])
-        except ValueError:
-            return lambda selected: np.zeros(len(selected))
-        return lambda selected: model.score(np.nan_to_num(frame.matrix[selected]))
+        def build(sub: np.ndarray, w: np.ndarray | None) -> Predict:
+            train = np.nan_to_num(frame.matrix[sub])
+            try:
+                model = ExpectedValueModel.fit(train, frame.ret_bp[sub], sample_weight=w)
+            except ValueError:
+                return lambda selected: np.zeros(len(selected))
+            return lambda selected: model.score(np.nan_to_num(frame.matrix[selected]))
+
+        return _weighted(frame, rows, build)
 
     return fit
 
@@ -583,7 +634,17 @@ def _pooled_ridge(frame: Frame) -> Fit:
         y = np.concatenate([item.ret_bp[chosen] / item.atr_bp[chosen] for item, chosen in parts])
         limit = 4.0 * float(y.std()) if len(y) > 1 else 0.0
         y = np.clip(y, -limit, limit) if limit > 0 else y
-        model = Ridge(alpha=RIDGE_PER_ROW * len(y)).fit(np.vstack(features), y)
+        # 時間減衰の重み。基準は学習の行の最後(確定の時刻の最大)で、全銘柄の行に同じ基準を使う
+        halflife = _fixed_halflife()
+        weight = (
+            None
+            if halflife is None
+            else tw.decay_weights(
+                np.concatenate([item.ts_ms[chosen] for item, chosen in parts]),
+                float(frame.ts_ms[rows].max()), halflife,
+            )
+        )
+        model = Ridge(alpha=RIDGE_PER_ROW * len(y)).fit(np.vstack(features), y, sample_weight=weight)
         standardize = _scaler(table(frame), own)
         atr = np.where(np.isfinite(frame.atr_bp) & (frame.atr_bp > 0), frame.atr_bp, 0.0)
         return lambda selected: model.predict(standardize(selected)) * atr[selected]
@@ -620,11 +681,14 @@ def _extra_ridge(columns: Callable[[Frame], tuple[tuple[str, ...], np.ndarray]])
         matrix = np.column_stack([frame.matrix[:, chosen], extra])
 
         def fit(_frame: Frame, rows: np.ndarray) -> Predict:
-            standardize = _scaler(matrix, rows)
-            model = Ridge(alpha=RIDGE_PER_ROW * len(rows)).fit(
-                standardize(rows), _target(frame, rows)
-            )
-            return lambda selected: model.predict(standardize(selected))
+            def build(sub: np.ndarray, w: np.ndarray | None) -> Predict:
+                standardize = _scaler(matrix, sub)
+                model = Ridge(alpha=RIDGE_PER_ROW * len(sub)).fit(
+                    standardize(sub), _target(frame, sub), sample_weight=w
+                )
+                return lambda selected: model.predict(standardize(selected))
+
+            return _weighted(frame, rows, build)
 
         return fit
 
@@ -669,8 +733,12 @@ def _capitulation_pool(frame: Frame) -> Fit:
                 & np.isfinite(table).all(axis=1)
                 & np.isfinite(item.ret_bp)
             )
-            parts.append((table[keep], item.ret_bp[keep] > 0))
-        return np.vstack([p[0] for p in parts]), np.concatenate([p[1] for p in parts])
+            parts.append((table[keep], item.ret_bp[keep] > 0, item.ts_ms[keep]))
+        return (
+            np.vstack([p[0] for p in parts]),
+            np.concatenate([p[1] for p in parts]),
+            np.concatenate([p[2] for p in parts]),
+        )
 
     def fit(_frame: Frame, rows: np.ndarray) -> Predict:
         cutoff, first = int(frame.avail_ms[rows].max()), int(frame.ts_ms[rows].min())
@@ -678,9 +746,12 @@ def _capitulation_pool(frame: Frame) -> Fit:
 
         def model(at: int):
             if at not in models:
-                matrix, up = pooled(at, first)
+                matrix, up, when_rows = pooled(at, first)
+                # 時間減衰の重み。基準はその四半期の学習の最後(at)。半減期なしなら重みなし
+                halflife = _fixed_halflife()
+                weight = None if halflife is None else tw.decay_weights(when_rows, at, halflife)
                 models[at] = (
-                    capitulation_fit(matrix, up.astype(int))
+                    capitulation_fit(matrix, up.astype(int), weight)
                     if len(up) >= _MIN_CAPITULATION_ROWS
                     else None
                 )
