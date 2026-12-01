@@ -22,6 +22,7 @@ from pathlib import Path
 
 import websockets
 
+from fx_trader import respawn
 from fx_trader.backfill import (
     TimeBasisError,
     backfill_executions,
@@ -120,7 +121,7 @@ class Context:
     #   "引数": {
     #     "config": "設定", "get": "差し替える取得関数", "now_ms": "固定の現在時刻",
     #     "download": "差し替えるファイル取得関数", "sleep": "差し替える待つ関数",
-    #     "config_path": "設定ファイルの場所"
+    #     "config_path": "設定ファイルの場所", "argv": "コマンドに渡した引数。入れ替えに使う"
     #   },
     #   "戻り値": []
     # }
@@ -133,8 +134,10 @@ class Context:
         sleep: Callable[[float], None] | None = None,
         *,
         config_path: Path = _DEFAULT_CONFIG,
+        argv: list[str] | None = None,
     ) -> None:
         self.config = config
+        self.argv = list(argv or [])
         self.config_path = config_path
         self.sleep = sleep or time.sleep
         self.now_ms: Callable[[], int] = (
@@ -341,22 +344,29 @@ async def _run_paper(context: Context, config) -> None:
 
 # {
 #   "責務": {"_keep_recording": "同じ記録が1つだけ動くようにして、記録を続ける"},
-#   "処理": ["排他ロックを取る", "ログを用意する", "処理番号を書く", "記録を実行する"],
+#   "処理": [
+#     "排他ロックを取る", "ログを用意する", "処理番号を書く", "記録を実行する",
+#     "保存先の失敗が続いたら、ロックを放してから新しいプロセスに入れ替えて終わる"
+#   ],
 #   "引数": {
 #     "context": "実行の情報", "run": "記録を実行する非同期の関数",
 #     "lock": "ロックファイルの名前", "log": "ログファイルの名前",
 #     "pid": "処理番号のファイルの名前"
 #   },
-#   "戻り値": {"code": "停止の操作で0"},
+#   "戻り値": {"code": "停止の操作か、入れ替えの後で0"},
 #   "エラー": {"AlreadyRunning": "同じ記録が実行中"}
 # }
 def _keep_recording(
     context: Context, run: Callable[[Context], Coroutine], *, lock: str, log: str, pid: str
 ) -> int:
-    with single_instance(context.data_dir / lock):
-        _setup_log(context.data_dir / "logs" / log)
-        (context.data_dir / pid).write_text(str(os.getpid()), encoding="ascii")
-        _record_until_stopped(context, run)
+    try:
+        with single_instance(context.data_dir / lock):
+            _setup_log(context.data_dir / "logs" / log)
+            (context.data_dir / pid).write_text(str(os.getpid()), encoding="ascii")
+            _record_until_stopped(context, run)
+            return 0
+    except respawn.NeedsFreshProcess:
+        respawn.replace_process(context.data_dir, context.argv)
         return 0
 
 
@@ -365,15 +375,20 @@ def _keep_recording(
 #   "処理": [
 #     "記録を実行する", "停止の操作なら終わる",
 #     "人が直すまで直らない失敗(記録の形が合わないなど)は、再開せずに理由を1回残して送出する",
-#     "他の失敗はログに残し、待ちを倍にしながら再開する。長く動いた後は待ちを戻す"
+#     "他の失敗はログに残し、待ちを倍にしながら再開する。長く動いた後は待ちを戻す",
+#     "保存先の失敗が続いた場合は、同じプロセスでは直らないので、入れ替えを求める"
 #   ],
 #   "引数": {"context": "実行の情報", "run": "記録を実行する非同期の関数"},
 #   "戻り値": [],
-#   "エラー": {"UnrecoverableError": "記録の形が合わないなど、人の対応が要る"}
+#   "エラー": {
+#     "UnrecoverableError": "記録の形が合わないなど、人の対応が要る",
+#     "NeedsFreshProcess": "保存先の失敗が続いた"
+#   }
 # }
 def _record_until_stopped(context: Context, run: Callable[[Context], Coroutine]) -> None:
     logger = logging.getLogger("fx_trader")
     delay = 1
+    storage_failures = 0
     while True:
         started = time.monotonic()
         try:
@@ -386,9 +401,14 @@ def _record_until_stopped(context: Context, run: Callable[[Context], Coroutine])
             # 直すまで同じ失敗になるので、再開を繰り返さない
             logger.error("直すまで再開できないため、終了します: %s", error)
             raise
-        except Exception:
+        except Exception as error:
             # 現在の価格と板は後から取れないため、保存の失敗などでも止めたままにしない
             logger.exception("記録が失敗しました。再開します")
+            if time.monotonic() - started >= _STABLE_RUN_S:
+                storage_failures = 0
+            storage_failures = storage_failures + 1 if respawn.is_storage_failure(error) else 0
+            if storage_failures >= respawn.STORAGE_FAILURE_LIMIT:
+                raise respawn.NeedsFreshProcess(str(error)) from error
         if time.monotonic() - started >= _STABLE_RUN_S:
             delay = 1
         time.sleep(delay)
@@ -2584,7 +2604,15 @@ def main(
     args = build_parser().parse_args(argv)
     try:
         config = load_config(args.config)
-        context = Context(config, get, now_ms, download, sleep, config_path=args.config)
+        context = Context(
+            config,
+            get,
+            now_ms,
+            download,
+            sleep,
+            config_path=args.config,
+            argv=sys.argv[1:] if argv is None else argv,
+        )
         return args.run(context, args)
     except ConfigError as error:
         print(error, file=sys.stderr)

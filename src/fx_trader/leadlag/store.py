@@ -51,8 +51,12 @@ class LeadLagStore:
         if str(target) != ":memory:":
             target.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(str(target))
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.executescript(_SCHEMA)
+        try:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.executescript(_SCHEMA)
+        except sqlite3.Error:
+            self._conn.close()
+            raise
         self._last_top: dict[str, tuple[float, float, float, float]] = {}
 
     # {
@@ -97,6 +101,8 @@ class LeadLagStore:
         ticks: list[tuple[object, ...]] = []
         tops: list[tuple[object, ...]] = []
         fills: list[tuple[object, ...]] = []
+        # 書けた後で覚える。失敗した気配を、次の回で重複と見なさないため
+        latest = dict(self._last_top)
         for row in rows:
             if isinstance(row, Tick):
                 ticks.append(
@@ -112,9 +118,9 @@ class LeadLagStore:
                 )
             elif isinstance(row, Top):
                 key = (row.bid, row.ask, row.bid_size, row.ask_size)
-                if self._last_top.get(row.symbol) == key:
+                if latest.get(row.symbol) == key:
                     continue
-                self._last_top[row.symbol] = key
+                latest[row.symbol] = key
                 tops.append(
                     (
                         row.symbol,
@@ -132,6 +138,7 @@ class LeadLagStore:
             self._conn.executemany("INSERT INTO ticks VALUES (?,?,?,?,?,?,?)", ticks)
             self._conn.executemany("INSERT INTO tops VALUES (?,?,?,?,?,?,?)", tops)
             self._conn.executemany("INSERT INTO fills VALUES (?,?,?,?,?,?)", fills)
+        self._last_top = latest
         return len(ticks) + len(tops) + len(fills)
 
     # {

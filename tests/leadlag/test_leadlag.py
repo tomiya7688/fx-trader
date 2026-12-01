@@ -3,6 +3,8 @@
 # }
 import asyncio
 import json
+import sqlite3
+import time
 from contextlib import asynccontextmanager
 
 import numpy as np
@@ -383,3 +385,88 @@ def test_build_market_marks_quote_gaps() -> None:
     assert market is not None
     assert not market.live[(market.times > _T0) & (market.times < _T0 + 60_000)].any()
     assert market.live[market.times > _T0 + 61_000].all()
+
+
+# {
+#   "責務": {"_run_with_store": "偽の配信と、差し替えた保存先で記録を動かす"},
+#   "引数": {"store": "保存先", "seconds": "記録する秒数"},
+#   "戻り値": ["進み具合"]
+# }
+def _run_with_store(store, seconds: float):
+    trade = {"e": "trade", "s": "BTCUSDT", "T": 1, "p": "100", "q": "1", "m": False}
+
+    @asynccontextmanager
+    async def connect(url: str):
+        yield _FakeSocket([json.dumps({"data": trade})] if "binance" in url else [])
+
+    clock = iter(range(_T0, _T0 + 10_000_000, 150))
+    return asyncio.run(
+        asyncio.wait_for(
+            run_recorder(
+                store,
+                {"BTC_JPY": "BTCUSDT"},
+                duration_s=seconds,
+                connect=connect,
+                now_ms=lambda: next(clock),
+            ),
+            timeout=20,
+        )
+    )
+
+
+# {
+#   "責務": {"test_recorder_fails_loudly_when_saving_fails": "保存できなくなったら、黙らずに失敗する"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_recorder_fails_loudly_when_saving_fails() -> None:
+    class Broken:
+        def write(self, rows):
+            raise sqlite3.OperationalError("disk I/O error")
+
+    started = time.monotonic()
+    with pytest.raises(sqlite3.OperationalError, match="disk I/O"):
+        _run_with_store(Broken(), seconds=15)
+    # 指定の時間を待たずに終わります
+    assert time.monotonic() - started < 10
+
+
+# {
+#   "責務": {"test_recorder_keeps_rows_while_database_is_locked": "他が書き込み中なら行を残して待つ"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_recorder_keeps_rows_while_database_is_locked() -> None:
+    class Busy:
+        def __init__(self):
+            self.calls = 0
+            self.saved = []
+
+        def write(self, rows):
+            self.calls += 1
+            if self.calls == 1:
+                raise sqlite3.OperationalError("database is locked")
+            self.saved.extend(rows)
+            return len(rows)
+
+    store = Busy()
+    stats = _run_with_store(store, seconds=2.5)
+    assert store.calls >= 2 and len(store.saved) == 1 and stats.written == 1
+
+
+# {
+#   "責務": {"test_failed_write_does_not_drop_retried_quotes": "失敗した気配は、重複と見なさない"},
+#   "引数": {"tmp_path": "作業フォルダ"},
+#   "戻り値": []
+# }
+def test_failed_write_does_not_drop_retried_quotes(tmp_path) -> None:
+    top = Top("BTC_JPY", _T0, _T0, 99.0, 1.0, 101.0, 1.0)
+    with LeadLagStore(tmp_path / "ll.sqlite3") as store:
+        other = sqlite3.connect(tmp_path / "ll.sqlite3")
+        other.execute("BEGIN EXCLUSIVE")
+        store._conn.execute("PRAGMA busy_timeout=0")
+        with pytest.raises(sqlite3.OperationalError):
+            store.write([top])
+        other.rollback()
+        other.close()
+        assert store.write([top]) == 1

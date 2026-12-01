@@ -82,9 +82,14 @@ class Store:
     def __init__(self, path: Path, busy_timeout_s: float = 5.0) -> None:
         Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._db = sqlite3.connect(path, timeout=busy_timeout_s)
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute(f"PRAGMA busy_timeout={int(busy_timeout_s * 1000)}")
-        self._db.executescript(_SCHEMA)
+        try:
+            self._db.execute("PRAGMA journal_mode=WAL")
+            self._db.execute(f"PRAGMA busy_timeout={int(busy_timeout_s * 1000)}")
+            self._db.executescript(_SCHEMA)
+        except sqlite3.Error:
+            # 開けなかった接続を残すと、同じプロセスの次の接続にも影響する
+            self._db.close()
+            raise
 
     # {
     #   "責務": {"read_only": "データベースを、読み取り専用で開く"},

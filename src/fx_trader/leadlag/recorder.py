@@ -8,6 +8,7 @@
 # }
 import asyncio
 import logging
+import sqlite3
 import time
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager
@@ -128,7 +129,8 @@ async def _forever(
 #     "Binanceの約定とGMOコインの板・約定の2つの接続を動かす",
 #     "Binanceは区切りに束ね、GMOコインはそのまま行にする",
 #     "1秒ごとに閉じた区切りと行をまとめて保存する",
-#     "終わる時に残りの行を保存する"
+#     "終わる時に残りの行を保存する",
+#     "保存が失敗で終わったら受信も止めて、その例外を送出する"
 #   ],
 #   "引数": {
 #     "store": "保存先", "pairs": "GMOコインの銘柄からBinanceの銘柄への対応",
@@ -137,7 +139,8 @@ async def _forever(
 #     "now_ms": "手元の時刻を返す関数", "progress": "進み具合を知らせる関数"
 #   },
 #   "戻り値": {"stats": "進み具合の数"},
-#   "副作用": {"保存先": "行を足す", "通信": "公開の配信へつなぐ"}
+#   "副作用": {"保存先": "行を足す", "通信": "公開の配信へつなぐ"},
+#   "エラー": {"sqlite3.Error": "保存できない(他が書き込み中の場合は待ちます)"}
 # }
 async def run_recorder(
     store: LeadLagStore,
@@ -198,7 +201,14 @@ async def run_recorder(
             stats.pending.extend(bucketer.flush(now_ms()))
             rows, stats.pending = stats.pending, []
             if rows:
-                stats.written += store.write(rows)
+                try:
+                    stats.written += store.write(rows)
+                except sqlite3.OperationalError as error:
+                    # 他が書き込み中の場合だけ、行を残して次の回に回す
+                    if "locked" not in str(error):
+                        raise
+                    log.warning("保存先が使用中のため、次に回します: %s", error)
+                    stats.pending = rows + stats.pending
             if progress is not None and time.monotonic() - last_report >= 60:
                 last_report = time.monotonic()
                 progress(
@@ -220,6 +230,9 @@ async def run_recorder(
         asyncio.create_task(_forever("GMOコイン", GMO_WS_URL, connect, gmo_session, stop, stats)),
         asyncio.create_task(writer()),
     ]
+    saving = tasks[2]
+    # 保存の処理が失敗で終わったら、受信だけを続けずに全体を止める
+    saving.add_done_callback(lambda _: stop.set())
     try:
         if duration_s is not None:
             try:
@@ -234,9 +247,13 @@ async def run_recorder(
         for task in tasks[:2]:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)
-        # 残った区切りと行を保存する
-        rows = stats.pending + bucketer.flush(2**62)
-        stats.pending = []
-        if rows:
-            stats.written += store.write(rows)
+        failed = saving.done() and not saving.cancelled() and saving.exception() is not None
+        # 残った区切りと行を保存する。保存が壊れて止まった場合は、書き直さない
+        if not failed:
+            rows = stats.pending + bucketer.flush(2**62)
+            stats.pending = []
+            if rows:
+                stats.written += store.write(rows)
+    if failed:
+        raise saving.exception()
     return stats

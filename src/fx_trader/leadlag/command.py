@@ -6,14 +6,17 @@ import argparse
 import asyncio
 import json
 import logging
+import sqlite3
 import sys
 from dataclasses import asdict
 from datetime import UTC, datetime
+from logging.handlers import TimedRotatingFileHandler
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from fx_trader import respawn
 from fx_trader.leadlag.feeds import DEFAULT_PAIRS
 from fx_trader.leadlag.recorder import run_recorder
 from fx_trader.leadlag.sim import PairResult, Summary, build_market, evaluate_pair
@@ -99,27 +102,56 @@ def add_parser(commands: Any) -> None:
 
 
 # {
+#   "責務": {"_setup_log": "画面と、日ごとに切り替えるファイルへログを残す"},
+#   "処理": ["ログのフォルダを作る", "ファイルと、画面があれば画面を出力先にする"],
+#   "引数": {"path": "ログファイル"},
+#   "戻り値": [],
+#   "副作用": {"logging": "全体のログの設定を変える"}
+# }
+def _setup_log(path: Path) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handlers: list[logging.Handler] = [
+        TimedRotatingFileHandler(path, when="midnight", backupCount=14, encoding="utf-8")
+    ]
+    if sys.stderr is not None:
+        handlers.append(logging.StreamHandler())
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", handlers=handlers
+    )
+    logging.getLogger("websockets").setLevel(logging.WARNING)
+
+
+# {
 #   "責務": {"_record": "先行遅行の記録を動かす"},
-#   "処理": ["保存先を開く", "指定の時間か止めるまで記録する", "最後の数を表示する"],
-#   "引数": {"context": "実行の情報(使わない)", "args": "引数"},
+#   "処理": [
+#     "保存先の横にもログを残す", "保存先を開く", "指定の時間か止めるまで記録する",
+#     "最後の数を表示する", "保存先が壊れて止まった場合は、新しいプロセスに入れ替える"
+#   ],
+#   "引数": {"context": "実行の情報(入れ替えに引数を使う)", "args": "引数"},
 #   "戻り値": {"code": "0"},
 #   "副作用": {"保存先": "行を足す", "通信": "公開の配信へつなぐ"}
 # }
 def _record(context: Any, args: argparse.Namespace) -> int:
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
-    logging.getLogger("websockets").setLevel(logging.WARNING)
     pairs = _pairs(args.pairs)
     duration = None if args.hours is None else args.hours * 3600
-    with LeadLagStore(args.db) as store:
-        try:
+    _setup_log(args.db.parent / "logs" / "leadlag-run.log")
+    log = logging.getLogger("fx_trader.leadlag")
+    try:
+        with LeadLagStore(args.db) as store:
             stats = asyncio.run(
                 run_recorder(
-                    store, pairs, duration_s=duration, bucket_ms=args.bucket_ms, progress=print
+                    store, pairs, duration_s=duration, bucket_ms=args.bucket_ms, progress=log.info
                 )
             )
-        except KeyboardInterrupt:
-            print("止めました")
-            return 0
+    except KeyboardInterrupt:
+        print("止めました")
+        return 0
+    except sqlite3.OperationalError as error:
+        if not respawn.is_storage_failure(error):
+            raise
+        log.exception("先行遅行の記録を保存できません")
+        respawn.replace_process(args.db.parent, context.argv)
+        return 0
     print(
         f"区切り {stats.ticks} 気配 {stats.tops} 約定 {stats.fills} "
         f"保存 {stats.written} つなぎ直し {stats.reconnects}"
