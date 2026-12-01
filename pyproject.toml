@@ -39,5 +39,6 @@ select = ["E", "F", "I", "UP", "B"]
 "src/fx_trader/sources/external_data.py" = ["E501"]
 "tests/sources/test_binance_vision.py" = ["E501"]
 "tests/sources/test_external_data.py" = ["E501"]
+"tests/leadlag/test_leadlag.py" = ["E501"]
 # 調べの再現用の道具は、書き方の指摘の一部を外す。整形と他の検査は適用する
 "scripts/research/*.py" = ["E501", "E402", "E731", "E741", "B905", "F841"]
