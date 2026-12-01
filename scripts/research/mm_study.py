@@ -201,3 +201,43 @@ if __name__ == "__main__":
         cfgs = json.load(open(syms[0]))
         for sym in syms[2:]:
             full_run(sym, cfgs, tag=syms[1], period=B if syms[1].startswith("sens") else FULL)
+
+
+# {
+#   "責務": {"hedged_daily": "診断: 約定ごとに、h秒後の基準価格で在庫を即座にヘッジしたと仮定した日損益(円とbp)。在庫の価格リスクを除いた『約定の取り分』だけの日の勝率・シャープを測る(実際にはヘッジできない上限)"},
+#   "引数": {"sym": "銘柄", "kw": "設定", "period": "取引日の範囲", "h": "ヘッジまでの秒"},
+#   "戻り値": "DataFrame(day, pnl_jpy, pnl_bp, fills, active)"
+# }
+def hedged_daily(sym, kw, period=FULL, h=10, lot_jpy=30000.0):
+    import numpy as np
+
+    from fx_trader.strategies.mm_sim import run_mm
+
+    from mm_lib import load_bn, load_gmo, lot_per_row, period_slice
+
+    g = load_gmo(sym)
+    lo, hi = period_slice(g["ts_ms"], *period)
+    ts, px, sz, sd = (g[k][lo:hi] for k in ("ts_ms", "px", "sz", "sd"))
+    sp = SYMS[sym]
+    lot = lot_per_row(ts, px, lot_jpy, sp["step"], sp["minq"])
+    t0, _, z = load_bn(sym)
+    t = ts / 1000.0
+    kw = dict(kw)
+    kw.setdefault("maker_fee", sp["maker"])
+    kw.setdefault("taker_fee", sp["taker"])
+    p = MMParams(**kw)
+    r = run_mm(t, px, sz, sd, lot, z, t0, sp["tick"], p)
+    f = r.fills[r.fills[:, 4] == 1]
+    i = f[:, 0].astype(int)
+    j = np.minimum(np.searchsorted(t, t[i] + h), len(t) - 1)
+    notional = f[:, 2] * f[:, 3]
+    pnl = f[:, 1] * (r.ref[j] - f[:, 2]) * f[:, 3] - p.maker_fee * notional  # 約定価格との差+手数料(負=還元)
+    day = (ts[i] + 2 * 3_600_000) // 86_400_000
+    days = np.unique((ts + 2 * 3_600_000) // 86_400_000)
+    pj = np.zeros(len(days))
+    nf = np.zeros(len(days))
+    ix = np.searchsorted(days, day)
+    np.add.at(pj, ix, pnl)
+    np.add.at(nf, ix, 1)
+    cap = p.inv_max * lot_jpy
+    return pd.DataFrame({"day": days, "pnl_jpy": pj, "pnl_bp": pj / cap * 1e4, "fills": nf, "active": nf > 0})
