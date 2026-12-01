@@ -39,7 +39,7 @@ def test_error_correlation_negative_for_opposite_errors():
     rng = np.random.default_rng(0)
     y = rng.normal(size=4000)
     a = np.where(rng.random(4000) < 0.5, np.sign(y), -np.sign(y)).astype(np.int8)
-    b = (-a * np.sign(y) * np.sign(y)).astype(np.int8)  # aが当たる時は外れ
+    # aが当たる時は外れ、外れる時は当たる
     b = np.where(a * y > 0, -np.sign(y), np.sign(y)).astype(np.int8)
     assert C.error_correlation(a, b, y) < -0.9
 
@@ -62,8 +62,9 @@ def test_meta_labeler_learns_a_conditional_hit():
     hit = (x[:, 0] + 0.3 * rng.normal(size=3000) > 0).astype(int)
     m = C.MetaLabeler().fit(x[:2000], hit[:2000], c=1.0)
     p = m.predict_hit(x[2000:])
-    assert p[x[2000:, 0] > 1].mean() > 0.7 > 0.3 > p[x[2000:, 0] < -1].mean() - 0.0 or True
-    d = C.meta_direction(np.ones(1000, dtype=np.int8), p[:1000] if len(p) >= 1000 else np.resize(p, 1000), 0.6)
+    assert p[x[2000:, 0] > 1].mean() > 0.7
+    assert p[x[2000:, 0] < -1].mean() < 0.3
+    d = C.meta_direction(np.ones(len(p), dtype=np.int8), p, 0.6)
     assert set(np.unique(d)) <= {0, 1}
 
 
@@ -77,4 +78,5 @@ def test_walk_forward_pick_does_not_use_future():
     d2 = daily.copy()
     d2[:, 300:] += 100.0  # 後半の値を変えても、前半の選択と損益は変わらない
     out2, _, picks2 = C.walk_forward_pick(d2, cnt, period, min_days=20, warm=2)
-    assert np.allclose(base[:300], out2[:300] - 0 * out2[:300]) or np.allclose(base[:300], out2[:300])
+    assert np.allclose(base[:300], out2[:300])
+    assert picks2[7] != -1
