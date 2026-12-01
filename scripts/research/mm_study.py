@@ -241,3 +241,91 @@ def hedged_daily(sym, kw, period=FULL, h=10, lot_jpy=30000.0):
     np.add.at(nf, ix, 1)
     cap = p.inv_max * lot_jpy
     return pd.DataFrame({"day": days, "pnl_jpy": pj, "pnl_bp": pj / cap * 1e4, "fills": nf, "active": nf > 0})
+
+
+LEV_FEE = {"BTC": 0.0, "ETH": 0.0, "XRP": 0.0, "DOGE": 0.0003, "SOL": 0.0003}  # GMOレバレッジ取引のテイカー手数料率(公式のsymbols、2026-12-01)
+
+
+# {
+#   "責務": {"load_lev": "GMOレバレッジ取引(銘柄_JPY)の1秒集計(data/ticks1s)から、売り手主導・買い手主導の最初の価格と、最後の価格の有効な秒の列を作る"},
+#   "引数": {"sym": "現物の銘柄名(BTC等)"},
+#   "戻り値": "dict(sell_t, sell_p, buy_t, buy_p: 最初の価格 / sell_lt, sell_lp, buy_lt, buy_lp: 最後の価格)"
+# }
+def load_lev(sym):
+    import glob
+
+    import numpy as np
+
+    parts = [np.load(f) for f in sorted(glob.glob(f"data/ticks1s/gmo_{sym}_JPY/2025-*.npz"))]
+    t = np.concatenate([p["t"] for p in parts])
+    o = np.argsort(t, kind="stable")
+    t = t[o]
+    out = {}
+    for nm, first, last in (("sell", "sell_first", "sell_last"), ("buy", "buy_first", "buy_last")):
+        f = np.concatenate([p[first] for p in parts])[o]
+        l = np.concatenate([p[last] for p in parts])[o]  # noqa: E741
+        m = ~np.isnan(f)
+        out[f"{nm}_t"], out[f"{nm}_p"] = t[m], f[m]
+        m2 = ~np.isnan(l)
+        out[f"{nm}_lt"], out[f"{nm}_lp"] = t[m2], l[m2]
+    return out
+
+
+# {
+#   "責務": {"hedged_equity_daily": "板貼りの約定ごとに、GMOレバレッジ取引(銘柄_JPY、手数料0〜0.03%)で、lh秒後に反対売買して在庫の価格リスクを消した場合の日損益(円とbp)を、保守的な価格(遅延後の最初の同じ向きの約定)と手数料・日のレバレッジ手数料込みで測る"},
+#   "引数": {"sym": "銘柄", "kw": "板貼りの設定", "lh": "ヘッジの遅れ(秒)", "slip_bp": "ヘッジの追加の不利(bp)", "fee_day": "建玉の1日あたりのレバレッジ手数料率(公式 0.04%)", "lot_jpy": "1個の金額"},
+#   "戻り値": "DataFrame(day, pnl_jpy, pnl_bp, fills, active)",
+#   "補足": "ヘッジ後の損益=現物の(現金+在庫×基準価格)+ヘッジの(現金+建玉×レバレッジ側の中値)-日のレバレッジ手数料。現物の基準価格とレバレッジの価格のずれ(基底)は損益に入る。ヘッジの最小数量・証拠金は見ていない"
+# }
+def hedged_equity_daily(sym, kw, lh=1.0, slip_bp=0.0, fee_day=0.0004, period=FULL, lot_jpy=30000.0):
+    import numpy as np
+
+    from mm_lib import load_bn, load_gmo, lot_per_row, period_slice
+
+    from fx_trader.strategies.mm_sim import run_mm
+
+    g = load_gmo(sym)
+    lo, hi = period_slice(g["ts_ms"], *period)
+    ts, px, sz, sd = (g[k][lo:hi] for k in ("ts_ms", "px", "sz", "sd"))
+    sp = SYMS[sym]
+    lot = lot_per_row(ts, px, lot_jpy, sp["step"], sp["minq"])
+    t0, _, z = load_bn(sym)
+    t = ts / 1000.0
+    kw = dict(kw)
+    kw.setdefault("maker_fee", sp["maker"])
+    kw.setdefault("taker_fee", sp["taker"])
+    p = MMParams(**kw)
+    r = run_mm(t, px, sz, sd, lot, z, t0, sp["tick"], p)
+    L = load_lev(sym)
+    f = r.fills
+    i = f[:, 0].astype(int)
+    side, q = f[:, 1], f[:, 3]
+    th = np.ceil(t[i] + lh)
+    price = np.empty(len(f))
+    for s_, nm in ((1.0, "sell"), (-1.0, "buy")):  # 現物を買ったらレバレッジで売る(売り手主導の価格)
+        m = side == s_
+        k = np.minimum(np.searchsorted(L[f"{nm}_t"], th[m]), len(L[f"{nm}_t"]) - 1)
+        price[m] = L[f"{nm}_p"][k]
+    price = price * (1 - side * slip_bp / 1e4)
+    o = np.argsort(th, kind="stable")
+    th, side, q, price = th[o], side[o], q[o], price[o]
+    cash_h = np.cumsum(side * q * price - LEV_FEE[sym] * q * price)
+    pos_h = -np.cumsum(side * q)
+    # 日末の時刻
+    day = (ts + 2 * 3_600_000) // 86_400_000
+    ud, first = np.unique(day, return_index=True)
+    last = np.concatenate([first[1:] - 1, [len(day) - 1]])
+    e = t[last]
+    kk = np.searchsorted(th, e, side="right") - 1
+    ch = np.where(kk >= 0, cash_h[np.maximum(kk, 0)], 0.0)
+    ph = np.where(kk >= 0, pos_h[np.maximum(kk, 0)], 0.0)
+    bi = np.maximum(np.searchsorted(L["buy_lt"], e, side="right") - 1, 0)
+    si = np.maximum(np.searchsorted(L["sell_lt"], e, side="right") - 1, 0)
+    mid = 0.5 * (L["buy_lp"][bi] + L["sell_lp"][si])
+    eq = r.cash[last] + r.inv[last] * r.ref[last] + ch + ph * mid
+    fee = fee_day * np.abs(ph) * mid
+    pnl = np.diff(np.concatenate([[0.0], eq])) - fee
+    nf = np.zeros(len(ud))
+    np.add.at(nf, np.searchsorted(ud, day[i]), 1)
+    cap = p.inv_max * lot_jpy
+    return pd.DataFrame({"day": ud, "pnl_jpy": pnl, "pnl_bp": pnl / cap * 1e4, "fills": nf, "active": nf > 0})
