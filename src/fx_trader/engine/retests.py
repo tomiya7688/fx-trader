@@ -1177,3 +1177,18 @@ def _nb1(pre, days, slast):
     s = pd.read_csv(p)
     ex = {"streams": len(s), "sharpe_ge_0_1": int((s.sharpe >= 0.1).sum()), "q_lt_0_1": int((s.q_bh < 0.1).sum()), "max_sharpe": float(s.sharpe.max())}
     return {"data": data_state("S", days, slast), "metrics": {}, "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()), "extra": ex}
+
+
+# {
+#   "責務": {"_nc1": "NC1(記述のみ) 新しい他の手法・第2弾の流れの集計(results/new_methods_c/summary.csv)を読み、試した数・日シャープ0.1以上の数・q<0.1の数・最大の日シャープを記録する"},
+#   "戻り値": {"rec": "記録"},
+#   "エラー": "集計のcsvが無い時は空の記録を返す"
+# }
+@retest("NC1")
+def _nc1(pre, days, slast):
+    p = ROOT / "results" / "new_methods_c" / "summary.csv"
+    if not p.exists():
+        return {"data": data_state("S", days, slast), "metrics": {}, "summary": "集計なし", "extra": {}}
+    s = pd.read_csv(p)
+    ex = {"streams": len(s), "sharpe_ge_0_1": int((s.sharpe >= 0.1).sum()), "q_lt_0_1": int((s.q_bh < 0.1).sum()), "max_sharpe": float(s.sharpe.max())}
+    return {"data": data_state("S", days, slast), "metrics": {}, "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()), "extra": ex}
