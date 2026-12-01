@@ -316,7 +316,8 @@ class CarryConfig:
 #     "spread_percentile": "仮定と取引先のスプレッドの表で、時ごとに取る百分位。既定90(厳しめ)",
 #     "adopt_min_traded_day_ratio": "勝ちの日を取引した日で数える時の、取引した日の割合の下限",
 #     "model_profile": "模型の設定の組。defaultかregularized(強い正則化)",
-#     "calibration": "確率の補正。isotonic(従来)かsigmoid(Platt)"
+#     "calibration": "確率の補正。isotonic(従来)かsigmoid(Platt)",
+#     "direction_floor_spreads": "向きの学習から除く小さな動きの、スプレッドの倍数。0は従来"
 #   }
 # }
 @dataclass(frozen=True)
@@ -352,6 +353,7 @@ class PredictConfig:
     adopt_min_traded_day_ratio: float = 0.3
     model_profile: str = "default"
     calibration: str = "isotonic"
+    direction_floor_spreads: float = 0.0
 
 
 # {
@@ -394,6 +396,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("adopt_min_traded_day_ratio", 0.3)
     raw.setdefault("model_profile", "default")
     raw.setdefault("calibration", "isotonic")
+    raw.setdefault("direction_floor_spreads", 0.0)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -467,6 +470,10 @@ def load_predict_config(path: Path) -> PredictConfig:
         raise ConfigError("spread_percentile は1から100にします")
     if raw["model_profile"] not in MODEL_PROFILES:
         raise ConfigError(f"model_profile は {', '.join(MODEL_PROFILES)} のどれかにします")
+    floor = _finite("direction_floor_spreads", raw["direction_floor_spreads"])
+    if floor < 0:
+        raise ConfigError("direction_floor_spreads は0以上にします")
+    raw["direction_floor_spreads"] = floor
     if raw["calibration"] not in CALIBRATIONS:
         raise ConfigError(f"calibration は {', '.join(CALIBRATIONS)} のどれかにします")
     raw["portfolio"] = _portfolio(raw["portfolio"])

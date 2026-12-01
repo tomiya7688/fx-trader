@@ -241,6 +241,21 @@ class _Evaluation:
 
 
 # {
+#   "責務": {"_beyond": "変化の符号を、スプレッドの倍数を超える動きだけ残して返す"},
+#   "処理": ["倍数が0なら符号そのもの", "正なら、大きさが倍数×スプレッド以下の行を0にする"],
+#   "引数": {
+#     "change": "値の変化", "spread": "行ごとのスプレッド", "floor_spreads": "スプレッドの倍数"
+#   },
+#   "戻り値": {"direction": "1、-1、0の配列"}
+# }
+def _beyond(change: np.ndarray, spread: np.ndarray, floor_spreads: float) -> np.ndarray:
+    sign = np.sign(change)
+    if floor_spreads <= 0:
+        return sign
+    return np.where(np.abs(change) > floor_spreads * spread, sign, 0.0)
+
+
+# {
 #   "責務": {"other_symbols": "対象の銘柄と一緒に特徴に使う銘柄を返す"},
 #   "処理": ["対象を含む組を探し、対象を除いた残りを返す"],
 #   "引数": {"groups": "銘柄の組", "symbol": "対象の銘柄"},
@@ -780,6 +795,7 @@ def _run_training(
                 partial(drop, stage) if droppable else None,
                 profile=config.model_profile,
                 calibration=config.calibration,
+                floor_spreads=config.direction_floor_spreads,
             )
             fp32_retries += _retried_in_fp32(bundles)
             # 全部の手法の予測がそろってから加え、手法ごとに違う行を比べないようにする
@@ -918,6 +934,7 @@ def _run_training(
         partial(drop, "最終の学習") if droppable else None,
         profile=config.model_profile,
         calibration=config.calibration,
+        floor_spreads=config.direction_floor_spreads,
     )
     fp32_retries += _retried_in_fp32(bundles)
     # 最終の学習で除いた手法は、検証の成績があっても版を保存しない
@@ -1625,7 +1642,10 @@ def _check_methods(methods: Sequence[str]) -> None:
 #     "NotEnoughData": "学習か補正に上と下の両方がない",
 #     "Exception": "失敗を受け取る関数がない場合の、tcnの学習の失敗"
 #   },
-#   "補足": ["向きの学習は、スプレッド以下の動きも含めます。変化が0の行だけを模型の側で除きます"]
+#   "補足": [
+#     "floor_spreadsが0なら、スプレッド以下の動きも向きの学習に含めます(変化0の行だけ除く)",
+#     "正なら、大きさがスプレッドのその倍以下の行を向きの学習から除きます"
+#   ]
 # }
 def _fit(
     features: Features,
@@ -1638,16 +1658,20 @@ def _fit(
     *,
     profile: str = "default",
     calibration: str = "isotonic",
+    floor_spreads: float = 0.0,
 ) -> dict[str, ModelBundle]:
     x = features.matrix[train_rows]
     x_calibrate = features.matrix[calibrate_rows]
     change = labels.change[train_rows]
     change_calibrate = labels.change[calibrate_rows]
+    # 向きの学習の目標。費用に満たない動きは0にして、模型の側で除かせる
+    up_down = _beyond(change, labels.spread[train_rows], floor_spreads)
+    up_down_calibrate = _beyond(change_calibrate, labels.spread[calibrate_rows], floor_spreads)
     kinds = BASE_METHODS if "ensemble" in methods else [m for m in BASE_METHODS if m in methods]
     directions = {}
     for kind in kinds:
         direction = DirectionModel(kind, profile=profile, calibration=calibration)
-        direction.fit(x, np.sign(change), x_calibrate, np.sign(change_calibrate))
+        direction.fit(x, up_down, x_calibrate, up_down_calibrate)
         directions[kind] = direction
     moves = {}
     for kind in kinds:
@@ -2116,6 +2140,7 @@ def _shuffled_predictions(
             inputs.bars,
             profile=config.model_profile,
             calibration=config.calibration,
+            floor_spreads=config.direction_floor_spreads,
         )
         for method, bundle in bundles.items():
             device = bundle.direction.model.device if method == SEQUENCE_METHOD else "cpu"
