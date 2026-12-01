@@ -411,6 +411,42 @@ def train(
 
 
 # {
+#   "責務": {"score_period": "版を、指定の開始から今までの実際の買値と売値で採点する"},
+#   "処理": ["最終確認と同じ調べと成績の計算をする。期間の使用は記録しない"],
+#   "引数": {
+#     "store": "価格と試行の保存先", "root": "模型の保存先", "version": "採点する版",
+#     "period_start_ms": "採点を始める時刻", "now_ms": "現在のUTCエポックミリ秒",
+#     "fx_holidays": "FXの休日(MM-DD)", "exchanges": "取引所の表。株式の版に必要",
+#     "macro_store": "外部市場の日足の保存先。Noneは価格の保存先"
+#   },
+#   "戻り値": {"record": "resultsに成績を持つ内容。保存はしない"},
+#   "エラー": {"ValueError": "足か版が足りず、採点できない"}
+# }
+def score_period(
+    store: Store,
+    root: Path,
+    version: str,
+    *,
+    period_start_ms: int,
+    now_ms: int,
+    fx_holidays: Sequence[str],
+    exchanges: Mapping[str, Exchange] | None = None,
+    macro_store: Store | None = None,
+) -> dict[str, Any]:
+    record, evaluation = _prepare_check(
+        store,
+        Path(root),
+        version,
+        now_ms,
+        fx_holidays,
+        exchanges,
+        macro_store,
+        period_start_ms=period_start_ms,
+    )
+    return _plain(record | {"results": _score(evaluation)})
+
+
+# {
 #   "責務": {"final_check": "版を、残した期間の実際の買値と売値で1回だけ確認する"},
 #   "処理": [
 #     "版と入力の足を読み、期間の長さ、価格のそろい方、採点する行の数を調べて予測を作る",
@@ -1079,10 +1115,14 @@ def _prepare_check(
     fx_holidays: Sequence[str],
     exchanges: Mapping[str, Exchange] | None = None,
     macro_store: Store | None = None,
+    period_start_ms: int | None = None,
 ) -> tuple[dict[str, Any], _Evaluation]:
     bundle, meta = load_model(root, version)
     config, inputs = meta["config"], meta["input"]
+    # 最終確認は版の境目から、固定した版の確かめは固定した開始から調べる
     holdout_ms, horizon_min = int(meta["holdout_start"]), meta["horizon_min"]
+    if period_start_ms is not None:
+        holdout_ms = period_start_ms
     source, symbol = inputs["source"], inputs["symbol"]
     start_ms, end_ms = holdout_ms - HISTORY_MS, now_ms - MINUTE_MS + 1
     rule = rule_of(source, symbol, exchanges, config.get("sessions"))
