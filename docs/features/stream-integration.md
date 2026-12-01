@@ -134,12 +134,13 @@ flowchart LR
 ## 判定の統計（グループBの見直しより）
 
 - 日勝率80%を点推定で判定すると、真の勝率が80%でも合格は約56〜58%にとどまります。そのため完了の基準は、95%区間の下限（Wilson）で判定します（`integration/metrics.py`）。
-- 試した数は種類ごとに別集計されていたため、統合の最終選択では `predict/guard.py` の `count_family_trials` で、先行遅行・適応・統合の試行を合算した数で補正します（統合器への結線は未実施）。
-- `adaptive_blend`（適応の重み）は、まだ統合器に結線していません。結線までは、統合器の選択（直近シャープ）が重みを決めます。
+- 試した数は種類ごとに別集計されていたため、統合の最終選択では `predict/guard.py` の `count_family_trials` で、学習・診断・先行遅行・適応・統合の試行を合算した数で補正します。**結線済み（修正済み、2026-12-01）**: `python -m fx_trader integrate --streams 流れ.csv --db data/fx_trader.sqlite3` が、台帳の試行を合算して数え、今回の方針（`Policy.key()`）を `kind=integrate` の試行として保存し、Bonferroniで補正したzで、全日（取引のない日を分母に入れる）の日勝率のWilson下限を「判定の正本」の行に出します。同じ方針は2回数えません（`integration/command.py` の `trial_correction`、テスト `tests/integration/test_integration_wiring.py`）。
+- `adaptive_blend`（適応の重み）との関係（修正済み）: 入力の単位が違います。`adaptive_blend` は、1つの銘柄の中で、予想役の期待値を取引の行ごとに合算する部品です。統合器は、流れ（日の損益）を合算します。重なるのは「縮めた平均の信頼下限で重みを決める」考え方だけなので、同じ考え方を日の損益に当てはめた方式 `adaptive` を `integration/weighting.py` に足しました（`--method adaptive`。縮めた平均 − z×標準誤差の正の部分 ÷ 分散）。`adaptive_blend` 自身は予想役の合算に残し、二重には使いません。
+- `adaptive_blend`（`predict/blend.py` の成績の計算を含む）の修正済み: 最小件数を2から30に上げ、ばらつきの下限を二乗平均の平方根の25%にし、成績の上限を1にしました。少件数でばらつきが極小の予想役に重みが集中していました（テスト `tests/predict/test_blend_floor.py`）。
 
 ## 運用の穴（グループCの見直しより）
 
 - 数秒保有の先行遅行は、既存の1分足の口座（`paper`）では動かせません。気配ごとに約定する `VirtualAccount` に、秒単位の経路（Binance受信→`LeadLagEngine`→約定の模擬）を新設して結ぶ必要があります。受信の部品は `sources/binance_stream.py` にあり、接続と配線が未実施です。
-- `runtime` に日損失の門（`daily_loss`）を追加済みです。`paper` は `ModeManager` に未接続で、停止ルールの効果が結果に入っていません。
+- `runtime` に日損失の門（`daily_loss`）を追加済みです。`paper` は `ModeManager` に**接続済み（修正済み、2026-12-01）**: `paper/modes.py` の `PaperModes` が、判定の口座（judge）の取引を「実際」、研究の口座（research）の取引を「仮想」として取引日の終わりに停止ルールを判定し、評価モードの銘柄は judge の新規を建てません（research は続け、再開の判定に使います）。
 - 約定の遅れは `VirtualConfig.latency_ms` で模擬できます（既定0）。業者の呼び出し制限、実際の約定遅れ、手数料、GMOの暗号資産の締め時刻は未確認です。
-- 日勝率の集計は2つあります。統合器の判定の正本は `predict.guard.win_day_summary` です（取引のない日を分母に入れる）。`ledger.analytics.day_win_summary` は取引のない日を外します。
+- 日勝率の集計は、判定の正本が `predict.guard.win_day_summary`（取引のない日を分母に入れる）です。取引のあった日だけの表示用の集計は、混同を避けるため `ledger.analytics.traded_day_summary` へ名前を変えました（修正済み）。

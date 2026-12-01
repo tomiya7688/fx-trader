@@ -1,7 +1,8 @@
 # {
 #   "責務": {"paper.modes": "仮想取引(paper)を運用モード(ModeManager)に接続し、停止ルールの効果を成績に入れる"},
 #   "補足": [
-#     "停止ルール(G1からG8、S1からS3)は、評価モードの間は新規を建てない形で、仮想取引の結果に入ります",
+#     "停止ルール(G1からG8、S1からS3)は、評価モードの間、判定の口座(judge)の新規を建てない形で、結果に入ります",
+#     "研究の口座(research)は止めず、仮想の取引として、停止からの再開の判定(Wilson下限)に使います",
 #     "取引日の終わりに、仮想の取引から日の損益を作って ModeManager.on_day_end を呼びます",
 #     "予測の結果の組(pairs)は作らないので、正解率のルール(G6、S1、S3)は働きません。日の損益のルールが働きます",
 #     "G3は日勝率のWilson上限(modes.rules.global_pnl_day_end)、再開もWilson下限を条件にします"
@@ -17,7 +18,7 @@ from fx_trader.modes.config import ModesConfig
 from fx_trader.modes.manager import ModeManager
 from fx_trader.modes.market_days import market_open_days
 from fx_trader.modes.promotion import ModeData
-from fx_trader.paper.account import JUDGE
+from fx_trader.paper.account import JUDGE, RESEARCH
 from fx_trader.paper.store import PaperStore
 from fx_trader.storage import Store
 
@@ -36,7 +37,7 @@ _LOOKBACK_DAYS = 400
 #   "責務": {"PaperModes": "仮想取引の運用モードの管理と、取引日の終わりの判定を持つ"},
 #   "フィールド": {
 #     "manager": "運用モードの管理(口座の識別子はpaper)", "paper": "仮想取引の記録",
-#     "account": "停止ルールの判定に使う仮想口座の名前", "sources": "銘柄から取得元への対応",
+#     "account": "停止ルールで止める口座の名前(判定の口座。実際の口座に当たる)", "sources": "銘柄から取得元への対応",
 #     "fx_holidays": "FXの休日", "last_day": "最後に判定した取引日"
 #   }
 # }
@@ -89,15 +90,22 @@ class PaperModes:
     # {
     #   "責務": {"on_day_end": "締めた取引日までの仮想の取引で、停止ルールを判定する"},
     #   "処理": [
-    #     "締めた取引日の前までの、仮想口座の取引を、ledgerのTradeにする",
+    #     "判定の口座の取引は『実際』、研究の口座の取引は『仮想』として、ledgerのTradeにする",
+    #     "(停止ルールは実際の口座を止め、仮想の取引で再開を判定するので、研究の口座は止めずに続ける)",
     #     "ModeManager.on_day_end を、次の取引日の始まり(日本時間7時)の時刻で呼ぶ"
     #   ],
     #   "引数": {"day": "締めた取引日"},
     #   "戻り値": {"changes": "保存したモードの変更"}
     # }
     def on_day_end(self, day: int) -> list:
-        rows = self.paper.trades_between(self.account, day - _LOOKBACK_DAYS, day)
-        trades = [self._trade(row) for row in rows]
+        first = day - _LOOKBACK_DAYS
+        trades = [
+            self._trade(row, "real") for row in self.paper.trades_between(self.account, first, day)
+        ]
+        trades += [
+            self._trade(row, "virtual")
+            for row in self.paper.trades_between(RESEARCH, first, day)
+        ]
         data = ModeData(trades, [], market_open_days(self.sources, self.fx_holidays))
         # 次の取引日の始まり(日本時間7時)の時刻。day_ofがday+1になる最初の時刻
         now_ms = (day + 1) * _MS_PER_DAY - _DAY_SHIFT_MS
@@ -106,16 +114,16 @@ class PaperModes:
 
     # {
     #   "責務": {"_trade": "仮想取引の行を、停止ルールが読む取引にする"},
-    #   "引数": {"row": "paperの取引の行"},
-    #   "戻り値": {"trade": "仮想口座のTrade"}
+    #   "引数": {"row": "paperの取引の行", "account": "realかvirtual(停止ルールが読む口座の区別)"},
+    #   "戻り値": {"trade": "Trade"}
     # }
-    def _trade(self, row: dict) -> Trade:
+    def _trade(self, row: dict, account: str) -> Trade:
         crypto = row["source"] in _CRYPTO_SOURCES
         buy = row["direction"] > 0
         pnl = float(Decimal(row["pnl_yen"]))
         return Trade(
-            f"{row['version']}-{row['pred_ms']}",
-            "virtual",
+            f"{account}-{row['version']}-{row['pred_ms']}",
+            account,
             "crypto" if crypto else "fx",
             row["symbol"],
             "buy" if buy else "sell",

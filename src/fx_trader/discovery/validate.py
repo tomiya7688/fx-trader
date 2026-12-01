@@ -106,7 +106,7 @@ def walk_forward_scan(ds: Dataset, key=(12, 1), topk: int = 5, tail: float = 0.1
         te = q == uq[qi]
         Xt = X[tr]
         qs = np.nanquantile(Xt, np.linspace(0, 1, 101), axis=0)  # 学習側の分位だけで順位にする
-        def tr_rank(M):
+        def tr_rank(M, qs=qs):
             Z = np.full(M.shape, np.nan, dtype=np.float32)
             for j in range(M.shape[1]):
                 col = M[:, j]

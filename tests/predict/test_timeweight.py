@@ -77,10 +77,19 @@ def test_select_halflife_prefers_decay_when_regime_changes():
     ts, x, up, _ = _flipping_data()
 
     def fit_score(train, w, val):
-        return LogisticRegression().fit(x[train], up[train], sample_weight=w).decision_function(x[val])
+        return (
+            LogisticRegression().fit(x[train], up[train], sample_weight=w).decision_function(x[val])
+        )
 
     best, table = tw.select_halflife(
-        ts, up, fit_score, ref_ms=float(ts[-1]), gap_ms=0.0, fold_days=100.0, min_train=500, min_val=100
+        ts,
+        up,
+        fit_score,
+        ref_ms=float(ts[-1]),
+        gap_ms=0.0,
+        fold_days=100.0,
+        min_train=500,
+        min_val=100,
     )
     assert best is not None and best <= 365.0
     assert table[best] > table[None]
@@ -98,9 +107,15 @@ def test_select_halflife_ignores_future():
 
     def run(xx, uu):
         def fit_score(train, w, val):
-            return LogisticRegression().fit(xx[train], uu[train], sample_weight=w).decision_function(xx[val])
+            return (
+                LogisticRegression()
+                .fit(xx[train], uu[train], sample_weight=w)
+                .decision_function(xx[val])
+            )
 
-        return tw.select_halflife(ts, uu, fit_score, ref, 0.0, fold_days=100.0, min_train=500, min_val=100)
+        return tw.select_halflife(
+            ts, uu, fit_score, ref, 0.0, fold_days=100.0, min_train=500, min_val=100
+        )
 
     base = run(x, up)
     x2, up2 = x.copy(), up.copy()
@@ -119,7 +134,9 @@ def test_weighted_conformal_margin():
     low, high = np.full(n, -1.0), np.full(n, 1.0)
     change = np.where(np.arange(n) < 850, 0.0, 3.0)  # 最近の150件だけ範囲を外れる
     flat = tw.weighted_conformal_margin(low, high, change, 0.8, np.ones(n))
-    decayed = tw.weighted_conformal_margin(low, high, change, 0.8, tw.decay_weights(ts, ts[-1], 90.0))
+    decayed = tw.weighted_conformal_margin(
+        low, high, change, 0.8, tw.decay_weights(ts, ts[-1], 90.0)
+    )
     assert decayed > flat
     assert tw.weighted_conformal_margin(low, high, change, 0.8, np.zeros(n)) is None
 
@@ -133,9 +150,13 @@ def test_weighted_calibrator_follows_recent():
     n = 4000
     ts = np.arange(n) * DAY
     p = rng.uniform(0.3, 0.7, n)
-    up = (rng.uniform(size=n) < np.where(np.arange(n) < 3000, 0.3, p)).astype(int)  # 古い期間は上がりにくい
+    up = (rng.uniform(size=n) < np.where(np.arange(n) < 3000, 0.3, p)).astype(
+        int
+    )  # 古い期間は上がりにくい
     flat = tw.fit_calibrator_weighted("platt", p, up, None).apply(np.array([0.6]))[0]
-    recent = tw.fit_calibrator_weighted("platt", p, up, tw.decay_weights(ts, ts[-1], 60.0)).apply(np.array([0.6]))[0]
+    recent = tw.fit_calibrator_weighted("platt", p, up, tw.decay_weights(ts, ts[-1], 60.0)).apply(
+        np.array([0.6])
+    )[0]
     assert recent > flat
 
 
@@ -164,6 +185,7 @@ def test_change_point_and_recency_report():
 # }
 def test_diagnose_methods_use_weights():
     from diagnose_data import walk
+
     from fx_trader.predict.backtest import Costs
     from fx_trader.predict.diagnose_frame import build_frame
     from fx_trader.predict.diagnose_methods import default_registry

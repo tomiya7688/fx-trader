@@ -136,7 +136,8 @@ class DirectionModel:
             calibrator = Calibrator.fit(kind, _raw_up(classifier, x_calibrate), up_calibrate)
         else:
             wc = np.asarray(calibrate_weight)[direction_calibrate != 0]
-            calibrator = fit_calibrator_weighted(kind, _raw_up(classifier, x_calibrate), up_calibrate, wc)
+            raw = _raw_up(classifier, x_calibrate)
+            calibrator = fit_calibrator_weighted(kind, raw, up_calibrate, wc)
         self._classifier, self._calibrator = classifier, calibrator
 
     # {
@@ -174,7 +175,9 @@ class RangeModel:
     #   "戻り値": [],
     #   "副作用": {"self": "学習済みの回帰を置き換える"}
     # }
-    def fit(self, x: np.ndarray, change: np.ndarray, sample_weight: np.ndarray | None = None) -> None:
+    def fit(
+        self, x: np.ndarray, change: np.ndarray, sample_weight: np.ndarray | None = None
+    ) -> None:
         self._models = tuple(
             HistGradientBoostingRegressor(
                 loss="quantile", quantile=quantile, early_stopping=False, random_state=self.seed
@@ -253,7 +256,9 @@ class MoveModel:
     #   "副作用": {"self": "2つの回帰を置き換える。失敗した場合は変えない"},
     #   "エラー": {"NotEnoughData": "学習の行がない"}
     # }
-    def fit(self, x: np.ndarray, change: np.ndarray, sample_weight: np.ndarray | None = None) -> None:
+    def fit(
+        self, x: np.ndarray, change: np.ndarray, sample_weight: np.ndarray | None = None
+    ) -> None:
         change = np.asarray(change, dtype=np.float64)
         if not len(change):
             raise NotEnoughData("大きさと変化の学習の行がありません")

@@ -72,6 +72,8 @@ def analyze_trades(tr: Trades, opt: Options) -> dict:
         "halves": robust.split_halves(tr), "periods": robust.by_period(tr),
         "sign_flip": robust.sign_flip_test(days, tr.net, seed=opt.seed),
         "bonferroni": robust.bonferroni_check(t, opt.tried),
+        # 全期間だけでなく、直近(90/180/365日)の窓と減衰つきの指標、古い成績が今も続くかの判定
+        "recency": robust.recency(tr),
     }  # fmt: skip
     return out
 
@@ -97,6 +99,7 @@ def analyze_pred(ps: PredSet, opt: Options, events=None) -> dict:
         "ic_decay": measures.ic_decay(p, y, ps.s, ps.step_ms),
         "label_shift": robust.label_shift(ps, opt.coverage, opt.cost_bp),
         "cost_bp": opt.cost_bp, "coverage": opt.coverage,
+        "recent": robust.pred_windows(ps),
     }  # fmt: skip
     tr = preds_to_trades(ps, opt.coverage, opt.cost_bp, opt.horizon_min, events)
     return {"pred": pred, "trades": analyze_trades(tr, opt)}
@@ -198,7 +201,7 @@ def format_trades(r: dict, title: str = "取引の分析") -> list[str]:
             "月",
         ):
             L.append(
-                f"  {fam}: " + " ".join(f"{x['label']}({x['n']}){_f(x['mean'], 1)}" for x in rows)
+                f"  {fam}: " + " ".join(f"{x['label']}({x['n']}){_f(x['mean'], 1)}[減衰{_f(x['mean_decayed'], 1)}]" for x in rows)
             )
     e = r["errors"]
     cm, ls, lc = e["confident_misses"], e["loss_streaks"], e["loss_concentration"]
@@ -287,6 +290,28 @@ def format_trades(r: dict, title: str = "取引の分析") -> list[str]:
     L.append(
         f"  Bonferroni(試した数{bf['tried']}): 必要z={_f(bf['required_z'])} t={_f(bf['t'])} → {'通過' if bf['passes'] else '不通過'} 補正p={_f(bf['p_corrected'], 4)}"
     )
+    return L + format_recency(b["recency"])
+
+
+# {
+#   "責務": {"format_recency": "全期間・直近の窓・減衰つきの日勝率・日平均・日シャープと、日勝率の変化点・継続の判定を日本語の行にする"},
+#   "引数": {"r": "robust.recency の結果"},
+#   "戻り値": {"lines": "文字列の配列"}
+# }
+def format_recency(r: dict) -> list[str]:
+    def one(label, x):
+        return f"{label}: {x['days']}日 日勝率{_f(x['win_rate'], 1, True)} 日平均{_f(x['mean'])} 日シャープ{_f(x['sharpe'])}"
+
+    L = ["", "[最近と全期間] " + one("全期間", r["full"])]
+    for w, x in r["windows"].items():
+        L.append("  " + one(f"直近{w}日", x) + f"(日勝率の差 {_f(r['win_gap'][w] * 100, 1)}pt)")
+    L.append("  " + one(f"減衰つき(半減期{r['halflife_days']:g}日)", r["decayed"]))
+    cp = r["win_change"]
+    if cp["index"] is not None:
+        L.append(
+            f"  日勝率の変化点: {cp['index']}日目 {_f(cp['before'], 1, True)}→{_f(cp['after'], 1, True)} t={_f(cp['t'])} {'変化あり' if cp['changed'] else '変化なし'}"
+        )
+    L.append(f"  古い成績は今も続いているか: {'続いている' if r['still_holds'] else '続いていない(直近365日の日平均が負か、日勝率が5pt超下がった)'}")
     return L
 
 
@@ -329,6 +354,13 @@ def format_pred(r: dict, title: str) -> list[str]:
             f"{x['shift']}行:正解率{_f(x['accuracy'], 2, True)}/平均{_f(x['mean_net_bp'])}bp/IC{_f(x['rank_ic'], 4)}"
             for x in r["label_shift"]
         )
+    )
+    rc = r["recent"]
+    L.append(
+        "  最近の窓(正解率/AUC): 全期間 "
+        + f"{_f(rc['full']['accuracy'], 2, True)}/{_f(rc['full']['auc'], 4)}"
+        + "".join(f" | 直近{w}日 {_f(x['accuracy'], 2, True)}/{_f(x['auc'], 4)}" for w, x in rc["windows"].items())
+        + f" | 減衰つき(半減期{rc.get('halflife_days', 180):g}日) {_f(rc['decayed']['accuracy'], 2, True)}/{_f(rc['decayed']['auc'], 4)}"
     )
     return L
 

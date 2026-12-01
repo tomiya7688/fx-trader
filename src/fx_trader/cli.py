@@ -1864,6 +1864,15 @@ def _diagnose(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.diagnose_command import run_diagnose
 
     config = load_predict_config(args.predict_config)
+    # 学習の標本重み(時間減衰)。診断の手法が参照する既定を設定する
+    from fx_trader.predict import timeweight
+
+    train_halflife = args.train_halflife
+    if train_halflife in ("none", "auto"):
+        halflife = None if train_halflife == "none" else train_halflife
+    else:
+        halflife = float(train_halflife)
+    timeweight.set_default_halflife(halflife)
     with Store(context.config.db_path) as store:
         try:
             result = run_diagnose(
@@ -2211,6 +2220,10 @@ def build_parser() -> argparse.ArgumentParser:
         "--from-year", type=int, default=None, help="この年(UTC)以降の価格だけを使う"
     )
     diagnose.add_argument("--hl-days", type=float, default=60.0, help="適応の半減期(日)")
+    diagnose.add_argument(
+        "--train-halflife", default="none",
+        help="学習の標本重みの半減期。none(減衰なし)、日数、auto(内側の歩進で90/180/365/730日/なしから選ぶ)",
+    )  # fmt: skip
     diagnose.add_argument(
         "--max-rows", type=int, default=None, help="新しい方から、行数をこれまでにする"
     )

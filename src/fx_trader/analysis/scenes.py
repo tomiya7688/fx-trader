@@ -6,6 +6,7 @@
 import numpy as np
 
 from fx_trader.analysis.core import cluster_t, day_index, jst_parts, two_sided_p
+from fx_trader.predict.timeweight import decay_weights
 
 DOW = ["月", "火", "水", "木", "金", "土", "日"]
 
@@ -61,13 +62,17 @@ def scene_keys(tr, event_window_min: float = 60.0) -> dict[str, np.ndarray]:
 # {
 #   "責務": {"scene_report": "場面ごとの表と、強い場面・弱い場面の一覧を作る"},
 #   "処理": ["族ごと・ラベルごとに件数、平均、勝率、日クラスタのt値、p値を求める", "件数が min_n 未満は検定しない", "族内の数と全体の数でBonferroni補正する"],
-#   "引数": {"tr": "Trades", "min_n": "検定する最小件数", "alpha": "水準", "event_window_min": "イベントの窓"},
+#   "引数": {"tr": "Trades", "min_n": "検定する最小件数", "alpha": "水準", "event_window_min": "イベントの窓", "halflife_days": "減衰つきの平均・勝率の半減期(日)"},
 #   "戻り値": {"result": "families(族→行の配列)、tested(検定した数)、strongest、weakest、alpha"}
 # }
-def scene_report(tr, min_n: int = 30, alpha: float = 0.05, event_window_min: float = 60.0) -> dict:
+def scene_report(
+    tr, min_n: int = 30, alpha: float = 0.05, event_window_min: float = 60.0,
+    halflife_days: float = 180.0,
+) -> dict:
     net = tr.net
     days = day_index(tr.ts_ms)
     fams = scene_keys(tr, event_window_min)
+    weights = decay_weights(tr.ts_ms, float(np.max(tr.ts_ms)), halflife_days)
     out, flat = {}, []
     for name, keys in fams.items():
         rows = []
@@ -80,6 +85,9 @@ def scene_report(tr, min_n: int = 30, alpha: float = 0.05, event_window_min: flo
                 "mean": float(net[m].mean()),
                 "median": float(np.median(net[m])),
                 "win_rate": float((net[m] > 0).mean()),
+                # 減衰つき(半減期 halflife_days、最後の取引が基準)。全期間の値と並べて、場面の強さが今も続くかを見る
+                "mean_decayed": float(np.average(net[m], weights=weights[m])),
+                "win_rate_decayed": float(np.average(net[m] > 0, weights=weights[m])),
             }
             if n >= min_n:
                 ct = cluster_t(net[m], days[m])

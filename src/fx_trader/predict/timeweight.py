@@ -76,6 +76,25 @@ def decay_weights(ts_ms, ref_ms: float, halflife_days: float | None) -> np.ndarr
 
 
 # {
+#   "責務": {"split_weights": "学習の行と較正の行の、時間減衰の重みの組を返す。基準は較正の行の最後の時刻(最も新しい)"},
+#   "処理": ["半減期が既定でなし(None)なら (None, None)。従来と同じ", "autoは学習側で選べないので、固定の365日として扱う"],
+#   "引数": {"train_ts_ms": "学習の行の時刻", "calibrate_ts_ms": "較正の行の時刻", "halflife_days": "半減期。省略は既定(default_halflife)"},
+#   "戻り値": {"weights": "(学習の重み, 較正の重み)。減衰なしは(None, None)"}
+# }
+def split_weights(train_ts_ms, calibrate_ts_ms, halflife_days="default"):
+    if isinstance(halflife_days, str) and halflife_days == "default":
+        halflife_days = default_halflife()
+    if halflife_days == "auto":
+        halflife_days = 365.0
+    if halflife_days is None or len(calibrate_ts_ms) == 0:
+        return None, None
+    ref = float(np.max(calibrate_ts_ms))
+    return decay_weights(train_ts_ms, ref, halflife_days), decay_weights(
+        calibrate_ts_ms, ref, halflife_days
+    )
+
+
+# {
 #   "責務": {"effective_n": "重みつきの有効な標本数(Kishの式)を返す"},
 #   "引数": {"w": "重み"},
 #   "戻り値": {"n_eff": "有効な標本数。重みがなければ0"}
@@ -253,7 +272,13 @@ def _daily(ts_ms, pnl) -> tuple[np.ndarray, np.ndarray]:
 # }
 def _window_row(d: np.ndarray, w: np.ndarray | None = None) -> dict:
     if len(d) == 0:
-        return {"days": 0, "win_rate": float("nan"), "mean": float("nan"), "sharpe": float("nan"), "n_eff": 0.0}
+        return {
+            "days": 0,
+            "win_rate": float("nan"),
+            "mean": float("nan"),
+            "sharpe": float("nan"),
+            "n_eff": 0.0,
+        }
     w = np.ones(len(d)) if w is None else np.asarray(w, dtype=np.float64)
     sw = w.sum()
     mean = float((w * d).sum() / sw)
@@ -273,7 +298,13 @@ def _window_row(d: np.ndarray, w: np.ndarray | None = None) -> dict:
 def change_point(x, min_seg: int = 30, threshold: float = 3.0) -> dict:
     x = np.asarray(x, dtype=np.float64)
     n = len(x)
-    nan = {"index": None, "t": float("nan"), "before": float("nan"), "after": float("nan"), "changed": False}
+    nan = {
+        "index": None,
+        "t": float("nan"),
+        "before": float("nan"),
+        "after": float("nan"),
+        "changed": False,
+    }
     if n < 2 * min_seg:
         return nan
     c1, c2 = np.cumsum(x), np.cumsum(x**2)
@@ -292,7 +323,13 @@ def change_point(x, min_seg: int = 30, threshold: float = 3.0) -> dict:
     if best is None:
         return nan
     t, k, m1, m2 = best
-    return {"index": int(k), "t": float(t), "before": float(m1), "after": float(m2), "changed": bool(abs(t) >= threshold)}
+    return {
+        "index": int(k),
+        "t": float(t),
+        "before": float(m1),
+        "after": float(m2),
+        "changed": bool(abs(t) >= threshold),
+    }
 
 
 # {
@@ -318,7 +355,10 @@ def recency_report(
     rows = {int(w): _window_row(d[days > last - w]) for w in windows}
     age = (last - days).astype(np.float64)
     decayed = _window_row(d, 0.5 ** (age / halflife_days))
-    gap = {w: (r["win_rate"] - full["win_rate"]) if r["days"] else float("nan") for w, r in rows.items()}
+    gap = {
+        w: (r["win_rate"] - full["win_rate"]) if r["days"] else float("nan")
+        for w, r in rows.items()
+    }
     long = rows.get(365) or rows[max(rows)]
     holds = bool(long["days"] and long["mean"] > 0 and long["win_rate"] >= full["win_rate"] - 0.05)
     return {

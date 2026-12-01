@@ -203,4 +203,4 @@ FXのグループは設定ファイルの `money_groups` で決めます。初�
 
 1. 建てる前に `trading.risk.daily_loss_reached`（日の損失）、`ModeManager.may_enter`（モード）、`decide_entry`（外部の戦略は `check_edge=False`）、`allocate`、`size_order` の順に呼びます。
 2. 「全部が悪い」と判断した時は、候補を空にし、理由 `all_bad` の取引判定（`Decision`）を残します。取引しなかった予測も残す決まりです。
-3. 日の集計は[記録と分析](ledger-and-analytics.md#2026-12-見直し)の `day_win_summary` を使います。
+3. 日の集計は[記録と分析](ledger-and-analytics.md#2026-12-見直し)の `traded_day_summary` を使います。

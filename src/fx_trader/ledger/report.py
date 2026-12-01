@@ -19,7 +19,6 @@ from fx_trader.ledger.analytics import (
     abstain_share,
     account_ids,
     by_account,
-    traded_day_summary,
     direction_metrics,
     group_metrics,
     join_outcomes,
@@ -27,6 +26,7 @@ from fx_trader.ledger.analytics import (
     pnl_by_symbol_day,
     trade_day_pnls,
     trade_metrics,
+    traded_day_summary,
 )
 from fx_trader.ledger.journal import load
 from fx_trader.ledger.records import Decision, Outcome, Prediction, Trade

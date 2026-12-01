@@ -34,6 +34,7 @@ from fx_trader.live_bars import LiveBarStore
 from fx_trader.live_check import LIVE_CHECK_FILE, VerifiedSymbols
 from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS
+from fx_trader.modes.config import ModesConfig
 from fx_trader.paper.account import (
     JUDGE,
     AccountSpec,
@@ -42,7 +43,6 @@ from fx_trader.paper.account import (
     account_specs,
     decision_deadline_ms,
 )
-from fx_trader.modes.config import ModesConfig
 from fx_trader.paper.modes import PaperModes
 from fx_trader.paper.signals import (
     DayPlan,
@@ -701,7 +701,8 @@ def _predict(state: RunnerState, pred_ms: int, started: int, rows: list[Row]) ->
         batch = [
             (signals[item.version], item.options)
             for item in versions
-            if item.version in signals and _may_enter(state, signals[item.version])
+            if item.version in signals
+            and (name != JUDGE or _may_enter(state, signals[item.version]))
         ]
         if not batch:
             continue

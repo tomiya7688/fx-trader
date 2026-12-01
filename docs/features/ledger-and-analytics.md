@@ -89,14 +89,20 @@
 | 項目 | 判定 | 理由と根拠 |
 | --- | --- | --- |
 | 実装の状況の記述 | 修正（実装済み） | 「HTML、指標の集計、月と年の集計、照合は未実装」は古い記述でした。`ledger/report.py` と `ledger/reconcile.py` に実装があります。本文を直しました |
-| 日の勝率 | 新設（実装済み） | 目標の中心の指標なのに、集計がありませんでした。取引の指標の `win_rate` は1回ごとの勝率で、日の勝率ではありません。`trade_day_pnls`（決済の取引日ごとの損益、日本時間7時区切り）と `day_win_summary` を足し、レポートに口座ごとの表を出します。テストは `tests/ledger/test_ledger_analytics.py` です |
+| 日の勝率 | 新設（実装済み） | 目標の中心の指標なのに、集計がありませんでした。取引の指標の `win_rate` は1回ごとの勝率で、日の勝率ではありません。`trade_day_pnls`（決済の取引日ごとの損益、日本時間7時区切り）と `traded_day_summary` を足し、レポートに口座ごとの表を出します。テストは `tests/ledger/test_ledger_analytics.py` です |
 | 日の勝率の定義 | 新設 | 勝ちは日の損益が正の日です。勝率は 勝ち÷（勝ち＋負け）で、引き分けと取引のない日は分母に入れません。分母から外すと、建てない日が増えるほど勝率が上がるので、取引のない日（`idle_days`）と、稼働日に対する勝ち（`win_rate_open`）を併記します |
 | 日の損益に含める費用 | 維持（条件つき） | `Trade.pnl` は、記録した取引の損益です。持ち越した建玉の評価と費用は取引からは分からないため、`paper` は `PaperStore.day_pnls` を使います。数秒保有は持ち越さないので、`Trade.pnl` で足ります |
 | 平均損益の幅（取引日単位の再標本化） | 維持 | 日が単位なので、同じ日の取引の相関を数えます。日の勝率の幅（ウィルソンの下限）は、`predict.guard.win_day_summary` に実装があり、統合の判定ではそちらを使います |
 | 仮想と実際を合算しない | 維持 | `trade_metrics`、`trade_day_pnls` とも、混ざると拒否します |
 | 記録の大きさ | 維持（未確認） | 数秒保有は1日数百回で、追記の行は流れごとに数千行の見込みです。実測の増え方は未確認です |
-| 日の損失の上限の超過の数 | 新設（実装済み） | `day_win_summary` の `loss_limit_yen` を渡すと、損失が上限以上の日を数えます。上限が効いたかの確認に使います |
+| 日の損失の上限の超過の数 | 新設（実装済み） | `traded_day_summary` の `loss_limit_yen` を渡すと、損失が上限以上の日を数えます。上限が効いたかの確認に使います |
+
+### 修正済み（2026-12-01）: 日の勝率の集計の正本
+
+- 判定の正本は `predict.guard.win_day_summary`（取引のない日も分母に入れる）です。
+- `ledger.analytics` の旧 `day_win_summary` は、分母（勝ち＋負け）が違うのに同じ名前で混同されたため、`traded_day_summary` へ名前を変えました（修正済み）。表示用であり、判定には使いません。
+- `traded_day_summary` には、正本と同じ定義（引き分けも分母に入れる）の割合 `win_rate_all_days` を併記しました。テストで、正本の `ratio` と一致することを確認します（`tests/ledger/test_ledger_analytics.py`）。
 
 ### 統合器との接続点
 
-統合器は、口座ごとの取引から `trade_day_pnls` を作り、`day_win_summary(…, open_days, loss_limit_yen)` で日の勝率、取引のない日、上限の超過を得ます。完了の基準（日の勝率80%以上、下限70%以上）の下限は `predict.guard.win_day_summary` を使います。
+統合器は、口座ごとの取引から `trade_day_pnls` を作り、`traded_day_summary(…, open_days, loss_limit_yen)` で日の勝率、取引のない日、上限の超過を得ます。完了の基準（日の勝率80%以上、下限70%以上）の下限は `predict.guard.win_day_summary` を使います。

@@ -291,12 +291,12 @@ flowchart LR
 | --- | --- | --- |
 | 1分ごとの処理、判断の期限（予測の時刻の58秒後） | 維持（1分以上の手法の用） | 約定の足の始まりの2秒前までに決める設計で、先読みの混入を防ぎます。保有が数秒の流れは、この処理を通せません。数秒保有は[口座と注文](accounts-and-execution.md#2026-12-見直し)の `VirtualAccount` の経路で扱い、`paper` は拡張しません |
 | 日の記録（`daily`）、日の損益（`day_pnl_yen`） | 維持 | 取引日は日本時間7時区切りで、持ち越した建玉の評価と費用を含みます。目標の日の損益の定義と一致します |
-| 日の勝率の集計 | 新設（実装済み） | CSVには日の損益はありましたが、勝ちの日の割合を出す部品がありませんでした。`PaperStore.day_pnls`（日に分けた損益）と、`ledger.analytics.day_win_summary`（勝ち、負け、引き分け、取引のない日、損失の上限を超えた日、最悪の日、負けの連続）を足しました。テストは `tests/paper/test_store.py` と `tests/ledger/test_ledger_analytics.py` です |
-| 日の損失の上限 | 維持 | `paper/account.py` が確定損と持ち越しの評価損で判定し、理由 `daily_loss` で止めます。上限を超えた日の数は `day_win_summary` の `limit_breaches` で数えます |
+| 日の勝率の集計 | 新設（実装済み） | CSVには日の損益はありましたが、勝ちの日の割合を出す部品がありませんでした。`PaperStore.day_pnls`（日に分けた損益）と、`ledger.analytics.traded_day_summary`（勝ち、負け、引き分け、取引のない日、損失の上限を超えた日、最悪の日、負けの連続）を足しました。テストは `tests/paper/test_store.py` と `tests/ledger/test_ledger_analytics.py` です |
+| 日の損失の上限 | 維持 | `paper/account.py` が確定損と持ち越しの評価損で判定し、理由 `daily_loss` で止めます。上限を超えた日の数は `traded_day_summary` の `limit_breaches` で数えます |
 | 運用モードの停止ルール | 修正（未接続のまま明記） | `paper` は `ModeManager` を使いません。G1からG8は `runtime` の経路だけで判定されます。`paper` の結果に停止ルールの効果は入っていません |
-| 評価モード（全部が悪い時は建てない） | 新設（統合器へ） | 建てなかった日は損益が0で、日の勝率の分母から外れます。勝率だけを見ると、建てない日を増やすほど良く見えます。`day_win_summary` の `idle_days` と、稼働日に対する勝ち（`win_rate_open`）を必ず併記します |
+| 評価モード（全部が悪い時は建てない） | 新設（統合器へ） | 建てなかった日は損益が0で、日の勝率の分母から外れます。勝率だけを見ると、建てない日を増やすほど良く見えます。`traded_day_summary` の `idle_days` と、稼働日に対する勝ち（`win_rate_open`）を必ず併記します |
 | 実データでの連続運転 | 維持（未確認） | 未決事項のとおり、実データの所要時間と記録の増え方は未測定です。完了の基準は、[要求](../requirements.md)の連続した期間と、最後の90日の1回の確認です |
 
 ### 統合器との接続点
 
-統合器は、日の勝率を `PaperStore.day_pnls(口座, 最初の日, 最後の日)` か、`trade_day_pnls(取引)` から作り、`day_win_summary(日の損益, open_days=稼働日の数, loss_limit_yen=日の損失の上限)` へ渡します。稼働日は、市場が開いた取引日の数です。
+統合器は、日の勝率を `PaperStore.day_pnls(口座, 最初の日, 最後の日)` か、`trade_day_pnls(取引)` から作り、`traded_day_summary(日の損益, open_days=稼働日の数, loss_limit_yen=日の損失の上限)` へ渡します。稼働日は、市場が開いた取引日の数です。

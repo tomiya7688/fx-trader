@@ -17,6 +17,7 @@ from sklearn.preprocessing import QuantileTransformer
 
 from fx_trader.external.experts import external_inputs, external_names, fit_external_experts
 from fx_trader.external.signals import SignalSettings
+from fx_trader.predict import timeweight as tw
 from fx_trader.predict.diagnose_capitulation import (
     FEATURE_NAMES,
     capitulation_features,
@@ -29,7 +30,6 @@ from fx_trader.predict.diagnose_capitulation import (
 from fx_trader.predict.diagnose_extra import calendar_columns, lag_columns, range_change_column
 from fx_trader.predict.diagnose_frame import Frame
 from fx_trader.predict.expected_value import ExpectedValueModel
-from fx_trader.predict import timeweight as tw
 
 # 学習の行から作る予測関数。行の番号を受け取り、行ごとの予測(float64)を返す
 Predict = Callable[[np.ndarray], np.ndarray]
