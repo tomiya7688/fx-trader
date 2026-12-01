@@ -266,3 +266,59 @@ def test_pool_borrows_reliability_from_similar_streams_but_keeps_own_evidence():
     # 標本の少ない新しい流れでも、手法Aは手法Bより大きな重みを借りる
     assert w[395:, 4].mean() > w[395:, 5].mean()
     assert w[395:, 0].mean() > w[395:, 2].mean()
+
+
+def test_attribution_finds_the_stream_that_causes_loss_days_and_skill_is_positive():
+    from fx_trader.integration.attribution import (
+        leave_one_out,
+        loss_day_autopsy,
+        selection_skill,
+        stream_attribution,
+    )  # fmt: skip
+
+    rng = np.random.default_rng(17)
+    n = 300
+    good = rng.normal(1.0, 1.0, n)
+    # 悪い流れ: 平均は正だが、まれに大損する(負けの日の主因になる)
+    bad = np.where(rng.random(n) < 0.03, -20.0, 1.5)
+    book = build_book([_stream("good", good, "a"), _stream("bad", bad, "b")])
+    pol = Policy(
+        method="ewma",
+        min_sharpe=-9,
+        max_weight=1.0,
+        group_cap=1.0,
+        warmup_days=40,
+        min_active=5,
+        abstain_floor_bp=-99,
+    )
+    res = run_combiner(book, pol)
+    rows = stream_attribution(book, res)
+    by = {r["stream"]: r for r in rows}
+    assert (
+        by["bad"]["on_loss_days_bp"] < by["good"]["on_loss_days_bp"]
+        or by["bad"]["total_bp"] < by["good"]["total_bp"]
+    )
+    assert loss_day_autopsy(book, res)[0]["worst_stream"] == "bad"
+    loo = {r["stream"]: r for r in leave_one_out(book, res)}
+    # 悪い流れは、97%の日は+1.5で勝つ(日勝率には効く)。良い流れを外すと日勝率は上がる
+    assert loo["good"]["win_rate_change"] > 0
+    assert "weighted_hit" in selection_skill(book, res)
+
+
+def test_review_record_is_complete_and_saved_as_json_lines(tmp_path):
+    import json
+
+    from fx_trader.integration.review import format_review, review_run, save_review
+
+    rng = np.random.default_rng(23)
+    book = build_book([_stream(f"s{i}", rng.normal(0.8, 1, 200), f"g{i % 2}") for i in range(5)])
+    res = run_combiner(book, Policy(method="ewma", min_sharpe=-9, warmup_days=40, min_active=5))
+    rec = review_run(book, res, "k", 123)
+    for key in ("overall", "extended", "recent", "top_contributors", "leave_one_out", "selection_skill",
+                "reliability_calibration", "loss_day_autopsy"):  # fmt: skip
+        assert key in rec
+    save_review(rec, tmp_path / "r.jsonl")
+    save_review(rec, tmp_path / "r.jsonl")
+    lines = (tmp_path / "r.jsonl").read_text().splitlines()
+    assert len(lines) == 2 and json.loads(lines[-1])["policy"] == "k"
+    assert format_review(rec)

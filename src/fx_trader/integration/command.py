@@ -17,6 +17,7 @@ from fx_trader.integration.metrics import (
     recent_windows,
     required_sharpe,
 )
+from fx_trader.integration.review import format_review, review_run, save_review
 from fx_trader.integration.streams import build_book, load_streams, with_vol_regime
 from fx_trader.predict.guard import count_family_trials, required_z, win_day_summary
 from fx_trader.storage import Store
@@ -79,6 +80,12 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         default=None,
         help="台帳。試した数(他の種類と合算)で下限を補正し、方針を試行に保存",
     )
+    parser.add_argument(
+        "--review-out",
+        type=Path,
+        default=None,
+        help="分析の記録の追記先(JSON行)。省略は保存しない(表示は常にする)",
+    )
     parser.add_argument("--json", action="store_true", help="JSONで出す")
 
 
@@ -114,6 +121,10 @@ def run(args: argparse.Namespace) -> int:
     if len(x) >= 10:
         out["integrated"]["win_bootstrap_90"] = block_bootstrap_win(x)
     out["integrated_extended"] = extended_metrics(res.pnl[res.active])
+    record = review_run(book, res, policy.key(), int(__import__("time").time() * 1000))
+    out["review"] = record
+    if args.review_out:
+        save_review(record, args.review_out)
     out["required_sharpe_80"] = required_sharpe(0.8)
     # 判定の正本は guard.win_day_summary(取引のない日も分母に入れる)。試した数で補正したzを使う
     z, trials = 1.645, None
@@ -147,5 +158,7 @@ def run(args: argparse.Namespace) -> int:
                 f"{k}={v:.2f}" if isinstance(v, float) else f"{k}={v}" for k, v in ex.items()
             )
         )
+    for line in format_review(record):
+        print(line)
     print(f"80%に必要な日シャープ(正規近似): {out['required_sharpe_80']:.2f}  方針: {policy.key()}")
     return 0
