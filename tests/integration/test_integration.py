@@ -369,3 +369,25 @@ def test_topkは良い流れだけを拾い_メタ統合は等配分より良い
     meta, _ = run_meta(book, pol)
     assert tk.pnl[tk.active].mean() > eq.pnl[eq.active].mean()
     assert meta.pnl[meta.active].mean() > eq.pnl[eq.active].mean()
+
+
+def test_ebtopkは流れが多くても偶然の高成績に釣られず_本物の流れを選ぶ():
+    # 本物の流れ1本(日シャープ約0.5)と、無意味な300本。建てた日の平均損益は、ebtopkの方が上位だけの追従より大きい
+    import numpy as np
+
+    from fx_trader.integration.combiner import Policy, run_combiner
+    from fx_trader.integration.streams import StreamBook
+
+    rng = np.random.default_rng(11)
+    t_n, n = 200, 301
+    pnl = rng.normal(0.0, 10.0, (t_n, n))
+    pnl[:, 0] += 5.0
+    book = StreamBook(
+        days=np.arange(t_n), names=[f"s{i}" for i in range(n)], groups=["real"] + ["noise"] * (n - 1),
+        pnl=pnl, active=np.ones((t_n, n), dtype=bool),
+    )  # fmt: skip
+    pol = Policy(warmup_days=30, min_active=10, lookback_days=120, halflife_days=45, group_cap=1.0, max_weight=1.0, top_k=5)
+    tk = run_combiner(book, Policy(**{**pol.__dict__, "method": "topk"}))
+    eb = run_combiner(book, Policy(**{**pol.__dict__, "method": "ebtopk"}))
+    # 偶然の高成績を拾わないので、建てた日の平均損益は、上位だけの追従より大きい
+    assert eb.pnl[eb.active].mean() > tk.pnl[tk.active].mean()

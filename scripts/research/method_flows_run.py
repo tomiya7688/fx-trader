@@ -85,7 +85,15 @@ def save(streams, path: Path):
 
 def fam_tech(ts, sig, ent):
     out = []
-    rules = [("mom", [6, 24, 72]), ("rev", [6, 24, 72]), ("donchian", [24, 72, 240]), ("rsi", [14, 48]), ("boll", [24, 72]), ("macross", [6, 24]), ("lowvol_rev", [6, 24])]
+    rules = [
+        ("mom", [6, 24, 72]),
+        ("rev", [6, 24, 72]),
+        ("donchian", [24, 72, 240]),
+        ("rsi", [14, 48]),
+        ("boll", [24, 72]),
+        ("macross", [6, 24]),
+        ("lowvol_rev", [6, 24]),
+    ]
     for sym in sig:
         ret = forward_ret_bp(ent[sym])
         for kind, ws in rules:
@@ -103,13 +111,33 @@ def fam_season(ts, sig, ent):
     dom = dt.day.to_numpy()
     for sym in sig:
         ret = forward_ret_bp(ent[sym])
-        for tag, bucket, hls in (("hod", hod, [60, 250]), ("how", how, [60, 150]), ("dom", dom * 24 + hod, [12, 36])):
+        for tag, bucket, hls in (
+            ("hod", hod, [60, 250]),
+            ("how", how, [60, 150]),
+            ("dom", dom * 24 + hod, [12, 36]),
+        ):
             for hl in hls:
                 f = bucket_forecast(ret, bucket, hl)
-                emit(out, f"season:{tag}{hl}:{sym}", f"season:{tag}", ts, np.sign(f), ret, cost_rt(sym))
+                emit(
+                    out,
+                    f"season:{tag}{hl}:{sym}",
+                    f"season:{tag}",
+                    ts,
+                    np.sign(f),
+                    ret,
+                    cost_rt(sym),
+                )
                 # 過去の平均の絶対値が上位の時だけ建てる版
                 m = trailing_top_mask(f, 0.3)
-                emit(out, f"season:{tag}{hl}top:{sym}", f"season:{tag}top", ts, np.where(m, np.sign(f), 0.0), ret, cost_rt(sym))
+                emit(
+                    out,
+                    f"season:{tag}{hl}top:{sym}",
+                    f"season:{tag}top",
+                    ts,
+                    np.where(m, np.sign(f), 0.0),
+                    ret,
+                    cost_rt(sym),
+                )
     return out
 
 
@@ -129,7 +157,15 @@ def fam_rel(ts, sig, ent):
                 sc = xs_scores(idio, w, reversal=rev)
                 for j, s in enumerate(syms):
                     tag = "xsrev" if rev else "xsmom"
-                    emit(out, f"rel:{tag}{w}:{s}", f"rel:{basket}{tag}", ts, np.nan_to_num(sc[:, j]), rets[s], cost_rt(s))
+                    emit(
+                        out,
+                        f"rel:{tag}{w}:{s}",
+                        f"rel:{basket}{tag}",
+                        ts,
+                        np.nan_to_num(sc[:, j]),
+                        rets[s],
+                        cost_rt(s),
+                    )
     # 暗号資産の対のスプレッド(対数価格比)の平均回帰。2脚の費用
     keys = list(CR)
     for i, a in enumerate(keys):
@@ -141,7 +177,9 @@ def fam_rel(ts, sig, ent):
                 z = ((sp - m) / sd).to_numpy()
                 pos = hysteresis_position(z, 2.0, 0.5)  # z>2でaを売りbを買う(スプレッドの縮小)
                 ret = forward_ret_bp(ent[a]) - forward_ret_bp(ent[b])
-                emit(out, f"rel:pair{hl}:{a}-{b}", "rel:pair", ts, pos, ret, cost_rt(a) + cost_rt(b))
+                emit(
+                    out, f"rel:pair{hl}:{a}-{b}", "rel:pair", ts, pos, ret, cost_rt(a) + cost_rt(b)
+                )
     return out
 
 
@@ -154,18 +192,32 @@ def fam_group(ts, sig, ent):
         ("crmean", [k for k in CR], list(CR)),
         ("fxmean", FX, FX),
     ):
-        lead_lp = np.nanmean(np.column_stack([np.log(sig[s]) for s in leads]), axis=1) if len(leads) > 1 else np.log(sig[leads[0]])
+        lead_lp = (
+            np.nanmean(np.column_stack([np.log(sig[s]) for s in leads]), axis=1)
+            if len(leads) > 1
+            else np.log(sig[leads[0]])
+        )
         for w in (1, 3, 6, 24):
             lr = lead_lp - pd.Series(lead_lp).shift(w).to_numpy()
             for sym in follows:
                 if len(leads) > 1 or lead_name in ("btc", "eth"):
-                    own = lr if lead_name in ("btc", "eth") else lr  # 群の平均には自分も含む(群の動きに遅れてつく)
+                    own = (
+                        lr if lead_name in ("btc", "eth") else lr
+                    )  # 群の平均には自分も含む(群の動きに遅れてつく)
                 else:
                     own = lr
                 ret = forward_ret_bp(ent[sym])
                 for rev in (False, True):
                     pos = np.sign(own) * (-1.0 if rev else 1.0)
-                    emit(out, f"grp:{lead_name}{w}{'rev' if rev else ''}:{sym}", f"grp:{lead_name}{'rev' if rev else ''}", ts, pos, ret, cost_rt(sym))
+                    emit(
+                        out,
+                        f"grp:{lead_name}{w}{'rev' if rev else ''}:{sym}",
+                        f"grp:{lead_name}{'rev' if rev else ''}",
+                        ts,
+                        pos,
+                        ret,
+                        cost_rt(sym),
+                    )
     return out
 
 
@@ -188,7 +240,15 @@ def fam_pred(ts, sig, ent):
                 tag = f"ridge{h}h_hl{hl_d}"
                 emit(out, f"pred:{tag}:{sym}", f"pred:{tag}", ts, np.sign(pred), ret, cost_rt(sym))
                 m = trailing_top_mask(pred, 0.2)
-                emit(out, f"pred:{tag}top:{sym}", f"pred:{tag}top", ts, np.where(m, np.sign(pred), 0.0), ret, cost_rt(sym))
+                emit(
+                    out,
+                    f"pred:{tag}top:{sym}",
+                    f"pred:{tag}top",
+                    ts,
+                    np.where(m, np.sign(pred), 0.0),
+                    ret,
+                    cost_rt(sym),
+                )
     return out
 
 
@@ -196,7 +256,11 @@ def fam_gap(ts, sig, ent):
     from fx_trader.strategies.weekend_gap import GapSettings, WeekendGapDecider
 
     out = []
-    xs_src = {"BTC": np.log(ent["BTC"]), "ETH": np.log(ent["ETH"]), "crmean": np.nanmean(np.column_stack([np.log(ent[k]) for k in CR]), axis=1)}
+    xs_src = {
+        "BTC": np.log(ent["BTC"]),
+        "ETH": np.log(ent["ETH"]),
+        "crmean": np.nanmean(np.column_stack([np.log(ent[k]) for k in CR]), axis=1),
+    }
     for fxs in FX:
         e = ent[fxs]
         ok = np.where(np.isfinite(e))[0]
@@ -210,21 +274,39 @@ def fam_gap(ts, sig, ent):
                         x_bp = 1e4 * (xl[b] - xl[a])
                         gap_bp = 1e4 * (e[b] / e[a] - 1.0)
                         c = b + 1  # 再開の最初の格子で分かったギャップに、次の格子で入る
-                        if c + hold >= len(e) or not np.isfinite(e[c]) or not np.isfinite(e[c + hold]):
+                        if (
+                            c + hold >= len(e)
+                            or not np.isfinite(e[c])
+                            or not np.isfinite(e[c + hold])
+                        ):
                             continue
                         post = 1e4 * (e[c + hold] / e[c] - 1.0)
                         d = dec.decide(x_bp, gap_bp)
                         net = dec.settle(x_bp, gap_bp, d, post)
                         if net is not None:
-                            days.append(int(trading_day(ts[c]))); pnl.append(net); ntr.append(1)
+                            days.append(int(trading_day(ts[c])))
+                            pnl.append(net)
+                            ntr.append(1)
                     # 判断できた全ての再開日を有効な日にする(建てなかった日は0)
-                    allday = sorted({int(trading_day(ts[b + 1])) for a, b in gaps if b + 1 < len(ts)})
-                    dd = {d: 0.0 for d in allday}; nn = {d: 0 for d in allday}
+                    allday = sorted(
+                        {int(trading_day(ts[b + 1])) for a, b in gaps if b + 1 < len(ts)}
+                    )
+                    dd = {d: 0.0 for d in allday}
+                    nn = {d: 0 for d in allday}
                     for d, p, n in zip(days, pnl, ntr, strict=True):
-                        dd[d] += p; nn[d] += n
+                        dd[d] += p
+                        nn[d] += n
                     keep = [d for d in allday if START_DAY <= d <= END_DAY]
                     if keep:
-                        out.append(Stream(f"gap:{xname}_t{int(thr)}_h{hold}:{fxs}", f"gap:{xname}", np.array(keep), np.array([dd[d] for d in keep]), np.array([nn[d] for d in keep])))
+                        out.append(
+                            Stream(
+                                f"gap:{xname}_t{int(thr)}_h{hold}:{fxs}",
+                                f"gap:{xname}",
+                                np.array(keep),
+                                np.array([dd[d] for d in keep]),
+                                np.array([nn[d] for d in keep]),
+                            )
+                        )
     return out
 
 
@@ -238,7 +320,9 @@ def fam_macro(ts, sig, ent):
     start_ms = days * 86_400_000 - 2 * HOUR_MS  # 取引日の始まり(日本時間7:00)
     out = []
     for sname in series:
-        rows = con.execute("select start_ms, close from bars where symbol=? order by start_ms", (sname,)).fetchall()
+        rows = con.execute(
+            "select start_ms, close from bars where symbol=? order by start_ms", (sname,)
+        ).fetchall()
         s = pd.Series({int(a) // 86_400_000: float(b) for a, b in rows})
         xr = np.log(s).diff()
         # 取引日nの値: 日付n-1の足の収益(その日の終値は取引日nの7:00までに分かっている)
@@ -253,12 +337,31 @@ def fam_macro(ts, sig, ent):
                 for variant in ("all", "big"):
                     # 直前までの減衰つき回帰の傾き(原点を通る)。取引日nの傾きは、n-1日までの(x,y)から
                     ok = np.isfinite(x) & np.isfinite(y)
-                    sxy = pd.Series(np.where(ok, x * y, 0.0)).ewm(halflife=hl).mean().shift(1).to_numpy()
-                    sxx = pd.Series(np.where(ok, x * x, 0.0)).ewm(halflife=hl).mean().shift(1).to_numpy()
+                    sxy = (
+                        pd.Series(np.where(ok, x * y, 0.0))
+                        .ewm(halflife=hl)
+                        .mean()
+                        .shift(1)
+                        .to_numpy()
+                    )
+                    sxx = (
+                        pd.Series(np.where(ok, x * x, 0.0))
+                        .ewm(halflife=hl)
+                        .mean()
+                        .shift(1)
+                        .to_numpy()
+                    )
                     beta = sxy / np.where(sxx > 0, sxx, np.nan)
                     pos = np.sign(beta * x)
                     if variant == "big":
-                        sd = pd.Series(np.where(ok, x, np.nan)).abs().rolling(250, min_periods=60).mean().shift(1).to_numpy()
+                        sd = (
+                            pd.Series(np.where(ok, x, np.nan))
+                            .abs()
+                            .rolling(250, min_periods=60)
+                            .mean()
+                            .shift(1)
+                            .to_numpy()
+                        )
                         pos = np.where(np.abs(x) > 1.0 * sd, pos, 0.0)
                     pos = np.where(np.isfinite(y), np.nan_to_num(pos), 0.0)
                     prev = np.concatenate([[0.0], pos[:-1]])
@@ -266,7 +369,15 @@ def fam_macro(ts, sig, ent):
                     ntr = (np.abs(pos - prev) > 1e-9).astype(np.int64)
                     valid = np.isfinite(y) & (days >= START_DAY) & (days <= END_DAY)
                     if valid.any():
-                        out.append(Stream(f"macro:{sname}_hl{hl}{variant}:{t}", f"macro:{sname}", days[valid], pnl[valid], ntr[valid]))
+                        out.append(
+                            Stream(
+                                f"macro:{sname}_hl{hl}{variant}:{t}",
+                                f"macro:{sname}",
+                                days[valid],
+                                pnl[valid],
+                                ntr[valid],
+                            )
+                        )
     return out
 
 
@@ -276,14 +387,22 @@ def fam_minll(work):
     since = 1_704_067_200_000  # 2024-01-01
     px = {}
     for k, v in CR.items():
-        rows = con.execute("select start_ms, close from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' and start_ms>=?", (v, since)).fetchall()
+        rows = con.execute(
+            "select start_ms, close from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' and start_ms>=?",
+            (v, since),
+        ).fetchall()
         s = pd.Series({int(a) // 60000: float(b) for a, b in rows})
         px[k] = s
-    idx = np.arange(min(s.index.min() for s in px.values()), max(s.index.max() for s in px.values()) + 1)
+    idx = np.arange(
+        min(s.index.min() for s in px.values()), max(s.index.max() for s in px.values()) + 1
+    )
     px = {k: s.reindex(idx).ffill(limit=3).to_numpy() for k, s in px.items()}
     ts_min = idx * 60000
     out = []
-    for lead, follows in (("BTC", [s for s in CR if s != "BTC"]), ("ETH", ["BTC", "XRP", "SOL", "DOGE", "LTC"])):
+    for lead, follows in (
+        ("BTC", [s for s in CR if s != "BTC"]),
+        ("ETH", ["BTC", "XRP", "SOL", "DOGE", "LTC"]),
+    ):
         lp = np.log(px[lead])
         r1 = pd.Series(np.diff(lp, prepend=np.nan))
         for w in (1, 5):
@@ -293,10 +412,11 @@ def fam_minll(work):
             for thr in (2.0, 3.0):
                 ev = np.where(np.abs(z) > thr)[0]
                 for hold in (5, 15):
-                    keep, last = [], -10**9
+                    keep, last = [], -(10**9)
                     for i in ev:
                         if i - last >= hold:
-                            keep.append(i); last = i
+                            keep.append(i)
+                            last = i
                     k = np.array(keep, dtype=int)
                     k = k[(k + 1 + hold) < len(idx)]
                     for f in follows:
@@ -311,15 +431,32 @@ def fam_minll(work):
                         pdict = pd.Series(pnl[okp]).groupby(day).agg(["sum", "size"])
                         pv = pdict["sum"].reindex(valid_days).fillna(0.0).to_numpy()
                         nv = pdict["size"].reindex(valid_days).fillna(0).to_numpy().astype(np.int64)
-                        out.append(Stream(f"minll:{lead}{w}m_z{int(thr)}_h{hold}:{f}", f"minll:{lead}", valid_days, pv, nv))
+                        out.append(
+                            Stream(
+                                f"minll:{lead}{w}m_z{int(thr)}_h{hold}:{f}",
+                                f"minll:{lead}",
+                                valid_days,
+                                pv,
+                                nv,
+                            )
+                        )
     return out
 
 
-FAMS = {"tech": fam_tech, "season": fam_season, "rel": fam_rel, "grp": fam_group, "pred": fam_pred, "gap": fam_gap, "macro": fam_macro}
+FAMS = {
+    "tech": fam_tech,
+    "season": fam_season,
+    "rel": fam_rel,
+    "grp": fam_group,
+    "pred": fam_pred,
+    "gap": fam_gap,
+    "macro": fam_macro,
+}
 
 
 def main():
-    work = Path(sys.argv[1]); work.mkdir(parents=True, exist_ok=True)
+    work = Path(sys.argv[1])
+    work.mkdir(parents=True, exist_ok=True)
     fam = sys.argv[2]
     outdir = Path("/home/user/fx-trader/results/streams")
     if fam == "minll":

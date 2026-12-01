@@ -77,6 +77,7 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         choices=(
             "equal",
             "topk",
+            "ebtopk",
             "select",
             "ewma",
             "hedge",

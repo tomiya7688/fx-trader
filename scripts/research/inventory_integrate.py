@@ -19,6 +19,8 @@ from fx_trader.integration.streams import Stream, build_book, load_streams, with
 D0, D1 = 20089, 20423
 SD = Path("/home/user/fx-trader/results/streams")
 NCAL = D1 - D0 + 1
+# 方式mv(平均分散)は300本で275秒かかり(日ごとの逆行列計算)、約1900本では現実的でないため、メタの候補から外す(全集合で同じにそろえる)
+METHODS = ("equal", "topk", "select", "ewma", "hedge", "ctx", "multi", "adaptive", "ep")
 
 
 # {
@@ -62,7 +64,7 @@ def integrate_set(streams, ctx=None):
     if ctx is not None:
         book = with_context(book, ctx[0], ctx[1])
     pol = Policy(lookback_days=60, min_active=10, warmup_days=20, halflife_days=20)
-    meta = run_meta(book, pol)[0]
+    meta = run_meta(book, pol, methods=METHODS)[0]
     tk5 = run_combiner(book, replace(pol, method="topk", top_k=5))
     tk1 = run_combiner(book, replace(pol, method="topk", top_k=1))
     warm = np.arange(len(book.days)) >= pol.warmup_days
@@ -70,18 +72,24 @@ def integrate_set(streams, ctx=None):
     n_act = np.maximum(book.active.sum(1), 1)
     eq = np.where(book.active.any(1), book.pnl.sum(1) / n_act, 0.0)
     n_all = NCAL - pol.warmup_days
-    one = np.ones(int(s.sum()), dtype=bool)
     r = {
         "n_streams": len(book.names), "days_scored": int(warm.sum()), "meta_active": int(s.sum()),
         "meta": stats(meta.pnl[s], meta.active[s], n_all),
         "same_days": {
-            "equal": stats(eq[s], one, n_all),
-            "topk5": stats(tk5.pnl[s], one, n_all),
-            "top1": stats(tk1.pnl[s], one, n_all),
+            "equal": stats(eq[s], eq[s] != 0, n_all),
+            "topk5": stats(tk5.pnl[s], tk5.pnl[s] != 0, n_all),
+            "top1": stats(tk1.pnl[s], tk1.pnl[s] != 0, n_all),
         },
         "topk5_own_days": stats(tk5.pnl[warm & tk5.active], tk5.active[warm & tk5.active], n_all),
     }  # fmt: skip
-    return r, {"days": book.days, "meta": meta.pnl, "meta_active": s, "eq": eq, "tk5": tk5.pnl, "tk1": tk1.pnl}
+    return r, {
+        "days": book.days,
+        "meta": meta.pnl,
+        "meta_active": s,
+        "eq": eq,
+        "tk5": tk5.pnl,
+        "tk1": tk1.pnl,
+    }
 
 
 # {
@@ -108,14 +116,34 @@ def vol_context(work):
 
 def main():
     work, outp = Path(sys.argv[1]), Path(sys.argv[2])
-    want = sys.argv[3:] or ["ll", "ll0", "other_old", "other_new", "other_all", "all", "all_ctx", "all0", "all0_ctx"]
+    want = sys.argv[3:] or [
+        "ll",
+        "ll0",
+        "other_old",
+        "other_new",
+        "other_all",
+        "all",
+        "all_ctx",
+        "all0",
+        "all0_ctx",
+    ]
     allf = sorted(glob.glob(str(SD / "*.csv*")))
     ll = [f for f in allf if "/ll25_lev_sp100" in f]
     ll0 = [f for f in allf if "/ll25_lev_sp0" in f]
     excl = ("/ll25_", "/crypto_leadlag_multi")
     old = [f for f in allf if not any(e in f for e in excl) and "/flow_" not in f]
     new = [f for f in allf if "/flow_" in f]
-    sets = {"ll": ll, "ll0": ll0, "other_old": old, "other_new": new, "other_all": old + new, "all": ll + old + new, "all_ctx": ll + old + new, "all0": ll0 + old + new, "all0_ctx": ll0 + old + new}
+    sets = {
+        "ll": ll,
+        "ll0": ll0,
+        "other_old": old,
+        "other_new": new,
+        "other_all": old + new,
+        "all": ll + old + new,
+        "all_ctx": ll + old + new,
+        "all0": ll0 + old + new,
+        "all0_ctx": ll0 + old + new,
+    }
     ctxd = vol_context(work)
     rep, daily = {}, {}
     for name in want:
@@ -123,11 +151,16 @@ def main():
         r, dl = integrate_set(st, (ctxd[0], ctxd[1]) if name.endswith("_ctx") else None)
         rep[name] = r
         daily[name] = dl
-        print(f"== {name} 流れ{r['n_streams']} 統合稼働{r['meta_active']}日: {r['meta']}", flush=True)
+        print(
+            f"== {name} 流れ{r['n_streams']} 統合稼働{r['meta_active']}日: {r['meta']}", flush=True
+        )
         for k, v in r["same_days"].items():
             print(f"   同じ日 {k}: {v}", flush=True)
         outp.write_text(json.dumps(rep, ensure_ascii=False, indent=1, default=float))
-    np.savez(outp.with_suffix(".npz"), **{f"{k}__{kk}": vv for k, d in daily.items() for kk, vv in d.items()})
+    np.savez(
+        outp.with_suffix(".npz"),
+        **{f"{k}__{kk}": vv for k, d in daily.items() for kk, vv in d.items()},
+    )
 
 
 if __name__ == "__main__":

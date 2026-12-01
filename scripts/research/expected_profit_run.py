@@ -150,10 +150,11 @@ def nm_items(m):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--only", default="")
+    ap.add_argument("--stream", default=FEE0, help="Aの流れのファイル名(results/streams内)")
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     policy = Policy(method="ep")
-    fee0 = load_streams(STREAMS / FEE0)
+    fee0 = load_streams(STREAMS / (a.stream if a.only == "A" else FEE0))
     fee0_names = {s.name for s in fee0}
     results = {
         "cost": {
@@ -180,7 +181,7 @@ def main():
         )
         net = attach_costs(gross, CostModel())
         out = {}
-        run_book("A: 先行遅行(手数料0)72本", gross, net, policy, out)
+        run_book(f"A[{a.stream}]: 先行遅行{len(fee0)}本", gross, net, policy, out)
         out.pop("_res", None)
         results["A"] = out
         sens = {}
@@ -332,14 +333,31 @@ def main():
             for nm in ("calibration_before", "calibration"):
                 c = st[nm]
                 if c.get("slope") is not None:
-                    print(f"  期待損益の較正[{'前' if nm.endswith('before') else '後'}]: 傾き{c['slope']:.2f} 順位相関{c['spearman']:+.2f} 偏り{c['bias']:+.2f}bp 十分位(予測→実現) " + " ".join(f"{d['pred_mean']:+.1f}→{d['real_mean']:+.1f}" for d in c["deciles"]))
+                    print(
+                        f"  期待損益の較正[{'前' if nm.endswith('before') else '後'}]: 傾き{c['slope']:.2f} 順位相関{c['spearman']:+.2f} 偏り{c['bias']:+.2f}bp 十分位(予測→実現) "
+                        + " ".join(
+                            f"{d['pred_mean']:+.1f}→{d['real_mean']:+.1f}" for d in c["deciles"]
+                        )
+                    )
             for nm in ("win_prob_uncalibrated_input", "win_prob"):
                 w = st[nm]
                 if "before" in w:
-                    print(f"  勝つ確率[{nm}]: 較正前 Brier{w['before']['brier']:.4f} ECE{w['before']['ece']:.4f} 最大乖離{w['before']['max_gap']:.3f} → 後 Brier{w['after']['brier']:.4f} ECE{w['after']['ece']:.4f} 最大乖離{w['after']['max_gap']:.3f} 合格{w['passed']}")
-                    print("    後の十分位(予測→実現): " + " ".join(f"{d['pred']:.2f}→{d['real']:.2f}" for d in w["after"]["deciles"]))
-            print(f"  内訳: 割れ{st['split_events']} 見送り{st['skip_n']}(実現平均{st['skip_mean_real_bp']}) 建てた{st['taken_n']}(実現平均{st['taken_mean_real_bp']})")
-    (OUT / f"result_{a.only or 'all'}.json").write_text(
+                    print(
+                        f"  勝つ確率[{nm}]: 較正前 Brier{w['before']['brier']:.4f} ECE{w['before']['ece']:.4f} 最大乖離{w['before']['max_gap']:.3f} → 後 Brier{w['after']['brier']:.4f} ECE{w['after']['ece']:.4f} 最大乖離{w['after']['max_gap']:.3f} 合格{w['passed']}"
+                    )
+                    print(
+                        "    後の十分位(予測→実現): "
+                        + " ".join(
+                            f"{d['pred']:.2f}→{d['real']:.2f}" for d in w["after"]["deciles"]
+                        )
+                    )
+            print(
+                f"  内訳: 割れ{st['split_events']} 見送り{st['skip_n']}(実現平均{st['skip_mean_real_bp']}) 建てた{st['taken_n']}(実現平均{st['taken_mean_real_bp']})"
+            )
+    (
+        OUT
+        / f"result_{a.only or 'all'}{'_' + a.stream.split('.')[0] if a.only == 'A' else ''}.json"
+    ).write_text(
         json.dumps(
             results,
             ensure_ascii=False,

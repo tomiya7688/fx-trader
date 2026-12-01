@@ -65,16 +65,43 @@ def load_all():
     n = (end - T0) // MIN
     gmo, bn = {}, {}
     for a, (gs, bs, _) in ASSETS.items():
-        gmo[a] = load_grid("select start_ms ts_ms, cast(close as real) c from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms>=?", DB, n, (gs, T0))
+        gmo[a] = load_grid(
+            "select start_ms ts_ms, cast(close as real) c from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms>=?",
+            DB,
+            n,
+            (gs, T0),
+        )
         if bs:
-            bn[a] = load_grid("select ts_ms, close c from spot_klines_1m where symbol=? and ts_ms>=?", BN, n, (bs, T0))
-    bid = load_grid("select start_ms ts_ms, cast(close as real) c from bars where source='fxcm' and symbol='USD_JPY' and price_type='bid' and start_ms>=?", DB, n, (T0,))
-    ask = load_grid("select start_ms ts_ms, cast(close as real) c from bars where source='fxcm' and symbol='USD_JPY' and price_type='ask' and start_ms>=?", DB, n, (T0,))
+            bn[a] = load_grid(
+                "select ts_ms, close c from spot_klines_1m where symbol=? and ts_ms>=?",
+                BN,
+                n,
+                (bs, T0),
+            )
+    bid = load_grid(
+        "select start_ms ts_ms, cast(close as real) c from bars where source='fxcm' and symbol='USD_JPY' and price_type='bid' and start_ms>=?",
+        DB,
+        n,
+        (T0,),
+    )
+    ask = load_grid(
+        "select start_ms ts_ms, cast(close as real) c from bars where source='fxcm' and symbol='USD_JPY' and price_type='ask' and start_ms>=?",
+        DB,
+        n,
+        (T0,),
+    )
     usd = (bid + ask) / 2
     chg = np.r_[True, np.diff(usd) != 0]
     last = np.where(chg, np.arange(n), 0)
     age = np.arange(n) - np.maximum.accumulate(last)
-    return {"gmo": gmo, "bn": bn, "usdjpy": usd, "fx_age": age, "n": n, "ts": T0 + np.arange(n) * MIN}
+    return {
+        "gmo": gmo,
+        "bn": bn,
+        "usdjpy": usd,
+        "fx_age": age,
+        "n": n,
+        "ts": T0 + np.arange(n) * MIN,
+    }
 
 
 def _emit(rows, name, group, ts, ret, cost):
@@ -101,7 +128,14 @@ def fam_cal_hour(d):
             for tm in (1.5, 2.5):
                 s = walkforward_sign(g[ok], ret[ok], dy[ok], lb, tm)
                 m = s != 0
-                _emit(rows, f"{a}_calhour_lb{lb}_t{tm}", f"cal_hour_{a}", ts[hr][ok][m], s[m] * ret[ok][m], cost)
+                _emit(
+                    rows,
+                    f"{a}_calhour_lb{lb}_t{tm}",
+                    f"cal_hour_{a}",
+                    ts[hr][ok][m],
+                    s[m] * ret[ok][m],
+                    cost,
+                )
     return rows
 
 
@@ -115,8 +149,10 @@ def fam_cal_day(d):
     ts = d["ts"]
     st = np.where((ts // MIN) % 1440 == 22 * 60)[0]
     st = st[st + 1441 < d["n"]]
-    jst = pd.to_datetime(ts[st] + 9 * 3_600_000 + 24 * 3_600_000, unit="ms")  # 保有する日の日付(日本時間)
-    dow, dom = jst.dayofweek.to_numpy(), jst.day.to_numpy()
+    jst = pd.to_datetime(
+        ts[st] + 9 * 3_600_000 + 24 * 3_600_000, unit="ms"
+    )  # 保有する日の日付(日本時間)
+    dow, dom = jst.day_of_week.to_numpy(), jst.day.to_numpy()
     keys = {"dow": dow, "dom5": (dom - 1) // 5}
     for a, (_, _, cost) in ASSETS.items():
         c = d["gmo"][a]
@@ -128,7 +164,14 @@ def fam_cal_day(d):
                 for tm in (1.5, 2.5):
                     s = walkforward_sign(k[ok], ret[ok], dy[ok], lb, tm)
                     m = s != 0
-                    _emit(rows, f"{a}_cal{kn}_lb{lb}_t{tm}", f"cal_day_{a}", ts[st][ok][m], s[m] * ret[ok][m], cost)
+                    _emit(
+                        rows,
+                        f"{a}_cal{kn}_lb{lb}_t{tm}",
+                        f"cal_day_{a}",
+                        ts[st][ok][m],
+                        s[m] * ret[ok][m],
+                        cost,
+                    )
     return rows
 
 
@@ -204,8 +247,16 @@ def fam_posit(d):
     for a, (_, bs, cost) in ASSETS.items():
         if not bs:
             continue
-        m = pd.read_sql_query("select ts_ms, open_interest_value oi, global_ls_ratio gls, top_pos_ls_ratio tpl, taker_ls_vol_ratio tkr from um_metrics_5m where symbol=? and ts_ms>=?", con, params=(bs, T0))
-        f = pd.read_sql_query("select ts_ms, rate from um_funding_rate where symbol=? and ts_ms>=?", con, params=(bs, T0))
+        m = pd.read_sql_query(
+            "select ts_ms, open_interest_value oi, global_ls_ratio gls, top_pos_ls_ratio tpl, taker_ls_vol_ratio tkr from um_metrics_5m where symbol=? and ts_ms>=?",
+            con,
+            params=(bs, T0),
+        )
+        f = pd.read_sql_query(
+            "select ts_ms, rate from um_funding_rate where symbol=? and ts_ms>=?",
+            con,
+            params=(bs, T0),
+        )
         m = m.set_index("ts_ms")
         f = f.set_index("ts_ms")
         fund = f["rate"].rolling(3).mean()  # 直近3回(24時間)の資金調達率
@@ -246,7 +297,10 @@ def fam_pair(d):
     for x, y in (("BTC", "ETH"), ("ETH", "SOL"), ("XRP", "DOGE"), ("BTC", "SOL")):
         lr = np.log(d["gmo"][x]) - np.log(d["gmo"][y])
         s = pd.Series(lr)
-        z = ((s - s.rolling(10080, min_periods=5000).mean()) / s.rolling(10080, min_periods=5000).std()).to_numpy()
+        z = (
+            (s - s.rolling(10080, min_periods=5000).mean())
+            / s.rolling(10080, min_periods=5000).std()
+        ).to_numpy()
         ratio = np.exp(lr)
         cost = ASSETS[x][2] + ASSETS[y][2]
         for zt in (2.0, 3.0):
@@ -274,12 +328,16 @@ def fam_xsec(d):
     for L in (1, 3, 7):
         past = P[:, st] / P[:, st - L * 1440] - 1
         rk = past.argsort(axis=0).argsort(axis=0)
-        w = np.where(rk >= 3, 1.0, np.where(rk <= 1, -1.0, 0.0)) * 0.25  # 上位2を買い・下位2を売る(各0.25)
+        w = (
+            np.where(rk >= 3, 1.0, np.where(rk <= 1, -1.0, 0.0)) * 0.25
+        )  # 上位2を買い・下位2を売る(各0.25)
         gross = (w * fwd).sum(axis=0)
         cst = (np.abs(w) * costs[:, None]).sum(axis=0)
         for dr, nm in ((1, "mom"), (-1, "rev")):
             ok = np.isfinite(gross)
-            rows.append(daily_stream(ts[st][ok], dr * gross[ok] - cst[ok], 0.0, f"xsec_{nm}_L{L}", "xsec"))
+            rows.append(
+                daily_stream(ts[st][ok], dr * gross[ok] - cst[ok], 0.0, f"xsec_{nm}_L{L}", "xsec")
+            )
     return rows
 
 
@@ -296,7 +354,11 @@ def fam_fx(d):
     ts = t0 + np.arange(n) * MIN
     for sym in ("USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"):
         con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
-        q = pd.read_sql_query("select start_ms ts_ms, price_type p, cast(close as real) c from bars where source='gmo_fx' and symbol=? and timeframe='1m' and start_ms>=?", con, params=(sym, t0))
+        q = pd.read_sql_query(
+            "select start_ms ts_ms, price_type p, cast(close as real) c from bars where source='gmo_fx' and symbol=? and timeframe='1m' and start_ms>=?",
+            con,
+            params=(sym, t0),
+        )
         con.close()
         bid = q[q.p == "bid"].set_index("ts_ms")["c"]
         ask = q[q.p == "ask"].set_index("ts_ms")["c"]
@@ -317,7 +379,14 @@ def fam_fx(d):
             for tm in (2.0, 3.0):
                 s = walkforward_sign(g[ok], ret[ok], dy[ok], lb, tm)
                 m = s != 0
-                _emit(rows, f"{sym}_fxhour_lb{lb}_t{tm}", "fx_hour", ts[hr][ok][m], s[m] * ret[ok][m], cost)
+                _emit(
+                    rows,
+                    f"{sym}_fxhour_lb{lb}_t{tm}",
+                    "fx_hour",
+                    ts[hr][ok][m],
+                    s[m] * ret[ok][m],
+                    cost,
+                )
         # 五十日: 日本時間8:30に買い、9:55(仲値)に決済。UTCでは23:30→00:55
         jst = pd.to_datetime(ts + 9 * 3_600_000, unit="ms")
         a0 = np.where((jst.hour == 8) & (jst.minute == 30))[0]
@@ -332,7 +401,57 @@ def fam_fx(d):
     return rows
 
 
-FAMS = {"cal_hour": fam_cal_hour, "cal_day": fam_cal_day, "revert": fam_revert, "basis": fam_basis, "posit": fam_posit, "pair": fam_pair, "xsec": fam_xsec, "fx": fam_fx}
+# {
+#   "責務": {"fam_basis2": "ベーシスの収れんを、約定できる条件に厳しくして測り直す(GMOの足が入りの時刻と出の時刻に実在する・遅れ3分・最後の約定価格の売買差の跳ね返りを避けるため保有を長く)"},
+#   "処理": ["合図の時刻・入り・出の3本とも、GMOに約定のある分足であること", "米ドル円が3分以上更新されない時間は合図を出さない"],
+#   "引数": {"d": "load_allの結果"},
+#   "戻り値": {"rows": "流れの表のリスト"}
+# }
+def fam_basis2(d):
+    rows = []
+    ts = d["ts"]
+    n = d["n"]
+    for a, (gs, bs, cost) in ASSETS.items():
+        if not bs:
+            continue
+        c = d["gmo"][a]
+        has = np.zeros(n, dtype=bool)
+        con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+        q = pd.read_sql_query(
+            "select start_ms ts_ms from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms>=?",
+            con,
+            params=(gs, T0),
+        )
+        con.close()
+        i = ((q["ts_ms"].to_numpy() - T0) // MIN).astype(np.int64)
+        has[i[(i >= 0) & (i < n)]] = True
+        b = np.log(c) - np.log(d["bn"][a]) - np.log(d["usdjpy"])
+        s = pd.Series(b)
+        z = (
+            (s - s.rolling(1440, min_periods=700).mean()) / s.rolling(1440, min_periods=700).std()
+        ).to_numpy()
+        live = d["fx_age"] <= 3
+        for zt in (2.0, 3.0):
+            idx = np.where((np.abs(z) > zt) & live & has)[0]
+            for h in (60, 240):
+                idx2 = idx[(idx + 3 + h < n)]
+                idx2 = idx2[has[idx2 + 3] & has[idx2 + 3 + h]]
+                e, r = hold_trades(c, idx2, -np.sign(z[idx2]), h, delay=3)
+                _emit(rows, f"{a}_basis2_z{zt}_h{h}", f"basis2_{a}", ts[e], r, cost)
+    return rows
+
+
+FAMS = {
+    "cal_hour": fam_cal_hour,
+    "cal_day": fam_cal_day,
+    "revert": fam_revert,
+    "basis": fam_basis,
+    "basis2": fam_basis2,
+    "posit": fam_posit,
+    "pair": fam_pair,
+    "xsec": fam_xsec,
+    "fx": fam_fx,
+}
 
 
 # {
