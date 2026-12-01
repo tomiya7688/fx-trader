@@ -25,10 +25,20 @@ TAX = load_default()
 
 
 def hourly_grid(syms):
-    ts, lp = G.hourly_prices(syms)
-    df = pd.DataFrame(lp, index=ts, columns=syms)
-    grid = np.arange(ts.min(), ts.max() + 3_600_000, 3_600_000)
-    return grid, df.reindex(grid).values
+    """時間足の価格(対数)。その時間の最後の5分足(:55、無ければ:50)の終値だけを使い、取引の無い時間は欠け(nan)にする。
+    持ち越した古い価格は、群の動きを追う『遅れ』に見えて、実際は約定できない価格なので、使わない"""
+    cols = {}
+    for s in syms:
+        c, _ = G.load5(s)
+        i = c.index.values
+        hr = (i // 3_600_000) * 3_600_000
+        pos = (i // 300_000) % 12
+        ok = (pos >= 10) & np.isfinite(c.values)
+        d = pd.Series(c.values[ok], index=hr[ok])
+        cols[s] = d.groupby(level=0).last()
+    df = pd.DataFrame(cols).sort_index()
+    grid = np.arange(df.index.min(), df.index.max() + 3_600_000, 3_600_000)
+    return grid, np.log(df.reindex(grid).values.astype(float))
 
 
 def bh(ps):
@@ -48,6 +58,7 @@ def run(kind, syms, cost, axes):
     if kind == "cr":
         keep = grid >= pd.Timestamp("2023-09-01").value // 1_000_000
         grid, P = grid[keep], P[keep]
+    # 欠けのある行は、その銘柄の特徴・収益が欠けになるだけ(群の平均は残りの銘柄で作る)
     n = len(syms)
     r1 = np.vstack([np.full((1, n), np.nan), np.diff(P, axis=0)])
     sig = pd.DataFrame(r1).rolling(24 * 14, min_periods=24 * 5).std().shift(1).values
@@ -93,7 +104,7 @@ def run(kind, syms, cost, axes):
 
 
 if __name__ == "__main__":
-    rows = run("cr", ["BTC", "ETH", "SOL", "XRP", "DOGE", "LTC"], 2.0, ["ecosystem", "consensus", "mcap_band", "supply", "purpose"])
+    rows = run("cr", ["BTC", "ETH", "SOL", "XRP"], 2.0, ["ecosystem", "consensus", "mcap_band", "supply", "purpose"])
     rows += run("fx", G.FX6, 1.0, ["ccy_economy", "ccy_region", "ccy_rate_level", "ccy_rate_direction", "ccy_intervention", "risk_role", "geo_subregion"])
     q = bh([r["p"] for r in rows])
     for r, x in zip(rows, q, strict=True):
