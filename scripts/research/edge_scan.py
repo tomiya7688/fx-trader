@@ -15,6 +15,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 from fx_trader.integration.streams import Stream, save_streams  # noqa: E402
+from fx_trader.strategies.rule_scan import bonferroni_z, day_stats, spec_tstats, walk_forward_select  # noqa: E402
 
 warnings.filterwarnings("ignore")
 SCAN = Path("/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan")
@@ -383,70 +384,20 @@ FAMS = {
 
 
 # ---------------------------------------------------------------- 統計
-# {"責務": {"nz_inv": "標準正規の上側確率pに対する値(二分法)"}, "戻り値": {"z": "z"}}
-def nz_inv(p):
-    lo, hi = 0.0, 40.0
-    for _ in range(100):
-        m = (lo + hi) / 2
-        if 0.5 * math.erfc(m / math.sqrt(2)) > p:
-            lo = m
-        else:
-            hi = m
-    return (lo + hi) / 2
+# 統計の部品は strategies/rule_scan.py と共通(研究と運用で同じコード)
+stats = day_stats
 
 
-# {"責務": {"wilson_lo": "勝率のWilson下限"}, "戻り値": {"lo": "95%区間の下限"}}
-def wilson_lo(k, n):
-    if n == 0:
-        return float("nan")
-    z, p = 1.96, k / n
-    return (p + z * z / (2 * n) - z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (1 + z * z / n)
-
-
-# {"責務": {"stats": "有効な日の純損益から、本数・平均・t・日シャープ・日勝率・最悪の日を出す"}, "引数": {"net": "日損益(NaNは取引なし)"}, "戻り値": {"s": "辞書"}}
-def stats(net):
-    x = net[np.isfinite(net)]
-    n = len(x)
-    if n < 5:
-        return dict(n=n, mean=float("nan"), t=float("nan"), sharpe=float("nan"), win=float("nan"), win_lo=float("nan"), worst=float("nan"))
-    sd = x.std(ddof=1)
-    k = int((x > 0).sum())
-    return dict(n=n, mean=float(x.mean()), t=float(x.mean() / sd * math.sqrt(n)) if sd > 0 else 0.0, sharpe=float(x.mean() / sd) if sd > 0 else 0.0,
-                win=k / n, win_lo=wilson_lo(k, n), worst=float(x.min()))
-
-
-# {"責務": {"col_tstats": "全仕様の、符号を開発の平均の向きに合わせた費用後のt値と符号を出す"}, "引数": {"G": "日×仕様", "mask": "使う日", "cost": "費用", "nmin": "最低の稼働日数"}, "戻り値": {"t": "t値", "sgn": "符号"}}
+# {"責務": {"col_tstats": "全仕様の、符号を開発の平均の向きに合わせた費用後のt値と符号を出す(共通部品の別名)"}, "戻り値": {"t": "t値", "sgn": "符号"}}
 def col_tstats(G, mask, cost, nmin=30):
-    g = np.where(mask[:, None], G, np.nan)
-    ok = np.isfinite(g)
-    n = ok.sum(0)
-    m = np.nanmean(g, 0)
-    sd = np.nanstd(g, 0, ddof=1)
-    sgn = np.where(m >= 0, 1.0, -1.0)
-    net_m = sgn * m - cost
-    t = np.where((n >= nmin) & (sd > 0), net_m / sd * np.sqrt(n), -np.inf)
-    return t, sgn
+    return spec_tstats(G, mask, cost, nmin)
 
 
-# {"責務": {"walk_forward": "四半期ごとに、それまでの日だけで最良の仕様と符号を選び、次の四半期を取引する"}, "戻り値": {"net": "日ごとの純損益(NaNは取引なし)", "picks": "選んだ仕様の番号の列"}}
+# {"責務": {"walk_forward": "四半期ごとに、それまでの日だけで最良の仕様と符号を選び、次の四半期を取引する"}, "戻り値": {"net": "日ごとの純損益", "picks": "選んだ仕様の番号の列"}}
 def walk_forward(days, G, cost, wf_start=WF_START):
-    net = np.full(len(days), np.nan)
-    picks = []
-    q0 = jst_date(days).to_period("Q")
-    qs = pd.Series(np.arange(len(days)), index=q0)
-    for q, grp in qs.groupby(level=0):
-        first = days[grp.values[0]]
-        if first < wf_start:
-            continue
-        t, sgn = col_tstats(G, days < first, cost, nmin=40)
-        if not np.isfinite(t).any() or t.max() <= 0:
-            picks.append(-1)
-            continue
-        k = int(np.argmax(t))
-        picks.append(k)
-        rows = grp.values
-        net[rows] = sgn[k] * G[rows, k] - cost
-    return net, picks
+    q = jst_date(days).to_period("Q")
+    pid = pd.factorize(q)[0]
+    return walk_forward_select(days, G, cost, pid, wf_start, 40)
 
 
 # {"責務": {"by_year": "年ごとの本数・平均・勝率"}, "戻り値": {"rows": "年→辞書"}}
@@ -528,7 +479,7 @@ def main():
         print(name, fams[name]["G"].shape, flush=True)
     N = sum(len(f["specs"]) for f in fams.values())
     nfam = len(fams)
-    zN = nz_inv(0.025 / N)
+    zN = bonferroni_z(N)
     print(f"試した仕様の数 N={N}  Bonferroni(両側5%)のz={zN:.2f}", flush=True)
     report = dict(N=N, zN=zN, families={})
     streams_all, streams_sel = [], []
