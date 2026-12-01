@@ -1646,6 +1646,8 @@ def _fit(
         moves[kind] = move
     values = RangeModel()
     values.fit(x, change)
+    # 補正の期間の実績で、範囲の被覆を名目(80%)にそろえる
+    values.conformalize(x_calibrate, change_calibrate)
     median = values.predict(x_calibrate)[1]
     bundles = {}
     for method in methods:

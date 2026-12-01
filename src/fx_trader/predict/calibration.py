@@ -36,12 +36,14 @@ def logit(p: np.ndarray) -> np.ndarray:
 class Calibrator:
     kind: str
     _model: object
+    constant: float | None = None
 
     # {
     #   "責務": {"fit": "予測確率と実際の上げ(1/0)から較正を作る"},
     #   "引数": {"kind": "platt か isotonic", "p": "予測確率", "up": "上がったか(1/0)"},
     #   "戻り値": {"calibrator": "Calibrator"},
-    #   "エラー": {"ValueError": "kindが違う、または上下の片方しかない"}
+    #   "エラー": {"ValueError": "kindが違う、または上下の片方しかない"},
+    #   "補足": ["plattの傾きが0以下(順位が逆か無い)なら、向きを反転させないよう、上げ率の定数にする"]
     # }
     @classmethod
     def fit(cls, kind: str, p: np.ndarray, up: np.ndarray) -> Calibrator:
@@ -49,7 +51,10 @@ class Calibrator:
         if len(set(up.tolist())) < 2:
             raise ValueError("上と下の両方の行が要ります")
         if kind == "platt":
-            return cls(kind, LogisticRegression(C=1e6, max_iter=200).fit(logit(p)[:, None], up))
+            model = LogisticRegression(C=1e6, max_iter=200).fit(logit(p)[:, None], up)
+            # 順位に力が無い(傾きが0以下)時は、確率を上げ率の定数にして、逆向きの自信を作らない
+            constant = None if model.coef_[0, 0] > 0 else float(up.mean())
+            return cls(kind, model, constant)
         if kind == "isotonic":
             return cls(
                 kind, IsotonicRegression(out_of_bounds="clip", y_min=0.01, y_max=0.99).fit(p, up)
@@ -62,6 +67,8 @@ class Calibrator:
     #   "戻り値": {"calibrated": "較正した上がる確率"}
     # }
     def apply(self, p: np.ndarray) -> np.ndarray:
+        if self.constant is not None:
+            return np.full(len(np.asarray(p)), self.constant, dtype=np.float64)
         if self.kind == "platt":
             return self._model.predict_proba(logit(p)[:, None])[:, 1]
         return self._model.predict(np.asarray(p, dtype=np.float64))
@@ -94,3 +101,19 @@ def slope(p: np.ndarray, up: np.ndarray) -> float:
         logit(p)[:, None], np.asarray(up, dtype=int)
     )
     return float(model.coef_[0, 0])
+
+
+# 既定の較正の方法。isotonicは端の値がノイズに合って過信になる(実測の傾き0.4)ため、Plattにする
+DEFAULT_KIND = "platt"
+
+
+# {
+#   "責務": {"apply_any": "Calibratorでも、従来のisotonic回帰(保存済みの版)でも、較正した確率にする"},
+#   "引数": {"calibrator": "CalibratorかIsotonicRegression", "p": "予測確率"},
+#   "戻り値": {"calibrated": "0から1に収めた、較正した上がる確率"},
+#   "補足": ["保存済みの版の互換のために、applyを持たない回帰はpredictで求める"]
+# }
+def apply_any(calibrator: object, p: np.ndarray) -> np.ndarray:
+    if hasattr(calibrator, "apply"):
+        return np.clip(calibrator.apply(p), 0.0, 1.0)
+    return np.clip(calibrator.predict(p), 0.0, 1.0)

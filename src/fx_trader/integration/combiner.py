@@ -30,7 +30,7 @@ from fx_trader.integration.weighting import decay_weights, raw_scores
 # }
 @dataclass(frozen=True)
 class Policy:
-    lookback_days: int = 90
+    lookback_days: int = 250
     min_active: int = 20
     min_sharpe: float = 0.05
     max_weight: float = 0.5
@@ -41,7 +41,7 @@ class Policy:
     abstain_floor_bp: float = 0.0
     warmup_days: int = 30
     method: str = "select"
-    halflife_days: float = 60.0
+    halflife_days: float = 45.0
     eta: float = 2.0
     shrink_k: float = 20.0
     ctx_k: float = 20.0

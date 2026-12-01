@@ -13,6 +13,7 @@ from fx_trader.integration.metrics import (
     block_bootstrap_win,
     daily_metrics,
     format_row,
+    recent_windows,
     required_sharpe,
 )
 from fx_trader.integration.streams import build_book, load_streams, with_vol_regime
@@ -82,6 +83,8 @@ def run(args: argparse.Namespace) -> int:
         print(format_row(f"[単独] {name}", m))
     print(format_row("[等配分]", out["equal_weight"]))
     print(format_row("[統合]", out["integrated"]))
+    for name, m in recent_windows(res.pnl, res.active).items():
+        print(format_row(f"  [統合・{name}]", m))
     if "win_bootstrap_90" in out["integrated"]:
         lo, hi = out["integrated"]["win_bootstrap_90"]
         print(f"統合の日勝率の90%区間(5日ブロック再抽出): {lo * 100:.0f}〜{hi * 100:.0f}%")

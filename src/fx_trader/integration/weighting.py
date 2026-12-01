@@ -60,8 +60,9 @@ def raw_scores(method, x, act, policy, ctx_hist=None, ctx_now=None) -> np.ndarra
             continue
         v, w = x[a, j], dw[a]
         if method == "select":
-            sd = v.std()
-            if sd > 1e-9 and v.mean() / sd >= policy.min_sharpe:
+            # 新しい日ほど重く(半減期つき)。全期間を同じ重みで見ない
+            m, sd, _ = _wstats(v, w)
+            if sd > 1e-9 and m / sd >= policy.min_sharpe:
                 s[j] = 1.0 / sd
         elif method == "ewma":
             m, sd, ne = _wstats(v, w)

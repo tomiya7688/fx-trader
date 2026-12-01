@@ -20,11 +20,13 @@ from sklearn.ensemble import (
     RandomForestRegressor,
 )
 from sklearn.exceptions import ConvergenceWarning
-from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LogisticRegression, Ridge
 from sklearn.neural_network import MLPClassifier, MLPRegressor
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
+
+from fx_trader.predict.calibration import DEFAULT_KIND, Calibrator, apply_any
+from fx_trader.predict.metrics import conformal_margin
 
 # 表の特徴で単体で学習する手法と、その平均の組み合わせと時系列の手法を含む手法の全部
 BASE_METHODS = ("logistic", "boosting", "random_forest", "extra_trees", "mlp")
@@ -77,14 +79,18 @@ class DirectionModel:
     # {
     #   "責務": {"__init__": "模型の種類と乱数の種を決める"},
     #   "処理": ["種類を検査する", "値を保持する"],
-    #   "引数": {"kind": "BASE_METHODSのどれか", "seed": "乱数の種"},
+    #   "引数": {
+    #     "kind": "BASE_METHODSのどれか", "seed": "乱数の種",
+    #     "calibration": "確率の較正の方法(plattかisotonic)。既定はplatt"
+    #   },
     #   "戻り値": [],
     #   "エラー": {"ValueError": "知らない種類"}
     # }
-    def __init__(self, kind: str, seed: int = 0) -> None:
+    def __init__(self, kind: str, seed: int = 0, calibration: str = DEFAULT_KIND) -> None:
         _check_kind(kind)
         self.kind = kind
         self.seed = seed
+        self.calibration = calibration
         self._classifier = None
         self._calibrator = None
 
@@ -94,7 +100,7 @@ class DirectionModel:
     #     "学習と補正の両方から、変化なしの行を除く",
     #     "両方に上と下があることを調べる",
     #     "学習の行で分類器を学習する",
-    #     "補正の行の確率と実績から、単調回帰を作る"
+    #     "補正の行の確率と実績から、較正(既定はPlatt)を作る"
     #   ],
     #   "引数": {
     #     "x": "学習の特徴", "direction": "学習の方向(1、-1、0)",
@@ -114,8 +120,9 @@ class DirectionModel:
         x, up = _moved_rows(x, direction, "学習")
         x_calibrate, up_calibrate = _moved_rows(x_calibrate, direction_calibrate, "補正")
         classifier = _fitted(self.kind, _classifier(self.kind, self.seed, len(up)), x, up)
-        calibrator = IsotonicRegression(y_min=0.0, y_max=1.0, out_of_bounds="clip")
-        calibrator.fit(_raw_up(classifier, x_calibrate), up_calibrate)
+        calibrator = Calibrator.fit(
+            getattr(self, "calibration", DEFAULT_KIND), _raw_up(classifier, x_calibrate), up_calibrate
+        )
         self._classifier, self._calibrator = classifier, calibrator
 
     # {
@@ -126,7 +133,7 @@ class DirectionModel:
     #   "補足": ["学習した後に呼びます"]
     # }
     def probability_up(self, x: np.ndarray) -> np.ndarray:
-        return np.clip(self._calibrator.predict(_raw_up(self._classifier, x)), 0.0, 1.0)
+        return apply_any(self._calibrator, _raw_up(self._classifier, x))
 
 
 # {
@@ -144,6 +151,7 @@ class RangeModel:
     def __init__(self, seed: int = 0) -> None:
         self.seed = seed
         self._models = ()
+        self.margin = 0.0
 
     # {
     #   "責務": {"fit": "変化なしを含む全行で、3つの分位点を学習する"},
@@ -162,7 +170,7 @@ class RangeModel:
 
     # {
     #   "責務": {"predict": "行ごとの下側10%、中央、上側90%の値を返す"},
-    #   "処理": ["3つの回帰で予測する", "行ごとに小さい順に並べる"],
+    #   "処理": ["3つの回帰で予測する", "行ごとに小さい順に並べる", "共形化の広げ幅で下側と上側を広げる(中央は越えない)"],
     #   "引数": {"x": "特徴(1行以上)"},
     #   "戻り値": ["下側の値", "中央の値", "上側の値"],
     #   "補足": ["学習した後に呼びます"]
@@ -170,7 +178,23 @@ class RangeModel:
     def predict(self, x: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         values = np.sort(np.stack([model.predict(x) for model in self._models]), axis=0)
         low, mid, high = values
-        return low, mid, high
+        # 保存済みの古い版はmarginを持たないので、0として扱う
+        margin = getattr(self, "margin", 0.0)
+        return np.minimum(low - margin, mid), mid, np.maximum(high + margin, mid)
+
+    # {
+    #   "責務": {"conformalize": "補正の期間の実績で、範囲の被覆を名目にそろえる広げ幅を求めて保存する(CQR)"},
+    #   "処理": ["広げる前の範囲を求める", "metrics.conformal_marginで広げ幅を求める"],
+    #   "引数": {"x": "補正の特徴", "change": "補正の期間の実際の変化", "target": "名目の被覆(既定0.8)"},
+    #   "戻り値": [],
+    #   "副作用": {"self.margin": "広げ幅を置き換える。負なら範囲を狭める"},
+    #   "補足": ["補正の期間は学習に使っていない期間にします。方向と取引の判定は変わりません"]
+    # }
+    def conformalize(self, x: np.ndarray, change: np.ndarray, target: float = 0.8) -> None:
+        self.margin = 0.0
+        low, _, high = self.predict(x)
+        margin = conformal_margin(low, high, change, target)
+        self.margin = 0.0 if margin is None else float(margin)
 
 
 # {

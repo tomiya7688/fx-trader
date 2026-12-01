@@ -98,3 +98,18 @@ def format_row(name: str, m: Mapping[str, Any]) -> str:
         f"日シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f} 最大DD{m['max_dd_bp']:.0f} PF{pf} "
         f"見送り{m['abstain_days']}日"
     )
+
+
+# {
+#   "責務": {"recent_windows": "全期間と、直近の窓(日数)ごとの指標を返す(古い期間と今の差を見落とさないため)"},
+#   "引数": {"pnl": "日損益", "active": "稼働の印", "windows": "直近の日数の一覧"},
+#   "戻り値": {"rows": "{名前: daily_metrics}。窓は全体の日の位置で数える"}
+# }
+def recent_windows(pnl, active, windows=(90, 180, 365)) -> dict[str, Any]:
+    pnl = np.asarray(pnl, dtype=float)
+    act = np.asarray(active, dtype=bool)
+    out = {"全期間": daily_metrics(pnl, act)}
+    for w in windows:
+        if len(pnl) > w:
+            out[f"直近{w}日"] = daily_metrics(pnl[-w:], act[-w:])
+    return out
