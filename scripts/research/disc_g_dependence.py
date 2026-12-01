@@ -2,6 +2,7 @@
 # 実体: BTC,ETH,XRP,SOL × {GMO, Binance} × 系列{リターン, 絶対リターン, テイカー偏り(Binanceのみ), 出来高の変化}
 # 時間幅: 5分(遅れ1〜6本)、1時間(遅れ1〜6本)、1日(遅れ1〜5本)
 import itertools
+import sys
 import numpy as np
 import pandas as pd
 from scipy import stats as st
@@ -49,7 +50,7 @@ def granger_F(x, y, p):
     ok = np.isfinite(A1).all(1) & np.isfinite(Y)
     A0, A1, Y = A0[ok], A1[ok], Y[ok]
     if len(Y) < 500:
-        return np.nan, np.nan, 0
+        return np.nan, np.nan, 0, np.nan
     sd = Y.std() + 1e-12
     Y, A0, A1 = Y / sd, A0, A1
     r0 = Y - A0 @ np.linalg.lstsq(A0, Y, rcond=None)[0]
@@ -103,7 +104,9 @@ def transfer_entropy(x, y, k=3):
 
 results = {}
 total = 0
-for tf, lagmax, name in ((1, 6, "5分"), (12, 6, "1時間"), (288, 5, "1日")):
+TFS = {"5分": (1, 6), "1時間": (12, 6), "1日": (288, 5)}
+for name in (sys.argv[1:] or list(TFS)):
+    tf, lagmax = TFS[name]
     df = series(tf)
     cols = list(df.columns)
     X = {c: df[c].to_numpy() for c in cols}
@@ -150,5 +153,5 @@ for tf, lagmax, name in ((1, 6, "5分"), (12, 6, "1時間"), (288, 5, "1日")):
     print(f"== {name} 転送エントロピー {len(te_rows)}組 上位5")
     for te, a, b in te_rows[:5]:
         print(f"  {a} -> {b} TE={te:.5f}")
-record_trials("g_dependence", total, "グレンジャー+相互情報量(遅れ1-3)+転送エントロピー、3時間幅の全組合せ")
+record_trials("g_dependence", total, "グレンジャー+相互情報量(遅れ1-3)+転送エントロピー、時間幅=" + ",".join(sys.argv[1:] or list(TFS)))
 print("試した数", total)
