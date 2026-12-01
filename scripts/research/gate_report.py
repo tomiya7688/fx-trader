@@ -18,7 +18,9 @@ def pct(x):
 #   "引数": {"path": "JSONのパス"}
 # }
 def main(path):
-    d = json.load(open(path, encoding="utf-8"))
+    import gzip
+
+    d = json.load((gzip.open if path.endswith(".gz") else open)(path, "rt", encoding="utf-8"))
     s = d["summary"]
     print("## 要約", d["tag"])
     for k, v in s.items():
