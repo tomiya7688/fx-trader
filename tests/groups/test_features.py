@@ -1,7 +1,10 @@
 # グループ特徴(features)のテスト: 自分を除く平均、分解、順位、先頭と遅れ、場面
 import numpy as np
+import pytest
 
-from fx_trader.groups import features as F
+pytest.importorskip("pandas")
+
+from fx_trader.groups import features as F  # noqa: E402
 
 
 def test_loo_group_mean_and_decomposition():

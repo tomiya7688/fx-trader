@@ -2,14 +2,16 @@
 import sqlite3
 
 import numpy as np
-import pandas as pd
+import pytest
 
-from fx_trader.engine import features as F
-from fx_trader.engine import interact as I
-from fx_trader.engine import methods as M
-from fx_trader.engine import screen as S
-from fx_trader.engine import validate as V
-from fx_trader.engine.catalog import (
+pd = pytest.importorskip("pandas")
+
+from fx_trader.engine import features as F  # noqa: E402
+from fx_trader.engine import interact as I  # noqa: E402
+from fx_trader.engine import methods as M  # noqa: E402
+from fx_trader.engine import screen as S  # noqa: E402
+from fx_trader.engine import validate as V  # noqa: E402
+from fx_trader.engine.catalog import (  # noqa: E402
     Paths,
     SeriesSpec,
     build_catalog,
@@ -17,7 +19,7 @@ from fx_trader.engine.catalog import (
     load_daily,
     load_stream_table,
 )
-from fx_trader.engine.store import EngineStore
+from fx_trader.engine.store import EngineStore  # noqa: E402
 
 
 # {"責務": {"_walk": "乱数の価格系列(日足)を作る"}, "引数": {"n": "日数", "seed": "種"}, "戻り値": {"df": "日足"}}
@@ -25,7 +27,17 @@ def _walk(n=600, seed=0):
     rng = np.random.default_rng(seed)
     c = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, n)))
     day = np.arange(16000, 16000 + n)
-    return pd.DataFrame({"open": c, "high": c * 1.005, "low": c * 0.995, "close": c, "volume": rng.uniform(1, 2, n), "rv": 0.01 * rng.uniform(0.5, 1.5, n)}, index=pd.Index(day, name="day"))
+    return pd.DataFrame(
+        {
+            "open": c,
+            "high": c * 1.005,
+            "low": c * 0.995,
+            "close": c,
+            "volume": rng.uniform(1, 2, n),
+            "rv": 0.01 * rng.uniform(0.5, 1.5, n),
+        },
+        index=pd.Index(day, name="day"),
+    )
 
 
 # 特徴は、その日より後のデータを変えても変わらない(行tはt-1日までを使う)
@@ -65,7 +77,11 @@ def test_seasonal_and_events():
     s = F.seasonal_features(cal)
     assert s["season|dow0"].sum() + s["season|dow1"].sum() > 0
     ev = F.event_features(cal, {"nfp": np.array([19005, 19030])})
-    assert ev["event|nfp_to_next"][0] == 5 and ev["event|nfp_today"][5] == 1 and ev["event|nfp_since_last"][6] == 1
+    assert (
+        ev["event|nfp_to_next"][0] == 5
+        and ev["event|nfp_today"][5] == 1
+        and ev["event|nfp_since_last"][6] == 1
+    )
 
 
 # BHのq値は単調で、全部有意ならすべて小さい
@@ -117,7 +133,15 @@ def test_interaction_finds_product():
     n = 1500
     X = rng.normal(size=(n, 6)).astype(np.float32)
     y = (X[:, 0] * X[:, 1] + rng.normal(size=n) * 0.7).astype(np.float32)
-    rows, tests = I.interaction_scan(X, y[:, None], [np.arange(6)], [f"s{i}|f" for i in range(6)], ["T:a"], n_top=6, max_targets=1)
+    rows, tests = I.interaction_scan(
+        X,
+        y[:, None],
+        [np.arange(6)],
+        [f"s{i}|f" for i in range(6)],
+        ["T:a"],
+        n_top=6,
+        max_targets=1,
+    )
     best = min((r for r in rows if r["kind"] == "product"), key=lambda r: r["p"])
     assert {best["a"], best["b"]} == {"s0|f", "s1|f"} and best["q"] < 0.01 and tests > 0
 
@@ -140,20 +164,35 @@ def test_catalog_loads_ext_and_streams(tmp_path):
     data = tmp_path / "data"
     data.mkdir()
     con = sqlite3.connect(data / "external.sqlite3")
-    con.executescript("create table series(source text, series_id text, date text, value real, primary key(source,series_id,date));"
-                      "create table events(kind text, ts_ms integer, label text, source text, forecast real, actual real, previous real);"
-                      "create table cot(code text, name text, date text, oi real, dealer_long real, dealer_short real, dealer_spread real, asset_long real, asset_short real, asset_spread real, lev_long real, lev_short real);")
-    con.executemany("insert into series values('ecb','EURUSD',?,?)", [(f"2024-01-{d:02d}", 1.1 + d / 100) for d in range(1, 11)])
+    con.executescript(
+        "create table series(source text, series_id text, date text, value real, primary key(source,series_id,date));"
+        "create table events(kind text, ts_ms integer, label text, source text, forecast real, actual real, previous real);"
+        "create table cot(code text, name text, date text, oi real, dealer_long real, dealer_short real, dealer_spread real, asset_long real, asset_short real, asset_spread real, lev_long real, lev_short real);"
+    )
+    con.executemany(
+        "insert into series values('ecb','EURUSD',?,?)",
+        [(f"2024-01-{d:02d}", 1.1 + d / 100) for d in range(1, 11)],
+    )
     con.execute("insert into cot values('097741','JPY','2024-01-02',100,0,0,0,10,5,0,20,30)")
     con.commit()
     con.close()
     sc = tmp_path / "scratch"
     (sc / "out").mkdir(parents=True)
-    pd.DataFrame({"stream": ["s1"] * 70, "group": "g", "day": np.arange(19000, 19070), "pnl_bp": 1.0, "trades": 1}).to_csv(sc / "out" / "streams_x.csv", index=False)
+    pd.DataFrame(
+        {
+            "stream": ["s1"] * 70,
+            "group": "g",
+            "day": np.arange(19000, 19070),
+            "pnl_bp": 1.0,
+            "trades": 1,
+        }
+    ).to_csv(sc / "out" / "streams_x.csv", index=False)
     paths = Paths(data, sc)
     specs = build_catalog(paths)
     names = {s.name: s for s in specs}
-    assert "ext:ecb:EURUSD" in names and names["cot:JPY:net_lev"].extra_lag == 3 and "pnl:s1" in names
+    assert (
+        "ext:ecb:EURUSD" in names and names["cot:JPY:net_lev"].extra_lag == 3 and "pnl:s1" in names
+    )
     d = load_daily(names["ext:ecb:EURUSD"], paths)
     assert d.index[0] == date_to_day(["2024-01-01"])[0] and len(d) == 10
     assert load_stream_table(paths)["pnl:s1"].sum() == 70
@@ -167,7 +206,12 @@ def test_direction_metrics_perfect_prediction():
     ret = rng.normal(0, 0.01, 400)
     prob = np.where(ret > 0, 0.9, 0.1)
     m = V.direction_metrics(prob, ret, 0.0)
-    assert m["acc"] == 1.0 and m["acc_top10"] == 1.0 and m["worst_day_bp"] >= 0 and m["recent"]["n"] == V.RECENT
+    assert (
+        m["acc"] == 1.0
+        and m["acc_top10"] == 1.0
+        and m["worst_day_bp"] >= 0
+        and m["recent"]["n"] == V.RECENT
+    )
 
 
 # 検証の部品: 時間減衰の重みは新しい日ほど大きく、選択は学習の行だけで植え込んだ特徴を選ぶ
