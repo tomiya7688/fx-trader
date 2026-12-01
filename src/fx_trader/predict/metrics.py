@@ -173,7 +173,9 @@ def brier_skill(prob_up: ArrayLike, direction: ArrayLike) -> float | None:
 #   "補足": ["自信が同じ行は元の順を保ちます。自信が当てになるなら、割合が小さいほど上がります"]
 # }
 def selective_accuracy(
-    confidence: ArrayLike, correct: ArrayLike, shares: Sequence[float] = (1.0, 0.5, 0.2, 0.1, 0.05)
+    confidence: ArrayLike,
+    correct: ArrayLike,
+    shares: Sequence[float] = (1.0, 0.5, 0.2, 0.1, 0.05, 0.02),
 ) -> list[dict[str, Any]]:
     confidence = np.asarray(confidence, dtype=np.float64)
     correct = np.asarray(correct, dtype=bool)
