@@ -9,6 +9,7 @@ import os
 import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
+from importlib.util import find_spec
 
 import numpy as np
 from sklearn.compose import TransformedTargetRegressor
@@ -560,8 +561,8 @@ def _check_kind(kind: str) -> None:
 # {
 #   "責務": {"_forest_class": "木の組の手法の、分類と回帰のクラスを返す"},
 #   "処理": [
-#     "環境変数FX_TRADER_FORESTがlightgbmなら、ランダムフォレストは速いLightGBMの版にする",
-#     "指定がないかsklearnなら、これまでのscikit-learn(信号が強いデータでは誤差が小さい)",
+#     "指定がなければ、LightGBMがある環境では速いLightGBMの版、ない環境ではscikit-learnにする",
+#     "環境変数FX_TRADER_FORESTがlightgbmかsklearnなら、その版にする",
 #     "ExtraTreesは切り替えない"
 #   ],
 #   "引数": {"kind": "_FORESTSのどれか", "position": "0は分類、1は回帰"},
@@ -572,6 +573,8 @@ def _forest_class(kind: str, position: int):
     setting = os.environ.get("FX_TRADER_FOREST", "").strip().lower()
     if setting not in ("", "lightgbm", "sklearn"):
         raise ValueError(f"FX_TRADER_FORESTはlightgbmかsklearnです: {setting}")
+    if not setting:
+        setting = "lightgbm" if find_spec("lightgbm") else "sklearn"
     if kind != "random_forest" or setting != "lightgbm":
         return _FORESTS[kind][position]
     from fx_trader.predict import light_forest

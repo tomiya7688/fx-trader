@@ -1,13 +1,16 @@
 # {
 #   "責務": {"light_forest": "LightGBMのランダムフォレストを、scikit-learnと同じ呼び方で使う"},
 #   "補足": [
-#     "為替の実データ33万行(4時間先)では約2.3倍速く、順位の良さと誤差は同じ水準でした",
+#     "為替と暗号資産の実データ(1、4、24時間先)で、速さは数倍です",
+#     "順位の良さと誤差は、同じ水準でした",
 #     "信号が強い合成データでは、回帰の誤差がscikit-learnより約7%大きくなります",
-#     "このため、指定した時だけ使います",
+#     "本番の既定です。FX_TRADER_FOREST=sklearnで、元の版に戻せます",
 #     "GPU(GTX 1080、OpenCL)はCPUより遅かったので、CPUで学びます",
 #     "設定は、木の本数、深さ、葉の最小行数をscikit-learnと同じにします",
 #     "行の抽出は重複なしの63.2%、分岐ごとの特徴は分類が平方根の数、回帰は指定の割合です",
 #     "同じ乱数の種なら、同じ森になる指定にします",
+#     "分岐できない木は0を返すので、目的から平均を引いて学び、予想で足します",
+#     "分類は0と1の回帰にします。葉の値は上の割合で、scikit-learnのジニ係数の森と同じ考えです",
 #     "このモジュールは、LightGBMがある環境でだけ読み込みます"
 #   ]
 # }
@@ -26,7 +29,8 @@ _ROW_SHARE = 0.632
 #   "フィールド": {
 #     "n_estimators": "木の本数", "max_depth": "深さ", "min_samples_leaf": "葉の最小行数",
 #     "max_features": "分岐ごとに調べる特徴の割合。Noneは特徴の数の平方根の分",
-#     "n_jobs": "並列の数", "random_state": "乱数の種", "booster_": "学んだ森"
+#     "n_jobs": "並列の数", "random_state": "乱数の種", "booster_": "学んだ森",
+#     "mean_": "学んだ目的の平均"
 #   }
 # }
 class _Forest(BaseEstimator):
@@ -56,17 +60,19 @@ class _Forest(BaseEstimator):
 
     # {
     #   "責務": {"_train": "森を学ぶ"},
-    #   "引数": {"x": "行×特徴", "y": "目的", "objective": "binaryかregression"},
+    #   "引数": {"x": "行×特徴", "y": "目的"},
     #   "戻り値": [],
-    #   "副作用": {"booster_": "学んだ森を置き換える"}
+    #   "副作用": {"booster_": "学んだ森を置き換える", "mean_": "目的の平均を置き換える"}
     # }
-    def _train(self, x: np.ndarray, y: np.ndarray, objective: str) -> None:
+    def _train(self, x: np.ndarray, y: np.ndarray) -> None:
         x = np.asarray(x)
+        y = np.asarray(y, dtype=np.float64)
+        mean = float(y.mean())
         features = x.shape[1]
         share = self.max_features or np.sqrt(features) / features
         settings = {
             "boosting": "rf",
-            "objective": objective,
+            "objective": "regression",
             "num_leaves": 2**self.max_depth,
             "max_depth": self.max_depth,
             "min_data_in_leaf": self.min_samples_leaf,
@@ -80,8 +86,9 @@ class _Forest(BaseEstimator):
             "num_threads": self.n_jobs,
             "verbosity": -1,
         }
-        data = lightgbm.Dataset(x, label=y, params={"verbosity": -1})
+        data = lightgbm.Dataset(x, label=y - mean, params={"verbosity": -1})
         self.booster_ = lightgbm.train(settings, data, num_boost_round=self.n_estimators)
+        self.mean_ = mean
 
     # {
     #   "責務": {"_output": "森の出力を返す"},
@@ -89,7 +96,7 @@ class _Forest(BaseEstimator):
     #   "戻り値": {"out": "行ごとの値"}
     # }
     def _output(self, x: np.ndarray) -> np.ndarray:
-        return self.booster_.predict(np.asarray(x), num_threads=self.n_jobs)
+        return self.mean_ + self.booster_.predict(np.asarray(x), num_threads=self.n_jobs)
 
 
 # {
@@ -107,7 +114,7 @@ class LightForestClassifier(ClassifierMixin, _Forest):
         classes, labels = np.unique(np.asarray(y), return_inverse=True)
         if len(classes) != 2:
             raise ValueError(f"分ける値は2種類です: {len(classes)}種類")
-        self._train(x, labels, "binary")
+        self._train(x, labels)
         self.classes_ = classes
         return self
 
@@ -117,7 +124,7 @@ class LightForestClassifier(ClassifierMixin, _Forest):
     #   "戻り値": {"chance": "行×2"}
     # }
     def predict_proba(self, x: np.ndarray) -> np.ndarray:
-        up = self._output(x)
+        up = np.clip(self._output(x), 0.0, 1.0)
         return np.column_stack((1.0 - up, up))
 
     # {
@@ -140,7 +147,7 @@ class LightForestRegressor(RegressorMixin, _Forest):
     #   "戻り値": {"model": "自分"}
     # }
     def fit(self, x: np.ndarray, y: np.ndarray) -> Self:
-        self._train(x, np.asarray(y, dtype=np.float64), "regression")
+        self._train(x, y)
         return self
 
     # {

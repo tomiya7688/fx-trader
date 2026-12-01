@@ -79,7 +79,17 @@ def test_the_number_of_threads_can_be_lowered_after_fitting():
     assert np.array_equal(model.predict(x[:50]), before)
 
 
-@pytest.mark.parametrize("setting, light", [("", False), ("lightgbm", True), ("sklearn", False)])
+def test_without_any_split_the_forest_answers_with_the_average():
+    x = np.ones((1000, 3))
+    y = 2.0 + np.random.default_rng(3).uniform(size=1000)
+    up = (np.arange(1000) % 4 == 0).astype(int)
+    value = LightForestRegressor(n_estimators=20).fit(x, y).predict(x[:3])
+    chance = LightForestClassifier(n_estimators=20).fit(x, up).predict_proba(x[:3])
+    assert np.allclose(value, y.mean(), atol=0.02)
+    assert np.allclose(chance[:, 1], 0.25, atol=0.02)
+
+
+@pytest.mark.parametrize("setting, light", [("", True), ("lightgbm", True), ("sklearn", False)])
 def test_the_app_chooses_the_forest(monkeypatch, setting, light):
     monkeypatch.setenv("FX_TRADER_FOREST", setting)
     classifier = models._classifier("random_forest", 0, 1000)
@@ -88,6 +98,13 @@ def test_the_app_chooses_the_forest(monkeypatch, setting, light):
     assert isinstance(regressor, LightForestRegressor) is light
     # ExtraTreesは切り替えない
     assert type(models._classifier("extra_trees", 0, 1000)).__name__ == "ExtraTreesClassifier"
+
+
+def test_without_lightgbm_the_default_is_sklearn(monkeypatch):
+    monkeypatch.delenv("FX_TRADER_FOREST", raising=False)
+    monkeypatch.setattr(models, "find_spec", lambda name: None)
+    assert type(models._classifier("random_forest", 0, 1000)).__name__ == "RandomForestClassifier"
+    assert type(models._regressor("random_forest", 0, 1000)).__name__ == "RandomForestRegressor"
 
 
 def test_an_unknown_forest_setting_is_an_error(monkeypatch):
