@@ -149,13 +149,13 @@ def _platt(p, y):
     pc = np.clip(p, 0.01, 0.99)
     x = np.log(pc / (1 - pc))
     a, b = 1.0, 0.0
-    for _ in range(50):
+    for _ in range(200):
         q = 1 / (1 + np.exp(-np.clip(a * x + b, -30, 30)))
         g = np.array([((q - y) * x).sum() + 0.1 * (a - 1.0), (q - y).sum()])
         s = q * (1 - q) + 1e-9
         h = np.array([[(s * x * x).sum() + 0.1, (s * x).sum()], [(s * x).sum(), s.sum()]])
         step = np.linalg.solve(h + 1e-9 * np.eye(2), g)
-        step = step * min(1.0, 2.0 / (np.abs(step).max() + 1e-12))  # 1回の更新を抑える
+        step = step * min(1.0, 0.3 / (np.abs(step).max() + 1e-12))  # 1回の更新を抑える(飽和域での発散を防ぐ)
         a, b = a - step[0], b - step[1]
         if np.abs(step).max() < 1e-8:
             break
