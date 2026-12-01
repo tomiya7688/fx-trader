@@ -93,6 +93,40 @@ def signals(
 
 
 # {
+#   "責務": {"relative_signals": "直近の動きの差が大きい秒と向きを返す(別の資産でも使える)"},
+#   "処理": [
+#     "それぞれの対数価格を前の値で埋め、lookback秒の変化を出す",
+#     "先行側の変化から追随側の変化を引いた差が、閾値を超えた最初の秒を、向きつきで並べる"
+#   ],
+#   "引数": {
+#     "lead_yen": "先行側の価格(秒)", "follow_mid": "追随側の中値(秒)",
+#     "lookback": "動きを測る秒数", "threshold": "差の閾値(bp)"
+#   },
+#   "戻り値": ["合図の秒の番号", "向き(+1は追随側を買う)"],
+#   "補足": ["その秒までの値だけを使います。水準の差は見ません"]
+# }
+def relative_signals(
+    lead_yen: np.ndarray, follow_mid: np.ndarray, lookback: int, threshold: float
+) -> tuple[np.ndarray, np.ndarray]:
+    ok = np.isfinite(lead_yen) & np.isfinite(follow_mid)
+    moves = []
+    for series in (lead_yen, follow_mid):
+        filled = ffill(np.log(np.where(series > 0, series, np.nan)))
+        filled = np.where(np.isfinite(filled), filled, 0.0)
+        change = np.zeros_like(filled)
+        change[lookback:] = filled[lookback:] - filled[:-lookback]
+        moves.append(change)
+    dev = (moves[0] - moves[1]) * 1e4
+    dev[:lookback] = 0.0
+    dev = np.where(ok, dev, 0.0)
+    up, down = cross_events(dev > threshold), cross_events(dev < -threshold)
+    index = np.concatenate([up, down])
+    side = np.concatenate([np.ones(up.size), -np.ones(down.size)])
+    order = np.argsort(index, kind="stable")
+    return index[order].astype(np.int64), side[order]
+
+
+# {
 #   "責務": {"run": "偏差が閾値を超えた最初の秒を合図にして、重ならない取引を作る"},
 #   "処理": [
 #     "先行側と追随側の対数の差から、直前の指定の秒の平均を引いて偏差にする(その秒までの値だけ)",

@@ -62,6 +62,9 @@ def main() -> None:
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=Path("config/flow_xlag_gate.toml"))
     parser.add_argument("--out", type=Path, default=Path("results/flows/xlag_gate.json"))
+    parser.add_argument(
+        "--daily", type=Path, default=None, help="口座の日ごとの値(bp)を、手元にだけ保存する場所"
+    )
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     setup = tomllib.loads(args.config.read_text(encoding="utf-8"))
@@ -80,6 +83,7 @@ def main() -> None:
     multiple = rule["notional_jpy"] / rule["capital_jpy"]
     fee = base["cost"]["fee_bp_round"]
     result: dict = {"registered": setup["registered"], "days": int(days.size), "rows": {}}
+    saved: dict = {"days": days}
     for latency in grid["latency_ms"]:
         for threshold in grid["threshold_bp"]:
             keys = [k for k in merged if k[4] == latency and k[2] == threshold]
@@ -95,6 +99,7 @@ def main() -> None:
                     merged, {**base, "account": account_rule}, latency, slip, days
                 )
                 yen = capital.yen_summary(days, held[0], rule["capital_jpy"], multiple)
+                saved[f"th{threshold:g}_lat{latency}_slip{slip:g}"] = held[0]
                 spread = _breakdown(merged, keys, days, fee + slip)
                 result["rows"][f"th{threshold:g}_lat{latency}_slip{slip:g}"] = {
                     **spread,
@@ -107,6 +112,9 @@ def main() -> None:
                     "account_drawdown_yen": float(yen["max_drawdown_jpy"]),
                     "account_trades": held[1],
                 }
+    if args.daily is not None:
+        args.daily.parent.mkdir(parents=True, exist_ok=True)
+        np.savez(args.daily, **saved)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     judge = setup["judge"]

@@ -167,3 +167,36 @@ def test_latency_takes_the_first_later_trade():
     # 遅れ0は101.100の買い、遅れ300ミリ秒は101.600の買いです。出は111秒の売りです
     assert early[1][0] == pytest.approx((99.9 / 100.0 - 1) * 1e4)
     assert late[1][0] == pytest.approx((99.9 / 100.1 - 1) * 1e4)
+
+
+# {
+#   "責務": {"test_relative_signals_follow_the_moves_not_the_levels": "水準の差でなく、直近の動きの差で合図を作る"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_relative_signals_follow_the_moves_not_the_levels():
+    lead = np.full(N, 1_000.0)
+    follow = np.full(N, 50_000.0)  # 別の資産。水準が違っても合図にならない
+    index, side = xlag.relative_signals(lead, follow, lookback=60, threshold=12.0)
+    assert index.size == 0
+    lead[3600:] *= 1.003  # 先行側が30bp上がり、追随側は動かない
+    index, side = xlag.relative_signals(lead, follow, lookback=60, threshold=12.0)
+    assert index.tolist() == [3600] and side.tolist() == [1.0]
+
+
+# {
+#   "責務": {"test_relative_signals_do_not_use_later_prices": "後の価格を変えても前の合図は同じ"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_relative_signals_do_not_use_later_prices():
+    rng = np.random.default_rng(1)
+    lead = 100.0 * np.exp(np.cumsum(rng.normal(0, 3e-4, N)))
+    follow = 100.0 * np.exp(np.cumsum(rng.normal(0, 3e-4, N)))
+    base = xlag.relative_signals(lead, follow, 60, 8.0)
+    changed = lead.copy()
+    changed[5000:] *= 1.05
+    other = xlag.relative_signals(changed, follow, 60, 8.0)
+    kept = base[0] < 4990
+    assert base[0][kept].tolist() == other[0][other[0] < 4990].tolist()
+    assert base[0].size > 5
