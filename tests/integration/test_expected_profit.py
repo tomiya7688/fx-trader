@@ -231,3 +231,32 @@ def test_trade_level_study_skips_negative_after_cost_and_layer_beats_always():
     assert st["calibration"]["slope"] > 0.5 and st["calibration"]["spearman"] > 0.3
     assert st["skip"]["n"] > 0 and st["skip"]["mean_real_bp"] < st["taken"]["mean_real_bp"]
     assert st["layer"]["total_yen"] > st["always_trade"]["total_yen"]
+
+
+def test_stack_study_disagreement_skipped_and_beats_single():
+    import pandas as pd
+
+    from fx_trader.integration.expected_profit_eval import build_events, stack_features, stack_study
+
+    rng = np.random.default_rng(3)
+    n = 1500
+    ts = 1_700_000_000 + np.sort(rng.uniform(0, 80 * 86400, n))
+    z = rng.uniform(3, 6, n)
+    rows = []
+    for t, zz in zip(ts, z, strict=True):
+        edge = (zz - 4.5) * 4.0
+        for m, noise in (("a", 3.0), ("b", 6.0)):
+            rows.append(
+                ("BTC", m, t, edge + rng.normal(0, noise), zz + rng.normal(0, 0.3), 1.0, 1.0)
+            )
+    df = pd.DataFrame(rows, columns=["sym", "method", "ts_s", "pnl_bp", "z", "side", "slip"])
+    ev = build_events(df, ["a", "b"])
+    assert ev["Z"].shape == (n, 2)
+    # 逆向きの手法がある出来事は「割れ」になる
+    ev2 = dict(ev)
+    ev2["S"] = ev["S"].copy()
+    ev2["S"][0, 1] = -1.0
+    _, _, agree, against = stack_features(ev2)
+    assert against[0] == 1 and agree[0] == 1
+    r = stack_study(df, ["a", "b"], notional_jpy=100_000.0)
+    assert r["arms"]["合成(層あり)"]["total_yen"] > r["arms"]["単体:a(全部建てる)"]["total_yen"]

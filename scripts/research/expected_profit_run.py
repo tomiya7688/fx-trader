@@ -301,6 +301,34 @@ def main():
                 )
             print(f"  見送り{st['skip']} / 建てた{st['taken']}")
             print(f"  層あり{st['layer']} / 全部建てる{st['always_trade']}")
+    if a.only in ("", "S"):
+        import pandas as pd
+
+        from fx_trader.integration.expected_profit_eval import stack_study
+        from fx_trader.integration.sizing import GRID_JPY, interp_slip_bp
+
+        tr = pd.read_csv(ROOT / "results" / "trades" / "leadlag_leverage_2025-06_08_strength.csv")
+        im = pd.read_csv(ROOT / "results" / "sizing" / "leadlag_impact_per_trade.csv.gz")
+        tr = tr.merge(
+            im.drop(columns=["pnl_bp", "z", "entry_px"]), on=["sym", "lag", "ts_s"], how="inner"
+        )
+        cols = [f"slip_w1_{g}" for g in GRID_JPY]
+        results["S"] = {}
+        for n_jpy in (30_000.0, 100_000.0, 1_000_000.0):
+            t = tr.copy()
+            t["slip"] = [interp_slip_bp([n_jpy], r)[0] for r in t[cols].to_numpy()]
+            t["method"] = "lag" + t["lag"].astype(str)
+            t["side"] = np.where(t["buy"] == 1, 1.0, -1.0)
+            r = stack_study(t, ["lag1", "lag3"], notional_jpy=n_jpy)
+            results["S"][f"{n_jpy:.0f}"] = r
+            print(
+                f"\nS 評価の合成(建玉{n_jpy:,.0f}円): 出来事{r['n_events']} 予想あり{r['n_forecast']}"
+            )
+            for k, v in r["arms"].items():
+                print(
+                    f"  {k}: 円{v['total_yen']:+,.0f} 日勝率{v['win_all'] * 100:.1f}%(下限{v['win_low'] * 100:.0f}%) {v['days']}日 最悪{v['worst_yen']:+,.0f} シャープ{v['sharpe']:.2f}"
+                )
+            print(f"  合成の内訳: {r['stack']}")
     (OUT / f"result_{a.only or 'all'}.json").write_text(
         json.dumps(
             results,
