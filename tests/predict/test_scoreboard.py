@@ -153,3 +153,64 @@ def test_run_market_gives_every_variant_the_same_test_rows():
     summary = sb.summarize(base)
     assert 0 <= summary["coverage"] <= 1
     assert summary["rows"] == len(base.ts_ms)
+
+
+def test_confidence_calibration_matches_a_calibrated_and_an_overconfident_forecast():
+    rng = np.random.default_rng(1)
+    p = rng.uniform(0.3, 0.7, 20_000)
+    calibrated = rng.uniform(size=p.size) < p
+    over = rng.uniform(size=p.size) < 0.5 + (p - 0.5) * 0.2
+
+    good = sb.confidence_calibration(p, calibrated)
+    bad = sb.confidence_calibration(p, over)
+
+    assert len(good["bins"]) == 10
+    assert sum(b["n"] for b in good["bins"]) == p.size
+    assert good["ece"] < 0.02
+    assert bad["ece"] > 2 * good["ece"]
+    assert sb.confidence_calibration(p[:5], calibrated[:5])["bins"] == []
+
+
+def test_yen_windows_scale_with_capital_and_multiple_and_cut_recent_windows():
+    days = np.arange(1000, 1400)
+    daily = {"day": days, "money": np.where(days % 2 == 0, 3.0, -1.0)}
+
+    found = sb.yen_windows(daily, 100_000, 20.0)
+
+    # 1日の建玉200万円。1bpは200円
+    assert found["all"]["total_jpy"] == pytest.approx(200 * (3.0 * 200 - 1.0 * 200))
+    assert found["all"]["worst_day_jpy"] == pytest.approx(-200.0)
+    assert found["90"]["days"] == 90
+    assert found["365"]["days"] == 365
+    assert sb.yen_windows(daily, 100_000, 2.0)["all"]["total_jpy"] == pytest.approx(
+        found["all"]["total_jpy"] / 10
+    )
+    with pytest.raises(ValueError):
+        sb.yen_windows(daily, 100_000, 30.0)
+
+
+def test_decompose_splits_traded_rows_and_ignores_rows_below_cost():
+    n = 600
+    ts = 1_600_000_000_000 + np.arange(n, dtype=np.int64) * 3_600_000
+    close = np.full(n, 100.0)
+    change = np.where(np.arange(n) % 3 == 0, 0.05, -0.02)
+    p = sb.Predictions(
+        ts_ms=ts, symbol=np.arange(n) % 2, change=change, close=close,
+        spread=np.full(n, 0.002), p_up=np.where(np.arange(n) % 5 == 0, 0.5, 0.9),
+        size=np.full(n, 0.1), low=change - 0.1, high=change + 0.1, base_size=np.full(n, 0.1),
+        cost=np.full(n, 0.0002), overlap=4,
+    )  # fmt: skip
+
+    found = sb.decompose(p)
+
+    traded = int((np.arange(n) % 5 != 0).sum())
+    assert found["total"]["n"] == traded
+    assert sum(g["n"] for g in found["symbol"].values()) == traded
+    assert sum(g["n"] for g in found["hour"].values()) == traded
+    assert found["total"]["net_bp"] == pytest.approx(
+        found["total"]["gross_bp"] - found["total"]["cost_bp"]
+    )
+    assert found["by_cost"]["2.0"] < found["by_cost"]["1.0"]
+    assert sb.decompose(sb.Predictions(**{**p.__dict__, "p_up": np.full(n, 0.5)}))["total"] == {
+        "n": 0
+    }

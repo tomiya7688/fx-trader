@@ -18,7 +18,12 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.predict import scoreboard as sb
-from fx_trader.predict.series import load_series, spread_from_table, spread_table
+from fx_trader.predict.series import (
+    load_equity_series,
+    load_series,
+    spread_from_table,
+    spread_table,
+)
 from fx_trader.storage import Store
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -47,7 +52,7 @@ def load_rows(config: dict, name: str, number: int, db: Path, cache: Path) -> sb
     symbol = market["symbols"][number]
     horizon, step = config["horizon_min"], config["step_min"]
     spec = [market["source"], symbol, market["start"], config["end"], horizon, step, config["groups"],
-            market["spread_percentile"]]  # fmt: skip
+            market["spread_percentile"], market.get("assumed_spread_rate", 0)]  # fmt: skip
     code = (ROOT / "src/fx_trader/predict/features.py").read_bytes()
     key = hashlib.sha256(json.dumps(spec).encode() + code).hexdigest()[:16]
     path = cache / f"rows-{name}-{symbol}-{key}.npz"
@@ -56,7 +61,12 @@ def load_rows(config: dict, name: str, number: int, db: Path, cache: Path) -> sb
             return sb.Rows(**{k: saved[k] for k in _ARRAYS}, horizon_min=horizon, step_min=step)
     store = Store.read_only(db, busy_timeout_s=60)
     start, end = _ms(market["start"]), _ms(config["end"])
-    if market["spread_percentile"]:
+    if market.get("assumed_spread_rate"):
+        # 気配の記録がない取得元は、価格に対する割合のスプレッドを仮定する
+        series = load_equity_series(
+            store, market["source"], symbol, start, end, market["assumed_spread_rate"]
+        )
+    elif market["spread_percentile"]:
         table = spread_table(store, market["source"], symbol, market["spread_percentile"])
         assumed = spread_from_table(table, f"{market['source']} {symbol}")
         series = load_series(store, market["source"], symbol, start, end, assumed)
@@ -93,6 +103,23 @@ def table_text(run: dict) -> str:
                 f"| {s['top10_accuracy']:.1%} | {s['money_per_day_bp']:+.2f}（{s['win_days']:.1%}、{s['trades']}） "
                 f"| {year['money_per_day_bp']:+.2f}（{year['win_days']:.1%}） |"
             )
+        lines += [
+            "",
+            f"元手{run['capital_jpy']:,.0f}円、倍率{market['leverage']:g}倍の建玉で、毎日同じ建玉（複利なし）。",
+            "",
+            "| 版 | 日の勝率（Wilson下限） | 日シャープ | 最大の下落bp | 直近90/180/365日の日の損益bp | 直近90/180/365日の日の勝率 | 自信の較正のずれ（ECE） | 全期間の円 | 最悪の日の円 | 最大の落ち込みの円 | 直近365日の円 |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        ]
+        for variant, s in market["variants"].items():
+            r, y = s["recent"], s["yen"]
+            lines.append(
+                f"| `{variant}` | {s['win_days']:.1%}（{s['win_days_low']:.1%}） | {s['daily_sharpe']:+.3f} "
+                f"| {s['max_drawdown_bp']:.0f} "
+                f"| {r['90']['money_per_day_bp']:+.2f} / {r['180']['money_per_day_bp']:+.2f} / {r['365']['money_per_day_bp']:+.2f} "
+                f"| {r['90']['win_days']:.0%} / {r['180']['win_days']:.0%} / {r['365']['win_days']:.0%} "
+                f"| {s['calibration']['ece']:.4f} | {y['all']['total_jpy']:+,.0f} | {y['all']['worst_day_jpy']:+,.0f} "
+                f"| {y['all']['max_drawdown_jpy']:,.0f} | {y['365']['total_jpy']:+,.0f} |"
+            )
         lines.append("")
     lines += ["### 判定", "", "| 版 | 比べた相手 | 判定 | 理由 |", "| --- | --- | --- | --- |"]
     for item in run["decisions"]:
@@ -116,6 +143,9 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=ROOT / "config" / "scoreboard.toml")
     parser.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
     parser.add_argument("--markets", default="")
+    parser.add_argument(
+        "--reuse", action="store_true", help="作業フォルダに控えた予想があれば学ばずに読む"
+    )
     parser.add_argument("--out", type=Path, default=ROOT / "results" / "scoreboard")
     args = parser.parse_args()
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
@@ -127,6 +157,7 @@ def main() -> None:
     run = {
         "logged_at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M UTC"),
         "version": config["version"],
+        "capital_jpy": config["capital_jpy"],
         "config_sha256": hashlib.sha256(args.config.read_bytes()).hexdigest(),
         "commit": commit,
         "device": learner.used,
@@ -148,13 +179,23 @@ def main() -> None:
         cost = sb.CostConfig(
             market["fee_per_side"], market["slippage_spreads"], market["holding_per_day"]
         )
-        entry = {"variants": {}}
+        entry = {"variants": {}, "leverage": market["leverage_limit"]}
         for spec in config["variants"]:
             variant = sb.Variant(**{k: v for k, v in spec.items() if k != "targets"})
             started = time.time()
-            found = sb.run_market(parts, variant, folds, _ms(config["end"]), cost, learner)
+            kept = args.cache / f"pred-{name}-{variant.name}.npz"
+            if args.reuse and kept.exists():
+                found = sb.load_predictions(kept)
+            else:
+                found = sb.run_market(parts, variant, folds, _ms(config["end"]), cost, learner)
             entry["variants"][variant.name] = sb.summarize(found)
+            # 分解(恒常の指示21)のために、予想そのものを作業フォルダへ控える
+            sb.save_predictions(args.cache / f"pred-{name}-{variant.name}.npz", found)
             daily.setdefault(variant.name, {})[name] = sb.daily_metrics(found)
+            # 元手10万円の円。倍率は上限いっぱい(為替20倍、暗号資産2倍。恒常の指示22)
+            entry["variants"][variant.name]["yen"] = sb.yen_windows(
+                daily[variant.name][name], config["capital_jpy"], market["leverage_limit"]
+            )
             span = [
                 str(np.datetime64(int(t), "ms").astype("datetime64[D]"))
                 for t in found.ts_ms[[0, -1]]
