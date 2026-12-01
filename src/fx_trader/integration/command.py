@@ -37,6 +37,9 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--method", default=d.method, choices=("select", "ewma", "hedge", "mv", "ctx")
     )
     parser.add_argument("--halflife", type=float, default=d.halflife_days, help="成績の半減期(日)")
+    parser.add_argument(
+        "--hierarchical", action="store_true", help="商品の種類ごとの予算の割合を自動で決める"
+    )
     parser.add_argument("--json", action="store_true", help="JSONで出す")
 
 
@@ -53,7 +56,7 @@ def run(args: argparse.Namespace) -> int:
     policy = Policy(
         lookback_days=args.lookback, min_active=args.min_active, min_sharpe=args.min_sharpe,
         max_weight=args.max_weight, group_cap=args.group_cap, vol_target_bp=args.vol_target,
-        abstain_lookback=args.abstain_lookback, warmup_days=args.warmup, method=args.method,
+        abstain_lookback=args.abstain_lookback, warmup_days=args.warmup, method=args.method, hierarchical=args.hierarchical,
         halflife_days=args.halflife,
     )  # fmt: skip
     res = run_combiner(book, policy)

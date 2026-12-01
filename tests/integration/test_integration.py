@@ -145,3 +145,34 @@ def test_meta_selects_method_by_performance_and_keeps_floor():
     assert lam.shape == (len(book.days), 3)
     assert np.allclose(lam.sum(1), 1.0) and lam[100:].min() >= 0.09 / 3 - 1e-9
     assert res.active.any()
+
+
+def test_hierarchical_budget_moves_to_the_better_group_automatically():
+    from fx_trader.integration.combiner import group_shares
+
+    rng = np.random.default_rng(21)
+    # 前半は仲間Aが強く、後半は仲間Bが強い。予算の割合が自動で移る
+    a = np.r_[rng.normal(3, 1, 200), rng.normal(0, 1, 200)]
+    b = np.r_[rng.normal(0, 1, 200), rng.normal(3, 1, 200)]
+    a2 = a + rng.normal(0, 0.5, 400)
+    b2 = b + rng.normal(0, 0.5, 400)
+    book = build_book(
+        [
+            _stream("a1", a, "A"),
+            _stream("a2", a2, "A"),
+            _stream("b1", b, "B"),
+            _stream("b2", b2, "B"),
+        ]
+    )
+    pol = Policy(
+        method="ewma",
+        hierarchical=True,
+        halflife_days=30,
+        min_sharpe=0.0,
+        max_weight=1.0,
+        group_cap=1.0,
+        warmup_days=40,
+    )
+    res = run_combiner(book, pol)
+    sh = group_shares(book, res)
+    assert sh["A"][80:180].mean() > 0.7 and sh["B"][300:].mean() > 0.7

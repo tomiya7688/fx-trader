@@ -164,3 +164,14 @@ def with_vol_regime(book: StreamBook, window: int = 20, history: int = 250) -> S
         q1, q2 = np.quantile(past, [1 / 3, 2 / 3])
         ctx[t] = 0 if vol[t] <= q1 else (1 if vol[t] <= q2 else 2)
     return replace(book, context=ctx)
+
+
+# {
+#   "責務": {"regroup": "流れの仲間(予算を共有する単位)を、名前から決め直す(商品の種類ごとの予算に使う)"},
+#   "引数": {"streams": "流れ", "fn": "名前→仲間の関数"},
+#   "戻り値": {"streams": "仲間を付け替えた流れ"}
+# }
+def regroup(streams: Sequence[Stream], fn) -> list[Stream]:
+    from dataclasses import replace
+
+    return [replace(s, group=fn(s.name)) for s in streams]
