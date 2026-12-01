@@ -266,4 +266,6 @@ if __name__ == "__main__":
         "walk": walk_table,
         "stat": stat_table,
         "streams": streams,
+        "hedge": hedge_table,
+        "streams_hedged": streams_hedged,
     }[cmd](syms)
