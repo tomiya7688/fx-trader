@@ -1,0 +1,139 @@
+"""先に動く取引所を追う形を、約定の側の価格で測ります。発注はしません。"""
+
+from dataclasses import dataclass
+
+import numpy as np
+
+from fx_trader.analysis.new_methods_c import (
+    cross_events,
+    dense_from_sparse,
+    ffill,
+    next_valid,
+    rolling_mean,
+    sided_trades,
+)
+
+
+# {
+#   "責務": {"Book": "追随側の約定を、秒の格子にしたもの"},
+#   "フィールド": {
+#     "buy_first": "その秒の最初の買い手主導の価格(無ければNaN)",
+#     "sell_first": "その秒の最初の売り手主導の価格",
+#     "mid": "最後の買いと売りの平均を先へ引き継いだ値",
+#     "next_buy": "各秒以後で最初の買いの(位置, 価格)", "next_sell": "同じく売り"
+#   }
+# }
+@dataclass(frozen=True)
+class Book:
+    buy_first: np.ndarray
+    sell_first: np.ndarray
+    mid: np.ndarray
+    next_buy: tuple[np.ndarray, np.ndarray]
+    next_sell: tuple[np.ndarray, np.ndarray]
+
+
+# {
+#   "責務": {"book": "約定の列から、秒の格子を作る"},
+#   "処理": [
+#     "向きごとに、秒の中の最初と最後の価格を取る",
+#     "最後の買いと売りの平均を中値にする"
+#   ],
+#   "引数": {
+#     "t_ms": "約定の時刻(昇順)", "price": "価格", "side": "+1買い手主導、-1売り手主導",
+#     "start_s": "格子の最初の秒", "count": "格子の秒数"
+#   },
+#   "戻り値": {"found": "Book"}
+# }
+def book(t_ms: np.ndarray, price: np.ndarray, side: np.ndarray, start_s: int, count: int) -> Book:
+    first, last = {}, {}
+    seconds = t_ms // 1000
+    for sign in (1, -1):
+        pick = side == sign
+        when, value = seconds[pick], price[pick]
+        unique, head = np.unique(when, return_index=True)
+        tail = np.append(head[1:], when.size) - 1 if unique.size else head
+        first[sign] = dense_from_sparse(unique, value[head], start_s, count)
+        last[sign] = dense_from_sparse(unique, value[tail], start_s, count)
+    buy, sell = last[1], last[-1]
+    both = np.where(
+        np.isfinite(buy) & np.isfinite(sell),
+        (buy + sell) / 2,
+        np.where(np.isfinite(buy), buy, sell),
+    )
+    return Book(first[1], first[-1], ffill(both), next_valid(first[1]), next_valid(first[-1]))
+
+
+# {
+#   "責務": {"run": "偏差が閾値を超えた最初の秒を合図にして、重ならない取引を作る"},
+#   "処理": [
+#     "先行側と追随側の対数の差から、直前の指定の秒の平均を引いて偏差にする(その秒までの値だけ)",
+#     "偏差が閾値を超えた最初の秒を合図にし、遅れの後の最初の約定で入り、保有の後の反対側で出る"
+#   ],
+#   "引数": {
+#     "lead_yen": "先行側の円の価格(秒の格子)", "follow": "Book", "lookback": "平均の秒数",
+#     "threshold": "偏差の閾値(bp)", "hold": "保有の秒", "delay": "合図から約定までの秒",
+#     "max_wait": "約定を待つ上限の秒"
+#   },
+#   "戻り値": ["入りの秒の位置", "費用(手数料と滑り)の前の損益(bp)"]
+# }
+def run(
+    lead_yen: np.ndarray,
+    follow: Book,
+    lookback: int,
+    threshold: float,
+    hold: int,
+    delay: int,
+    max_wait: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    ok = np.isfinite(lead_yen) & np.isfinite(follow.mid)
+    gap = np.where(ok, np.log(lead_yen) - np.log(follow.mid), np.nan)
+    filled = ffill(gap) if ok.any() else gap
+    filled = np.where(np.isfinite(filled), filled, 0.0)
+    dev = (filled - rolling_mean(filled, lookback)) * 1e4
+    dev[:lookback] = 0.0
+    dev = np.where(ok, dev, 0.0)
+    up, down = cross_events(dev > threshold), cross_events(dev < -threshold)
+    index = np.concatenate([up, down])
+    side = np.concatenate([np.ones(up.size), -np.ones(down.size)])
+    order = np.argsort(index, kind="stable")
+    return sided_trades(
+        index[order].astype(np.int64),
+        side[order],
+        *follow.next_buy,
+        *follow.next_sell,
+        hold,
+        delay,
+        max_wait,
+    )
+
+
+# {
+#   "責務": {"usdjpy_by_second": "1分足の終値を、足が閉じた次の分から使う秒の格子にする"},
+#   "引数": {
+#     "minute_ms": "足の始まりの時刻(昇順)", "close": "終値", "start_s": "格子の最初の秒",
+#     "count": "格子の秒数"
+#   },
+#   "戻り値": {"found": "秒ごとの米ドル円。使える足が無ければNaN"}
+# }
+def usdjpy_by_second(
+    minute_ms: np.ndarray, close: np.ndarray, start_s: int, count: int
+) -> np.ndarray:
+    seconds = start_s + np.arange(count, dtype=np.int64)
+    usable = minute_ms // 1000 + 60
+    at = np.searchsorted(usable, seconds, side="right") - 1
+    return np.where(at >= 0, close[np.maximum(at, 0)], np.nan)
+
+
+# {
+#   "責務": {"one_at_a_time": "建玉がある間に始まる取引を除く"},
+#   "引数": {"entry": "入りの時刻", "leave": "出の時刻"},
+#   "戻り値": {"keep": "残す取引の真偽(元の並び)"}
+# }
+def one_at_a_time(entry: np.ndarray, leave: np.ndarray) -> np.ndarray:
+    keep = np.zeros(entry.size, dtype=bool)
+    free = -np.inf
+    for i in np.argsort(entry, kind="stable"):
+        if entry[i] >= free:
+            keep[i] = True
+            free = leave[i]
+    return keep
