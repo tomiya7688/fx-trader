@@ -747,6 +747,9 @@ def stream_metrics(res: dict, base: str = "BASE", first: int | None = None) -> d
         m = windows(series, 0)
         diff = (s[ok].fillna(0) - b[ok].fillna(0)).iloc[1:]
         m["all"]["p_vs_base"] = one_sided_p(list(diff.to_numpy())) if name != base else float("nan")
+        if "S2a" in res:  # 基準が負の流れの全体だと比較が易しすぎるので、S2a(上位10本)との日差も出す
+            d2 = (s[ok].fillna(0) - res["S2a"][0][ok].fillna(0)).iloc[1:]
+            m["all"]["p_vs_s2a"] = one_sided_p(list(d2.to_numpy())) if name != "S2a" else float("nan")
         out[name] = m
     return out
 

@@ -45,7 +45,13 @@ def main(argv: list[str]) -> None:
     p = a["p_vs_base"].where(a.exp.str.startswith("S"), a["p"]).fillna(1.0)
     a["p_primary"] = p
     a["q_bh"] = R.fdr_bh(list(p))
-    a[["exp", "spec", "days", "trades", "mean_day_bp", "win", "win_lo", "sharpe", "p_primary", "q_bh"]].to_csv(OUT / "fdr.csv", index=False)
+    a["p_own"] = a["p"].fillna(1.0)
+    a["q_own"] = R.fdr_bh(list(a["p_own"]))
+    if "p_vs_s2a" in a:
+        a["p_vs_s2a"] = a["p_vs_s2a"].fillna(1.0)
+        a["q_vs_s2a"] = R.fdr_bh(list(a["p_vs_s2a"]))
+    cols = [c for c in ["exp", "spec", "days", "trades", "mean_day_bp", "win", "win_lo", "sharpe", "p_primary", "q_bh", "p_own", "q_own", "p_vs_s2a", "q_vs_s2a"] if c in a]
+    a[cols].to_csv(OUT / "fdr.csv", index=False)
     print("specs tested:", len(a), "q<0.1:", int((a.q_bh < 0.1).sum()))
 
 
