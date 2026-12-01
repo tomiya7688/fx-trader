@@ -352,8 +352,12 @@ def fam_equity(delay=1):
                 x = g.copy()
                 x[~m] = np.nan
                 add(f"eq[{nm}] {tn} 暦={cn}", x)
-            add(f"eq[{nm}] {tn} 前日の自分の動きに追随", np.sign(own_prev) * g, np.abs(own_prev))
-            add(f"eq[{nm}] {tn} 前日のVIX変化に追随", np.sign(vix_ch) * g, np.abs(vix_ch))
+            # 夜間は前日の引けで建てるので、前日の値は未確定(米株は引けの後)。1日余分に遅らせて未来を使わない
+            lag = 1 if tn.startswith("夜間") else 0
+            op = np.concatenate([np.full(lag, np.nan), own_prev[: len(own_prev) - lag]])
+            vx = np.concatenate([np.full(lag, np.nan), vix_ch[: len(vix_ch) - lag]])
+            add(f"eq[{nm}] {tn} 前日の自分の動きに追随" + ("(1日遅れ)" if lag else ""), np.sign(op) * g, np.abs(op))
+            add(f"eq[{nm}] {tn} 前日のVIX変化に追随" + ("(1日遅れ)" if lag else ""), np.sign(vx) * g, np.abs(vx))
         gap = (o - pc) / pc * 1e4
         add(f"eq[{nm}] 日中 寄りのギャップに追随", np.sign(gap) * tg["日中(寄→引)"], np.abs(gap))
         if inst == "^N225":

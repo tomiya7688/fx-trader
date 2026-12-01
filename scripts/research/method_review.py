@@ -172,6 +172,10 @@ def mac_feats(T, S, kind):
     return np.nan_to_num(M, nan=0.0), names
 
 
+# {
+#   "責務": {"Ctx": "1つの検証期間で、各手法に渡す学習・検証のデータと標準化済みの特徴"},
+#   "フィールド": {"Xs": "標準化(±6で切る)した学習の特徴", "Xts": "標準化した検証の特徴", "Ztr": "変動で割った目標", "yb": "上がったか", "n_in": "内側の前80%の行数", "gap": "内側の隙間"}
+# }
 class Ctx:
     # 1つの検証期間で、各手法に渡す学習・検証のデータ
     def __init__(self, Xtr, Ytr, Ztr, Xte, names, h, n_in, gap):
@@ -187,25 +191,50 @@ class Ctx:
         return X[:, self.names.index(name)]
 
 
+# {
+#   "責務": {"_logit_fit": "ロジスティック回帰(強い縮め)で上がる確率を学ぶ"},
+#   "引数": {"Xs": "標準化した特徴", "yb": "上がったか(1/0)", "C": "縮めの逆数"},
+#   "戻り値": {"value": "学習済みの模型"}
+# }
 def _logit_fit(Xs, yb, C=0.05):
     return LogisticRegression(C=C, max_iter=300).fit(Xs, yb)
 
 
 # 手法の関数: Ctx -> (検証のスコア, 確率型か)。確率型は 上がる確率-0.5
+# {
+#   "責務": {"m_reversal": "学習なしの反転の指標(z3・z12・dev288の平均に-1)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "スコア(符号が向き)"}
+# }
 def m_reversal(c):
     cols = [n for n in ("z3", "z12", "dev288") if n in c.names]
     v = np.mean([c.col(c.Xts, n) for n in cols], axis=0)
     return -v
 
 
+# {
+#   "責務": {"m_logit": "ロジット(基準)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "上がる確率-0.5"}
+# }
 def m_logit(c):
     return _logit_fit(c.Xs, c.yb).predict_proba(c.Xts)[:, 1] - 0.5
 
 
+# {
+#   "責務": {"m_ridge": "Ridge(基準。縮めは行数に比例させた固定値=本番diagnoseのridgeと同じ式)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "予測(変動で割った先のリターン)"}
+# }
 def m_ridge(c):
     return Ridge(alpha=0.03 * len(c.Ztr)).fit(c.Xs, c.Ztr).predict(c.Xts)
 
 
+# {
+#   "責務": {"m_ridge_t": "Ridge(縮めの強さを内側の後ろ20%のAUCで選ぶ)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "予測"}
+# }
 def m_ridge_t(c):
     # 内側の後ろ20%のAUCで、縮めの強さを選ぶ(行数に比例させた固定値より弱い縮めが選ばれるかを見る)
     a = max(c.n_in - c.gap, 100)
@@ -217,27 +246,52 @@ def m_ridge_t(c):
     return Ridge(alpha=best[1]).fit(c.Xs, c.Ztr).predict(c.Xts)
 
 
+# {
+#   "責務": {"m_ridge_y": "Ridge(目標を変動で割らず、生のリターンの標準偏差で割って切る。ラベルの比較)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "予測"}
+# }
 def m_ridge_y(c):
     y = c.Ytr / (c.Ytr.std() + 1e-12)
     return Ridge(alpha=0.03 * len(y)).fit(c.Xs, np.clip(y, -4, 4)).predict(c.Xts)
 
 
+# {
+#   "責務": {"m_enet": "ElasticNet(L1とL2の混合。特徴の選択)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "予測"}
+# }
 def m_enet(c):
     return ElasticNet(alpha=0.004, l1_ratio=0.3, max_iter=2000).fit(c.Xs, c.Ztr).predict(c.Xts)
 
 
+# {
+#   "責務": {"m_logit_qt": "分位変換(正規分布へ)した特徴のロジット(ランク特徴)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "上がる確率-0.5"}
+# }
 def m_logit_qt(c):
     qt = QuantileTransformer(n_quantiles=200, output_distribution="normal", subsample=60000, random_state=0).fit(c.Xtr)
     a, b = np.clip(qt.transform(c.Xtr), -4, 4), np.clip(qt.transform(c.Xte), -4, 4)
     return _logit_fit(a, c.yb).predict_proba(b)[:, 1] - 0.5
 
 
+# {
+#   "責務": {"_inner": "内側の分割: 前80%でロジットを学び、後ろ20%の予測と結果を返す"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "模型・後ろの予測確率・後ろの結果"}
+# }
 def _inner(c):
     a = max(c.n_in - c.gap, 100)
     m = _logit_fit(c.Xs[:a], c.yb[:a])
     return m, m.predict_proba(c.Xs[c.n_in:])[:, 1], c.yb[c.n_in:]
 
 
+# {
+#   "責務": {"m_logit_platt": "ロジットをPlattで較正(後ろ20%で較正)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "較正した上がる確率-0.5"}
+# }
 def m_logit_platt(c):
     m, ph, yh = _inner(c)
     lg = lambda p: np.log(np.clip(p, 1e-6, 1 - 1e-6) / (1 - np.clip(p, 1e-6, 1 - 1e-6)))[:, None]
@@ -245,29 +299,54 @@ def m_logit_platt(c):
     return cal.predict_proba(lg(m.predict_proba(c.Xts)[:, 1]))[:, 1] - 0.5
 
 
+# {
+#   "責務": {"m_logit_iso": "ロジットをisotonicで較正(後ろ20%で較正)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "較正した上がる確率-0.5"}
+# }
 def m_logit_iso(c):
     m, ph, yh = _inner(c)
     iso = IsotonicRegression(out_of_bounds="clip", y_min=0.01, y_max=0.99).fit(ph, yh)
     return iso.predict(m.predict_proba(c.Xts)[:, 1]) - 0.5
 
 
+# {
+#   "責務": {"m_et": "ExtraTrees(確率)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "上がる確率-0.5"}
+# }
 def m_et(c):
     m = ExtraTreesClassifier(n_estimators=100, min_samples_leaf=400, max_features=0.33, n_jobs=2, random_state=0)
     return m.fit(c.Xtr, c.yb).predict_proba(c.Xte)[:, 1] - 0.5
 
 
+# {
+#   "責務": {"m_knn": "類似場面のk近傍(複数時間幅の動きの形が近い300件の変動調整後リターンの平均)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "予測"}
+# }
 def m_knn(c):
     cols = [c.names.index(n) for n in ("z1", "z3", "z6", "z12", "z36", "z72", "z288") if n in c.names]
     m = KNeighborsRegressor(n_neighbors=300, n_jobs=2).fit(c.Xs[:, cols], c.Ztr)
     return m.predict(c.Xts[:, cols])
 
 
+# {
+#   "責務": {"_aux": "メタラベルの二段目の補助入力"},
+#   "引数": {"c": "Ctx", "X": "標準化した特徴", "s": "一段目のスコア"},
+#   "戻り値": {"value": "二段目の入力"}
+# }
 def _aux(c, X, s):
     # メタラベルの二段目の入力: 一段目のスコアの大きさ、変動の水準・変化、時刻
     cols = [X[:, c.names.index(n)] for n in ("rv12_288", "rv72_288", "h_sin", "h_cos") if n in c.names]
     return np.column_stack([np.abs(s), *cols])
 
 
+# {
+#   "責務": {"m_meta": "メタラベリング(一段目=ロジット、二段目=向きが当たる確率)"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "符号=一段目の向き、大きさ=当たる確率"}
+# }
 def m_meta(c):
     # 一段目=ロジット。後ろ20%で「一段目の向きが当たったか」を二段目で学ぶ。最終の自信=二段目の当たる確率
     a = max(c.n_in - c.gap, 100)
@@ -282,6 +361,11 @@ def m_meta(c):
     return np.sign(st) * pc
 
 
+# {
+#   "責務": {"m_ens_lin": "線形3手法(ロジット・Ridge・ElasticNet)の標準化平均"},
+#   "引数": {"c": "Ctx"},
+#   "戻り値": {"value": "スコア"}
+# }
 def m_ens_lin(c):
     parts = [m_logit(c), m_ridge(c), m_enet(c)]
     return np.mean([p / (p.std() + 1e-12) for p in parts], axis=0)
@@ -296,7 +380,7 @@ METHODS = {
 
 
 # {
-#   "責務": {"walk"} ,
+#   "責務": {"walk": "四半期ごとの歩進で手法ごとのスコアを作る"},
 #   "処理": ["四半期ごとに、検証より前(先の幅の2倍の隙間を空ける)だけで学習し、検証のスコアを作る"],
 #   "引数": {"X,Y,Z,T": "行", "names": "列名", "h": "先の幅", "methods": "手法名", "cap": "学習の最大行数", "q_skip": "学習だけの四半期数"},
 #   "戻り値": {"P": "手法名→スコア(検証外はnan)"}
@@ -399,7 +483,7 @@ def evaluate(s, Y, T, cost, prob, Y0=None):
 
 
 # {
-#   "責務": {"fmt"},
+#   "責務": {"fmt": "評価の結果を1行の表示にする"},
 #   "引数": {"r": "evaluateの結果"},
 #   "戻り値": {"line": "1行の表示"}
 # }
@@ -417,6 +501,11 @@ def fmt(name, r, prob):
     return s
 
 
+# {
+#   "責務": {"main": "run/reportを実行する"},
+#   "引数": {},
+#   "戻り値": {"value": "なし"}
+# }
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["run", "report"])

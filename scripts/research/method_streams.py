@@ -65,6 +65,12 @@ def summarize(name, streams):
     return "\n".join(lines)
 
 
+# {
+#   "責務": {"main": "手法ごとの流れを作ってCSVに保存し、等配分と統合の日勝率を表示する"},
+#   "引数": {},
+#   "戻り値": {"value": "なし"},
+#   "副作用": {"ファイル": "CSVを書く"}
+# }
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("folder")
