@@ -21,6 +21,8 @@ from fx_trader.predict.gpu_models import require_torch, torch_or_none
 _PENALTY_ROWS = 512
 # まとめる行の数の下限
 _SMALL_BATCH = 128
+# 行が少ない時に、1周で直す回数の下限
+_STEPS = 32
 # 学習の損失がこの幅より良くならない周回が続いたら止める
 _TOLERANCE = 1e-4
 _PATIENCE = 10
@@ -115,7 +117,8 @@ class _Network(BaseEstimator):
     #   "処理": [
     #     "重みはscikit-learnと同じ幅の一様な乱数で始める",
     #     "周回ごとに行の順を入れ替え、まとまりごとにAdamで直す",
-    #     "まとまりは行の100分の1(128以上、上限はbatch_size)",
+    #     "まとまりは行の32分の1(128以上、上限はbatch_size)",
+    #     "GPUでは、重みをまとめて直す方式(fused)を使う",
     #     "損失が良くならない周回が続いたら止める"
     #   ],
     #   "引数": {"torch": "torch", "x": "値", "y": "目的", "binary": "分類か", "where": "装置"},
@@ -134,8 +137,10 @@ class _Network(BaseEstimator):
         target = torch.as_tensor(np.asarray(y, dtype=np.float32), device=where)
         rows = len(data)
         # 行が少ない時は小さいまとまりにして、直す回数を保つ
-        size = min(self.batch_size, max(_SMALL_BATCH, rows // 100), rows)
-        optimizer = torch.optim.Adam(weights + biases, lr=self.learning_rate_init, eps=1e-8)
+        size = min(self.batch_size, max(_SMALL_BATCH, rows // _STEPS), rows)
+        optimizer = torch.optim.Adam(
+            weights + biases, lr=self.learning_rate_init, eps=1e-8, fused=where != "cpu"
+        )
         penalty = self.alpha / (2 * min(_PENALTY_ROWS, rows))
         loss_of = (
             torch.nn.functional.binary_cross_entropy_with_logits
