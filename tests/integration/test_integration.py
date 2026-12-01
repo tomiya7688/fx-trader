@@ -193,3 +193,21 @@ def test_every_method_weights_recent_evidence_more_than_old():
         )  # fmt: skip
         w = run_combiner(book, pol).weights
         assert w[230:, 1].mean() > w[230:, 0].mean(), method
+
+
+def test_multi_method_penalizes_fat_tail_stream_and_extended_metrics_exist():
+    from fx_trader.integration.metrics import extended_metrics
+    from fx_trader.integration.streams import with_vol_regime
+
+    rng = np.random.default_rng(3)
+    steady = rng.normal(1.0, 1.0, 300)
+    # 同じ平均だが、まれに大損する流れ(勝率は高いが裾が重い)
+    tail = np.where(rng.random(300) < 0.05, -18.0, 1.9) + rng.normal(0, 0.2, 300)
+    book = with_vol_regime(build_book([_stream("steady", steady, "a"), _stream("tail", tail, "b")]))
+    pol = Policy(
+        method="multi", min_sharpe=-9, max_weight=1.0, group_cap=1.0, warmup_days=60, min_active=5
+    )
+    w = run_combiner(book, pol).weights
+    assert w[100:, 0].mean() > w[100:, 1].mean()
+    ex = extended_metrics(tail)
+    assert ex["cvar5_bp"] < -10 and ex["max_losing_streak"] >= 1 and "sortino" in ex

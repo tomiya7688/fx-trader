@@ -397,9 +397,9 @@ def test_final_model_rows_end_before_boundary(fx_db, tmp_path, monkeypatch):
     #   },
     #   "戻り値": []
     # }
-    def direction_fit(self, x, direction, x_calibrate, direction_calibrate):
+    def direction_fit(self, x, direction, x_calibrate, direction_calibrate, *rest, **named):
         direction_calls.append((x.copy(), x_calibrate.copy()))
-        real_direction(self, x, direction, x_calibrate, direction_calibrate)
+        real_direction(self, x, direction, x_calibrate, direction_calibrate, *rest, **named)
 
     # {
     #   "責務": {"range_fit": "学習の特徴を残して、元の学習を呼ぶ"},
@@ -411,9 +411,9 @@ def test_final_model_rows_end_before_boundary(fx_db, tmp_path, monkeypatch):
     #   },
     #   "戻り値": []
     # }
-    def range_fit(self, x, change):
+    def range_fit(self, x, change, *rest, **named):
         range_calls.append(x.copy())
-        real_range(self, x, change)
+        real_range(self, x, change, *rest, **named)
 
     monkeypatch.setattr(DirectionModel, "fit", direction_fit)
     monkeypatch.setattr(RangeModel, "fit", range_fit)
@@ -1288,9 +1288,9 @@ def test_direction_training_includes_small_moves(fx_db, tmp_path, monkeypatch):
     #   },
     #   "戻り値": []
     # }
-    def direction_fit(self, x, direction, x_calibrate, direction_calibrate):
+    def direction_fit(self, x, direction, x_calibrate, direction_calibrate, *rest, **named):
         directions.append((direction.copy(), direction_calibrate.copy()))
-        real_direction(self, x, direction, x_calibrate, direction_calibrate)
+        real_direction(self, x, direction, x_calibrate, direction_calibrate, *rest, **named)
 
     # {
     #   "責務": {"move_fit": "学習の変化を残して、元の学習を呼ぶ"},
@@ -1298,9 +1298,9 @@ def test_direction_training_includes_small_moves(fx_db, tmp_path, monkeypatch):
     #   "引数": {"self": "模型", "x": "学習の特徴", "change": "学習の変化"},
     #   "戻り値": []
     # }
-    def move_fit(self, x, change):
+    def move_fit(self, x, change, *rest, **named):
         changes.append(change.copy())
-        real_move(self, x, change)
+        real_move(self, x, change, *rest, **named)
 
     monkeypatch.setattr(DirectionModel, "fit", direction_fit)
     monkeypatch.setattr(MoveModel, "fit", move_fit)

@@ -12,6 +12,7 @@ from fx_trader.integration.combiner import Policy, run_combiner
 from fx_trader.integration.metrics import (
     block_bootstrap_win,
     daily_metrics,
+    extended_metrics,
     format_row,
     recent_windows,
     required_sharpe,
@@ -73,7 +74,10 @@ def add_arguments(parser: argparse.ArgumentParser) -> None:
         "--hierarchical", action="store_true", help="商品の種類ごとの予算の割合を自動で決める"
     )
     parser.add_argument(
-        "--db", type=Path, default=None, help="台帳。試した数(他の種類と合算)で下限を補正し、方針を試行に保存"
+        "--db",
+        type=Path,
+        default=None,
+        help="台帳。試した数(他の種類と合算)で下限を補正し、方針を試行に保存",
     )
     parser.add_argument("--json", action="store_true", help="JSONで出す")
 
@@ -109,6 +113,7 @@ def run(args: argparse.Namespace) -> int:
     x = res.pnl[res.active]
     if len(x) >= 10:
         out["integrated"]["win_bootstrap_90"] = block_bootstrap_win(x)
+    out["integrated_extended"] = extended_metrics(res.pnl[res.active])
     out["required_sharpe_80"] = required_sharpe(0.8)
     # 判定の正本は guard.win_day_summary(取引のない日も分母に入れる)。試した数で補正したzを使う
     z, trials = 1.645, None
@@ -131,6 +136,16 @@ def run(args: argparse.Namespace) -> int:
     g = out["integrated"]["guard"]
     lower = "-" if g["wilson_lower"] is None else f"{g['wilson_lower'] * 100:.0f}%"
     note = "" if trials is None else f"、試した数{trials}で補正"
-    print(f"[判定の正本] 全日の日勝率の下限(Wilson{note}): {lower}  目標{TARGET_WIN:.0%}到達: {g['meets_target']}")
+    print(
+        f"[判定の正本] 全日の日勝率の下限(Wilson{note}): {lower}  目標{TARGET_WIN:.0%}到達: {g['meets_target']}"
+    )
+    ex = out["integrated_extended"]
+    if ex:
+        print(
+            "  [統合・追加の指標] "
+            + " ".join(
+                f"{k}={v:.2f}" if isinstance(v, float) else f"{k}={v}" for k, v in ex.items()
+            )
+        )
     print(f"80%に必要な日シャープ(正規近似): {out['required_sharpe_80']:.2f}  方針: {policy.key()}")
     return 0

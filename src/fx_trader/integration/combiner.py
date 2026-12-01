@@ -226,7 +226,7 @@ def run_combiner(book: StreamBook, policy: Policy) -> CombinerResult:
 def run_meta(
     book: StreamBook,
     policy: Policy,
-    methods=("select", "ewma", "hedge", "mv", "ctx"),
+    methods=("select", "ewma", "hedge", "mv", "ctx", "multi"),
     eta: float = 3.0,
     floor: float = 0.05,
 ):

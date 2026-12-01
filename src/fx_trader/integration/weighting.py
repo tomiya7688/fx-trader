@@ -98,6 +98,8 @@ def raw_scores(method, x, act, policy, ctx_hist=None, ctx_now=None) -> np.ndarra
                 ss = ((nc * sdc**2 + k * sd**2) / (nc + k)) ** 0.5
                 mm *= ne / (ne + policy.shrink_k)
                 s[j] = max(0.0, mm) / ss**2 if ss > 1e-9 and mm / ss >= policy.min_sharpe else 0.0
+        elif method == "multi":
+            s[j] = _multi_score(v, w, policy)
         else:
             raise ValueError(f"未知の方式: {method}")
     return s
@@ -126,3 +128,39 @@ def _mv_scores(x, act, policy) -> np.ndarray:
         return s
     s[ok] = np.maximum(w, 0.0)
     return s
+
+
+# {
+#   "責務": {"_multi_score": "複数の指標を掛け合わせた信頼度を、重みの素点にする(どれか1つが悪い流れは小さくなる)"},
+#   "処理": [
+#     "平均の符号が負なら0。ケリー型の基本 = 縮めた平均÷分散",
+#     "日勝率の下限(Wilson)が0.5を超える度合い、損益の比(平均の勝ち÷平均の負け)、最悪5%の平均に対する平均の大きさ、前半と後半の符号の一致を、0〜1の係数にして掛ける"
+#   ],
+#   "引数": {"v": "稼働日の損益(古い順)", "w": "減衰の重み", "policy": "方針"},
+#   "戻り値": {"score": "素点(0以上)"}
+# }
+def _multi_score(v: np.ndarray, w: np.ndarray, policy) -> float:
+    m, sd, ne = _wstats(v, w)
+    if sd <= 1e-9 or len(v) < 10:
+        return 0.0
+    m *= ne / (ne + policy.shrink_k)
+    if m <= 0:
+        return 0.0
+    n = len(v)
+    wins = int((v > 0).sum())
+    z = 1.0
+    p = wins / n
+    lower = (p + z * z / (2 * n) - z * np.sqrt(p * (1 - p) / n + z * z / (4 * n * n))) / (
+        1 + z * z / n
+    )
+    f_win = float(np.clip((lower - 0.4) / 0.2, 0.0, 1.0))
+    pos, neg = v[v > 0], v[v < 0]
+    ratio = (pos.mean() / abs(neg.mean())) if len(pos) and len(neg) else 2.0
+    f_ratio = float(np.clip(ratio / 1.0, 0.0, 1.0))
+    tail = float(np.mean(v[v <= np.quantile(v, 0.05)]))
+    f_tail = float(
+        np.clip(1.0 - abs(min(tail, 0.0)) / (abs(tail) + 10.0 * m + 1e-9) * 0.5, 0.2, 1.0)
+    )
+    half = n // 2
+    f_half = 1.0 if np.sign(v[:half].mean()) == np.sign(v[half:].mean()) else 0.5
+    return float(m / sd**2 * (0.25 + 0.75 * f_win) * (0.25 + 0.75 * f_ratio) * f_tail * f_half)
