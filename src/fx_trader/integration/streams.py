@@ -49,7 +49,8 @@ class Stream:
 #   "責務": {"StreamBook": "流れを同じ日付の表にそろえたもの"},
 #   "フィールド": {
 #     "days": "全期間の日の番号(連続)", "names": "流れの名前", "groups": "仲間の名前",
-#     "pnl": "日×流れの損益。取引の無い日は0", "active": "日×流れ。取引があった日がTrue", "context": "日ごとの場面の番号(任意)。重みの方式ctxが使う", "meta": "流れごとの手法・銘柄・商品群の名前の配列(任意)。方式poolが、銘柄ごと・手法ごと・群ごとの信頼度の情報を貸し借りするのに使う"
+#     "pnl": "日×流れの損益。取引の無い日は0", "active": "日×流れ。取引があった日がTrue", "context": "日ごとの場面の番号(任意)。重みの方式ctxが使う", "meta": "流れごとの手法・銘柄・商品群の名前の配列(任意)。方式poolが、銘柄ごと・手法ごと・群ごとの信頼度の情報を貸し借りするのに使う",
+#     "trades": "日×流れの取引数(任意)。期待損益の層が、取引数×1回の費用を引くのに使う", "cost_bp": "流れごとの、損益に含まれていない1回(往復)の追加費用(bp、任意)", "symbols": "流れごとの銘柄(任意)。最小注文の判定に使う"
 #   }
 # }
 @dataclass(frozen=True)
@@ -61,6 +62,9 @@ class StreamBook:
     active: np.ndarray
     context: np.ndarray | None = None
     meta: dict | None = None
+    trades: np.ndarray | None = None
+    cost_bp: np.ndarray | None = None
+    symbols: tuple[str | None, ...] | None = None
 
 
 # {
@@ -80,13 +84,17 @@ def build_book(streams: Sequence[Stream]) -> StreamBook:
     days = np.arange(first, last + 1)
     pnl = np.zeros((len(days), len(streams)))
     active = np.zeros(pnl.shape, dtype=bool)
+    trades = np.zeros(pnl.shape)
     for j, s in enumerate(streams):
         if len(np.unique(s.days)) != len(s.days):
             raise ValueError(f"{s.name}: 日が重複しています")
         idx = s.days - first
         pnl[idx, j] = s.pnl_bp
         active[idx, j] = np.asarray(s.trades) > 0
-    return StreamBook(days, tuple(names), tuple(s.group for s in streams), pnl, active)
+        trades[idx, j] = np.asarray(s.trades, dtype=float)
+    return StreamBook(
+        days, tuple(names), tuple(s.group for s in streams), pnl, active, trades=trades
+    )
 
 
 # {
