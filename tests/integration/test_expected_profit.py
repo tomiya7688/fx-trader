@@ -260,3 +260,28 @@ def test_stack_study_disagreement_skipped_and_beats_single():
     assert against[0] == 1 and agree[0] == 1
     r = stack_study(df, ["a", "b"], notional_jpy=100_000.0)
     assert r["arms"]["合成(層あり)"]["total_yen"] > r["arms"]["単体:a(全部建てる)"]["total_yen"]
+
+
+def test_recalibrate_fixes_overconfidence_and_decide_from_forecast():
+    from fx_trader.integration.expected_profit import decide_from_forecast
+    from fx_trader.integration.expected_profit_eval import (
+        walkforward_recalibrate,
+        win_probability_report,
+    )
+
+    rng = np.random.default_rng(5)
+    n = 4000
+    ts = 1_700_000_000 + np.arange(n) * 3000.0
+    pred = rng.normal(0, 4, n)
+    real = 0.3 * pred + rng.normal(0, 3, n)  # 自信過剰(傾き0.3)
+    mu, lo, fitted = walkforward_recalibrate(pred, pred - 1.0, real, ts, refit_s=5 * 86400.0)
+    assert fitted.sum() > 1000
+    cal = calibration_summary(mu[fitted], real[fitted])
+    raw = calibration_summary(pred[fitted], real[fitted])
+    assert abs(cal["slope"] - 1.0) < 0.2 and raw["slope"] < 0.5
+    rep = win_probability_report(mu[fitted], real[fitted], ts[fitted], refit_s=5 * 86400.0)
+    assert rep["after"]["ece"] < 0.03 and rep["passed"]
+    out = decide_from_forecast(
+        [5.0, 5.0, 0.1], [2.0, -5.0, -1.0], [1.0, 1.0, 1.0], "BTC", 100_000.0
+    )
+    assert list(out["action"]) == ["take", "shrink", "skip"] and out["expected_yen"][0] > 0

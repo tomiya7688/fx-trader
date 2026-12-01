@@ -792,9 +792,12 @@ def stack_study(trades, methods, notional_jpy=100_000.0, model=None, tol=1.0) ->
     # 流れの重みを特徴に足すと悪化した(30万円で+12,257→+10,162円、日勝率61.5→57.7%)ので、特徴には入れない
     fee_rt = np.array([2.0 * model.fee_bp.get(s, 0.0) for s in ev["sym"]])
     X, side, agree, against = stack_features(ev)
-    mu, low, cost = stack_forecast(ev, X, fee_rt)
-    ok = np.isfinite(mu)
+    mu_raw, low_raw, cost = stack_forecast(ev, X, fee_rt)
     real = ev["pnl"] - ev["slip"] - fee_rt
+    ok = np.isfinite(mu_raw)
+    # 自信と結果を合わせる: 予測を、過去の実現だけで前向きに較正してから決める
+    mu, low, fitted = walkforward_recalibrate(mu_raw, low_raw, real, ev["ts_s"])
+    ok &= fitted
     frac = np.where(ok, size_fraction(np.nan_to_num(mu), np.nan_to_num(low), cost), 0.0)
     split = against >= agree
     frac = np.where(split, 0.0, frac)
@@ -838,6 +841,9 @@ def stack_study(trades, methods, notional_jpy=100_000.0, model=None, tol=1.0) ->
         "n_events": int(n), "n_forecast": int(ok.sum()), "arms": arms,
         "stack": {
             "calibration": calibration_summary(mu[ok], real[ok]),
+            "calibration_before": calibration_summary(mu_raw[ok], real[ok]),
+            "win_prob": win_probability_report(mu[ok], real[ok], ev["ts_s"][ok]),
+            "win_prob_uncalibrated_input": win_probability_report(mu_raw[ok], real[ok], ev["ts_s"][ok]),
             "split_events": int((split & ok).sum()),
             "skip_n": int(skip.sum()),
             "skip_mean_real_bp": float(real[skip].mean()) if skip.any() else None,
@@ -846,3 +852,100 @@ def stack_study(trades, methods, notional_jpy=100_000.0, model=None, tol=1.0) ->
             "taken_mean_real_bp": float(real[take].mean()) if take.any() else None,
         },
     }  # fmt: skip
+
+
+# {
+#   "責務": {"walkforward_recalibrate": "期待損益の予測を、過去の実現だけで前向きに較正する(線形の傾き・切片を時間減衰で学習)。自信のある予測が結果と合うようにする"},
+#   "処理": [
+#     "refit_sごとに、それより前の(予測, 実現)で、実現 = a + b×予測 を減衰つき最小二乗で当てはめる(bは0以上に切る)",
+#     "較正後 = a + b×予測。区間の下限は、予測との幅(予測-下限)にbを掛けて縮める/広げる",
+#     "過去の件数が足りない間は、予測をそのまま返す(較正済みの印 fitted=False)"
+#   ],
+#   "引数": {"pred": "期待損益(純)", "lower": "下限", "real": "実現(純)", "ts": "時刻(秒、昇順)", "refit_s": "更新の間隔", "halflife_s": "半減期", "min_n": "必要な過去の件数"},
+#   "戻り値": {"mu": "較正後の期待損益", "lower": "較正後の下限", "fitted": "較正を当てはめた行(bool)"},
+#   "補足": ["ゲート工場など他の層が出した較正済みの予測(mu・lower・費用)は、size_fraction / decide_from_forecast にそのまま渡せる(この関数は通さない)"]
+# }
+def walkforward_recalibrate(
+    pred, lower, real, ts, refit_s=14 * 86400.0, halflife_s=45 * 86400.0, min_n=300
+):
+    pred, lower, real, ts = (np.asarray(v, dtype=float) for v in (pred, lower, real, ts))
+    mu, lo = pred.copy(), lower.copy()
+    fitted = np.zeros(len(pred), bool)
+    blk = np.floor((ts - ts[0]) / refit_s).astype(int)
+    for b in np.unique(blk):
+        cur = np.where(blk == b)[0]
+        past = np.where((blk < b) & np.isfinite(pred) & np.isfinite(real))[0]
+        if len(past) < min_n:
+            continue
+        w = 0.5 ** ((ts[cur[0]] - ts[past]) / halflife_s)
+        xm = (w * pred[past]).sum() / w.sum()
+        ym = (w * real[past]).sum() / w.sum()
+        sxx = (w * (pred[past] - xm) ** 2).sum()
+        bb = max((w * (pred[past] - xm) * (real[past] - ym)).sum() / sxx, 0.0) if sxx > 0 else 0.0
+        a = ym - bb * xm
+        mu[cur] = a + bb * pred[cur]
+        lo[cur] = mu[cur] - bb * (pred[cur] - lower[cur])
+        fitted[cur] = True
+    return mu, lo, fitted
+
+
+# {
+#   "責務": {"win_probability_report": "『実現が正になる確率』の予測の、較正前後のBrier・ECE・十分位表を返す(自信と結果が合うことの合格判定用)"},
+#   "処理": [
+#     "較正前の確率 = 正規近似 Φ(期待損益÷過去の残差の標準偏差)。較正後 = 過去だけで学習したPlatt(ロジット回帰)で前向きに補正",
+#     "Brier・ECE(predict.calibration.ece)・信頼度の十分位ごとの(予測の確率, 実現の勝ち率, 件数)を出す",
+#     "合格 = 較正後の十分位表の最大の乖離が許容(0.1)以内、かつECEが較正前以下か0.02以下"
+#   ],
+#   "引数": {"mu": "期待損益(純)", "real": "実現(純)", "ts": "時刻(秒)", "refit_s": "更新の間隔", "min_n": "必要な過去の件数"},
+#   "戻り値": {"report": "before/after それぞれ brier・ece・deciles・max_gap、passed"}
+# }
+def win_probability_report(mu, real, ts, refit_s=14 * 86400.0, min_n=300) -> dict:
+    from statistics import NormalDist
+
+    from sklearn.linear_model import LogisticRegression
+
+    from fx_trader.predict.calibration import ece
+
+    mu, real, ts = (np.asarray(v, dtype=float) for v in (mu, real, ts))
+    win = (real > 0).astype(float)
+    cdf = np.vectorize(NormalDist().cdf)
+    blk = np.floor((ts - ts[0]) / refit_s).astype(int)
+    p0, p1 = np.full(len(mu), np.nan), np.full(len(mu), np.nan)
+    for b in np.unique(blk):
+        cur = np.where(blk == b)[0]
+        past = np.where((blk < b) & np.isfinite(mu))[0]
+        if len(past) < min_n or len(set(win[past])) < 2:
+            continue
+        sd = float(np.std(real[past] - mu[past])) + 1e-9
+        p0[cur] = cdf(mu[cur] / sd)
+        lr = LogisticRegression(C=1e3, max_iter=300).fit(mu[past, None] / sd, win[past])
+        p1[cur] = lr.predict_proba(mu[cur, None] / sd)[:, 1]
+    ok = np.isfinite(p0) & np.isfinite(p1)
+
+    def rep(p):
+        q, y = p[ok], win[ok]
+        edges = np.unique(np.quantile(q, np.linspace(0, 1, 11)))
+        idx = np.clip(np.searchsorted(edges, q, side="right") - 1, 0, max(len(edges) - 2, 0))
+        rows = [
+            {
+                "pred": float(q[idx == k].mean()),
+                "real": float(y[idx == k].mean()),
+                "n": int((idx == k).sum()),
+            }
+            for k in range(len(edges) - 1)
+            if (idx == k).any()
+        ]
+        return {
+            "brier": float(((q - y) ** 2).mean()), "ece": ece(q, y),
+            "deciles": rows, "max_gap": float(max(abs(r["pred"] - r["real"]) for r in rows)),
+        }  # fmt: skip
+
+    if ok.sum() < 50:
+        return {"n": int(ok.sum())}
+    b, a = rep(p0), rep(p1)
+    return {
+        "n": int(ok.sum()),
+        "before": b,
+        "after": a,
+        "passed": bool(a["max_gap"] <= 0.1 and a["ece"] <= max(b["ece"], 0.02)),
+    }

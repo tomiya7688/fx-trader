@@ -328,7 +328,17 @@ def main():
                 print(
                     f"  {k}: 円{v['total_yen']:+,.0f} 日勝率{v['win_all'] * 100:.1f}%(下限{v['win_low'] * 100:.0f}%) {v['days']}日 最悪{v['worst_yen']:+,.0f} シャープ{v['sharpe']:.2f}"
                 )
-            print(f"  合成の内訳: {r['stack']}")
+            st = r["stack"]
+            for nm in ("calibration_before", "calibration"):
+                c = st[nm]
+                if c.get("slope") is not None:
+                    print(f"  期待損益の較正[{'前' if nm.endswith('before') else '後'}]: 傾き{c['slope']:.2f} 順位相関{c['spearman']:+.2f} 偏り{c['bias']:+.2f}bp 十分位(予測→実現) " + " ".join(f"{d['pred_mean']:+.1f}→{d['real_mean']:+.1f}" for d in c["deciles"]))
+            for nm in ("win_prob_uncalibrated_input", "win_prob"):
+                w = st[nm]
+                if "before" in w:
+                    print(f"  勝つ確率[{nm}]: 較正前 Brier{w['before']['brier']:.4f} ECE{w['before']['ece']:.4f} 最大乖離{w['before']['max_gap']:.3f} → 後 Brier{w['after']['brier']:.4f} ECE{w['after']['ece']:.4f} 最大乖離{w['after']['max_gap']:.3f} 合格{w['passed']}")
+                    print("    後の十分位(予測→実現): " + " ".join(f"{d['pred']:.2f}→{d['real']:.2f}" for d in w["after"]["deciles"]))
+            print(f"  内訳: 割れ{st['split_events']} 見送り{st['skip_n']}(実現平均{st['skip_mean_real_bp']}) 建てた{st['taken_n']}(実現平均{st['taken_mean_real_bp']})")
     (OUT / f"result_{a.only or 'all'}.json").write_text(
         json.dumps(
             results,

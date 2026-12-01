@@ -332,3 +332,22 @@ def expected_from_forecast(
         "lower_bp": lower, "frac": frac, "notional_jpy": notional,
         "expected_yen": notional * net * 1e-4, "lower_yen": notional * lower * 1e-4, "action": action,
     }  # fmt: skip
+
+
+# {
+#   "責務": {"decide_from_forecast": "他の層(ゲート工場など)が出した、較正済みの期待損益(純bp)・下限・期待費用を受け取り、建てる/縮める/見送るの金額と円の期待損益を返す(較正と場面の条件づけは呼ぶ側の責務)"},
+#   "処理": ["size_fractionで金額の割合を決める", "建玉 = 割合 × 基準の建玉。最小注文(銘柄)に届かなければ見送り", "期待損益(円) = 建玉 × 純bp × 1e-4。下限の円も出す"],
+#   "引数": {"mu_net_bp": "較正済みの期待損益(純、bp)", "lower_bp": "較正済みの区間の下限", "exp_cost_bp": "期待費用(bp)", "symbol": "銘柄(最小注文の表引き)", "notional_jpy": "基準の建玉(円)"},
+#   "戻り値": {"out": "frac・notional_jpy・expected_yen・lower_yen・action(take/shrink/skip)の辞書"}
+# }
+def decide_from_forecast(mu_net_bp, lower_bp, exp_cost_bp, symbol, notional_jpy):
+    mu, lo = np.asarray(mu_net_bp, dtype=float), np.asarray(lower_bp, dtype=float)
+    frac = size_fraction(mu, lo, exp_cost_bp)
+    floor = MIN_ORDER_JPY.get(symbol, 0.0) if symbol else 0.0
+    notional = np.where(frac * notional_jpy >= floor, frac * notional_jpy, 0.0)
+    frac = np.where(notional > 0, frac, 0.0)
+    action = np.where(frac == 0, "skip", np.where(lo < 0, "shrink", "take"))
+    return {
+        "frac": frac, "notional_jpy": notional, "expected_yen": notional * mu * 1e-4,
+        "lower_yen": notional * lo * 1e-4, "action": action,
+    }  # fmt: skip
