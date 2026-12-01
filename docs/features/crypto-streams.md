@@ -101,3 +101,19 @@ python scripts/research/cx_eval.py streams 流れ.csv jun_fix.pkl sep_fix.pkl --
 python -m fx_trader --config <toml> integrate --streams 流れ.csv --warmup 14 --lookback 30 --min-active 10
 python scripts/research/cx_eval.py wf jun_full.pkl jul_full.pkl ... --fee 0   # 全期間と逐次
 ```
+
+## 手数料の確認結果（2026-12-01、公式の公開API `/public/v1/symbols`）
+
+未確認としていた手数料を、GMOコインの公開APIで確認しました。
+
+| 銘柄 | レバレッジ取引 Taker | レバレッジ取引 Maker | 最小注文 |
+|---|---|---|---|
+| BTC_JPY | 0 | 0 | 0.001 |
+| ETH_JPY | 0 | 0 | 0.01 |
+| XRP_JPY | 0 | 0 | 10 |
+| SOL_JPY | 3bp | 0 | 0.1 |
+| DOGE_JPY | 3bp | 0 | 10 |
+
+- 手数料0の仮定は、BTC・ETH・XRPで正しいことが確認できました。SOLは片道3bp（往復6bp）なので、上の表の「6bp」の行が当てはまり、日勝率は崩れます。SOLの流れは外します。
+- 現物のTakerは5bp（BTC/ETH/XRP）、9bp（SOL/DOGE）、Makerは-1bp、-3bpです。
+- 残る費用は板のスプレッドです。実測は下の節に書きます。

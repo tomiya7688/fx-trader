@@ -106,6 +106,45 @@ def bn_toxicity(close, windows=(1, 5, 10, 30), vol_window=3600) -> np.ndarray:
 
 
 # {
+#   "責務": {"quote_at": "ある時刻の、基準価格・在庫・毒性の得点から、買いと売りの指値(価格と数量)を決める。シミュレータと運用の部品(mm_engine)が同じ関数を使う"},
+#   "引数": {"lbv/lsv": "直近の買い手主導・売り手主導の約定価格", "lot": "1個の数量", "iv": "相対在庫", "z": "毒性の得点(秒足の1秒遅れ)",
+#            "g": "判断の時刻(秒)", "pull_b/pull_a": "買い・売りを引いている期限(秒)", "p": "MMParamsの配列", "tick": "刻み"},
+#   "戻り値": "(基準価格, 買い価格, 買い数量, 売り価格, 売り数量, 新しい引き期限(買い), 新しい引き期限(売り))。価格0は引く(出さない)",
+#   "補足": "要点: 在庫が上限なら、その側は出さない。毒性zが閾値を超えたら、危険な側(上がるなら売り)を引く。売り気配以上の買い・買い気配以下の売りは置かない(post-only)"
+# }
+@njit(cache=True)
+def quote_at(lbv, lsv, lot, iv, z, g, pull_b, pull_a, p, tick):
+    delta, skew, inv_max = p[0], p[1], p[2]
+    tthr, tpull, tshift = p[10], p[11], p[12]
+    ref = 0.5 * (lbv + lsv)
+    capq = inv_max * lot
+    x = iv / capq
+    if tthr > 0:
+        if z >= tthr:
+            pull_a = g + tpull  # 上がる: 売りが危険
+        if z <= -tthr:
+            pull_b = g + tpull
+    sh = 0.0
+    if tshift > 0:
+        sh = tshift * min(max(z, -5.0), 5.0)
+    hb = max(delta + skew * x, 0.0)
+    ha = max(delta - skew * x, 0.0)
+    bpx = np.floor(ref * (1.0 + (sh - hb) / 1e4) / tick) * tick
+    apx = np.ceil(ref * (1.0 + (sh + ha) / 1e4) / tick) * tick
+    bpx = min(bpx, lbv - tick)
+    apx = max(apx, lsv + tick)
+    bq = min(lot, capq - iv)
+    aq = min(lot, iv + capq)
+    if bq < 0.01 * lot or g < pull_b:
+        bpx = 0.0
+        bq = 0.0
+    if aq < 0.01 * lot or g < pull_a:
+        apx = 0.0
+        aq = 0.0
+    return ref, bpx, bq, apx, aq, pull_b, pull_a
+
+
+# {
 #   "責務": {"_run": "約定の列を1件ずつ歩く本体(numba)。判断は格子の時刻、約定の判定は行ごと"},
 #   "引数": {"t": "約定の時刻(秒、昇順)", "px/sz/sd": "価格・数量・向き(+1買い手主導)", "lb/ls": "行ごとの直近の買い手主導・売り手主導の価格",
 #            "lot_q": "行ごとの1個の数量", "tox_z/tox_t0": "毒性の得点と、その最初の秒", "p": "MMParamsの配列", "tick": "価格の刻み"},
@@ -114,9 +153,9 @@ def bn_toxicity(close, windows=(1, 5, 10, 30), vol_window=3600) -> np.ndarray:
 @njit(cache=True)
 def _run(t, px, sz, sd, lb, ls, lot_q, tox_z, tox_t0, p, tick):
     n = len(t)
-    delta, skew, inv_max, lat, step = p[0], p[1], p[2], p[3], p[4]
+    lat, step = p[3], p[4]
     req_bp, mf, tf, qmult, ttl = p[5], p[6], p[7], p[8], p[9]
-    tthr, tpull, tshift, tunw, stale = p[10], p[11], p[12], p[13], p[14]
+    tthr, tshift, tunw, stale = p[10], p[12], p[13], p[14]
     avg_sz = 0.0
     for i in range(n):
         avg_sz += sz[i]
@@ -173,38 +212,14 @@ def _run(t, px, sz, sd, lb, ls, lot_q, tox_z, tox_t0, p, tick):
             while kp + 1 < n and t[kp + 1] <= g:
                 kp += 1
             if t[kp] <= g and lb[kp] > 0 and ls[kp] > 0:
-                ref = 0.5 * (lb[kp] + ls[kp])
                 lot = lot_q[kp]
-                capq = inv_max * lot
                 iv = inv_a[kp]
-                x = iv / capq
                 s = int(g) - 1 - tox_t0
                 z = 0.0
                 if tthr > 0 or tshift > 0 or tunw > 0:
                     if s >= 0 and s < len(tox_z):
                         z = tox_z[s]
-                if tthr > 0:
-                    if z >= tthr:
-                        pull_a = g + tpull  # 上がる: 売りが危険
-                    if z <= -tthr:
-                        pull_b = g + tpull
-                sh = 0.0
-                if tshift > 0:
-                    sh = tshift * min(max(z, -5.0), 5.0)
-                hb = max(delta + skew * x, 0.0)
-                ha = max(delta - skew * x, 0.0)
-                bpx = np.floor(ref * (1.0 + (sh - hb) / 1e4) / tick) * tick
-                apx = np.ceil(ref * (1.0 + (sh + ha) / 1e4) / tick) * tick
-                bpx = min(bpx, lb[kp] - tick)  # 売り気配以上は置けない(post-only)
-                apx = max(apx, ls[kp] + tick)
-                bq = min(lot, capq - iv)
-                aq = min(lot, iv + capq)
-                if bq < 0.01 * lot or g < pull_b:
-                    bpx = 0.0
-                    bq = 0.0
-                if aq < 0.01 * lot or g < pull_a:
-                    apx = 0.0
-                    aq = 0.0
+                ref, bpx, bq, apx, aq, pull_b, pull_a = quote_at(lb[kp], ls[kp], lot, iv, z, g, pull_b, pull_a, p, tick)
                 filled = iv != last_inv_dec
                 last_inv_dec = iv
                 # 出し直しの判定(価格が近ければ今の指値を残す)
