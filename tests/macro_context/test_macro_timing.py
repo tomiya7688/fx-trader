@@ -99,3 +99,15 @@ def test_country_lag_and_bh():
     q = bh([0.001, 0.02, 0.9, np.nan])
     assert q[0] < q[1] < q[2] and np.isnan(q[3])
     assert granger_p(rng.normal(size=500), rng.normal(size=500)) > 0.01
+
+
+def test_load_panel_shifts_early_labels(tmp_path):
+    from fx_trader.macro_context.panel import load_panel
+    from fx_trader.sources.yahoo_daily import save_daily
+
+    db = tmp_path / "p.sqlite3"
+    save_daily(db, "ES=F", [("2026-01-05", 1, 1, 1, 10.0, 0)])
+    save_daily(db, "^GSPC", [("2026-01-05", 1, 1, 1, 10.0, 0)])
+    p = load_panel(db)
+    assert p["ES=F"][0][0] == p["^GSPC"][0][0] + 1
+    assert load_panel(db, shift_labels=False)["ES=F"][0][0] == p["^GSPC"][0][0]

@@ -18,6 +18,7 @@
 
 | 名前 | 内容 | 出所 | 期間・頻度 | 取得方法 | 置き場所（ローカル） |
 | --- | --- | --- | --- | --- | --- |
+| TICKS-1S | 約定の1秒集計(Binance現物・先物の最後の価格と売買別数量、GMOの売買別の最初・最後の価格と数量)。先行遅行などの分析を、毎回の取り直し無しで回すための一括収集 | 上の GMO-TRADES、BINANCE-AGGTRADES を集計 | 2025-01〜(順次拡張)、1秒 | `scripts/collect/bulk_ticks.py`(再開できる。manifestに完了日を記録) | `data/ticks1s/{出所}_{銘柄}/{年-月}.npz` |
 | FXCM-1M | 円クロス6本＋NZD/JPYの1分足（bid/ask） | FXCMの公開ヒストリカル | 2012〜2026、1分 | `python -m fx_trader backfill-fxcm` | `data/fx_trader.sqlite3` |
 | GMO-FX | GMO外貨の足 | GMOの公開API | 直近、1分 | `python -m fx_trader backfill`、記録 | `data/fx_trader.sqlite3` |
 | GMO-CRYPTO | GMOコインの足（BTC・ETH・XRP・SOL・DOGE・LTC） | GMOコインの公開API | 2021〜2026、1分〜 | `python -m fx_trader backfill` | `data/fx_trader.sqlite3` |

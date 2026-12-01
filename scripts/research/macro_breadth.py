@@ -96,7 +96,7 @@ for name in ("BTC", "ETH", "USD_JPY", "EUR_JPY"):
 # 流れ(先行遅行レバ手数料2bp、暗号・為替)の日損益を、指数の動きの種類別に
 df = pd.read_csv(f"{SC}/tick/ll8_trades.csv")
 df = df[df.lag == 1]
-s = streams_from_trades("x", "x", (df.ts_s * 1000).astype(np.int64), df.pnl_bp - 2.0)
+s = streams_from_trades("x", "x", (df.ts_s * 1000).astype(np.int64), df.pnl_bp - 0.0)
 lab, _ = asof_value(bd, lab_obs.astype(float), s.days)
 lab = np.nan_to_num(lab).astype(int)
 tab = {}

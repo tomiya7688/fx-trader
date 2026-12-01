@@ -19,7 +19,7 @@ from fx_trader.macro_context.walkforward import auc, evaluate_binary, walk_forwa
 
 SC = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad"
 DB, OUT = Path(sys.argv[1]), sys.argv[2]
-HALF = (90, 180, 365, 0)
+HALF = (180, 0)
 GROUPS = {
     "米株の収益": (
         "us_spx_r",
@@ -137,7 +137,7 @@ res: dict = {
     "coverage": {s: [int(len(d)), int(d[0]), int(d[-1])] for s, (d, _) in panel.items()},
 }
 # ---------- A: 暗号資産・為替の荒さ(上位3分の1の日)の予測 ----------
-for name in ("BTC", "ETH", "USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"):
+for name in ("BTC", "ETH", "USD_JPY", "EUR_JPY"):
     z = np.load(f"{SC}/scan/{name}.npz")
     days, lrv, level = rough_target(int(z["t0"]), 300_000, z["close"])
     feat, _ = build_features(panel, days)
@@ -186,7 +186,7 @@ for name in ("BTC", "ETH", "USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"):
     # 特徴群ごとの追加(半減期180)
     abl = {}
     pb = walk_forward_logit(Xb, y, days, half_life=180)
-    for g, names in GROUPS.items():
+    for g, names in (GROUPS.items() if name in ("BTC", "USD_JPY") else ()):
         Xg, ug = mats(feat, names)
         if not ug:
             continue
@@ -233,8 +233,8 @@ for lab, (ds, pnl, nt) in tgt.items():
     Xi, ni = mats(feat, [n for g in GROUPS.values() for n in g])
     y = (pnl > 0).astype(float)
     R = {"n_days": int(len(y)), "base_win": float(y.mean())}
-    for hl in (90, 180, 0):
-        mt = 120
+    for hl in (180, 0):
+        mt = 100
         pb = walk_forward_logit(Xb, y, ds, half_life=hl, min_train=mt)
         pf = walk_forward_logit(
             np.column_stack([Xb, Xi]), y, ds, half_life=hl, min_train=mt, C=0.05

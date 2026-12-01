@@ -71,7 +71,7 @@ def fetch_daily(symbol: str, range_: str = "20y"):
                 return None  # 記号が無い
             if e.code != 429:
                 return None
-        except ValueError, KeyError, OSError:
+        except (ValueError, KeyError, OSError):
             return None
     return None
 

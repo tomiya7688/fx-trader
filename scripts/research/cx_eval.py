@@ -166,6 +166,77 @@ def cmd_corr(paths, fee):
         )
 
 
+# {
+#   "責務": {"cmd_wf": "未来を使わない逐次の成績と、全期間で当てはめた成績を並べて出す"},
+#   "処理": [
+#     "月ごとの全設定のpkl(時間順)を受ける。各月mについて、mより前の月だけで、銘柄×(型,先行側)ごとに遅れ3秒の日シャープ最大の設定を選び、mに当てる(逐次)",
+#     "全期間の当てはめは、全部の月で同じ選び方をした設定を全部の月に当てる(過大になりうる)"
+#   ],
+#   "引数": {"paths": "月ごとのpkl(時間順)", "fee": "往復手数料bp"}
+# }
+def cmd_wf(paths, fee):
+    from fx_trader.integration.streams import build_book
+
+    months = [load([p]) for p in paths]
+
+    def best_by_group(trs):
+        merged = load_merge(trs)
+        best = {}
+        for key, (tt, pp) in merged.items():
+            if key[5] != 3:
+                continue
+            s = stream_of(tt, pp, fee, "x", "x")
+            if s is None or len(s.days) < 10:
+                continue
+            sh = daily_metrics(s.pnl_bp, s.trades > 0)["sharpe"]
+            g = key[:3] + ()
+            g = (key[0], key[1], key[2])
+            if g not in best or sh > best[g][0]:
+                best[g] = (sh, key)
+        return {g: k for g, (sh, k) in best.items()}
+
+    def run(label, pick):
+        out = {}
+        for i, m in enumerate(months):
+            ch = pick(i)
+            for g, key in ch.items():
+                if key in m:
+                    out.setdefault(g, []).append(m[key])
+        ss = []
+        for g, v in out.items():
+            tt = np.concatenate([a for a, _ in v]); pp = np.concatenate([b for _, b in v])
+            st = stream_of(tt, pp, fee, "_".join(map(str, g)), g[0])
+            if st is not None:
+                ss.append(st)
+        book = build_book(ss)
+        keys = [n for n in book.names]
+        res = {}
+        for lab, sel in (("全部", lambda n: True), ("flowだけ", lambda n: "_flow_" in n), ("jump_multiだけ", lambda n: "_jump_multi" in n)):
+            idx = [i for i, n in enumerate(keys) if sel(n)]
+            if not idx:
+                continue
+            act = book.active[:, idx].any(1)
+            port = book.pnl[:, idx].mean(1)
+            m = daily_metrics(port[act], act[act])
+            res[lab] = m
+            print(f"[{label}][等配分 {lab} {len(idx)}本] 稼働{m['days']}日 日勝率{m['win_rate']*100:.0f}% シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f}")
+        # 単独の流れの日勝率の中央値
+        w = [daily_metrics(book.pnl[:, j], book.active[:, j]) for j in range(len(keys))]
+        print(f"  [{label}] 単独の流れ{len(keys)}本 日勝率の中央値{np.median([x['win_rate'] for x in w])*100:.0f}% 日シャープの中央値{np.median([x['sharpe'] for x in w]):+.2f}")
+
+    allbest = best_by_group(months)
+    run("全期間の当てはめ", lambda i: allbest)
+    run("逐次(前の月まで)", lambda i: best_by_group(months[:i]) if i > 0 else {})
+
+
+def load_merge(trs):
+    d = {}
+    for t in trs:
+        for k, v in t.items():
+            d.setdefault(k, []).append(v)
+    return {k: (np.concatenate([a for a, _ in v]), np.concatenate([b for _, b in v])) for k, v in d.items()}
+
+
 if __name__ == "__main__":
     c = sys.argv[1]
     fee = 0.0
@@ -178,6 +249,8 @@ if __name__ == "__main__":
         cmd_design(args[0])
     elif c == "apply":
         cmd_apply(args, fee)
+    elif c == "wf":
+        cmd_wf(args, fee)
     elif c == "corr":
         cmd_corr(args, fee)
     elif c == "streams":
