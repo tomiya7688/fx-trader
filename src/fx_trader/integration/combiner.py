@@ -137,6 +137,15 @@ def _group_budget(book, x, act, s, policy, ctx, lo, t) -> np.ndarray:
     return w
 
 
+# 動的な群の軸((日, 流れ)の配列)を、日tの行へ切り出す(groups/pooling.py)。軸が無ければ meta はそのまま
+def _meta_at(meta, t):
+    if meta is None or "axes" not in meta:
+        return meta
+    from fx_trader.groups.pooling import meta_at
+
+    return meta_at(meta, t)
+
+
 # {
 #   "責務": {"weights_for_day": "第t日の重みを、第t日より前の履歴だけから決める"},
 #   "引数": {"book": "表", "t": "日の位置", "policy": "方針"},
@@ -150,7 +159,7 @@ def weights_for_day(book: StreamBook, t: int, policy: Policy) -> np.ndarray:
     w = raw_scores(
         policy.method, x, act, policy,
         None if ctx is None else ctx[lo:t], None if ctx is None else ctx[t],
-        meta=book.meta,
+        meta=_meta_at(book.meta, t),
     )  # fmt: skip
     if w.sum() <= 0:
         return w

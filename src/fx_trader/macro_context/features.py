@@ -10,7 +10,7 @@ import numpy as np
 
 from fx_trader.macro_context.timing import asof_value
 from fx_trader.macro_context.breadth import breadth_stats, return_matrix
-from fx_trader.macro_context.universe import ASIA_CLOSE, EU_CLOSE
+from fx_trader.macro_context.universe import ASIA_CLOSE, COUNTRY, EU_CLOSE
 
 _CRYPTO_EQ = ("COIN", "MSTR", "MARA", "RIOT", "CLSK")
 
@@ -85,6 +85,15 @@ def build_features(panel, days):
         put(f"us_{nm}_r", sym, log_ret)
     for sym in ("SMH", "SOXX", "ARKK", "XLK", "XLF", "XLE", "IBIT", "COIN", "MSTR"):
         put(f"us_{sym.lower()}_r", sym, log_ret)
+    # 国別の大型株(利用者の仮説): 各株の前日の収益と、国ごとの平均。確定は現地の引け(日付<=取引日-1)
+    for ccy, spec in COUNTRY.items():
+        got = []
+        for sym in spec["stocks"]:
+            if sym in panel:
+                put(f"cs_{sym}_r", sym, log_ret)
+                got.append(sym)
+        if got:
+            feat[f"cs_{ccy}_mean_r"] = _mean_on_days([(panel[s][0], log_ret(panel[s][1])) for s in got], days)
     # 暗号資産関連株の平均収益(日付をそろえて平均)
     cr = [(panel[s][0], log_ret(panel[s][1])) for s in _CRYPTO_EQ if s in panel]
     if cr:

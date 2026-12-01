@@ -221,6 +221,11 @@ def _hier_score(col, a, dw, ctx_hist, ctx_now, policy) -> float:
 # }
 def _pool_scores(x, act, policy, meta) -> np.ndarray:
     n = x.shape[1]
+    if meta is not None and "axes" in meta:
+        # 任意の群の軸と階層の順序(groups/pooling.py)。従来の method/symbol/asset だけの meta は、下の既存の実装のまま
+        from fx_trader.groups.pooling import pool_scores_axes
+
+        return pool_scores_axes(x, act, policy, meta)
     if meta is None:
         raise ValueError("pool方式には、手法・銘柄・商品群の情報(with_meta)が要ります")
     dw = decay_weights(len(x), policy.halflife_days)

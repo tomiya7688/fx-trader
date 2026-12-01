@@ -63,6 +63,23 @@ def test_wide_spread_blocks_entry():
     assert len(_run({"max_spread_bp": 5.0}, narrow).trades) == 1
 
 
+def test_catch_filter_blocks_when_gmo_already_followed():
+    # GMOが遅れて追う場面では追随残量が大きい。下限を極端に大きくすると見送る
+    sc = _scene()
+    assert len(_run({"min_catch_bp": 1.0}, sc).trades) == 1
+    assert _run({"min_catch_bp": 1e6}, sc).trades == []
+    # GMOがBinanceと同時に動く場面では、追随残量が小さく見送る
+    n = 200
+    px = _calm(n, seed=0)
+    px[100:] *= 1.002
+    binance = [(float(t), float(px[t])) for t in range(n)]
+    gmo = []
+    for t in range(n):
+        q = px[min(t + 2, n - 1)]  # GMOがBinanceより先に動く(追う余地が無い)
+        gmo += [(t + 0.2, float(q * 1.0001), +1), (t + 0.4, float(q * 0.9999), -1)]
+    assert _run({"min_catch_bp": 5.0}, (binance, gmo)).trades == []
+
+
 def test_target_exits_early():
     sc = _scene()
     t = _run({"target_bp": 5.0}, sc).trades[0]

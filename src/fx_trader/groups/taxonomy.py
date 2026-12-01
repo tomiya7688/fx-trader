@@ -80,7 +80,10 @@ class Taxonomy:
                     origin="geo_attr" if a.get("source") == "geo" else "static", attr=a.get("attr", ""),
                 )  # fmt: skip
             for sym, a in doc.get("assets", {}).items():
-                g = {k: (tuple(v) if isinstance(v, list) else (v,)) for k, v in a.get("g", {}).items()}
+                g = {
+                    k: (tuple(v) if isinstance(v, list) else (v,))
+                    for k, v in a.get("g", {}).items()
+                }
                 assets[sym] = {
                     "class": a.get("class", ""), "name": a.get("name", sym), "traded": bool(a.get("traded", True)),
                     "data": list(a.get("data", [])), "g": g, "conf": float(a.get("conf", 1.0)),
@@ -150,10 +153,16 @@ class Taxonomy:
     # }
     def normalize(self, symbol: str, leg: str = "non_jpy") -> str | None:
         s = symbol.split(":")[-1].strip()
+        if s.startswith("FX_"):
+            s = s[3:]
         if s in self.assets:
             return s
         for suf in ("_JPY", "USDT", "-USD", "_USD"):
-            if s.endswith(suf) and s[: -len(suf)] in self.assets and self.assets[s[: -len(suf)]]["class"] == "crypto":
+            if (
+                s.endswith(suf)
+                and s[: -len(suf)] in self.assets
+                and self.assets[s[: -len(suf)]]["class"] == "crypto"
+            ):
                 return s[: -len(suf)]
         u = s.replace("_", "").replace("/", "").upper()
         if len(u) == 6 and u[:3] in self.assets and u[3:] in self.assets:

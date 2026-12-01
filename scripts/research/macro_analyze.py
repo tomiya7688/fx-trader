@@ -10,6 +10,7 @@ import pandas as pd
 from fx_trader.integration.streams import load_streams, streams_from_trades
 from fx_trader.macro_context.features import build_features
 from fx_trader.macro_context.panel import load_panel
+from fx_trader.macro_context.universe import COUNTRY
 from fx_trader.macro_context.targets import daily_sum, own_history, rough_target, weekday_dummies
 from fx_trader.macro_context.walkforward import auc, evaluate_binary, walk_forward_logit
 
@@ -24,6 +25,7 @@ GROUPS = {
     "半導体・大型テック": ("us_smh_r", "us_soxx_r", "us_arkk_r", "us_xlk_r", "us_xlf_r", "us_xle_r"),
     "暗号資産関連株": ("us_crypto_eq_r", "us_ibit_r", "us_coin_r", "us_mstr_r"),
     "構成銘柄の広がり": ("us_top_disp", "us_top_up", "us_mega_minus_rest"),
+    "国別の大型株(トヨタ・ASML・サムスン等)": tuple(f"cs_{c}_mean_r" for c in ("JPY", "DKK", "CHF", "EUR", "KRW", "TWD", "AUD", "CAD", "NOK", "GBP", "SAR")) + tuple(f"cs_{s}_r" for c in COUNTRY.values() for s in c["stocks"]),
     "日本・アジア・欧州": tuple(f"{p}{n}_r" for p, ns in (("as_", ("n225", "topix", "hsi", "sse", "kospi")), ("eu_", ("stoxx", "ftse", "dax"))) for n in ns),
 }
 panel = load_panel(DB)

@@ -42,6 +42,8 @@ select = ["E", "F", "I", "UP", "B"]
 "tests/sources/test_binance_vision.py" = ["E501"]
 "tests/sources/test_external_data.py" = ["E501"]
 "src/fx_trader/integration/*.py" = ["E501"]
+"src/fx_trader/groups/*.py" = ["E501"]
+"tests/groups/*.py" = ["E501"]
 # 研究スクリプトは、使い捨てに近い探索のため、検査の対象外にする(src・testsを検査の対象にする)
 "scripts/**" = ["E", "F", "I", "UP", "B"]
 # JSON風コメントの行(責務・処理・引数)が長い部品。コメントの整理は別の作業で行う

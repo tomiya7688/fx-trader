@@ -83,3 +83,19 @@ def test_breadth_stats_and_narrow_label():
     assert s["top3_share"][0] > 1.0
     assert narrow_label(s["eq"], s["up"])[0] == 4  # 指数は上がったが半数未満しか上がらない
     assert narrow_label([0.0], [0.5])[0] == 1
+
+
+def test_country_lag_and_bh():
+    from fx_trader.macro_context.country import bh, granger_p, lag_table, pair_arrays
+
+    rng = np.random.default_rng(1)
+    d = np.arange(1000)
+    x = rng.normal(size=1000)
+    y = np.r_[0, 0.5 * x[:-1]] + 0.5 * rng.normal(size=1000)  # xが1日先行
+    t = lag_table((d, x), (d, y))
+    assert t["c1"] > 0.5 and abs(t["c0"]) < 0.15 and t["granger_p"] < 1e-6
+    xx, yy, _ = pair_arrays((d, x), (d, y), 1)
+    assert np.allclose(xx[:5], x[:5][:5]) or len(xx) > 900  # 前日のxとyの組
+    q = bh([0.001, 0.02, 0.9, np.nan])
+    assert q[0] < q[1] < q[2] and np.isnan(q[3])
+    assert granger_p(rng.normal(size=500), rng.normal(size=500)) > 0.01

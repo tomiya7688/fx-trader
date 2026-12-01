@@ -32,36 +32,37 @@ HL = float(sys.argv[3]) if len(sys.argv) > 3 else 30.0  # 重みの半減期(日
 
 
 # {
-#   "責務": {"fit_predict": "訓練(過去の日だけ)で学習し、当日の取引の予測を返す"},
-#   "引数": {"kind": "ridge/gbm/clf", "tr": "訓練の行", "te": "当日の行", "age": "訓練の行の経過日数"},
-#   "戻り値": "当日の予測(期待損益bp、またはclfは勝つ確率)"
+#   "責務": {"fit": "訓練(過去の日だけ)で学習したモデルを返す"},
+#   "引数": {"kind": "ridge/gbm/clf", "tr": "訓練の行", "age": "訓練の行の経過日数(重みの半減期で減衰)"},
+#   "戻り値": "(予測関数)。ridgeは期待損益bp、gbmも期待損益bp、clfは勝つ確率"
 # }
-def fit_predict(kind, tr, te, age):
+def fit(kind, tr, age):
     w = 0.5 ** (age / HL)
-    A, B = feat.values[tr], feat.values[te]
+    A = feat.values[tr]
     if kind == "ridge":
         mu, sd = np.nanmean(A, 0), np.nanstd(A, 0) + 1e-9
-        A2, B2 = np.nan_to_num((A - mu) / sd), np.nan_to_num((B - mu) / sd)
-        m = Ridge(alpha=300.0).fit(A2, np.clip(y[tr], -40, 40), sample_weight=w)
-        return m.predict(B2)
+        m = Ridge(alpha=300.0).fit(np.nan_to_num((A - mu) / sd), np.clip(y[tr], -40, 40), sample_weight=w)
+        return lambda B: m.predict(np.nan_to_num((B - mu) / sd))
+    kw = dict(max_depth=3, max_iter=40, learning_rate=0.05, min_samples_leaf=80, l2_regularization=5.0, random_state=0)
     if kind == "gbm":
-        m = HistGradientBoostingRegressor(max_depth=3, max_iter=60, learning_rate=0.05, min_samples_leaf=80,
-                                          l2_regularization=5.0, random_state=0)
-        m.fit(A, np.clip(y[tr], -40, 40), sample_weight=w)
-        return m.predict(B)
-    m = HistGradientBoostingClassifier(max_depth=3, max_iter=60, learning_rate=0.05, min_samples_leaf=80,
-                                       l2_regularization=5.0, random_state=0)
-    m.fit(A, (y[tr] > 0).astype(int), sample_weight=w)
-    return m.predict_proba(B)[:, 1]
+        m = HistGradientBoostingRegressor(**kw).fit(A, np.clip(y[tr], -40, 40), sample_weight=w)
+        return m.predict
+    m = HistGradientBoostingClassifier(**kw).fit(A, (y[tr] > 0).astype(int), sample_weight=w)
+    return lambda B: m.predict_proba(B)[:, 1]
 
 
 pred = {k: np.full(len(y), np.nan) for k in ("ridge", "gbm", "clf")}
+# 再学習の間隔(日)。ridgeは毎日、木のモデルは計算機の負荷が高いので既定は3日ごと(引数4で変更)。再学習の日以外は、直前の再学習のモデルを使う
+STEP = int(sys.argv[4]) if len(sys.argv) > 4 else 3
+models = {}
 for k_, d in enumerate(days):
     if k_ < WARM:
         continue
     tr, te = np.where(day < d)[0], np.where(day == d)[0]
     for kind in pred:
-        pred[kind][te] = fit_predict(kind, tr, te, d - day[tr])
+        if kind == "ridge" or (k_ - WARM) % STEP == 0 or kind not in models:
+            models[kind] = fit(kind, tr, d - day[tr])
+        pred[kind][te] = models[kind](feat.values[te])
 ev = day >= days[WARM]
 b = base[ev].reset_index(drop=True)
 print(f"評価: 暖機{WARM}日後 {b.day.nunique()}日 {len(b)}取引 半減期{HL}日 遅れ{LAG}")

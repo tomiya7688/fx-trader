@@ -25,3 +25,20 @@ ALL_SYMBOLS = (INDICES_US + VOL + RATES + DOLLAR_COMMOD + CRYPTO_EQ + US_TOP + S
 US_CLOSE = set(INDICES_US + VOL + RATES + DOLLAR_COMMOD + CRYPTO_EQ + US_TOP + SECTOR_ETF + FUTURES)
 ASIA_CLOSE = set(INDICES_ASIA + JP_TOP)
 EU_CLOSE = set(INDICES_EU)
+
+# 国・通貨ごとの、通貨(円建ての対ドル等)・国の指数・代表的な大型株(利用者の仮説の一覧。Yahooの記号)
+COUNTRY = {
+    "JPY": {"fx": "USDJPY=X", "index": "^N225", "stocks": ["7203.T", "6758.T", "9984.T", "8035.T", "6861.T", "9983.T", "8306.T"]},
+    "DKK": {"fx": "DKK=X", "index": "^OMXC25", "stocks": ["NOVO-B.CO"]},
+    "CHF": {"fx": "CHF=X", "index": "^SSMI", "stocks": ["NESN.SW", "ROG.SW", "NOVN.SW"]},
+    "EUR": {"fx": "EURUSD=X", "index": "^AEX", "stocks": ["ASML.AS"]},
+    "KRW": {"fx": "KRW=X", "index": "^KS11", "stocks": ["005930.KS", "000660.KS"]},
+    "TWD": {"fx": "TWD=X", "index": "^TWII", "stocks": ["2330.TW"]},
+    "AUD": {"fx": "AUDUSD=X", "index": "^AXJO", "stocks": ["BHP.AX", "RIO.AX", "CBA.AX"]},
+    "CAD": {"fx": "CAD=X", "index": "^GSPTSE", "stocks": ["RY.TO", "SHOP.TO", "ENB.TO", "CNQ.TO"]},
+    "NOK": {"fx": "NOK=X", "index": "^OSEBX", "stocks": ["EQNR.OL"]},
+    "GBP": {"fx": "GBPUSD=X", "index": "^FTSE", "stocks": ["SHEL.L", "HSBA.L", "AZN.L"]},
+    "SAR": {"fx": "SAR=X", "index": "^TASI.SR", "stocks": ["2222.SR"]},
+}
+COUNTRY_SYMBOLS = sorted({v for c in COUNTRY.values() for v in (c["fx"], c["index"], *c["stocks"])})
+ALL_SYMBOLS = ALL_SYMBOLS + [s for s in COUNTRY_SYMBOLS if s not in ALL_SYMBOLS]

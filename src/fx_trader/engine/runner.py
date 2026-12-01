@@ -186,3 +186,31 @@ class Engine:
         fnames, X = self.store.read_blobs("feature_blob", cal)
         tnames, Y = self.store.read_blobs("target_blob", cal)
         return cal, fnames, X, tnames, Y
+
+
+# {
+#   "責務": {"run_screen": "関連の走査(1段目→候補→2段目→採点→保存)を実行する"},
+#   "処理": ["特徴・目的変数を読み、有効な行が少ない目的変数は外す", "目的変数を max_targets 個に絞る場合は、有効な行が多い順", "結果をsqliteの pair_stats・scores に保存し、辞書で返す"],
+#   "引数": {"eng": "Engine", "k": "目的変数ごとの2段目の候補数", "fast": "軽い設定(動作確認)", "max_targets": "目的変数の上限(Noneは全部)", "seed": "乱数の種"},
+#   "戻り値": {"out": "{cal, fnames, tnames, X, Y, s1, rows, n_pairs}"}
+# }
+def run_screen(eng: Engine, k: int = 40, fast: bool = False, max_targets: int | None = None, seed: int = 0):
+    from fx_trader.engine import screen as S
+
+    cal, fnames, X, tnames, Y = eng.load_matrices()
+    cnt = np.isfinite(Y).sum(0)
+    order = [j for j in np.argsort(-cnt) if cnt[j] >= S.MIN_TARGET_ROWS]
+    if max_targets:
+        order = order[:max_targets]
+    tnames = [tnames[j] for j in order]
+    Y = Y[:, order]
+    eng.log(f"[screen] 特徴 {len(fnames)}、目的変数 {len(tnames)}、行 {len(cal)}")
+    s1 = S.stage1(cal, X, Y, eng.log)
+    n_pairs = int(np.isfinite(s1.arrays["sp"]).sum())
+    eng.log(f"[screen] 1段目: 試した対 {n_pairs}")
+    cands = S.pick_candidates(s1, k)
+    res = S.stage2(X, Y, cands, seed, eng.log, fast)
+    rows = S.score_pairs(s1, res, n_pairs)
+    S.save_results(eng.store, s1, fnames, tnames, rows, n_pairs)
+    eng.store.state_set("screen_last_day", int(cal[-2]))
+    return {"cal": cal, "fnames": fnames, "tnames": tnames, "X": X, "Y": Y, "s1": s1, "rows": rows, "n_pairs": n_pairs}

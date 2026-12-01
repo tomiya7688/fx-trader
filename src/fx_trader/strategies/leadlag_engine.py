@@ -26,6 +26,7 @@ import numpy as np
 #     "delay": "合図から入るまでの遅れ(秒)", "hold": "持つ長さ(秒)", "max_wait": "入りを待つ上限(秒)",
 #     "cooldown": "出てから次の合図を受けるまでの待ち(秒)", "fee_bp": "往復の手数料(bp)",
 #     "min_z": "合図の強さ(動き÷直前の標準偏差)の下限。0なら無効(sigma_multが下限)",
+#     "min_catch_bp": "追随残量(Binanceの窓の動きのうち、GMOがまだ追っていない量、有利な向きのbp)の下限。Noneなら無効。測れない時は見送る",
 #     "max_spread_bp": "直近spread_window秒のGMOの買い約定の平均と売り約定の平均の差(実効スプレッドの代理、bp)の上限。Noneなら無効",
 #     "spread_window": "実効スプレッドの代理を測る長さ(秒)",
 #     "target_bp": "保有中にこの利益(bp)に達したら、逆向きの最初の約定で早く出る。Noneなら無効",
@@ -46,6 +47,7 @@ class EngineSettings:
     cooldown: int = 5
     fee_bp: float = 0.0
     min_z: float = 0.0
+    min_catch_bp: float | None = None
     max_spread_bp: float | None = None
     spread_window: int = 30
     target_bp: float | None = None
@@ -146,6 +148,7 @@ class LeadLagEngine:
         self._bn_peak = 0.0  # 入り後の、有利な向きのBinanceの動きの最大(対数)
         self._early = False  # Binanceが戻ったので、次の逆向きの約定で出る
         self._gq: deque[tuple[float, float, int]] = deque()  # 直近のGMOの約定(実効スプレッドの代理用)
+        self._gp: deque[tuple[float, float]] = deque()  # GMOの約定の(時刻,価格)(追随残量用)
 
     # {
     #   "責務": {"on_binance": "Binanceの約定を1件受ける"},
@@ -178,6 +181,8 @@ class LeadLagEngine:
         s = self.settings
         if s.max_spread_bp is not None:
             self._gq.append((ts, price, side))
+        if s.min_catch_bp is not None:
+            self._gp.append((ts, price))
         if self._position is not None:
             entry, direction = self._position
             if side == -direction:
@@ -241,7 +246,7 @@ class LeadLagEngine:
         if busy or sec - self._last_signal < s.hold + s.delay + s.cooldown:
             return
         z = abs(pw) / sd
-        if not self._accept(sec, z):
+        if not self._accept(sec, z, pw):
             return
         self._last_signal = sec
         self._pending_z = z
@@ -249,12 +254,14 @@ class LeadLagEngine:
 
     # {
     #   "責務": {"_accept": "合図の強さと実効スプレッドの代理が条件を満たすか(既定の設定では常にTrue)"},
-    #   "引数": {"sec": "合図の秒", "z": "合図の強さ"},
+    #   "引数": {"sec": "合図の秒", "z": "合図の強さ", "pw": "窓の対数価格の変化(符号つき)"},
     #   "戻り値": {"ok": "建ててよいならTrue"}
     # }
-    def _accept(self, sec: int, z: float) -> bool:
+    def _accept(self, sec: int, z: float, pw: float) -> bool:
         s = self.settings
         if z < s.min_z:
+            return False
+        if s.min_catch_bp is not None and self._catch_bp(sec, pw) < s.min_catch_bp:
             return False
         if s.max_spread_bp is None:
             return True
@@ -267,6 +274,27 @@ class LeadLagEngine:
         mid = (sum(buys) + sum(sells)) / (len(buys) + len(sells))
         spread = (sum(buys) / len(buys) - sum(sells) / len(sells)) / mid * 1e4
         return spread <= s.max_spread_bp
+
+    # {
+    #   "責務": {"_catch_bp": "追随残量(bp)を測る: 有利な向きのBinanceの窓の動きから、同じ窓でのGMOの最後の約定価格の動きを引く"},
+    #   "引数": {"sec": "合図の秒", "pw": "Binanceの窓の対数価格の変化(符号つき)"},
+    #   "戻り値": {"catch": "追随残量(bp)。GMOの約定が足りず測れない時は負の無限大"},
+    #   "副作用": {"_gp": "窓より古い約定を捨てる(窓の手前の最後の1件は残す)"}
+    # }
+    def _catch_bp(self, sec: int, pw: float) -> float:
+        w = self.settings.window
+        last = prev = None
+        for ts_, px in self._gp:
+            if ts_ <= sec:
+                last = px
+            if ts_ <= sec - w:
+                prev = px
+        while len(self._gp) > 1 and self._gp[1][0] <= sec - w:
+            self._gp.popleft()
+        if last is None or prev is None:
+            return float("-inf")
+        direction = 1.0 if pw > 0 else -1.0
+        return direction * (pw * 1e4 - float(np.log(last / prev)) * 1e4)
 
     # {
     #   "責務": {"_track_revert": "建玉がある間、Binanceの有利な動きの最大からの戻りを見て、revert_bp以上なら早い出の旗を立てる"},
