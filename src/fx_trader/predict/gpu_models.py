@@ -19,12 +19,26 @@ from typing import Self
 
 import numpy as np
 
-from fx_trader.predict.sequence import TorchMissing, require_torch
-
 # 区切りを決める時に使う行の数の上限
 _EDGE_ROWS = 200_000
 # 度数をまとめて数える特徴の数。大きいほど速く、GPUのメモリを多く使う
 _FEATURES_AT_ONCE = 32
+
+
+# {
+#   "責務": {"require_torch": "PyTorchを読み込んで返す"},
+#   "処理": [
+#     "呼ばれた時に、時系列の模型の読み込みの部品を使う",
+#     "先に読み込むと、模型の部品と互いに読み込み合う"
+#   ],
+#   "引数": {},
+#   "戻り値": {"torch": "torchのモジュール"},
+#   "エラー": {"TorchMissing": "PyTorchがないか、読み込めない"}
+# }
+def require_torch():
+    from fx_trader.predict.sequence import require_torch as load
+
+    return load()
 
 
 # {
@@ -33,6 +47,8 @@ _FEATURES_AT_ONCE = 32
 #   "戻り値": {"torch": "torchのモジュールかNone"}
 # }
 def torch_or_none():
+    from fx_trader.predict.sequence import TorchMissing
+
     try:
         return require_torch()
     except TorchMissing:

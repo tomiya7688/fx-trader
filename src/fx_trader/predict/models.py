@@ -26,6 +26,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import StandardScaler
 
 from fx_trader.predict.calibration import DEFAULT_KIND, Calibrator, apply_any
+from fx_trader.predict.gpu_mlp import GpuMLPClassifier, GpuMLPRegressor, production_device
 from fx_trader.predict.metrics import conformal_margin
 
 # 表の特徴で単体で学習する手法と、その平均の組み合わせと時系列の手法を含む手法の全部
@@ -439,6 +440,15 @@ def _check_kind(kind: str) -> None:
 
 
 # {
+#   "責務": {"_gpu_mlp_settings": "GPUのニューラルネットに渡す、共通の設定を返す"},
+#   "引数": {},
+#   "戻り値": {"settings": "層、罰、周回の上限"}
+# }
+def _gpu_mlp_settings() -> dict:
+    return {k: _MLP_SETTINGS[k] for k in ("hidden_layer_sizes", "alpha", "max_iter")}
+
+
+# {
 #   "責務": {"_classifier": "指定の手法の、学習前の分類器を作る"},
 #   "処理": ["手法ごとの設定で作り、乱数の種を渡す"],
 #   "引数": {"kind": "BASE_METHODSのどれか", "seed": "乱数の種", "rows": "学習する行の数"},
@@ -452,6 +462,11 @@ def _classifier(kind: str, seed: int, rows: int):
         return HistGradientBoostingClassifier(early_stopping=False, random_state=seed)
     if kind in _FORESTS:
         return _FORESTS[kind][0](**_FOREST_SETTINGS, random_state=seed)
+    if production_device() == "cuda":
+        # GPUではまとめる行を大きくするので、まとまりの大きさは指定しない
+        return make_pipeline(
+            StandardScaler(), GpuMLPClassifier(**_gpu_mlp_settings(), random_state=seed)
+        )
     return make_pipeline(
         StandardScaler(),
         MLPClassifier(**_MLP_SETTINGS, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed),
@@ -476,9 +491,12 @@ def _regressor(kind: str, seed: int, rows: int):
         return _FORESTS[kind][1](
             **_FOREST_SETTINGS, max_features=_FOREST_REGRESSION_FEATURES, random_state=seed
         )
-    network = MLPRegressor(
-        **_MLP_SETTINGS, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed
-    )
+    if production_device() == "cuda":
+        network = GpuMLPRegressor(**_gpu_mlp_settings(), random_state=seed)
+    else:
+        network = MLPRegressor(
+            **_MLP_SETTINGS, batch_size=min(_MLP_BATCH_ROWS, rows), random_state=seed
+        )
     return TransformedTargetRegressor(
         regressor=make_pipeline(StandardScaler(), network), transformer=StandardScaler()
     )
