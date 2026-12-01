@@ -137,3 +137,45 @@ def one_at_a_time(entry: np.ndarray, leave: np.ndarray) -> np.ndarray:
             keep[i] = True
             free = leave[i]
     return keep
+
+
+# {
+#   "責務": {"standing_book": "受け取った最良の気配の記録から、秒ごとに約定できる価格の格子を作る"},
+#   "処理": [
+#     "各秒の始まりまでに受けた最後の気配を、その秒に送る注文の約定の価格にする",
+#     "指定より古い気配と、最良の数量が建玉の金額に足りない側は使わない",
+#     "合図の中値は、各秒の終わりまでに受けた最後の気配から作る"
+#   ],
+#   "引数": {
+#     "recv_ms": "受け取った時刻(昇順)", "bid": "買値", "bid_size": "買値の数量",
+#     "ask": "売値", "ask_size": "売値の数量", "start_s": "格子の最初の秒", "count": "秒数",
+#     "max_age_s": "使ってよい古さ(秒)", "notional": "建玉の金額(価格と同じ通貨)"
+#   },
+#   "戻り値": {"found": "Book"}
+# }
+def standing_book(
+    recv_ms: np.ndarray,
+    bid: np.ndarray,
+    bid_size: np.ndarray,
+    ask: np.ndarray,
+    ask_size: np.ndarray,
+    start_s: int,
+    count: int,
+    max_age_s: int,
+    notional: float,
+) -> Book:
+    opens = (start_s + np.arange(count, dtype=np.int64)) * 1000
+
+    # 指定の時刻までに受けた最後の気配の位置。古すぎれば-1
+    def latest(times: np.ndarray) -> np.ndarray:
+        at = np.searchsorted(recv_ms, times, side="right") - 1
+        fresh = (at >= 0) & (times - recv_ms[np.maximum(at, 0)] <= max_age_s * 1000)
+        return np.where(fresh, at, -1)
+
+    sent, closed = latest(opens), latest(opens + 999)
+    pick = np.maximum(sent, 0)
+    buy = np.where((sent >= 0) & (ask[pick] * ask_size[pick] >= notional), ask[pick], np.nan)
+    sell = np.where((sent >= 0) & (bid[pick] * bid_size[pick] >= notional), bid[pick], np.nan)
+    end = np.maximum(closed, 0)
+    mid = np.where(closed >= 0, (bid[end] + ask[end]) / 2, np.nan)
+    return Book(buy, sell, mid, next_valid(buy), next_valid(sell))

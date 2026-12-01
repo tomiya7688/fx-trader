@@ -16,6 +16,7 @@
 | `streams/literature_26plus.csv.gz` | 論文・公開手法（海亀・Supertrend・一目・IBS・RSI2 など）の流れ | `scripts/research/literature_streams.py` | COINBASE-DAILY、YAHOO-DAILY、FXCM-1M |
 | `streams/survey_*.csv(.gz)` | 世の中の手法の探索（資金調達率・建玉・仲値など）の流れ | `src/fx_trader/strategies/survey_run.py` | BINANCE-FUTURES、HISTDATA、GMO-CRYPTO |
 | `streams/flow_settlement.csv` | 決済日（五十日と月末）の仲値の直後の円クロス売りの日の流れ（費用後bp） | `scripts/research/flow_settlement_run.py` | FXCM-1M、GMOコインの為替の1分足 |
+| `flows/xlag.json` | 取引所間の価格差を追う形の2026年の追試と内訳 | `scripts/research/flow_xlag_run.py` | Binance現物の1秒足、GMOコインのレバレッジの約定（`scripts/collect/xlag_ticks.py`） |
 | `analysis/integration_scale.json` | 実際に取れる仮定の流れを、元手10万円で束ねた比較（変動をそろえる前後） | `scripts/research/integration_scale_run.py` | `results/streams/` |
 | `flows/*.json`、`flows/forward.jsonl` | 実需の時刻の流れの分解と、固定した決まりの前向きの結果 | `scripts/research/flow_windows_run.py`、`flow_settlement_run.py`、`flow_forward_run.py`、`flow_rollover_run.py` | 同上、GMOコインの気配の記録、GMOコインの暗号資産の1分足 |
 | `streams/discovery_rules.csv` | データの自動探索で見つかった規則の流れ | `scripts/research/disc_k_streams.py` | GMO-CRYPTO-5M、BINANCE-FUTURES |

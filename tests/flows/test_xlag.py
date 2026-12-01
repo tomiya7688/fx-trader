@@ -88,3 +88,28 @@ def test_account_holds_one_position():
     value = np.array([1.0, 2.0, 3.0])
     kept = xlag.one_at_a_time(entry, leave)
     assert value[kept].tolist() == [1.0, 3.0]
+
+
+# {
+#   "責務": {"test_standing_book_uses_only_received_quotes": "受け取った気配だけを使う"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_standing_book_uses_only_received_quotes():
+    recv = np.array([1_500, 3_000, 30_000])
+    bid = np.array([99.0, 100.0, 101.0])
+    ask = np.array([101.0, 102.0, 103.0])
+    size = np.array([10.0, 0.001, 10.0])
+    found = xlag.standing_book(
+        recv, bid, size, ask, size, start_s=0, count=40, max_age_s=10, notional=500.0
+    )
+    # 2秒の始まりには1.5秒に受けた気配があります。1秒の始まりにはまだありません
+    assert np.isnan(found.buy_first[1])
+    assert found.buy_first[2] == 101.0
+    assert found.sell_first[2] == 99.0
+    # 3秒の気配は厚さが足りないので約定に使わず、中値の合図には使います
+    assert np.isnan(found.buy_first[3])
+    assert found.mid[3] == pytest.approx(101.0)
+    # 10秒より古い気配は使いません
+    assert np.isnan(found.buy_first[20])
+    assert found.buy_first[31] == 103.0

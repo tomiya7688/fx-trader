@@ -135,6 +135,42 @@ def _daily(entry: np.ndarray, value: np.ndarray, days: np.ndarray) -> np.ndarray
 
 
 # {
+#   "責務": {"_after_fixing": "結果を見た後の内訳。偏差16bpの条件の束と、上位の日への偏りを出す"},
+#   "補足": ["合否には使いません。選んだ条件は、結果を見た後のものです"],
+#   "引数": {
+#     "merged": "条件ごとの(入り, 損益, 価格)", "days": "日の番号", "fee": "手数料",
+#     "slips": "滑りの列", "delays": "遅れの列"
+#   },
+#   "戻り値": {"found": "束と偏りの辞書"}
+# }
+def _after_fixing(merged: dict, days: np.ndarray, fee: float, slips: list, delays: list) -> dict:
+    found = {}
+    for label, keep in (
+        ("all", lambda k: True),
+        ("th16", lambda k: k[2] == 16.0),
+        ("th16_h900", lambda k: k[2] == 16.0 and k[3] == 900),
+    ):
+        for delay in delays:
+            chosen = [(k, v) for k, v in merged.items() if k[4] == delay and keep(k)]
+            for slip in slips:
+                daily = np.stack([_daily(v[0], v[1] - fee - slip, days) for _, v in chosen]).mean(
+                    axis=0
+                )
+                ordered = np.sort(daily)
+                found[f"{label}_delay{delay}_slip{slip:g}"] = {
+                    "cells": len(chosen),
+                    "total_bp": float(daily.sum()),
+                    "t_hac": hac_tstat(daily)["t"],
+                    "top10_days_bp": float(ordered[-10:].sum()),
+                    "bottom10_days_bp": float(ordered[:10].sum()),
+                    "without_best10_bp": float(ordered[:-10].sum()),
+                    "positive_days": int((daily > 0).sum()),
+                    "negative_days": int((daily < 0).sum()),
+                }
+    return found
+
+
+# {
 #   "責務": {"main": "月ごとに全部の条件を測り、束、口座、内訳を書く"},
 #   "処理": [
 #     "銘柄と月ごとに、先行側と追随側の格子を作り、格子の全条件と遅れの取引を作る",
@@ -241,6 +277,7 @@ def main() -> None:
                     for s in setup["symbols"]
                 },
             }
+    result["after_fixing"] = _after_fixing(merged, days, fee, slips, grid["delay_s"])
     rule = setup["account"]
     result["account"] = {}
     units = {s["name"]: s["min_units"] for s in setup["symbols"]}
