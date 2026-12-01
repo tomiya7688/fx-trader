@@ -406,6 +406,27 @@ def compare_arms(gross, net, policy: Policy, yen_cfg=None, meta: bool = True) ->
 
 
 # {
+#   "責務": {"default_grid": "四半期ごとの選び直しの候補(半減期3×縮め3×期待損益への偏り3×集中3=81通り)を返す。先頭が基準"},
+#   "戻り値": {"grid": "Policyの上書き(辞書)の一覧"},
+#   "補足": ["集中(ep_power)を4まで入れると、歩進の単体上位に近い配分も候補に入る(A: 54通り+31.3万円 → 81通り+34.9万円)"]
+# }
+def default_grid() -> list[dict]:
+    base = (45.0, 20.0, 0.5, 1.0)
+    allc = [
+        (h, k, r, p)
+        for h in (20.0, 45.0, 90.0)
+        for k in (10.0, 20.0, 40.0)
+        for r in (0.0, 0.5, 1.0)
+        for p in (1.0, 2.0, 4.0)
+    ]
+    allc.remove(base)
+    return [
+        {"halflife_days": h, "shrink_k": k, "ep_risk": r, "ep_power": p}
+        for h, k, r, p in [base, *allc]
+    ]
+
+
+# {
 #   "責務": {"quarterly_refit": "層の設定(半減期・縮め・期待損益への偏り)を、四半期ごとに、その四半期より前の成績だけで選び直した前向きの系列を返す"},
 #   "処理": [
 #     "設定の全組み合わせで、方式epの統合を全期間走らせる(各日の重みは履歴だけなので、設定ごとの系列は前向き)",

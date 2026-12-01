@@ -24,6 +24,7 @@ from fx_trader.integration.expected_profit import (
 from fx_trader.integration.expected_profit_eval import (
     DEFAULT_YEN,
     compare_arms,
+    default_grid,
     expected_profit_review,
     quarterly_refit,
     yen_metrics,
@@ -36,20 +37,7 @@ OUT = ROOT / "results" / "expected_profit"
 FEE0 = "crypto_leadlag_multi_fee0.csv.gz"
 
 
-def _grid():
-    base = (45.0, 20.0, 0.5, 1.0)
-    allc = [
-        (h, k, r, p)
-        for h in (20.0, 45.0, 90.0)
-        for k in (10.0, 20.0, 40.0)
-        for r in (0.0, 0.5, 1.0)
-        for p in (1.0, 2.0)
-    ]
-    allc.remove(base)
-    return [
-        {"halflife_days": h, "shrink_k": k, "ep_risk": r, "ep_power": p}
-        for h, k, r, p in [base, *allc]
-    ]
+_grid = default_grid
 
 
 def prefixed(streams, prefix):
