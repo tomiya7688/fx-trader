@@ -250,3 +250,265 @@ def test_queued_priority_comes_from_the_registry(tmp_path, options, expected):
 
     assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")
     assert (tmp_path / "priority.txt").read_text(encoding="utf-8-sig").strip() == expected
+
+
+# 週1回の学習し直しの起動スクリプトの、本物の呼び出し先の書き方
+_REAL_TRAIN = 'Join-Path $PSScriptRoot "train-queued.ps1"'
+_REAL_QUEUE = 'Join-Path $root "../small_projects/shared-queue/Invoke-SharedQueue.ps1"'
+_RETRAIN_OPTIONS = ["-Source", "gmo_fx", "-Symbol", "USD_JPY,EUR_JPY", "-Horizon", "60,240"]
+_NEEDS_PWSH = pytest.mark.skipif(
+    PWSH is None or sys.platform != "win32", reason="Windowsのpwshが必要"
+)
+
+
+# {
+#   "責務": {"_fake_retrain": "偽の学習と偽の共通キューを呼ぶ、学習し直しのスクリプトの写しを作る"},
+#   "処理": [
+#     "受け取った引数を書き出して指定の終了コードを返す、偽の学習のスクリプトを作る",
+#     "受け取った命令を追記する偽の共通キューを作り、本物には登録しない",
+#     "学習し直しのスクリプトの呼び出し先を、偽のものに差し替えて写す"
+#   ],
+#   "引数": {
+#     "root": "作る先",
+#     "train_code": "偽の学習の終了コード",
+#     "queue_code": "偽のキューの終了コード"
+#   },
+#   "戻り値": {"script": "写したスクリプトのパス"}
+# }
+def _fake_retrain(root: Path, train_code: int = 0, queue_code: int = 0) -> Path:
+    scripts = root / "scripts"
+    scripts.mkdir()
+    train = root / "train.ps1"
+    train.write_text(
+        "Set-Content -Path (Join-Path $PSScriptRoot 'train.txt') -Value ($args -join ' ')\n"
+        f"exit {train_code}\n",
+        encoding="utf-8",
+    )
+    queue = root / "queue.ps1"
+    queue.write_text(
+        "param($Resource, $Project, $WorkDir, $Priority, $Command)\n"
+        "Add-Content -Path (Join-Path $PSScriptRoot 'queue.txt') -Value \"$Resource|$Command\"\n"
+        f"exit {queue_code}\n",
+        encoding="utf-8",
+    )
+    text = (ROOT / "scripts" / "retrain-weekly.ps1").read_text(encoding="utf-8-sig")
+    assert _REAL_TRAIN in text and _REAL_QUEUE in text
+    text = text.replace(_REAL_TRAIN, f'"{train.as_posix()}"')
+    text = text.replace(_REAL_QUEUE, f'"{queue.as_posix()}"')
+    script = scripts / "retrain-weekly.ps1"
+    script.write_text(text, encoding="utf-8-sig")
+    return script
+
+
+# {
+#   "責務": {
+#     "test_retrain_script_stops_on_failure":
+#       "学習の失敗と待ちの期限切れで、組み合わせの選び直しを登録しないことを確かめる"
+#   },
+#   "処理": ["偽の学習の終了コードを変えて起動し、終了コードとキューへの登録を調べる"],
+#   "引数": {"tmp_path": "作業フォルダ", "code": "偽の学習の終了コード"},
+#   "戻り値": []
+# }
+@_NEEDS_PWSH
+@pytest.mark.parametrize("code", [1, 124])
+def test_retrain_script_stops_on_failure(tmp_path, code):
+    script = _fake_retrain(tmp_path, train_code=code)
+
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script), *_RETRAIN_OPTIONS],
+        capture_output=True,
+        timeout=60,
+    )
+
+    assert done.returncode == code, done.stderr.decode("utf-8", errors="replace")
+    assert (tmp_path / "train.txt").exists()
+    assert not (tmp_path / "queue.txt").exists()
+
+
+# {
+#   "責務": {
+#     "test_retrain_script_registers_portfolio_once":
+#       "学習が成功した場合だけ、組み合わせの選び直しを共通キューに1回登録することを確かめる"
+#   },
+#   "処理": [
+#     "偽の学習を成功にして起動し、学習に渡した指定と、登録した命令を調べる",
+#     "選び直しの待ちの期限切れは、再投入せずに終了コードを返すことを調べる"
+#   ],
+#   "引数": {
+#     "tmp_path": "作業フォルダ",
+#     "queue_code": "偽のキューの終了コード",
+#     "options": "追加の指定"
+#   },
+#   "戻り値": []
+# }
+@_NEEDS_PWSH
+@pytest.mark.parametrize(
+    ("queue_code", "options"), [(0, []), (124, ["-Priority", "7", "-Method", "logistic"])]
+)
+def test_retrain_script_registers_portfolio_once(tmp_path, queue_code, options):
+    script = _fake_retrain(tmp_path, queue_code=queue_code)
+
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script), *_RETRAIN_OPTIONS, *options],
+        capture_output=True,
+        timeout=60,
+    )
+
+    assert done.returncode == queue_code, done.stderr.decode("utf-8", errors="replace")
+    trained = (tmp_path / "train.txt").read_text(encoding="utf-8-sig")
+    assert "-Symbol USD_JPY,EUR_JPY" in trained and "-Horizon 60,240" in trained
+    assert "-Source gmo_fx" in trained
+    assert ("-Priority 7" in trained) == bool(options)
+    assert ("-Method logistic" if options else "-Method all") in trained
+    (line,) = (tmp_path / "queue.txt").read_text(encoding="utf-8-sig").splitlines()
+    resource, command = line.split("|", 1)
+    assert resource == "gpu-training"
+    assert command.endswith("-m fx_trader portfolio --source gmo_fx")
+
+
+# {
+#   "責務": {
+#     "test_train_queued_keeps_the_timeout_code":
+#       "学習の待ちの期限切れを、終了コード124のまま返すことを確かめる"
+#   },
+#   "処理": ["偽の共通キューの終了コードを変えて、起動スクリプトの終了コードを調べる"],
+#   "引数": {
+#     "tmp_path": "作業フォルダ",
+#     "code": "偽のキューの終了コード",
+#     "expected": "終了コード"
+#   },
+#   "戻り値": []
+# }
+@_NEEDS_PWSH
+@pytest.mark.parametrize(("code", "expected"), [(124, 124), (3, 1)])
+def test_train_queued_keeps_the_timeout_code(tmp_path, code, expected):
+    script = _fake_queued(tmp_path)
+    queue = tmp_path / "queue.ps1"
+    text = queue.read_text(encoding="utf-8").replace("exit 0", f"exit {code}")
+    queue.write_text(text, encoding="utf-8")
+
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(script), "-Symbol", "USD_JPY,EUR_JPY"],
+        capture_output=True,
+        timeout=60,
+    )
+
+    assert done.returncode == expected
+
+
+# {
+#   "責務": {
+#     "test_retrain_scripts_parse_in_windows_powershell":
+#       "スクリプトの先頭にBOMがあり、Windows PowerShell 5.1で構文解析できることを確かめる"
+#   },
+#   "処理": ["先頭の3バイトを調べ、powershell.exeの構文解析の誤りの数を調べる"],
+#   "引数": {"name": "スクリプトの名前"},
+#   "戻り値": []
+# }
+@pytest.mark.skipif(
+    shutil.which("powershell") is None or sys.platform != "win32", reason="Windows PowerShellが必要"
+)
+@pytest.mark.parametrize("name", ["retrain-weekly.ps1", "register-retrain.ps1", "train-queued.ps1"])
+def test_retrain_scripts_parse_in_windows_powershell(name):
+    path = ROOT / "scripts" / name
+    assert path.read_bytes()[:3] == b"\xef\xbb\xbf"
+    command = (
+        "$errors = $null; $null = [System.Management.Automation.Language.Parser]::ParseFile("
+        f"'{path}', [ref]$null, [ref]$errors); exit $errors.Count"
+    )
+    done = subprocess.run(
+        [shutil.which("powershell"), "-NoProfile", "-Command", command],
+        capture_output=True,
+        timeout=60,
+    )
+    assert done.returncode == 0
+
+
+# {
+#   "責務": {"_register_wrapper": "偽のタスクの命令で、登録のスクリプトの写しを呼ぶ包みを作る"},
+#   "処理": [
+#     "写しのタスクの命令の名前を偽の関数の名前に変え、本物のタスクを登録しない",
+#     "偽の関数は受け取った値を記録のファイルに追記する"
+#   ],
+#   "引数": {"root": "作る先", "call": "写しに渡す引数の文字列"},
+#   "戻り値": ["包みのパス", "記録のファイルのパス"]
+# }
+def _register_wrapper(root: Path, call: str) -> tuple[Path, Path]:
+    text = (ROOT / "scripts" / "register-retrain.ps1").read_text(encoding="utf-8-sig")
+    assert "ScheduledTask" in text
+    fake = text.replace("ScheduledTask", "FakeTask")
+    assert "ScheduledTask" not in fake
+    scripts = root / "scripts"
+    scripts.mkdir(exist_ok=True)
+    copy = scripts / "register-retrain.ps1"
+    copy.write_text(fake, encoding="utf-8-sig")
+    log = root / "log.txt"
+    log.write_text("", encoding="utf-8")
+    wrapper = root / "wrapper.ps1"
+    wrapper.write_text(
+        f"$log = '{log.as_posix()}'\n"
+        "function Write-Log($text) { Add-Content -Path $log -Value $text }\n"
+        'function New-FakeTaskTrigger { Write-Log "trigger $($args -join \' \')"; "trigger" }\n'
+        'function New-FakeTaskAction { Write-Log "action $($args -join \' \')"; "action" }\n'
+        'function New-FakeTaskPrincipal { "principal" }\n'
+        'function New-FakeTaskSettingsSet { Write-Log "settings $($args -join \' \')"; "s" }\n'
+        "function Register-FakeTask { Write-Log \"register $($args -join ' ')\" }\n"
+        'function Get-FakeTask { "found" }\n'
+        "function Unregister-FakeTask { Write-Log \"unregister $($args -join ' ')\" }\n"
+        f"& '{copy.as_posix()}' {call}\n"
+        "exit $LASTEXITCODE\n",
+        encoding="utf-8-sig",
+    )
+    return wrapper, log
+
+
+# {
+#   "責務": {
+#     "test_register_retrain_registers_saturday_noon":
+#       "登録のスクリプトが、土曜12時の1つのタスクを、指定の引数で作ることを確かめる"
+#   },
+#   "処理": [
+#     "偽のタスクの命令で登録し、時刻、命令、設定、名前を調べる",
+#     "解除と、対象の指定がない場合も調べる"
+#   ],
+#   "引数": {"tmp_path": "作業フォルダ"},
+#   "戻り値": []
+# }
+@_NEEDS_PWSH
+def test_register_retrain_registers_saturday_noon(tmp_path):
+    call = "-Source gmo_fx -Symbol USD_JPY,EUR_JPY -Horizon 60,240"
+    wrapper, log = _register_wrapper(tmp_path, call)
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(wrapper)], capture_output=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")
+    lines = log.read_text(encoding="utf-8").splitlines()
+    trigger = next(line for line in lines if line.startswith("trigger"))
+    assert "-Weekly" in trigger and "Saturday" in trigger and "12:00" in trigger
+    action = next(line for line in lines if line.startswith("action"))
+    assert "retrain-weekly.ps1" in action
+    assert "-Source gmo_fx -Symbol USD_JPY,EUR_JPY -Horizon 60,240" in action
+    # 優先度はタスクに固定せず、共通キューの標準に任せる
+    assert "Priority" not in action
+    script = ROOT / "scripts" / "register-retrain.ps1"
+    assert "Priority" not in script.read_text(encoding="utf-8-sig")
+    settings = next(line for line in lines if line.startswith("settings"))
+    assert "RestartCount" not in settings
+    register = next(line for line in lines if line.startswith("register"))
+    assert "fx_trader-retrain" in register
+
+    wrapper, log = _register_wrapper(tmp_path, "-Remove")
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(wrapper)], capture_output=True, timeout=60
+    )
+    assert done.returncode == 0, done.stderr.decode("utf-8", errors="replace")
+    (line,) = log.read_text(encoding="utf-8").splitlines()
+    assert line.startswith("unregister") and "fx_trader-retrain" in line
+
+    # 対象の指定が足りなければ登録しない
+    wrapper, log = _register_wrapper(tmp_path, "-Source gmo_fx")
+    done = subprocess.run(
+        [PWSH, "-NoProfile", "-File", str(wrapper)], capture_output=True, timeout=60
+    )
+    assert done.returncode != 0
+    assert "register" not in log.read_text(encoding="utf-8")

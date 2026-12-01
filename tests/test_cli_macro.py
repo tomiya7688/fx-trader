@@ -26,7 +26,7 @@ def fixture(name):
 def config_path(tmp_path):
     text = DEFAULT.read_text(encoding="utf-8")
     db = (tmp_path / "data" / "fx.sqlite3").as_posix()
-    aux = (tmp_path / "data" / "aux.sqlite3").as_posix()
+    aux = (tmp_path / "data" / "macro_aux.sqlite3").as_posix()
     text = text.replace('"data/fx_trader.sqlite3"', json.dumps(db))
     text = text.replace('"data/yahoo_aux.sqlite3"', json.dumps(aux))
     text = text.replace('["1321.T", "1306.T", "7203.T", "6758.T", "9984.T", "8306.T"]', "[]")
@@ -51,7 +51,7 @@ def fake_get(seen):
 
 
 def stored(tmp_path, symbol):
-    with Store(tmp_path / "data" / "aux.sqlite3") as store:
+    with Store(tmp_path / "data" / "macro_aux.sqlite3") as store:
         return store.bars("yahoo_1d", symbol, "trade", 0, 10**15)
 
 

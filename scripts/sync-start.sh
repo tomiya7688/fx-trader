@@ -13,7 +13,8 @@ base=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --check) check_only=1 ;;
-    --base) shift; base="${1:-}" ;;
+    --base) shift; base="${1:-}"
+      [ -n "$base" ] || { echo "--base には値が必要です" >&2; exit 2; } ;;
     *) echo "知らない引数です: $1" >&2; exit 2 ;;
   esac
   shift

@@ -30,6 +30,7 @@ $groupList = @($FeatureGroups | ForEach-Object { $_ -split "," } | ForEach-Objec
     Where-Object { $_ }) -join ","
 
 $failed = 0
+$timedOut = $false
 foreach ($symbolName in $Symbol) {
     $command = "& scripts/train-all.ps1 -Symbol $symbolName -Horizon $($Horizon -join ',') " +
         "-Source $Source -Method $Method"
@@ -41,7 +42,12 @@ foreach ($symbolName in $Symbol) {
     if ($LASTEXITCODE -ne 0) {
         $failed++
         # 待ちの期限切れは再投入せず、残りも登録しない
-        if ($LASTEXITCODE -eq 124) { break }
+        if ($LASTEXITCODE -eq 124) {
+            $timedOut = $true
+            break
+        }
     }
 }
+# 待ちの期限切れは、呼び出し側が見分けられるように124のまま返す
+if ($timedOut) { exit 124 }
 if ($failed) { exit 1 }

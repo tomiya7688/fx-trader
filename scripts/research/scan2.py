@@ -1,6 +1,9 @@
 # 日足の外部市場から、日本の取引時間(東京の寄りから引け)と為替の翌日を予想できるかの走査
-import sqlite3, numpy as np, os
-from datetime import datetime, UTC
+import os
+import sqlite3
+from datetime import UTC, datetime
+
+import numpy as np
 from scipy.stats import spearmanr
 
 D = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/"

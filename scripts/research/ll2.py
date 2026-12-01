@@ -1,5 +1,10 @@
 # 約定の向き(買い/売り)つきで、実際に買える/売れる価格(次の買い手/売り手の約定)で入って出る。スプレッドを含む損益
-import numpy as np, pandas as pd, zipfile, io, sys
+import io
+import sys
+import zipfile
+
+import numpy as np
+import pandas as pd
 
 D = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/tick/"
 FEE = 0.0  # GMOは取引所の手数料はMaker/Takerで別。ここでは0として、スプレッドだけを見る

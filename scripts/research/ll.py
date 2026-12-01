@@ -1,5 +1,9 @@
 # Binance(約定)→GMO(約定)の秒単位の先行遅行。実際に取引できるかを、遅れLの秒を入れて見る
-import numpy as np, pandas as pd, gzip, zipfile, io, sys
+import io
+import zipfile
+
+import numpy as np
+import pandas as pd
 
 D = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/tick/"
 

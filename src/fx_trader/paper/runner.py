@@ -8,6 +8,7 @@
 #     "1回の分の結果と進み具合を、1つのトランザクションで記録します",
 #     "起動より前の分は追い付きとして、決済と取消だけを進めます。予測は作りません",
 #     "予想し直して決済する建玉がある版は、取引日の版の一覧になくても予測します",
+#     "判定と候補の口座の日の記録を、起動の時に1回読み、以後は締めるたびにメモリに足します",
 #     "記録に失敗した間は、次の分へ進まないので、新しく建てません"
 #   ]
 # }
@@ -36,6 +37,7 @@ from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS
 from fx_trader.modes.config import ModesConfig
 from fx_trader.paper.account import (
+    CANDIDATE,
     JUDGE,
     AccountSpec,
     BarRow,
@@ -58,12 +60,13 @@ from fx_trader.paper.store import (
     PaperStore,
     Row,
     day_text,
+    merged_parts,
     open_market_readonly,
 )
 from fx_trader.predict.backtest import entry_start_ms
 from fx_trader.predict.config import PredictConfig
 from fx_trader.predict.portfolio import Options, price_key
-from fx_trader.predict.registry import check_version
+from fx_trader.predict.registry import check_version, macro_window, version_macro
 from fx_trader.predict.series import Series, load_series
 from fx_trader.predict.sessions import (
     TRADING_DAY_SHIFT_MS,
@@ -127,7 +130,8 @@ _logger = logging.getLogger("fx_trader.paper")
 #     "counts": "予測の状態ごとの数(まとめの表示の後に0に戻す)",
 #     "logged": "失敗を通知した(取引日, 版かplan)",
 #     "steps": "版の一覧にない建玉の版の、予測の間隔(分)",
-#     "modes": "運用モードへの接続。Noneは停止ルールを使わない。あれば評価・緊急停止の銘柄は新規を建てない"
+#     "modes": "運用モードへの接続。Noneは停止ルールを使わない。あれば評価・緊急停止の銘柄は新規を建てない",
+#     "history": "判定と候補の口座の日の記録(口座、取引日、状態、日の損益)。選び直しに使う"
 #   }
 # }
 @dataclass
@@ -158,6 +162,8 @@ class RunnerState:
     logged: set[tuple[int, str]] = field(default_factory=set)
     steps: dict[str, int] = field(default_factory=dict)
     modes: PaperModes | None = None
+    history: list[dict] = field(default_factory=list)
+    macro_path: Path | None = None
 
 
 # {
@@ -180,7 +186,8 @@ def configured_symbols(data: Config) -> tuple[tuple[str, str], ...]:
 #     "対象の銘柄の口座と、建玉が残る口座を作る",
 #     "建玉がある価格は、最後に処理した足と、その1分前の足を価格の保存先から読む",
 #     "最後に処理した分の次から再開する。記録がなければ、直前に終わった分から始める",
-#     "現在の分より前の予測の分は、追い付きにする"
+#     "現在の分より前の予測の分は、追い付きにする",
+#     "判定と候補の口座の日の記録と日の損益を、組み合わせの選び直しのために1回だけ読む"
 #   ],
 #   "引数": {
 #     "paper": "仮想取引の記録", "market": "読み取り専用の価格", "now_ms": "起動の時刻",
@@ -189,7 +196,8 @@ def configured_symbols(data: Config) -> tuple[tuple[str, str], ...]:
 #     "series_bytes": "価格の保持の上限", "model_bytes": "模型の保持の上限",
 #     "reconcile_marker": "照合の印のファイル。Noneは模型の保存先と同じフォルダの印",
 #     "live": "記録中の約定の足の保存先。Noneは読まない",
-#     "verified": "照合で合格した(取得元, 銘柄)を返す関数"
+#     "verified": "照合で合格した(取得元, 銘柄)を返す関数",
+#     "macro_path": "外部市場の日足の補助の保存先。Noneか、ファイルがなければ価格の保存先を読む"
 #   },
 #   "戻り値": {"state": "常駐の状態"},
 #   "エラー": {
@@ -211,6 +219,7 @@ def recover(
     reconcile_marker: Path | None = None,
     live: LiveBarStore | None = None,
     verified: Callable[[], frozenset] = frozenset,
+    macro_path: Path | None = None,
 ) -> RunnerState:
     marker = reconcile_marker or Path(root).parent / RECONCILE_MARKER
     last = paper.last_progress()
@@ -265,7 +274,90 @@ def recover(
         marker=marker,
         reconciled=read_reconcile_marker(marker),
         rebuilt_ms=now_ms,
+        history=_load_history(paper),
+        macro_path=None if macro_path is None else Path(macro_path),
     )
+
+
+# {
+#   "責務": {"_load_history": "判定と候補の口座の日の記録と、日に分けた損益を読む"},
+#   "処理": ["口座ごとに、全部の日の記録と、その期間の日の損益と、建玉ごとの内訳を読む"],
+#   "引数": {"paper": "仮想取引の記録"},
+#   "戻り値": {"history": "口座、取引日、状態、日の損益(円)、建玉ごとの内訳の一覧"},
+#   "補足": ["起動の時に1回だけ読みます。以後は日を締めるたびに_end_dayが足します"]
+# }
+def _load_history(paper: PaperStore) -> list[dict]:
+    last = paper.latest_daily_day()
+    if last is None:
+        return []
+    history = []
+    for name in (JUDGE, CANDIDATE):
+        records = paper.daily(name, 0, last)
+        if not records:
+            continue
+        pnls = paper.day_pnls(name, records[0]["day"], last)
+        parts = paper.day_parts(name, records[0]["day"], last)
+        history += [
+            _history_row(
+                name,
+                row["day"],
+                row["status"],
+                pnls.get(row["day"], Decimal(0)),
+                parts.get(row["day"], {}),
+            )
+            for row in records
+        ]
+    return history
+
+
+# {
+#   "責務": {"_history_row": "組み合わせの選び直しに使う、日の記録の1行を作る"},
+#   "処理": ["口座、取引日、状態、日の損益、建玉ごとの内訳をまとめる"],
+#   "引数": {
+#     "account": "口座", "day": "取引日", "status": "状態", "pnl": "日の損益(円)",
+#     "parts": "(版, 予測の時刻)ごとの日の損益"
+#   },
+#   "戻り値": {"row": "judge_portfolioのdailyの1行"}
+# }
+def _history_row(
+    account: str, day: int, status: str, pnl: Decimal, parts: Mapping[tuple[str, int], Decimal]
+) -> dict:
+    return {
+        "account": account,
+        "day": day,
+        "status": status,
+        "pnl_yen": pnl,
+        "parts": dict(parts),
+    }
+
+
+# {
+#   "責務": {"_closed_row": "締める口座の、選び直しに使う日の記録の1行をメモリの値から作る"},
+#   "処理": [
+#     "日の損益は、その日の決済の分と、その日の評価と費用の行の合計にする",
+#     "建玉ごとの内訳も、記録のday_partsと同じ足し方で作る"
+#   ],
+#   "引数": {
+#     "account": "口座", "day": "取引日", "status": "日の状態",
+#     "rows": "この分の行。その日の評価と費用の行を含む"
+#   },
+#   "戻り値": {"row": "judge_portfolioのdailyの1行"},
+#   "補足": ["記録は後でまとめて書くので、締めた直後の版の一覧のためにメモリから求めます"]
+# }
+def _closed_row(account: PaperAccount, day: int, status: str, rows: Sequence[Row]) -> dict:
+    name = account.spec.name
+    amounts = [
+        row.values
+        for row in rows
+        if row.table == "marks" and row.values["account"] == name and row.values["day"] == day
+    ]
+    marks_total = sum((values["amount_yen"] for values in amounts), Decimal(0))
+    marked: dict[tuple[str, int], Decimal] = {}
+    for values in amounts:
+        key = (values["version"], values["pred_ms"])
+        marked[key] = marked.get(key, Decimal(0)) + values["amount_yen"]
+    parts = merged_parts(account.closed_parts(day), marked)
+    return _history_row(name, day, status, account.closed_pnl(day) + marks_total, parts)
 
 
 # {
@@ -494,7 +586,8 @@ def _close_stale(state: RunnerState, minute_ms: int, failed: set[str], rows: lis
 #   "責務": {"_end_day": "取引日を締めて、全部の口座の日の記録を作る"},
 #   "処理": [
 #     "起動していた時に処理した分がなく、取引も持ち越しもない取引日は、記録を作らない",
-#     "口座ごとに状態を決めて締める"
+#     "口座ごとに状態を決めて締める",
+#     "判定と候補の口座は、状態と日の損益を選び直しの記録に足し、次の取引日の版の一覧を作り直させる"
 #   ],
 #   "引数": {
 #     "state": "状態", "day": "取引日", "rows": "行を足す一覧",
@@ -522,7 +615,11 @@ def _end_day(state: RunnerState, day: int, rows: list[Row], marked: bool) -> Non
         if day in state.stopped_days:
             reason = "。".join(filter(None, (reason, "停止していた時間があります")))
         statuses[status] += 1
+        if name in (JUDGE, CANDIDATE):
+            state.history.append(_closed_row(account, day, status, rows))
         rows += account.end_day(day, status, reason)
+    # 先に作った次の取引日の版の一覧は、この日の記録を使っていないので作り直す
+    state.plans.pop(day + 1, None)
     state.ended_days.append(day)
     if state.modes is not None:
         # 締めた日の仮想の取引で停止ルールを判定する。評価になれば、次の日から新規を建てない
@@ -602,7 +699,7 @@ def _plan(state: RunnerState, day: int) -> DayPlan | None:
     if plan is not None:
         return plan
     try:
-        plan = day_plan(state.market, state.root, state.config, state.symbols, day)
+        plan = day_plan(state.market, state.root, state.config, state.symbols, day, state.history)
     except Exception:
         # 同じ失敗は毎分起きるので、内容は取引日ごとに1回だけ残す
         if (day, "plan") not in state.logged:
@@ -613,10 +710,11 @@ def _plan(state: RunnerState, day: int) -> DayPlan | None:
     state.plans[day] = plan
     problems = Counter(status for status, _ in plan.problems.values())
     _logger.info(
-        "版の一覧: %s 版%d件、判定の口座%d件、版がない口座: %s",
+        "版の一覧: %s 版%d件、判定の口座%d件、候補の口座%d件、版がない口座: %s",
         day_text(day),
         len(plan.versions()),
-        len(plan.accounts.get("judge", ())),
+        len(plan.accounts.get(JUDGE, ())),
+        len(plan.accounts.get(CANDIDATE, ())),
         dict(problems),
     )
     for name, reason in plan.excluded.items():
@@ -761,6 +859,27 @@ def _held_versions(state: RunnerState, pred_ms: int, known: set[str]) -> list[Pl
 
 
 # {
+#   "責務": {"_version_macro": "版が使う外部市場の日足を読み込む"},
+#   "処理": [
+#     "特徴の群にmacroがなければ読まない",
+#     "補助の保存先があれば読み取り専用で開き、なければ価格の保存先を読む"
+#   ],
+#   "引数": {"state": "常駐の状態", "meta": "版の情報", "pred_ms": "予測の時刻"},
+#   "戻り値": {"macro": "日足の系列の表。群にmacroがなければNone"},
+#   "エラー": {"ValueError": "版の系列の日足がない", "sqlite3.Error": "保存先を読めない"}
+# }
+def _version_macro(state: RunnerState, meta: dict, pred_ms: int):
+    if "macro" not in meta.get("feature_groups", []):
+        return None
+    window = macro_window(meta, pred_ms)
+    path = state.macro_path
+    if path is not None and path.exists():
+        with Store.read_only(path) as store:
+            return version_macro(meta, store, *window)
+    return version_macro(meta, state.market, *window)
+
+
+# {
 #   "責務": {"_predict_one": "1つの版の予測を作る"},
 #   "処理": [
 #     "模型を読む。失敗はmodel_error",
@@ -796,7 +915,10 @@ def _predict_one(state: RunnerState, item: PlannedVersion, pred_ms: int):
         if not len(series.ts_ms) or int(series.ts_ms[-1]) + MINUTE_MS != pred_ms:
             reason = "予測の時刻で終わる足がありません"
             return _prediction_row(item, pred_ms, "no_bar", reason, mark), None
-        signal = predict_from_series(models, meta, series, others, pred_ms, device="cpu")
+        macro = _version_macro(state, meta, pred_ms)
+        signal = predict_from_series(
+            models, meta, series, others, pred_ms, device="cpu", macro=macro
+        )
     except Exception as error:
         text = f"{type(error).__name__}: {error}"
         key = (int(trading_day(pred_ms)), item.version)
@@ -965,7 +1087,8 @@ def _time_text(ts_ms: int) -> str:
 #   "処理": [
 #     "日の記録を読み、時刻を日本時間にして書く",
 #     "持ち越した建玉の評価と費用と、日に分けた損益の列も書く",
-#     "取引数と損益を、気配の足を含む入力の建ての分と、含まない分に分けた列も書く"
+#     "取引数と損益を、気配の足を含む入力の建ての分と、含まない分に分けた列も書く",
+#     "日に分けた損益は、PaperStore.day_pnlの値にする"
 #   ],
 #   "引数": {"paper": "記録", "day": "取引日", "directory": "保存先のフォルダ"},
 #   "戻り値": {"path": "CSVの場所"},
@@ -1014,13 +1137,7 @@ def write_daily_report(paper: PaperStore, day: int, directory: Path) -> Path:
             ),
             str(marks.get((row["account"], "mark"), zero)),
             str(marks.get((row["account"], "carry"), zero)),
-            # 日の損益は、確定損益から前の日の分を引き、この日の評価と費用を足す
-            str(
-                row["realized_yen"]
-                - marks.get((row["account"], "earlier"), zero)
-                + marks.get((row["account"], "mark"), zero)
-                + marks.get((row["account"], "carry"), zero)
-            ),
+            str(paper.day_pnl(row["account"], day)),
         ]
         for row in paper.daily_for_day(day)
     ]
@@ -1350,6 +1467,7 @@ async def run_paper(
             reconcile_marker=data_dir / RECONCILE_MARKER,
             live=live,
             verified=VerifiedSymbols(data_dir / LIVE_CHECK_FILE, clock),
+            macro_path=data.yahoo_aux_db_path,
         )
         # 停止ルール(運用モード)に接続する。評価・緊急停止の銘柄は新規を建てず、結果に効果が入る
         state.modes = PaperModes.open(

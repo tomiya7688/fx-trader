@@ -6,6 +6,7 @@ from contextlib import closing
 from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -395,7 +396,7 @@ def test_day_ends_in_yen_for_all_accounts(env):
     run(env, at(1, 2, 0), at(1, 7, 10))
     day = int(trading_day(at(1, 2, 0)))
     rows = query(env.paper, "SELECT * FROM daily WHERE day=?", (day,))
-    accounts = {"judge", "research"} | {f"symbol:{s}:{n}" for s, n in SYMBOLS}
+    accounts = {"judge", "research", "candidate"} | {f"symbol:{s}:{n}" for s, n in SYMBOLS}
     assert {row["account"] for row in rows} == accounts
     with PaperStore(env.paper) as paper:
         # 7時より前の予測の建玉と待ちの注文は残らない
@@ -412,6 +413,7 @@ def test_day_ends_in_yen_for_all_accounts(env):
         assert row["close_all_ms"] == at(0, 27, 30)
     status = {row["account"]: row["status"] for row in rows}
     assert status["judge"] == "ok"
+    assert status["candidate"] == "no_candidate"
     assert status["symbol:gmo_fx:GBP_JPY"] == "no_model"
     assert trades
     with report.open(encoding="utf-8-sig", newline="") as file:
@@ -1635,3 +1637,104 @@ def test_stale_day_position_is_closed_through_the_runner(env):
     (trade,) = query(env.paper, sql)
     assert (trade["reason"], trade["exit_ms"]) == ("gap", limit_ms)
     assert not held
+
+
+# {
+#   "責務": {"test_version_macro_reads_the_aux_database": "日足を読む保存先を確認する"},
+#   "処理": ["版の群と補助の保存先の有無を変えて、読む保存先と期間を調べる"],
+#   "引数": {"monkeypatch": "差し替え", "tmp_path": "フォルダ"},
+#   "戻り値": []
+# }
+def test_version_macro_reads_the_aux_database(monkeypatch, tmp_path):
+    seen = []
+
+    # {
+    #   "責務": {"load": "読み込みの代わりに、渡された保存先と期間を残す"},
+    #   "処理": ["保存先と期間を残す"],
+    #   "引数": {"meta": "版の情報", "store": "保存先", "start_ms": "開始", "end_ms": "終了"},
+    #   "戻り値": {"value": "目印"}
+    # }
+    def load(meta, store, start_ms, end_ms):
+        seen.append((store, start_ms, end_ms))
+        return "series"
+
+    monkeypatch.setattr(runner, "version_macro", load)
+    aux = tmp_path / "macro_aux.sqlite3"
+    with Store(aux):
+        pass
+    plain = {"step_min": 5}
+    meta = plain | {"feature_groups": ["macro"]}
+    market = object()
+    state = SimpleNamespace(market=market, macro_path=aux)
+    assert runner._version_macro(state, plain, END) is None
+    assert seen == []
+    assert runner._version_macro(state, meta, END) == "series"
+    store, start_ms, end_ms = seen[0]
+    assert isinstance(store, Store)
+    assert start_ms < end_ms == END
+    # 補助の保存先がなければ、価格の保存先を読む
+    for missing in (None, tmp_path / "none.sqlite3"):
+        state = SimpleNamespace(market=market, macro_path=missing)
+        assert runner._version_macro(state, meta, END) == "series"
+        assert seen[-1][0] is market
+    assert not (tmp_path / "none.sqlite3").exists()
+
+
+# {
+#   "責務": {"test_prediction_receives_macro": "予測の関数に日足が渡ることを確認する"},
+#   "処理": ["読み込みを目印に差し替えて動かし、予測の関数の引数を調べる"],
+#   "引数": {"env": "環境", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_prediction_receives_macro(env, monkeypatch):
+    sentinel = {}
+    seen = []
+    original = runner.predict_from_series
+
+    # {
+    #   "責務": {"spy": "予測の関数に渡された日足を残して、本物を呼ぶ"},
+    #   "処理": ["macroを取り出して残し、残りの引数で予測する"],
+    #   "引数": {"args": "位置の引数", "kwargs": "名前の引数"},
+    #   "戻り値": {"signal": "合図"}
+    # }
+    def spy(*args, **kwargs):
+        seen.append(kwargs.pop("macro", None))
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(runner, "_version_macro", lambda state, meta, pred_ms: sentinel)
+    monkeypatch.setattr(runner, "predict_from_series", spy)
+    run(env, START, START + 20 * MINUTE_MS)
+    assert seen
+    assert all(found is sentinel for found in seen)
+
+
+# {
+#   "責務": {"test_run_paper_passes_the_macro_database": "補助の保存先の受け渡しを確認する"},
+#   "処理": ["復帰の処理を差し替えて、引数を調べる"],
+#   "引数": {"env": "環境", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_run_paper_passes_the_macro_database(env, monkeypatch):
+    seen = {}
+
+    # {
+    #   "責務": {"Seen": "引数を調べた後に本体を止める目印"},
+    #   "フィールド": {}
+    # }
+    class Seen(Exception):
+        pass
+
+    # {
+    #   "責務": {"fake": "復帰の処理の代わりに、引数を残して止める"},
+    #   "処理": ["名前の引数を残して、目印の例外を送る"],
+    #   "引数": {"args": "位置の引数", "kwargs": "名前の引数"},
+    #   "戻り値": []
+    # }
+    def fake(*args, **kwargs):
+        seen.update(kwargs)
+        raise Seen
+
+    monkeypatch.setattr(runner, "recover", fake)
+    with pytest.raises(Seen):
+        drive(env, monkeypatch, at(1, 6, 45), at(1, 7, 5))
+    assert seen["macro_path"] == load_config(DEFAULT_TOML).yahoo_aux_db_path

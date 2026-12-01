@@ -1,5 +1,8 @@
 import json
-from datetime import date
+from datetime import UTC, date, datetime
+from datetime import time as dtime
+
+import pytest
 
 from fx_trader.sources import external_data as ed
 
@@ -18,11 +21,7 @@ def test_fred_csv():
 #   "引数": {}, "戻り値": []
 # }
 def test_ecb_fx_drops_broken_rows():
-    text = (
-        "Date,USD,JPY,GBP\n"
-        "2010-02-14,2,1,2\n"
-        "2024-01-05,1.0946,158.1,N/A\n"
-    )
+    text = "Date,USD,JPY,GBP\n2010-02-14,2,1,2\n2024-01-05,1.0946,158.1,N/A\n"
     rows = ed.parse_ecb_fx_csv(text, ("USD", "JPY", "GBP"))
     assert rows == [("EURUSD", "2024-01-05", 1.0946), ("EURJPY", "2024-01-05", 158.1)]
 
@@ -49,7 +48,10 @@ def test_cot_rows():
             "lev_money_positions_long": "30000",
             "lev_money_positions_short": "90000",
         },
-        {"cftc_contract_market_code": "999999", "report_date_as_yyyy_mm_dd": "2026-11-17T00:00:00.000"},
+        {
+            "cftc_contract_market_code": "999999",
+            "report_date_as_yyyy_mm_dd": "2026-11-17T00:00:00.000",
+        },
     ]
     rows = ed.parse_cot_rows(records)
     assert len(rows) == 1
@@ -63,7 +65,9 @@ def test_cot_rows():
 #   "引数": {}, "戻り値": []
 # }
 def test_fng_and_candles():
-    payload = {"data": [{"value": "19", "timestamp": "1795996800"}, {"value": "x", "timestamp": "1"}]}
+    payload = {
+        "data": [{"value": "19", "timestamp": "1795996800"}, {"value": "x", "timestamp": "1"}]
+    }
     assert ed.parse_fng(payload) == [("2026-11-30", 19.0)]
     candles = [[1795996800, 1.0, 3.0, 2.0, 2.5, 10.0]]
     assert ed.parse_coinbase_candles(candles, "BTC-USD") == [
@@ -93,3 +97,31 @@ def test_events(tmp_path):
     ed.ingest_events(conn, log=lambda _: None)
     assert conn.execute("select count(*) from events").fetchone()[0] == len(rows)
     assert json.dumps(ed.SOURCES)
+
+
+# {
+#   "責務": {"test_local_time_follows_summer_time": "夏時間の切り替えの前後で、UTCの時刻が正しい"},
+#   "処理": ["時差のデータがない環境でも、同じ結果になることを確かめる"],
+#   "引数": {"zone": "時刻の基準の名前", "day": "現地の日付", "at": "現地の時刻", "utc": "UTCの時と分"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("zone", "day", "at", "utc"),
+    [
+        ("_NY", date(2026, 3, 6), (8, 30), (13, 30)),
+        ("_NY", date(2026, 3, 9), (8, 30), (12, 30)),
+        ("_NY", date(2026, 10, 30), (8, 30), (12, 30)),
+        ("_NY", date(2026, 11, 2), (8, 30), (13, 30)),
+        ("_FRANKFURT", date(2026, 3, 27), (14, 15), (13, 15)),
+        ("_FRANKFURT", date(2026, 3, 30), (14, 15), (12, 15)),
+        ("_FRANKFURT", date(2026, 10, 23), (14, 15), (12, 15)),
+        ("_FRANKFURT", date(2026, 10, 26), (14, 15), (13, 15)),
+        ("_LONDON", date(2026, 3, 27), (12, 0), (12, 0)),
+        ("_LONDON", date(2026, 3, 30), (12, 0), (11, 0)),
+        ("_TOKYO", date(2026, 7, 1), (12, 0), (3, 0)),
+    ],
+)
+def test_local_time_follows_summer_time(zone, day, at, utc):
+    expected = datetime.combine(day, dtime(*utc), tzinfo=UTC)
+    actual = ed._ts_ms(day, dtime(*at), getattr(ed, zone))
+    assert actual == int(expected.timestamp() * 1000)

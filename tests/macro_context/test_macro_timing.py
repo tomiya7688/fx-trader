@@ -4,7 +4,13 @@ import numpy as np
 from fx_trader.macro_context.features import build_features, log_ret, trailing_pct
 from fx_trader.macro_context.scene import predicted_level
 from fx_trader.macro_context.timing import asof_index, asof_value, date_to_day
-from fx_trader.macro_context.walkforward import auc, calibration, quarter_ids, shift_test, walk_forward_logit
+from fx_trader.macro_context.walkforward import (
+    auc,
+    calibration,
+    quarter_ids,
+    shift_test,
+    walk_forward_logit,
+)
 
 
 def test_asof_uses_only_previous_dates():

@@ -133,7 +133,7 @@ def test_macro_store_is_none_when_the_file_is_missing(tmp_path):
 def test_macro_store_opens_an_existing_file(tmp_path):
     from fx_trader.storage import Store
 
-    path = tmp_path / "aux.sqlite3"
+    path = tmp_path / "macro_aux.sqlite3"
     with Store(path):
         pass
     with macro_store(path) as store:

@@ -1,7 +1,12 @@
 # 正解率・自信の較正・自信を絞った時の正解率と損益・特徴の組み合わせを、歩進(ウォークフォワード)で評価する
-import sys, numpy as np, pandas as pd, os, warnings
-from sklearn.linear_model import LogisticRegression
+import os
+import sys
+import warnings
+
+import numpy as np
+import pandas as pd
 from sklearn.ensemble import HistGradientBoostingClassifier
+from sklearn.linear_model import LogisticRegression
 from sklearn.metrics import roc_auc_score
 
 warnings.filterwarnings("ignore")

@@ -1,5 +1,8 @@
 # BTC主導→アルトの先行遅行が、「古い価格」の見かけでないかを確かめる: 1分足で、実際に約定のあった分だけ使い、約定の遅れを入れる
-import sqlite3, numpy as np, sys
+import sqlite3
+import sys
+
+import numpy as np
 
 c = sqlite3.connect("/home/user/fx-trader/data/fx_trader.sqlite3")
 

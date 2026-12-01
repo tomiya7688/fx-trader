@@ -1,7 +1,8 @@
 # 価格を5分の格子にそろえて保存する(以後の構造分析の入力)
-import sys, numpy as np
-from fx_trader.storage import Store
+import numpy as np
+
 from fx_trader.predict.series import load_series
+from fx_trader.storage import Store
 
 OUT = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/"
 store = Store(

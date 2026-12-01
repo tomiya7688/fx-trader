@@ -62,7 +62,7 @@
 | 項目 | 内容 |
 | --- | --- |
 | `tried` | 試した数。記録済みの `diagnose` の鍵と今回の鍵の重複を除いた数 |
-| `trial_keys` | 今回検定した鍵。`段階|対象|時間幅|予測の間隔|条件` |
+| `trial_keys` | 今回検定した鍵。`段階\|対象\|時間幅\|予測の間隔\|条件` |
 | `periods` | `test_first_ms`、`test_last_ms`（行の期間）。`guard.count_trials` が期間の重なりを調べる |
 | `conditions` | 期間の開始年、行数の上限、半減期、手法の名前、学習の年数 |
 | `summary` | 段階ごとの優位の有無と主な値 |
@@ -73,7 +73,7 @@
 
 コマンド:
 
-```
+```text
 diagnose --source fxcm --symbol USD_JPY --horizon 240 [--stage ic|decile|scene|adaptive|all]
          [--from-year 2020] [--hl-days 60] [--max-rows N] [--methods tsmom,supertrend]
          [--feature-groups trend,levels] [--shares 0.05,0.1] [--delays 0,5,15]

@@ -8,8 +8,8 @@
 # }
 import numpy as np
 
-from fx_trader.macro_context.timing import asof_value
 from fx_trader.macro_context.breadth import breadth_stats, return_matrix
+from fx_trader.macro_context.timing import asof_value
 from fx_trader.macro_context.universe import ASIA_CLOSE, COUNTRY, EU_CLOSE
 
 _CRYPTO_EQ = ("COIN", "MSTR", "MARA", "RIOT", "CLSK")

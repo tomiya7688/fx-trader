@@ -1,7 +1,9 @@
 # 文献の仮説の一括検証: 各仮説は(建てる位置, 向き, 保有本数)の組。費用を引き、日ごとにまとめたt値と前半/後半で見る
-import numpy as np, os, math
-from datetime import datetime, UTC
+import os
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
+
+import numpy as np
 
 D = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/"
 B = 300000

@@ -16,11 +16,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable, Sequence
-from datetime import UTC, date, datetime, timedelta
+from collections.abc import Callable, Iterable, Sequence
+from datetime import UTC, date, datetime, timedelta, timezone
 from datetime import time as dtime
 from pathlib import Path
-from zoneinfo import ZoneInfo
 
 USER_AGENT = "fx-trader-research"
 DEFAULT_DB = Path("data") / "external.sqlite3"
@@ -443,19 +442,61 @@ _BOE = {
     2027: "0204 0318 0429 0617 0729 0916 1104 1216",
 }
 
-_NY = ZoneInfo("America/New_York")
-_TOKYO = ZoneInfo("Asia/Tokyo")
-_FRANKFURT = ZoneInfo("Europe/Berlin")
-_LONDON = ZoneInfo("Europe/London")
+
+# {
+#   "責務": {"_nth_sunday": "月の中の日曜の日付を返す"},
+#   "引数": {"year": "年", "month": "月", "index": "0始まりの番号。-1は最後の日曜"},
+#   "戻り値": {"day": "日付"}
+# }
+def _nth_sunday(year: int, month: int, index: int) -> date:
+    first = date(year, month, 1)
+    first_sunday = first + timedelta(days=(6 - first.weekday()) % 7)
+    sundays = [first_sunday + timedelta(weeks=week) for week in range(5)]
+    return [day for day in sundays if day.month == month][index]
+
+
+# {
+#   "責務": {"_us_summer": "米国東部の夏時間の日かを返す"},
+#   "処理": ["3月の第2日曜から、11月の第1日曜の前日まで(2007年からの規則)"],
+#   "引数": {"day": "現地の日付"},
+#   "戻り値": {"summer": "夏時間ならTrue"},
+#   "補足": ["切り替えは日曜の未明で、発表の時刻はそれより後なので、日付で判定できます"]
+# }
+def _us_summer(day: date) -> bool:
+    return _nth_sunday(day.year, 3, 1) <= day < _nth_sunday(day.year, 11, 0)
+
+
+# {
+#   "責務": {"_eu_summer": "欧州と英国の夏時間の日かを返す"},
+#   "処理": ["3月の最後の日曜から、10月の最後の日曜の前日まで"],
+#   "引数": {"day": "現地の日付"},
+#   "戻り値": {"summer": "夏時間ならTrue"},
+#   "補足": ["切り替えは日曜の未明で、発表の時刻はそれより後なので、日付で判定できます"]
+# }
+def _eu_summer(day: date) -> bool:
+    return _nth_sunday(day.year, 3, -1) <= day < _nth_sunday(day.year, 10, -1)
+
+
+# 時刻の基準は、(標準時のUTCとの差(時間), 夏時間の判定)。
+# Windowsには時差のデータがないため、zoneinfoを使わない
+_Zone = tuple[int, Callable[[date], bool] | None]
+_NY: _Zone = (-5, _us_summer)
+_TOKYO: _Zone = (9, None)
+_FRANKFURT: _Zone = (1, _eu_summer)
+_LONDON: _Zone = (0, _eu_summer)
 
 
 # {
 #   "責務": {"_ts_ms": "現地の日付と時刻をUTCのエポックミリ秒にする"},
-#   "引数": {"day": "現地の日付", "at": "現地の時刻", "zone": "タイムゾーン"},
+#   "処理": ["夏時間の日は差に1時間を足す"],
+#   "引数": {"day": "現地の日付", "at": "現地の時刻", "zone": "時刻の基準"},
 #   "戻り値": {"ts_ms": "UTCのエポックミリ秒"}
 # }
-def _ts_ms(day: date, at: dtime, zone: ZoneInfo) -> int:
-    return int(datetime.combine(day, at, tzinfo=zone).timestamp() * 1000)
+def _ts_ms(day: date, at: dtime, zone: _Zone) -> int:
+    standard, summer = zone
+    hours = standard + (1 if summer is not None and summer(day) else 0)
+    local = datetime.combine(day, at, tzinfo=timezone(timedelta(hours=hours)))
+    return int(local.timestamp() * 1000)
 
 
 # {

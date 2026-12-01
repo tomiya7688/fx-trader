@@ -1,5 +1,7 @@
 # 暗号資産の約定の足(1分)を5分の格子に: 終値、出来高、高値、安値
-import sqlite3, numpy as np, os
+import sqlite3
+
+import numpy as np
 
 OUT = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/"
 c = sqlite3.connect("/home/user/fx-trader/data/fx_trader.sqlite3")

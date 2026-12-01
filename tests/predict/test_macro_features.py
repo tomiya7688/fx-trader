@@ -215,7 +215,7 @@ def test_load_macro_reads_the_daily_store(tmp_path):
     macro_spec = spec()
     days = weekdays(date(2026, 3, 2), 30)
     closes = walk_closes(30)
-    with Store(tmp_path / "aux.sqlite3") as store:
+    with Store(tmp_path / "macro_aux.sqlite3") as store:
         store.upsert_bars(
             [bar("^GSPC", open_ms(day), round(c, 4)) for day, c in zip(days, closes, strict=True)]
         )
@@ -241,7 +241,7 @@ def test_load_macro_reads_the_daily_store(tmp_path):
 
 
 def test_load_macro_fails_when_a_series_has_no_rows(tmp_path):
-    with Store(tmp_path / "aux.sqlite3") as store:
+    with Store(tmp_path / "macro_aux.sqlite3") as store:
         with pytest.raises(ValueError, match="\\^VIX"):
             load_macro(store, [spec("^VIX", "vix")], 0, 10**15)
 

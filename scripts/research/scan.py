@@ -1,5 +1,7 @@
 # 構造の走査: 時間帯、場面別の反転と継続、先行遅行、横断の相対強度。前半で見つけ、後半で確かめる
-import numpy as np, glob, os, sys
+import os
+
+import numpy as np
 
 D = "/tmp/claude-0/-home-user/542180d4-9a8c-552a-9dd0-a147fbbb56de/scratchpad/scan/"
 FX = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "NZD_JPY"]
