@@ -13,7 +13,7 @@ import pandas as pd
 
 START, END, OUT = sys.argv[1], sys.argv[2], sys.argv[3]
 WORK = sys.argv[4] if len(sys.argv) > 4 else "/tmp/ll6w"
-SYMS = ["BTC", "ETH", "SOL"]
+SYMS = os.environ.get("LL_SYMS", "BTC,ETH,SOL").split(",")
 # GMO側の銘柄の接尾辞。空なら取引所(現物)、"_JPY"ならレバレッジ取引(証拠金)の約定を使う
 SUFFIX = os.environ.get("LL_GMO_SUFFIX", "")
 os.makedirs(WORK, exist_ok=True)
