@@ -3,9 +3,12 @@
 #   "責務": {"test_survey_fx": "為替の調査の手法が、買いはask、売りはbidで入り、費用が価格差から出ることを確かめる"}
 # }
 import numpy as np
-import pandas as pd
+import pytest
 
-from fx_trader.strategies.survey_fx import event_trades, fix_trades
+# pandasは任意の依存。ない環境ではこのテストを飛ばす
+pd = pytest.importorskip("pandas")
+
+from fx_trader.strategies.survey_fx import event_trades, fix_trades  # noqa: E402
 
 MIN = 60_000
 DAY = 86_400_000

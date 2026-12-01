@@ -5,6 +5,7 @@
 #   "補足": ["入力は行が時刻、列が特徴の行列です。正解が作れない行は呼ぶ側で除きます"]
 # }
 import math
+import os
 import warnings
 from collections.abc import Iterable
 from dataclasses import dataclass
@@ -440,6 +441,28 @@ def _check_kind(kind: str) -> None:
 
 
 # {
+#   "責務": {"_forest_class": "木の組の手法の、分類と回帰のクラスを返す"},
+#   "処理": [
+#     "環境変数FX_TRADER_FORESTがlightgbmなら、ランダムフォレストは速いLightGBMの版にする",
+#     "指定がないかsklearnなら、これまでのscikit-learn(信号が強いデータでは誤差が小さい)",
+#     "ExtraTreesは切り替えない"
+#   ],
+#   "引数": {"kind": "_FORESTSのどれか", "position": "0は分類、1は回帰"},
+#   "戻り値": {"model_class": "学習前の模型のクラス"},
+#   "エラー": {"ValueError": "知らない指定", "ImportError": "指定したLightGBMがない"}
+# }
+def _forest_class(kind: str, position: int):
+    setting = os.environ.get("FX_TRADER_FOREST", "").strip().lower()
+    if setting not in ("", "lightgbm", "sklearn"):
+        raise ValueError(f"FX_TRADER_FORESTはlightgbmかsklearnです: {setting}")
+    if kind != "random_forest" or setting != "lightgbm":
+        return _FORESTS[kind][position]
+    from fx_trader.predict import light_forest
+
+    return (light_forest.LightForestClassifier, light_forest.LightForestRegressor)[position]
+
+
+# {
 #   "責務": {"_gpu_mlp_settings": "GPUのニューラルネットに渡す、共通の設定を返す"},
 #   "引数": {},
 #   "戻り値": {"settings": "層、罰、周回の上限"}
@@ -461,7 +484,7 @@ def _classifier(kind: str, seed: int, rows: int):
         # 早期終了は検証用の行を乱数で抜き出すので、使わない
         return HistGradientBoostingClassifier(early_stopping=False, random_state=seed)
     if kind in _FORESTS:
-        return _FORESTS[kind][0](**_FOREST_SETTINGS, random_state=seed)
+        return _forest_class(kind, 0)(**_FOREST_SETTINGS, random_state=seed)
     if production_device() == "cuda":
         # GPUではまとめる行を大きくするので、まとまりの大きさは指定しない
         return make_pipeline(
@@ -488,7 +511,7 @@ def _regressor(kind: str, seed: int, rows: int):
     if kind == "boosting":
         return HistGradientBoostingRegressor(early_stopping=False, random_state=seed)
     if kind in _FORESTS:
-        return _FORESTS[kind][1](
+        return _forest_class(kind, 1)(
             **_FOREST_SETTINGS, max_features=_FOREST_REGRESSION_FEATURES, random_state=seed
         )
     if production_device() == "cuda":
