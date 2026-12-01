@@ -81,7 +81,7 @@ def report(P, Y, T, cost, n_tried):
 
 # {
 #   "責務": {"main": "サブコマンド(compare/groups/binance/shuffle)を実行する"},
-#   "引数": {"argv": "コマンド行"},
+#   "引数": {},
 #   "戻り値": [],
 #   "副作用": {"ファイル": "予測を OUT_DIR(既定は格子と同じ場所)に npz で保存"}
 # }
