@@ -37,7 +37,9 @@ FUTURES = ["ES=F", "NQ=F", "NIY=F"]
 
 # 日足の日付が1日早く付く記号(実測: ES=F・NQ=Fの日付Dの収益は、^GSPC・^IXICの日付D+1と相関0.68〜0.69で、同じ日付とは0.29)。
 # 取り込み時に日付を+1日して、米国の株と同じ日付にそろえる。そろえないと、前日までの特徴に当日の動きが入る(未来の漏れ)
-LABEL_SHIFT_DAYS = {s: 1 for s in ("ES=F", "NQ=F", "NIY=F", "CL=F", "DX-Y.NYB", "GC=F", "SI=F", "HG=F")}
+LABEL_SHIFT_DAYS = {
+    s: 1 for s in ("ES=F", "NQ=F", "NIY=F", "CL=F", "DX-Y.NYB", "GC=F", "SI=F", "HG=F")
+}
 
 ALL_SYMBOLS = (
     INDICES_US

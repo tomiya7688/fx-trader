@@ -18,7 +18,9 @@ from fx_trader.macro_context.universe import COUNTRY, JP_TOP, US_TOP
 from fx_trader.macro_context.walkforward import auc, evaluate_binary, walk_forward_logit
 
 DB, OUT = Path(sys.argv[1]), sys.argv[2]
-LAG = int(sys.argv[3]) if len(sys.argv) > 3 else 1  # 向きの予測に使う株の遅れ(日)。2は、日付のずれの対照
+LAG = (
+    int(sys.argv[3]) if len(sys.argv) > 3 else 1
+)  # 向きの予測に使う株の遅れ(日)。2は、日付のずれの対照
 panel = load_panel(DB)
 con = sqlite3.connect("/home/user/fx-trader/data/external.sqlite3")
 for nm, sid in (("BTC", "BTC-USD_close"), ("ETH", "ETH-USD_close")):

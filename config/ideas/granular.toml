@@ -1,0 +1,609 @@
+# 再検討の登録簿(5/5): 個別の手法・関係の案(scripts側の生成物ではなく、人が編集できる登録元)。
+
+[[idea]]
+id = "LIT-tsmom"
+name = "文献手法 tsmom"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "暗号: 固定+0.037/+12.9bp、逐次+0.027/+8.3bp(補正後0.93)。為替・指数は約0"
+why = "補正後有意でなく、期間と資産で一貫しない"
+cat = ["多重検定", "期間反転"]
+untried = ["tsmomを、半減期つきの逐次で選び直す", "tsmomを秒足・短時間幅に作り替えて先行遅行のゲートにする", "tsmomの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 1
+ez = 5
+
+[[idea]]
+id = "LIT-tsmom_vt"
+name = "文献手法 tsmom_vt"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "暗号: 逐次+0.046/+16.3bp(補正後0.055)。為替はほぼ0"
+why = "期待値は出るが日勝率に寄与しない"
+cat = ["多重検定", "期間反転"]
+untried = ["tsmom_vtを、半減期つきの逐次で選び直す", "tsmom_vtを秒足・短時間幅に作り替えて先行遅行のゲートにする", "tsmom_vtの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 1
+ez = 5
+
+[[idea]]
+id = "LIT-donchian"
+name = "文献手法 donchian"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "暗号: 固定+18.4bp(補正後0.002)、逐次+13.1bp(0.039)。為替・株は約0〜負"
+why = "暗号のみ。日勝率に寄与せず、為替で不成立"
+cat = ["多重検定", "期間反転"]
+untried = ["donchianを、半減期つきの逐次で選び直す", "donchianを秒足・短時間幅に作り替えて先行遅行のゲートにする", "donchianの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 2
+ez = 5
+exp = ["S2"]
+
+[[idea]]
+id = "LIT-lowvol_breakout"
+name = "文献手法 lowvol_breakout"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "暗号: 固定+14.4bp(0.002)、逐次+8.2bp(0.18)。為替は負"
+why = "逐次で補正後有意でない"
+cat = ["多重検定", "期間反転"]
+untried = ["lowvol_breakoutを、半減期つきの逐次で選び直す", "lowvol_breakoutを秒足・短時間幅に作り替えて先行遅行のゲートにする", "lowvol_breakoutの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 1
+ez = 5
+
+[[idea]]
+id = "LIT-supertrend"
+name = "文献手法 supertrend"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "暗号: 固定+17.0bp(0.014)、逐次+17.2bp(0.007)。為替は約0"
+why = "暗号のみ有効。資産が限られる"
+cat = ["多重検定", "期間反転"]
+untried = ["supertrendを、半減期つきの逐次で選び直す", "supertrendを秒足・短時間幅に作り替えて先行遅行のゲートにする", "supertrendの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 2
+ez = 5
+exp = ["S2"]
+
+[[idea]]
+id = "LIT-ichimoku"
+name = "文献手法 ichimoku"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "暗号: 固定+17.4bp(0.003)、逐次+15.4bp(0.005)。上位10%は正解率が下がる(52.5→46.7%)"
+why = "自信と正解率が逆相関で選択に使えない"
+cat = ["多重検定", "期間反転"]
+untried = ["ichimokuを、半減期つきの逐次で選び直す", "ichimokuを秒足・短時間幅に作り替えて先行遅行のゲートにする", "ichimokuの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 2
+ez = 5
+exp = ["S2"]
+
+[[idea]]
+id = "LIT-rsi2"
+name = "文献手法 rsi2"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "暗号: 固定+0.8bp(1.000)。株で正解率60%台だが費用後ほぼ0"
+why = "費用後が0。標本・補正後有意でない"
+cat = ["多重検定", "期間反転"]
+untried = ["rsi2を、半減期つきの逐次で選び直す", "rsi2を秒足・短時間幅に作り替えて先行遅行のゲートにする", "rsi2の符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 1
+ez = 5
+
+[[idea]]
+id = "LIT-ibs"
+name = "文献手法 ibs"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "暗号: +12.8bp(0.294)。為替-2.8bp。株-7.4bp(0.919)"
+why = "資産ごとに符号が違う"
+cat = ["多重検定", "期間反転"]
+untried = ["ibsを、半減期つきの逐次で選び直す", "ibsを秒足・短時間幅に作り替えて先行遅行のゲートにする", "ibsの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 1
+ez = 5
+
+[[idea]]
+id = "LIT-reversal"
+name = "文献手法 reversal"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "為替-24.3bp(補正後0.000)、暗号+1.2bp、逐次はほぼ0〜負"
+why = "逆張りは費用で消える"
+cat = ["多重検定", "期間反転"]
+untried = ["reversalを、半減期つきの逐次で選び直す", "reversalを秒足・短時間幅に作り替えて先行遅行のゲートにする", "reversalの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 1
+ez = 5
+exp = ["S3"]
+
+[[idea]]
+id = "LIT-crash_rebound"
+name = "文献手法 crash_rebound"
+src = "literature-methods-results.md"
+tried = "暗号・為替・株・指数の固定/全期間/逐次の3方式"
+result = "全期間では正解率55〜61%だが固定・逐次で50%前後、費用後は負〜0"
+why = "全期間の当てはめが過大(見かけ)"
+cat = ["多重検定", "期間反転"]
+untried = ["crash_reboundを、半減期つきの逐次で選び直す", "crash_reboundを秒足・短時間幅に作り替えて先行遅行のゲートにする", "crash_reboundの符号が負の時期は反転させる(過去だけで判定)"]
+revisit = "常時(新しいデータが増えるたび)"
+status = "未再検討"
+ua = 1
+ez = 5
+exp = ["S3"]
+
+[[idea]]
+id = "P26"
+name = "暗号・為替20本の重みをドル円の荒さで変える"
+src = "proposals.md P26"
+tried = "統合器hier・ctxに場面を渡す"
+result = "日勝率59.6→60.2%(循環シフトp=0.001で20本中7本が有意でも統合では動かない)"
+why = "個々の流れの場面差は小さく、重みで拾える部分が小さい(流れの質が低い)"
+cat = ["情報なし"]
+untried = ["場面を連続値で使い重みを0.5〜1.5の範囲にする", "場面を先行遅行(質の高い流れ)に適用する", "ドル円ではなくBTCの荒さを場面に"]
+revisit = "高品質の流れが増えた時"
+status = "未再検討"
+ua = 2
+ez = 4
+exp = ["S5"]
+
+[[idea]]
+id = "P27"
+name = "場面で見送る逐次の規則"
+src = "proposals.md P27 / breadth-and-regime.md"
+tried = "過去の同じ場面の平均が負なら建てない"
+result = "日勝率59.3→61.4〜61.9%(建てる日は6割)"
+why = "補助的。80%に遠い"
+cat = ["情報なし"]
+untried = ["見送りでなく縮小(半分)にする", "場面の単位を曜日×荒さにする", "先行遅行の取引単位で場面を適用する"]
+revisit = "常時"
+status = "未再検討"
+ua = 2
+ez = 5
+exp = ["S11"]
+
+[[idea]]
+id = "P29"
+name = "確率に比例した建玉(2q-1)"
+src = "proposals.md P29"
+tried = "dayprob_evalの見送りと並べる"
+result = "日勝率は変わらず、最悪の日が縮み、日シャープは下がる"
+why = "確率の技能がない(Brier未達)"
+cat = ["情報なし"]
+untried = ["確率の代わりに前日の損益の符号で2段階の大きさ", "確率を複数モデルの平均にして較正", "確率を取引単位(z)に作り替える"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 5
+exp = ["S5"]
+
+[[idea]]
+id = "P30a"
+name = "先行遅行を夜〜朝(JST0〜6・9〜12・21〜24時)だけに限る"
+src = "proposals.md P30(場面) / breadth-and-regime.md"
+tried = "手数料0のDOGE・BTC/ETH。時間帯は全期間で選んだ"
+result = "日勝率73.9→78.3%(前半80・後半76)。手数料0.5bpで66%に低下"
+why = "時間帯を全期間で選んだ後知恵。前向きの確認が無い"
+cat = ["見かけ", "多重検定"]
+untried = ["別期間(2025-01〜05)で固定規則を測る", "時間帯を銘柄別の逐次平均で決める", "夜〜朝に絞ってから遅延別に測る"]
+revisit = "新しい期間が増えた時"
+status = "未再検討"
+ua = 3
+ez = 5
+exp = ["T5"]
+
+[[idea]]
+id = "P30b"
+name = "銘柄を最小数量・費用後・影響の3つで選ぶ(ETHだけ)"
+src = "proposals.md P30(金額) / sizing-and-capacity.md"
+tried = "ETHだけ対全銘柄"
+result = "ETHだけ+13,496円・日勝率64%、全銘柄+8,504円・63%"
+why = "日勝率は64%で、80%に遠い"
+cat = ["費用"]
+untried = ["ETH・DOGE・XRPに銘柄を分散して金額を割る", "銘柄の選択を前半で行い後半で測る", "銘柄ごとの建玉上限を影響から決める"]
+revisit = "銘柄が増えた時"
+status = "未再検討"
+ua = 2
+ez = 4
+exp = ["T10"]
+
+[[idea]]
+id = "P31"
+name = "JST12〜18時は先行遅行を建てない"
+src = "proposals.md P31"
+tried = "ETHで12〜18時を外す"
+result = "日勝率65%、日平均133円(外さない時147円)。最悪の日と最大DDは小さい"
+why = "効果が小さい。優位は時間帯で薄まるだけ"
+cat = ["標本不足"]
+untried = ["時間帯の優位をzの閾値に反映(薄い時間はzを上げる)", "時間帯ごとに建玉を可変(0.5〜1倍)", "別期間で再現"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 5
+exp = ["T5"]
+
+[[idea]]
+id = "P32"
+name = "合図の強さに応じて建玉を増やす(z≥6だけ大きく)"
+src = "proposals.md P32"
+tried = "建玉上限8万円"
+result = "合計+14,265円だが日勝率61%(下限51%)、最悪の日-709円"
+why = "期待値は上がるが日勝率は上がらない(裾が重くなる)"
+cat = ["裾", "前提の誤り"]
+untried = ["zの上位だけ大きくし、日の累計損失で縮める", "大きさの上限を滑りに応じて", "zの分位で段階化"]
+revisit = "常時"
+status = "未再検討"
+ua = 2
+ez = 5
+exp = ["T9"]
+
+[[idea]]
+id = "P38"
+name = "重なる分類軸の信頼度の貸し借り(兄弟・入れ子)"
+src = "proposals.md P38"
+tried = "groups_integrate S1/S6/S7/S8"
+result = "日勝率0.610対0.606で優劣なし、最悪の日は入れ子が悪い"
+why = "流れの質が低く、軸の違いが埋もれる"
+cat = ["情報なし"]
+untried = ["流れの質の高い統合で再測定", "軸ごとの説明力でshrinkを変える(P39)", "軸を増やして試す"]
+revisit = "高品質の流れが増えた時"
+status = "未再検討"
+ua = 1
+ez = 3
+
+[[idea]]
+id = "P81"
+name = "PAXGとXAUTの割安・割高で収れん(週末も取れる)"
+src = "proposals.md P81"
+tried = "PAXGUSDT・XAUTUSDT(2026-03〜)"
+result = "15分後にむしろ広がる向き(正解率40〜42%)、費用前もほぼ0"
+why = "2トークンの差は同じ金の板の薄さで、収れんより拡大(情報なし)"
+cat = ["情報なし", "標本不足"]
+untried = ["乖離の極端値だけ(3σ)", "保有を数時間に延ばす", "金の営業時間外だけ"]
+revisit = "データが増えた時"
+status = "未再検討"
+ua = 1
+ez = 4
+
+[[idea]]
+id = "P82"
+name = "金の未追随量でトークンの次の1分を当てる"
+src = "proposals.md P82"
+tried = "閾値1〜8bp"
+result = "粗利+0.96〜+2.6bp、直近365日+0.68〜+0.04bp。費用6bpで負"
+why = "粗利が費用より小さく、直近で減衰"
+cat = ["費用", "期間反転"]
+untried = ["出だけメイカーで費用を下げる", "未追随量の分位で大きさを変える", "秒足の金(先物)で未追随を測る"]
+revisit = "金の秒足とトークンの板が取れた時"
+status = "未再検討"
+ua = 2
+ez = 3
+
+[[idea]]
+id = "P83"
+name = "週末の前半のトークンの動きが後半に続く(慣性)"
+src = "proposals.md P83"
+tried = "322週"
+result = "相関-0.40(戻る)"
+why = "約定の跳ね返りの可能性(見かけ)"
+cat = ["見かけ"]
+untried = ["戻る向きを逆張りで測る(別の目的)", "前半の動きの大きさ別", "金曜夜の流動性の薄い時間の補正"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 4
+
+[[idea]]
+id = "PR2"
+name = "強弱の散らばりが60日中央値を超える日だけ建てる"
+src = "proposals.md PR2"
+tried = "12本"
+result = "最良の日勝率51.6%"
+why = "散らばりは強弱の流れの質を上げない"
+cat = ["情報なし"]
+untried = ["散らばりを予測の特徴に", "散らばりの変化率を条件に", "通貨ペア別"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 4
+exp = ["S5"]
+
+[[idea]]
+id = "PR3"
+name = "順張りと逆張りを直近90日の成績で切り替える"
+src = "proposals.md PR3"
+tried = "6本"
+result = "日勝率40〜48%"
+why = "直近成績に持続が無い(切替で費用と遅れだけ増える)"
+cat = ["情報なし"]
+untried = ["切替でなく両方を同時に持ち、重みだけ縮める", "切替の窓を30・180日にする", "半減期つきの重み"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 5
+exp = ["S3"]
+
+[[idea]]
+id = "PR7"
+name = "相対値の特徴を強く縮める・関係する特徴だけにする"
+src = "proposals.md PR7"
+tried = "BRs・BC"
+result = "較正は戻るが費用後はなお負"
+why = "情報なしの上に縮めても正にならない"
+cat = ["情報なし"]
+untried = ["縮めた予測を他の流れのゲートにする", "特徴を先行遅行の取引の質に", "銘柄を増やす"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 3
+
+[[idea]]
+id = "PL6"
+name = "資金調達率の精算前後を無期限先物の秒足で測る"
+src = "proposals.md PL6 / R14"
+tried = "現物1時間足の6枠"
+result = "全枠で費用後が負"
+why = "粒度が粗い(1時間足)"
+cat = ["粒度不足"]
+untried = ["秒足で精算の前後60秒", "精算の水準が極端な日だけ", "GMOレバレッジ(手数料0)で取る"]
+revisit = "秒足の収集が進んだ時"
+status = "未再検討"
+ua = 2
+ez = 3
+exp = ["T16"]
+
+[[idea]]
+id = "PL7"
+name = "仲値の五十日の効果を秒足で詰める"
+src = "proposals.md PL7 / R12,R13"
+tried = "1分足の窓"
+result = "五十日+0.83bpと五十日以外+0.74bpで区別できない"
+why = "窓の時刻精度が足りない"
+cat = ["粒度不足"]
+untried = ["GMO FXの秒足で9:50〜9:59", "窓を詰めて分位別", "クロス円との差"]
+revisit = "FXの秒足が貯まった時"
+status = "未再検討"
+ua = 1
+ez = 2
+
+[[idea]]
+id = "PL8"
+name = "取引できる場の対応表に従った優先順位"
+src = "proposals.md PL8 / venues-and-apis.md"
+tried = "設計済み"
+result = "確認できなかった点は venues-and-apis.md 節7"
+why = "数値化されていない(居住者の利用可否が未確認)"
+cat = ["データ不足"]
+untried = ["国内APIの手数料の公式確認", "HL・Binanceの利用可否の確認", "対応表に費用モデルを持たせる"]
+revisit = "確認が取れた時"
+status = "未再検討"
+ua = 1
+ez = 2
+
+[[idea]]
+id = "R-R02"
+name = "SPY・QQQ・NVDA→日本株(寄→引)"
+src = "relationship-results.md R01〜R05"
+tried = "5本、1216〜1219日"
+result = "費用後-4.3〜-17.2bp、日勝率43.7〜47.5%"
+why = "織り込み済み(寄りに反映)"
+cat = ["前提の誤り"]
+untried = ["寄り直後5〜30分の追いつき", "個別ADRの寄り前の価格差", "引けの方向"]
+revisit = "寄りの分足が取れた時"
+status = "未再検討"
+ua = 1
+ez = 3
+
+[[idea]]
+id = "R-R19"
+name = "VIX変化→BTC(UTC22〜翌22時)"
+src = "relationship-results.md R19"
+tried = "1731日"
+result = "費用後-9.7bp、日勝率47.8%"
+why = "日足は織り込み済み"
+cat = ["前提の誤り"]
+untried = ["VIXの急変の直後の秒足", "大きい変化(3σ)だけ", "ETH・DOGEにも"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 3
+
+[[idea]]
+id = "R-R20"
+name = "PAXGの週末の動き→金先物の月曜"
+src = "relationship-results.md R20,R20g"
+tried = "307週"
+result = "R20: 費用後-9.0bp、窓R20g: +3.2bp(取引不能)"
+why = "窓は取引できない"
+cat = ["前提の誤り"]
+untried = ["再開後の収れん", "窓の大きさ別", "逆向き"]
+revisit = "再開直後の足が取れた時"
+status = "未再検討"
+ua = 1
+ez = 2
+
+[[idea]]
+id = "R-R21"
+name = "BTCの週末の動き→SPYの月曜"
+src = "relationship-results.md R21,R21g"
+tried = "251週"
+result = "寄→引+3.5bp(補正後無し)、窓は+12.2bp(取引不能)"
+why = "窓は取引できない"
+cat = ["前提の誤り", "標本不足"]
+untried = ["月曜の最初の1時間", "窓の符号の閾値", "他の指数"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 3
+
+[[idea]]
+id = "R-R22"
+name = "HL JP225夜間→日経平均の寄り→引け"
+src = "relationship-results.md R22"
+tried = "138日"
+result = "相関+0.57、補正後p=0.011だが取引可能ETFでは相関-0.01"
+why = "指数の寄り値が古い見かけ"
+cat = ["見かけ"]
+untried = ["先物の寄り値で", "ETFの寄り後の追いつき", "夜間の動きの大きさ別"]
+revisit = "先物データが取れた時"
+status = "未再検討"
+ua = 1
+ez = 1
+
+[[idea]]
+id = "S01a"
+name = "S02: 先物プレミアムの急変の追随(15分)"
+src = "survey-log.md S02"
+tried = "5千〜1.3万件"
+result = "費用前+0.6〜+1.8bp、費用後-10〜-12bp"
+why = "費用が粗利の約10倍"
+cat = ["費用"]
+untried = ["保有を秒単位に短縮してGMOで取る", "メイカー", "プレミアム急変の方向とtaker差の合意"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 3
+
+[[idea]]
+id = "D-E"
+name = "場面の発見(KMeans・GMM・HMM・UMAP+HDBSCAN)"
+src = "discovery-log.md (d)"
+tried = "場面×目標108"
+result = "FDR通過21。極端な1場面(n約1,500)は既知の急落後の反発。年ごとの逐次は-2.8〜+0.5bp"
+why = "既知の効果と、逐次で消える"
+cat = ["見かけ"]
+untried = ["場面を先行遅行の取引の質のゲートに", "秒足の場面(出来高のレジーム)", "年ごとでなく半減期つきの逐次"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 3
+
+[[idea]]
+id = "D-F"
+name = "類似の形(stumpy・kNN)"
+src = "discovery-log.md (e)"
+tried = "窓12・24・72"
+result = "費用後-10.7〜+1.4bp。窓12のkNNだけ+1.4bp(t=2.7)、2026年は+0.1bp"
+why = "期間で消える"
+cat = ["期間反転"]
+untried = ["秒足の形(10秒窓)で先行遅行の条件に", "近傍の数を逐次選択", "DTW"]
+revisit = "常時"
+status = "未再検討"
+ua = 1
+ez = 2
+
+[[idea]]
+id = "D-G"
+name = "依存の探索(グレンジャー・相互情報量・転送エントロピー)"
+src = "discovery-log.md (g)"
+tried = "8,736検定"
+result = "方向の依存は残らない(補正後)"
+why = "標本は大きいが方向の優位は無い"
+cat = ["情報なし"]
+untried = ["秒足でBTC→DOGE・XRP・ETHの転送エントロピー", "遅れ1〜30秒の相互相関の時間変化", "taker差→価格"]
+revisit = "ticks1sが増えた時"
+status = "未再検討"
+ua = 2
+ez = 4
+exp = ["T2"]
+
+[[idea]]
+id = "D-H"
+name = "2条件ルール(ステーブル供給+値幅、ETH出来高+時間帯など)"
+src = "discovery-log.md"
+tried = "240分、費用後+7〜+24bp(t2.5〜4.0)"
+result = "日次の外部系列が条件で実質標本は数百日。年別の符号が混じる"
+why = "実質標本が小さい(多重検定)"
+cat = ["標本不足", "見かけ"]
+untried = ["前向きに固定して測る", "条件を1つに絞る", "半減期つきの再推定"]
+revisit = "新しい日が増えた時"
+status = "未再検討"
+ua = 1
+ez = 3
+
+[[idea]]
+id = "EQ4"
+name = "指標(FOMC・NFP等)の前後の為替"
+src = "edge-scan-fx-equity.md"
+tried = "指標72(FOMC前240分は検証+0.15bp)"
+result = "FOMC前240分は正解率63.5%、前半+6.26/後半+2.08bp。年8回のみ。2022〜は平均0"
+why = "年8回で標本不足、期間で消える"
+cat = ["標本不足", "期間反転"]
+untried = ["暗号・為替の複数の指標をプール", "前日夜のポジション調整の方向", "指標後の秒足(T17)"]
+revisit = "指標日が増えた時"
+status = "未再検討"
+ua = 1
+ez = 3
+exp = ["T17"]
+
+[[idea]]
+id = "EQ5"
+name = "取引できる日本ETF(1321)の火曜夜間"
+src = "edge-scan-fx-equity.md"
+tried = "142日"
+result = "検証+33.0bp(t=3.40、日勝率62%、日シャープ0.29)。補正後はほぼ"
+why = "稼働日が少なく(週1回)、日勝率に寄与しない"
+cat = ["標本不足"]
+untried = ["他の曜日・ETFでの複製", "先物での執行", "前向きの監視を続ける"]
+revisit = "新しい年が増えた時"
+status = "未再検討"
+ua = 2
+ez = 3
+
+[[idea]]
+id = "P18b"
+name = "メタラベルの木モデル(P18の木)"
+src = "proposals.md P18"
+tried = "日ごとに再学習した木"
+result = "Ridgeより劣る"
+why = "標本(71日)で木が過学習"
+cat = ["標本不足"]
+untried = ["浅い木(深さ2)と正則化", "木の特徴を絞る", "標本が増えてから"]
+revisit = "標本が増えた時"
+status = "未再検討"
+ua = 1
+ez = 3
+exp = ["T15"]
+
+[[idea]]
+id = "ST1"
+name = "遅い先行遅行の追随残量8bp(S1・S4)"
+src = "slow-leadlag.md P51"
+tried = "S1・S4"
+result = "S1: 開発2.7→7.1bp・B 2.4→6.5bpだが日勝率B 60→40%、Cで-4.9→-7.1bp"
+why = "残量の絞りは取引が減り日勝率の標本が薄い。期間の反転"
+cat = ["標本不足", "期間反転"]
+untried = ["残量を絞らず大きさに反映", "残量の分位(逐次)", "ticks1sの別期間で"]
+revisit = "標本が増えた時"
+status = "未再検討"
+ua = 2
+ez = 5
+exp = ["T7"]
+
+[[idea]]
+id = "ST2"
+name = "手数料0のレバレッジ銘柄(XRP・LTC・BCH)をmktで取る"
+src = "slow-leadlag.md"
+tried = "検証B(1回+1.2〜2.4bp、日勝率60〜65%)"
+result = "検証Cで反転"
+why = "標本不足(C=6日)"
+cat = ["標本不足", "期間反転"]
+untried = ["ticks1sの長期でBとCを再測定", "銘柄のプール", "時間帯ゲート"]
+revisit = "ticks1sが増えた時"
+status = "未再検討"
+ua = 3
+ez = 4
+exp = ["T8"]

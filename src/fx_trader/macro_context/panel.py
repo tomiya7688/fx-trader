@@ -26,7 +26,10 @@ def load_panel(db: Path, symbols=None, shift_labels: bool = True):
     con.close()
     shift = LABEL_SHIFT_DAYS if shift_labels else {}
     return {
-        s: (date_to_day([d for d, _ in v]) + shift.get(s, 0), np.array([c for _, c in v], dtype=float))
+        s: (
+            date_to_day([d for d, _ in v]) + shift.get(s, 0),
+            np.array([c for _, c in v], dtype=float),
+        )
         for s, v in out.items()
     }
 

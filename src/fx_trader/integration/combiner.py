@@ -25,7 +25,7 @@ from fx_trader.integration.weighting import decay_weights, raw_scores
 #     "min_sharpe": "選ぶのに必要な日のシャープ", "max_weight": "1流れの重みの上限(合計1に対して)",
 #     "group_cap": "同じ仲間の重みの合計の上限", "vol_target_bp": "合算の日の標準偏差の目標(bp)。Noneは使わない",
 #     "max_leverage": "目標に合わせる時の倍率の上限", "abstain_lookback": "評価モードの判定の日数",
-#     "abstain_floor_bp": "評価モードに入る、直近の平均の上限(これ以下で見送り)", "warmup_days": "最初に見送る日数", "method": "重みの方式(select/ewma/hedge/mv/ctx/multi/hier/pool。weighting.py)", "halflife_days": "成績の半減期", "eta": "hedgeの学習率", "shrink_k": "平均を0へ縮める有効日数", "ctx_k": "場面別の成績を全体へ縮める日数", "mv_shrink": "共分散を対角へ縮める割合", "hierarchical": "Trueなら、仲間(商品の種類)ごとの予算の割合を、仲間の成績で自動に決め、その中で流れへ配分する"
+#     "abstain_floor_bp": "評価モードに入る、直近の平均の上限(これ以下で見送り)", "warmup_days": "最初に見送る日数", "method": "重みの方式(select/ewma/hedge/mv/ctx/multi/hier/pool。weighting.py。epは期待損益の層でexpected_profit.py)", "halflife_days": "成績の半減期", "eta": "hedgeの学習率", "shrink_k": "平均を0へ縮める有効日数", "ctx_k": "場面別の成績を全体へ縮める日数", "mv_shrink": "共分散を対角へ縮める割合", "hierarchical": "Trueなら、仲間(商品の種類)ごとの予算の割合を、仲間の成績で自動に決め、その中で流れへ配分する"
 #   }
 # }
 @dataclass(frozen=True)
@@ -156,11 +156,17 @@ def weights_for_day(book: StreamBook, t: int, policy: Policy) -> np.ndarray:
     x = book.pnl[lo:t]
     act = book.active[lo:t]
     ctx = book.context
-    w = raw_scores(
-        policy.method, x, act, policy,
-        None if ctx is None else ctx[lo:t], None if ctx is None else ctx[t],
-        meta=_meta_at(book.meta, t),
-    )  # fmt: skip
+    if policy.method == "ep":
+        # 期待損益の層(expected_profit.py)。費用後の表から、期待損益と区間で素点を決める
+        from fx_trader.integration.expected_profit import ep_weights
+
+        w = ep_weights(book, lo, t, policy)
+    else:
+        w = raw_scores(
+            policy.method, x, act, policy,
+            None if ctx is None else ctx[lo:t], None if ctx is None else ctx[t],
+            meta=_meta_at(book.meta, t),
+        )  # fmt: skip
     if w.sum() <= 0:
         return w
     if policy.hierarchical:
@@ -236,13 +242,15 @@ def run_combiner(book: StreamBook, policy: Policy) -> CombinerResult:
 def run_meta(
     book: StreamBook,
     policy: Policy,
-    methods=("select", "ewma", "hedge", "mv", "ctx", "multi"),
+    methods=("equal", "select", "ewma", "hedge", "mv", "ctx", "multi", "adaptive", "ep"),
     eta: float = 3.0,
     floor: float = 0.05,
 ):
     from dataclasses import replace
 
     policy.validate()
+    if book.context is None:
+        methods = tuple(m for m in methods if m != "ctx")  # 場面が無い表では、場面が要る方式を候補から外す
     mats = [weight_matrix(book, replace(policy, method=m)) for m in methods]
     virt = np.stack([np.einsum("tn,tn->t", book.pnl, W) for W in mats], axis=1)
     t_n, k = virt.shape
