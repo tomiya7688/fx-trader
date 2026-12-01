@@ -113,3 +113,12 @@ def test_ranking_one_target_for_all_features():
     _, shared = monthly_rank_ic_many(x, y[0], month, min_rows=60)
     _, each = monthly_rank_ic_many(x, np.tile(y[0], (5, 1)), month, min_rows=60)
     assert np.allclose(shared, each, equal_nan=True)
+
+
+@pytest.mark.parametrize("function", [monthly_rank_ic, monthly_rank_ic_many])
+def test_ranking_needs_months_in_order_and_matching_rows(function):
+    x, y = np.arange(200.0), np.arange(200.0)
+    mixed = np.tile([0, 1], 100)
+    for month in (mixed, np.zeros(150, int)):
+        with pytest.raises(ValueError):
+            function(x, y, month)

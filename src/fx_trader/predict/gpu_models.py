@@ -8,7 +8,9 @@
 #     "装置の順は、GPU、CPUのPyTorch、PyTorchがない環境ではscikit-learnです",
 #     "GPUのメモリが足りなければ、一度に数える特徴を減らし、それでも足りなければCPUにします",
 #     "PyTorchは大きいので、呼ばれた時に読み込みます",
-#     "勾配は固定小数の整数にして足します。足す順番に左右されず、GPUとCPUで同じ木になります"
+#     "勾配は固定小数の整数にして足します。足す順番に左右されず、GPUとCPUで同じ木になります",
+#     "目的は平均を引いて最大の離れで割ってから学びます。目的の単位で分け方が変わりません",
+#     "入力の無限大は、scikit-learnと同じく受け付けません"
 #   ]
 # }
 import math
@@ -47,6 +49,18 @@ def default_device(torch, device: str | None) -> str:
 
 
 # {
+#   "責務": {"_require_finite": "使えない値がないことを確かめる"},
+#   "引数": {"name": "値の名前", "values": "調べる値", "missing": "nanを欠けた値として許すか"},
+#   "戻り値": [],
+#   "エラー": {"ValueError": "無限大があるか、許さないnanがある"}
+# }
+def _require_finite(name: str, values: np.ndarray, missing: bool = False) -> None:
+    bad = np.isinf(values) if missing else ~np.isfinite(values)
+    if bad.any():
+        raise ValueError(f"{name}に使えない値(無限大かnan)があります")
+
+
+# {
 #   "責務": {"ridge_predict": "ridge回帰を学び、予測を返す"},
 #   "処理": [
 #     "値と目的の平均を引き、切片には罰をかけずに正規方程式を解く",
@@ -65,6 +79,8 @@ def ridge_predict(
     alpha: float = 10.0,
     device: str | None = None,
 ) -> np.ndarray:
+    for name, values in (("x_train", x_train), ("y_train", y_train), ("x_test", x_test)):
+        _require_finite(name, np.asarray(values))
     torch = torch_or_none()
     if torch is None:
         from sklearn.linear_model import Ridge
@@ -107,7 +123,8 @@ def _solve(torch, x_train, y_train, x_test, alpha: float, where: str) -> np.ndar
 #     "l2": "葉の値の罰", "bins": "値の区分の数", "device": "指定の装置",
 #     "used": "実際に学んだ装置(cuda、cpu、sklearn)。学ぶ前はNone",
 #     "_library": "PyTorchがない環境で使う学習器", "_edges": "特徴ごとの区切り",
-#     "_base": "最初の予測", "_grown": "木ごとの節と葉の値"
+#     "_base": "目的の平均", "_unit": "目的の平均からの最大の離れ", "_width": "学んだ特徴の数",
+#     "_grown": "木ごとの節と葉の値(目的の単位で割った値)"
 #   }
 # }
 class BoostedTrees:
@@ -134,7 +151,7 @@ class BoostedTrees:
         self.used: str | None = None
         self._library = None
         self._edges: list = []
-        self._base = 0.0
+        self._base, self._unit, self._width = 0.0, 1.0, 0
         self._grown: list = []
 
     # {
@@ -145,13 +162,19 @@ class BoostedTrees:
     #   ],
     #   "引数": {"x": "行×特徴(nanは欠け)", "y": "目的(有限)"},
     #   "戻り値": {"model": "自分"},
-    #   "副作用": {"used": "実際に学んだ装置を記録する"}
+    #   "副作用": {"used": "実際に学んだ装置を記録する"},
+    #   "エラー": {"ValueError": "行の数が合わないか、無限大か、目的にnanがある"}
     # }
     def fit(self, x: np.ndarray, y: np.ndarray) -> Self:
         values = np.asarray(x, dtype=np.float32)
-        target = np.asarray(y, dtype=np.float32)
+        target = np.asarray(y, dtype=np.float64)
+        if values.ndim != 2 or target.shape != (len(values),) or not len(values):
+            raise ValueError("xは行×特徴、yは行の数の1次元です")
+        _require_finite("x", values, missing=True)
+        _require_finite("y", target)
         torch = torch_or_none()
         self._library = None
+        self._width = values.shape[1]
         if torch is None:
             from sklearn.ensemble import HistGradientBoostingRegressor
 
@@ -188,18 +211,19 @@ class BoostedTrees:
     #     "葉の値は、勾配の合計と行の数から決め、効きを掛けて予測に足す"
     #   ],
     #   "引数": {
-    #     "torch": "torch", "x": "行×特徴(float32)", "y": "目的(float32)",
+    #     "torch": "torch", "x": "行×特徴(float32)", "y": "目的(float64)",
     #     "where": "装置", "at_once": "一度に数える特徴の数"
     #   },
     #   "戻り値": []
     # }
     def _grow(self, torch, x: np.ndarray, y: np.ndarray, where: str, at_once: int) -> None:
         values = torch.as_tensor(x, device=where)
-        target = torch.as_tensor(y, device=where)
         rows = len(values)
+        self._base = float(y.mean())
+        self._unit = float(np.abs(y - self._base).max()) or 1.0
+        target = torch.as_tensor(((y - self._base) / self._unit).astype(np.float32), device=where)
         # 勾配を整数にする倍率。全部の行を足しても64ビットの整数を超えない大きさにする
-        spread = max(float(np.abs(y - y.mean()).max()), 1.0)
-        scale = 2.0 ** min(30, math.floor(60 - math.log2(rows * 8 * spread)))
+        scale = 2.0 ** min(30, math.floor(60 - math.log2(rows * 8)))
         sample = np.random.default_rng(0).permutation(rows)[:_EDGE_ROWS]
         sample = torch.as_tensor(sample, device=where)
         self._edges = []
@@ -213,8 +237,7 @@ class BoostedTrees:
                 self._edges.append(seen)
         binned = self._binned(torch, values)
         del values
-        self._base = float(y.astype(np.float64).mean())
-        prediction = torch.full((rows,), self._base, dtype=torch.float32, device=where)
+        prediction = torch.zeros(rows, dtype=torch.float32, device=where)
         ones = torch.ones(rows, dtype=torch.int64, device=where)
         self._grown = []
         for _ in range(self.trees):
@@ -336,20 +359,24 @@ class BoostedTrees:
     #   "責務": {"predict": "学んだ木で予測する"},
     #   "引数": {"x": "行×特徴"},
     #   "戻り値": {"prediction": "予測(float64)"},
-    #   "エラー": {"RuntimeError": "学ぶ前に呼んだ"}
+    #   "エラー": {"RuntimeError": "学ぶ前に呼んだ", "ValueError": "特徴の数が違うか、無限大がある"}
     # }
     def predict(self, x: np.ndarray) -> np.ndarray:
         if self.used is None:
             raise RuntimeError("fitの前にpredictは呼べません")
+        rows = np.asarray(x, dtype=np.float32)
+        if rows.ndim != 2 or rows.shape[1] != self._width:
+            raise ValueError(f"特徴の数は{self._width}です")
+        _require_finite("x", rows, missing=True)
         if self._library is not None:
-            return self._library.predict(np.asarray(x, dtype=np.float32)).astype(np.float64)
+            return self._library.predict(rows).astype(np.float64)
         torch = require_torch()
-        values = torch.as_tensor(np.asarray(x, dtype=np.float32), device=self.used)
+        values = torch.as_tensor(rows, device=self.used)
         binned = self._binned(torch, values)
-        out = torch.full((len(values),), self._base, dtype=torch.float64, device=self.used)
+        out = torch.zeros(len(values), dtype=torch.float64, device=self.used)
         for splits, value in self._grown:
             node = torch.zeros(len(values), dtype=torch.int64, device=self.used)
             for split in splits:
                 node = self._descend(torch, binned, node, split)
             out += value[node].double()
-        return out.cpu().numpy()
+        return self._base + self._unit * out.cpu().numpy()

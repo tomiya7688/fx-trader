@@ -27,6 +27,19 @@ _FEATURES_AT_ONCE = 16
 
 
 # {
+#   "責務": {"_check_months": "行の数がそろい、月が昇順に並んでいることを確かめる"},
+#   "引数": {"month": "行の月番号", "rows": "値の行の数の一覧"},
+#   "戻り値": [],
+#   "エラー": {"ValueError": "空か、行の数が違うか、月が昇順でない"}
+# }
+def _check_months(month: np.ndarray, *rows: int) -> None:
+    if not len(month) or any(n != len(month) for n in rows):
+        raise ValueError("値と月は、同じ行の数(1以上)にします")
+    if np.any(np.diff(month) < 0):
+        raise ValueError("月は昇順に並べます")
+
+
+# {
 #   "責務": {"monthly_rank_ic": "月ごとの、2つの値の順位の相関を返す"},
 #   "処理": ["月の中で両方が有限の行だけ使う", "行が足りないか、片方が一定の月はnan"],
 #   "引数": {"x": "値", "y": "値", "month": "行の月番号(昇順)", "min_rows": "月に必要な行の数"},
@@ -35,6 +48,7 @@ _FEATURES_AT_ONCE = 16
 def monthly_rank_ic(
     x: np.ndarray, y: np.ndarray, month: np.ndarray, min_rows: int = _MIN_ROWS
 ) -> tuple[np.ndarray, np.ndarray]:
+    _check_months(month, len(x), len(y))
     months, first = np.unique(month, return_index=True)
     edges = np.append(first, len(month))
     finite = np.isfinite(x) & np.isfinite(y)
@@ -75,6 +89,7 @@ def monthly_rank_ic_many(
 ) -> tuple[np.ndarray, np.ndarray]:
     x = np.atleast_2d(np.asarray(x, dtype=np.float64))
     y = np.broadcast_to(np.asarray(y, dtype=np.float64), x.shape)
+    _check_months(month, x.shape[1])
     months = np.unique(month)
     torch = torch_or_none()
     if torch is None:

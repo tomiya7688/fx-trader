@@ -131,3 +131,39 @@ def test_fitting_twice_gives_exactly_the_same_trees(device):
         for _ in range(2)
     )
     assert np.array_equal(first, second)
+
+
+@pytest.mark.parametrize("unit", [1e-6, 1e6])
+def test_boosted_trees_do_not_depend_on_the_unit_of_the_target(unit):
+    x, y = data(8000)
+    settings = {"trees": 20, "learning_rate": 0.1, "min_leaf": 100, "device": "cpu"}
+    base = BoostedTrees(**settings).fit(x, y).predict(x)
+    got = BoostedTrees(**settings).fit(x, y * unit).predict(x) / unit
+    assert np.std(base) > 0.3
+    assert np.allclose(got, base, atol=1e-4)
+
+
+def test_a_constant_target_is_predicted_as_is():
+    x, _ = data(3000)
+    model = BoostedTrees(trees=3, min_leaf=50, device="cpu").fit(x, np.full(3000, 0.25))
+    assert np.allclose(model.predict(x), 0.25)
+
+
+@pytest.mark.parametrize("where", ["x", "y"])
+def test_infinite_values_are_rejected(where):
+    x, y = data(2000)
+    (x if where == "x" else y)[7] = np.inf
+    with pytest.raises(ValueError):
+        BoostedTrees(trees=2, min_leaf=50, device="cpu").fit(x, y)
+    with pytest.raises(ValueError):
+        ridge_predict(x[:1000], y[:1000], x[:10], device="cpu")
+
+
+def test_predict_rejects_infinite_values_and_other_widths():
+    x, y = data(2000)
+    model = BoostedTrees(trees=2, min_leaf=50, device="cpu").fit(x, y)
+    bad = x[:5].copy()
+    bad[0, 0] = -np.inf
+    for rows in (bad, x[:5, :3]):
+        with pytest.raises(ValueError):
+            model.predict(rows)
