@@ -11,10 +11,10 @@
 
 元手は10万円です。金額は[恒常の指示22](../requirements.md)の形で出します。
 
+0. 年100万円の目標（[逆算](../features/goal-arithmetic.md)）に約4倍足りない。先行遅行をGMOの全銘柄へ広げる（SOL・DOGE・ADA・DOT・LINK・LTC・BCHの約3.5GBの取得に利用者の許可が要る）、建玉・資金調達率で大きく動く日を見分ける。[ChatGPT 220項目の目録](../features/tips-catalog.md)の未検証78から、期待の大きい順に測る。
 1. 決済日の前向きの確認を続ける（12月4日から。`scripts/research/flow_forward_run.py`）。秒の単位の遅れと滑りを測る。滑りが往復1bpで、過去の余りは半分になる。
-2. 予想の物差し（版1）を実行し、勝った版を本番の模型（`predict/models.py`、`evaluate.py`）へ入れて再確認する。まだ一度も実行していない。
-3. 年100万円の目標（[逆算](../features/goal-arithmetic.md)）に約4倍足りない。先行遅行をGMOの全銘柄へ広げる（SOL・DOGE・ADA・DOT・LINK・LTC・BCHの約3.5GBの取得に利用者の許可が要る）、建玉・資金調達率で大きく動く日を見分ける。[ChatGPT 220項目の目録](../features/tips-catalog.md)の未検証78から、期待の大きい順に測る。
-3a. 取引所間の価格差の候補を、受け取った気配で前向きに確かめる（`scripts/research/flow_xlag_forward_run.py`、30日で停止の判定、60日で通過の判定）。記録が止まらないよう、`scripts/ops/check_recorders.py` を毎回の作業の初めに実行する。採点のうち、帰無・DSRとPBO・必要な日数は埋めた（遅れ500ミリ秒・滑り1bpで主の合否は通らず）。偏差24bp以上の版を `config/flow_xlag_forward_th24.toml` で前向きに確かめる（`--config config/flow_xlag_forward_th24.toml --out results/flows/xlag_forward_th24.json`）。残りは、全体へ足す前後（S9）と、稼ぎが集まる大きく動く日の原因の分解。
+2. 予想の物差し（[版2](../features/prediction-scoreboard.md)、今の版は `v3_pooled`）を続ける。(a) 勝った版の銘柄をまとめて学ぶ経路を、本番の模型（`predict/models.py`、`evaluate.py`）へ入れて再確認する。(b) 1取引あたりの費用の前の損益が0.15bpと費用の約1bpに遠いので、時間幅を長く（1日以上）した版を、結果を見る前に登録して比べる。(c) 暗号資産の足の抜けを埋めて検証の行を増やす（今は1948行でほぼBTCだけ）。(d) 週明けの約34時間（月曜と火曜の前半）に行ができない作りを直す。
+3. 取引所間の価格差の候補を、受け取った気配で前向きに確かめる（`scripts/research/flow_xlag_forward_run.py`、30日で停止の判定、60日で通過の判定）。記録が止まらないよう、`scripts/ops/check_recorders.py` を毎回の作業の初めに実行する。採点のうち、帰無・DSRとPBO・必要な日数は埋めた（遅れ500ミリ秒・滑り1bpで主の合否は通らず）。偏差24bp以上の版を `config/flow_xlag_forward_th24.toml` で前向きに確かめる（`--config config/flow_xlag_forward_th24.toml --out results/flows/xlag_forward_th24.json`）。残りは、全体へ足す前後（S9）と、稼ぎが集まる大きく動く日の原因の分解。
 4. 正解と実際の取引の食い違い（1分後の始値、損切り、全決済）を直した正解を作り、物差しで比べる（Issue #2、#6）。
 5. 時刻の決まった注文の次の候補を、結果を見る前に固定して測る。スワップの付与の時刻、水曜の3日分、指数や先物の清算の時刻。
 6. 自律の改善ループを設計する。固定、前向き、判定、記録を土台にする（Issue #29〜#31）。

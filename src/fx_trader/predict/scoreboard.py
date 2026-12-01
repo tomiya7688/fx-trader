@@ -3,7 +3,8 @@
 #   "補足": ["設計は docs/features/prediction-scoreboard.md。注文は送りません"]
 # }
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, fields
+from pathlib import Path
 
 import numpy as np
 
@@ -594,6 +595,57 @@ def _window(daily: dict, keep: np.ndarray) -> dict:
 
 
 # {
+#   "責務": {
+#     "confidence_calibration": "自信と実際に上がった割合を、確率の順の10区間で突き合わせる"
+#   },
+#   "処理": [
+#     "動いた行だけを使う", "区間ごとの予想の平均、実際の割合、行数を出す",
+#     "平均のずれ(ECE)を行数の重みで出す"
+#   ],
+#   "引数": {"p_up": "上がる確率", "up": "上がったか(True/False)"},
+#   "戻り値": {"found": "bins(区間の一覧)とece(平均のずれ)。行が10に満たなければ空"}
+# }
+def confidence_calibration(p_up: np.ndarray, up: np.ndarray) -> dict:
+    if len(p_up) < 10:
+        return {"bins": [], "ece": float("nan")}
+    order = np.argsort(p_up, kind="stable")
+    bins, gap = [], 0.0
+    for part in np.array_split(order, 10):
+        mean_p, share = float(p_up[part].mean()), float(up[part].mean())
+        bins.append({"p": mean_p, "up": share, "n": int(len(part))})
+        gap += len(part) * abs(mean_p - share)
+    return {"bins": bins, "ece": float(gap / len(order))}
+
+
+# {
+#   "責務": {
+#     "yen_windows": "日の損益(bp)を、元手と倍率の円の損益にして、全期間と直近の窓で出す"
+#   },
+#   "処理": [
+#     "建玉は元手×倍率で毎回同じ(複利にしない)",
+#     "全期間と直近90、180、365日の合計、最悪の日、最大の落ち込みを円で出す"
+#   ],
+#   "引数": {"daily": "日ごとの指標", "capital_jpy": "元手(円)", "multiple": "建玉÷元手"},
+#   "戻り値": {"found": "窓の名前(all, 90, 180, 365)ごとの円の成績"}
+# }
+def yen_windows(daily: dict, capital_jpy: float, multiple: float) -> dict:
+    from fx_trader.flows.capital import yen_summary
+
+    found = {}
+    for name, span in (("all", None), ("90", 90), ("180", 180), ("365", 365)):
+        keep = (
+            np.ones(len(daily["day"]), bool)
+            if span is None
+            else daily["day"] > daily["day"][-1] - span
+        )
+        got = yen_summary(daily["day"][keep], daily["money"][keep], capital_jpy, multiple, 20.0)
+        found[name] = {k: got[k] for k in ("total_jpy", "worst_day_jpy", "max_drawdown_jpy")} | {
+            "days": int(keep.sum())
+        }
+    return found
+
+
+# {
 #   "責務": {"summarize": "版の検証の成績を、全期間と直近の窓でまとめる"},
 #   "引数": {"p": "予想"},
 #   "戻り値": {"summary": "指標の辞書"}
@@ -615,6 +667,7 @@ def summarize(p: Predictions) -> dict:
         auc=float(roc_auc_score(up, chance)) if len(set(up.tolist())) == 2 else 0.5,
         top10_accuracy=float(np.mean((chance[top] > 0.5) == up[top])),
         size_rank_corr=float(np.corrcoef(size_rank, real_rank)[0, 1]),
+        calibration=confidence_calibration(chance, up),
         recent={
             str(span): _window(daily, daily["day"] > daily["day"][-1] - span)
             for span in (90, 180, 365)
@@ -698,3 +751,95 @@ def decide(by_market: dict, targets: Sequence[str]) -> tuple[bool, list[str]]:
         reasons.append(f"改善した指標: {', '.join(won)}")
         return True, reasons
     return False, reasons
+
+
+# {
+#   "責務": {"_group_stats": "建てた行を、グループごとに費用の前後の損益と当たりの割合で集計する"},
+#   "引数": {
+#     "keys": "行ごとのグループの値", "gross": "費用の前の損益(bp)", "cost": "費用(bp)",
+#     "hit": "当たりか"
+#   },
+#   "戻り値": {"table": "グループの値(文字列)から集計への辞書。件数順ではなくキー順"}
+# }
+def _group_stats(keys: np.ndarray, gross: np.ndarray, cost: np.ndarray, hit: np.ndarray) -> dict:
+    table = {}
+    for key in np.unique(keys):
+        pick = keys == key
+        table[str(key)] = {
+            "n": int(pick.sum()),
+            "gross_bp": float(gross[pick].mean()),
+            "cost_bp": float(cost[pick].mean()),
+            "net_bp": float((gross[pick] - cost[pick]).mean()),
+            "hit": float(hit[pick].mean()),
+        }
+    return table
+
+
+# {
+#   "責務": {
+#     "decompose": "建てた行の損益を、費用の前後、時刻、曜日、荒さ、建てる条件、年、銘柄に分ける"
+#   },
+#   "処理": [
+#     "建てる条件は物差しと同じ(期待値が費用を超えた行)。重なる分の割り算はしない",
+#     "費用を1倍、1.5倍、2倍にした時の費用後の平均も出す(遅れと滑りの代わり)",
+#     "荒さは、予想した大きさの3分位(小さい、中、大きい)で分ける"
+#   ],
+#   "引数": {"p": "予想", "cost_multiples": "費用の倍率"},
+#   "戻り値": {
+#     "found": "total、by_cost、hour、weekday、size_tercile、edge_over_cost、year、symbolの辞書"
+#   }
+# }
+def decompose(p: Predictions, cost_multiples: Sequence[float] = (1.0, 1.5, 2.0)) -> dict:
+    ret = p.change / p.close
+    edge = np.abs(2 * p.p_up - 1) * p.size / p.close
+    position = np.where(edge > p.cost, np.sign(p.p_up - 0.5), 0.0)
+    pick = position != 0
+    gross = (position * ret * 1e4)[pick]
+    cost = (p.cost * 1e4)[pick]
+    hit = (position * ret > 0)[pick]
+    empty = {"n": 0}
+    if not pick.any():
+        return {"total": empty, "by_cost": {}}
+    day_ms = 86_400_000
+    ts = p.ts_ms[pick]
+    size = (p.size / p.close)[pick]
+    cut = np.quantile(size, (1 / 3, 2 / 3))
+    ratio = (edge / p.cost)[pick]
+    ratio_bins = np.digitize(ratio, (1.5, 2.0, 3.0))
+    ratio_names = np.array(["1.0-1.5", "1.5-2", "2-3", "3-"])
+    years = np.array([str(np.datetime64(int(t), "ms").astype("datetime64[Y]")) for t in ts])
+    groups = {
+        "hour": (ts // 3_600_000) % 24,
+        "weekday": (ts // day_ms + 3) % 7,
+        "size_tercile": np.digitize(size, cut),
+        "edge_over_cost": ratio_names[ratio_bins],
+        "year": years,
+        "symbol": p.symbol[pick],
+    }
+    return {
+        "total": _group_stats(np.zeros(len(gross), int), gross, cost, hit)["0"],
+        "by_cost": {str(m): float((gross - m * cost).mean()) for m in cost_multiples},
+        **{name: _group_stats(key, gross, cost, hit) for name, key in groups.items()},
+    }
+
+
+# {
+#   "責務": {"save_predictions": "版の検証の予想を、後の分解と再利用のためにファイルへ控える"},
+#   "引数": {"path": "保存先(.npz)", "p": "予想"},
+#   "戻り値": [],
+#   "副作用": {"path": "圧縮したnpzを書く"}
+# }
+def save_predictions(path: Path, p: Predictions) -> None:
+    np.savez_compressed(path, **{f.name: getattr(p, f.name) for f in fields(p)})
+
+
+# {
+#   "責務": {"load_predictions": "控えた予想を読み戻す"},
+#   "引数": {"path": "控えのファイル"},
+#   "戻り値": {"p": "予想"}
+# }
+def load_predictions(path: Path) -> Predictions:
+    with np.load(path) as saved:
+        values = {f.name: saved[f.name] for f in fields(Predictions)}
+    values["overlap"] = int(values["overlap"])
+    return Predictions(**values)

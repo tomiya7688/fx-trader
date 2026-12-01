@@ -1,11 +1,15 @@
 # 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
 # 設計は docs/features/prediction-scoreboard.md。
-version = 1
+version = 2
 registered = "2026-12-01"
+# v2: クラウドの保存データに暗号資産の気配の記録とXRP_JPY・SOL_JPYの足が無いため、暗号資産の入力だけを直した(銘柄をXRP・SOLへ、スプレッドを価格の3bpの仮定へ)。
+# 為替の条件、版、判定の基準はv1と同じ。暗号資産の結果を見る前に登録した。
 horizon_min = 240
 step_min = 60
 end = "2026-12-01"
 groups = ["trend", "levels", "round", "events"]
+# 円の報告の前提(判定には使わない)。元手と倍率の上限は恒常の指示22
+capital_jpy = 100000
 
 [markets.fx]
 source = "fxcm"
@@ -17,11 +21,12 @@ test_days = 90
 fee_per_side = 0.00002
 slippage_spreads = 0.25
 holding_per_day = 0.0
+leverage_limit = 20.0
 spread_percentile = 0  # 0なら足の買値と売値を使う
 
 [markets.crypto]
 source = "gmo_crypto"
-symbols = ["BTC_JPY", "ETH_JPY", "XRP_JPY", "SOL_JPY"]
+symbols = ["BTC_JPY", "ETH_JPY", "XRP", "SOL"]
 start = "2021-04-15"
 train_days = 730
 calibrate_days = 90
@@ -29,7 +34,9 @@ test_days = 90
 fee_per_side = 0.0
 slippage_spreads = 0.25
 holding_per_day = 0.0004
-spread_percentile = 50  # 約定の足だけなので、気配の時間帯別の中央値を仮定する
+leverage_limit = 2.0
+spread_percentile = 0
+assumed_spread_rate = 0.0003  # 気配の記録が無いので、価格に対する割合で仮定する
 
 # 版は上から順に、その時点の今の版と比べる。targets は改善を狙う指標
 [[variants]]
