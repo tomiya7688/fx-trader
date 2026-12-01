@@ -11,7 +11,6 @@ torch = pytest.importorskip("torch")
 sklearn_ensemble = pytest.importorskip("sklearn.ensemble")
 sklearn_linear = pytest.importorskip("sklearn.linear_model")
 
-from fx_trader.discovery.screening import monthly_rank_ic, monthly_rank_ic_many  # noqa: E402
 from fx_trader.predict.gpu_models import BoostedTrees, ridge_predict  # noqa: E402
 
 pytestmark = pytest.mark.skipif(not torch.cuda.is_available(), reason="CUDAがありません")
@@ -58,14 +57,3 @@ def test_gpu_ridge_matches_sklearn():
     expected = sklearn_linear.Ridge(alpha=10.0).fit(x[:50000], y[:50000]).predict(x[50000:])
     got = ridge_predict(x[:50000], y[:50000], x[50000:], alpha=10.0, device="cuda")
     assert np.allclose(got, expected, atol=1e-4)
-
-
-def test_gpu_ranking_matches_one_by_one():
-    rng = np.random.default_rng(0)
-    month = np.repeat(np.arange(24), 700)
-    x = np.round(rng.normal(size=(40, len(month))), 1)
-    y = np.round(0.1 * x + rng.normal(size=x.shape), 1)
-    x[rng.random(x.shape) < 0.05] = np.nan
-    _, ic = monthly_rank_ic_many(x, y, month, device="cuda")
-    for row in (0, 17, 39):
-        assert np.allclose(ic[row], monthly_rank_ic(x[row], y[row], month)[1], atol=1e-5)

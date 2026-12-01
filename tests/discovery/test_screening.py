@@ -3,9 +3,7 @@
 import numpy as np
 import pytest
 
-from fx_trader.discovery.screening import monthly_rank_ic, monthly_rank_ic_many, screen
-from fx_trader.predict import gpu_models
-from fx_trader.predict.sequence import TorchMissing
+from fx_trader.discovery.screening import monthly_product, screen
 
 PERIODS = {"発見": (0, 36), "確認": (36, 60), "後": (60, 72)}
 
@@ -38,14 +36,15 @@ def make_tables(seed=0):
     return tables
 
 
-def test_monthly_ic_skips_missing_values_and_short_months():
-    x = np.r_[np.arange(100.0), np.arange(10.0)]
-    y = x.copy()
+def test_monthly_product_skips_missing_values_and_short_months():
+    x = np.vstack((np.ones(110), np.arange(110.0)))
+    y = np.full(110, 2.0)
     y[:3] = np.nan
     month = np.r_[np.zeros(100), np.ones(10)].astype(int)
-    months, ic = monthly_rank_ic(x, y, month, min_rows=60)
-    assert months.tolist() == [0, 1]
-    assert ic[0] == pytest.approx(1.0) and np.isnan(ic[1])
+    months, found = monthly_product(x, y, month, min_rows=60)
+    assert months.tolist() == [0, 1] and found.shape == (2, 2)
+    assert found[0, 0] == pytest.approx(2.0) and found[1, 0] == pytest.approx(2 * 51.0)
+    assert np.isnan(found[:, 1]).all()
 
 
 def test_screen_sorts_features_into_their_uses():
@@ -76,49 +75,40 @@ def test_screen_learns_only_from_the_first_period():
             assert row["periods"][span] == other["periods"][span]
 
 
-def many(seed=0):
-    rng = np.random.default_rng(seed)
-    month = np.repeat(np.arange(9), 150)
-    month[-40:] = 9
-    x = np.round(rng.normal(size=(5, len(month))), 1)
-    y = np.round(0.3 * x + rng.normal(size=x.shape), 1)
-    x[rng.random(x.shape) < 0.1] = np.nan
-    y[rng.random(y.shape) < 0.1] = np.nan
-    x[3] = 1.0
-    return x, y, month
-
-
-@pytest.mark.parametrize("backend", ["torch", "numpy"])
-def test_ranking_many_features_at_once_matches_one_by_one(backend, monkeypatch):
-    x, y, month = many()
-    if backend == "numpy":
-
-        def missing():
-            raise TorchMissing("PyTorchがありません")
-
-        monkeypatch.setattr(gpu_models, "require_torch", missing)
-    else:
-        pytest.importorskip("torch")
-    months, ic = monthly_rank_ic_many(x, y, month, min_rows=60)
-    assert ic.shape == (5, 10)
-    for row in range(5):
-        expected_months, expected = monthly_rank_ic(x[row], y[row], month, min_rows=60)
-        assert months.tolist() == expected_months.tolist()
-        assert np.allclose(ic[row], expected, atol=1e-5, equal_nan=True)
-    assert np.isnan(ic[3]).all() and np.isnan(ic[:, 9]).all()
-
-
-def test_ranking_one_target_for_all_features():
-    x, y, month = many()
-    _, shared = monthly_rank_ic_many(x, y[0], month, min_rows=60)
-    _, each = monthly_rank_ic_many(x, np.tile(y[0], (5, 1)), month, min_rows=60)
-    assert np.allclose(shared, each, equal_nan=True)
-
-
-@pytest.mark.parametrize("function", [monthly_rank_ic, monthly_rank_ic_many])
-def test_ranking_needs_months_in_order_and_matching_rows(function):
+def test_ranking_needs_months_in_order_and_matching_rows():
     x, y = np.arange(200.0), np.arange(200.0)
     mixed = np.tile([0, 1], 100)
     for month in (mixed, np.zeros(150, int)):
         with pytest.raises(ValueError):
-            function(x, y, month)
+            monthly_product(x, y, month)
+
+
+def random_walk_tables(seed=0):
+    """値動きが乱数の価格。過去から先は予想できない。"""
+    rng = np.random.default_rng(seed)
+    tables = {}
+    for symbol in ("AAA", "BBB", "CCC"):
+        month = np.repeat(np.arange(72), 500)
+        n, ahead = len(month), 120
+        price = np.cumsum(rng.normal(size=n + 480 + ahead))
+        now = np.arange(480, 480 + n)
+        past = {f"past{k}": (price[now] - price[now - k]) / np.sqrt(k) for k in (24, 120, 480)}
+        move = (price[now + ahead] - price[now]) / np.sqrt(ahead)
+        tables[symbol] = {
+            "month": month,
+            "features": past,
+            "bases": {"flip": -past["past24"]},
+            "targets": {"direction": {ahead: move}, "size": {ahead: np.abs(move)}},
+        }
+    return tables
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+def test_overlapping_moves_of_a_random_walk_show_no_direction(seed):
+    rows = screen(random_walk_tables(seed), PERIODS)
+    direction = [r for r in rows if r["use"] == "方向"]
+    assert direction
+    for row in direction:
+        assert abs(row["periods"]["発見"]["ic"]) < 0.12, row
+        assert abs(row["periods"]["確認"]["ic"]) < 0.2, row
+    assert sum(r["candidate"] for r in direction) <= 1

@@ -1,29 +1,25 @@
 # {
 #   "責務": {"screening": "特徴を、方向、値幅、場面、形の使い道ごとに選り分ける"},
 #   "補足": [
-#     "値は、月ごとの順位の相関を銘柄で平均し、期間ごとに平均とt値を出します",
-#     "区切り(三分位、五分位)と形の対応は、最初の期間(発見)だけから決めます",
+#     "値は、そろえた特徴とそろえた値動きの積の、月ごとの平均です(相関と同じ向きの目安)",
+#     "月の中の平均は引きません。引くと、重なる値動きは乱数の価格でも逆向きに見えます",
+#     "特徴は発見の期間の順位に直します。方向の目的は平均を引きません(乱数なら期待値0)",
+#     "区切り、そろえる値、形の対応は、最初の期間(発見)だけから決めます",
 #     "候補は、発見の期間で誤りの割合を抑えて残り、確認の期間で同じ向きのt値が2以上の組です",
 #     "形の使い道は発見の期間が学習に使われるので、確認の期間の値で誤りの割合を抑えます",
 #     "最後の期間は候補の判定に使いません",
-#     "これは特徴の使い道の分け方で、手法の合否ではありません",
-#     "順位の相関は、PyTorchがあればGPUかCPUでまとめて、ない環境ではNumPyで1つずつ計算します"
+#     "これは特徴の使い道の分け方で、手法の合否ではありません"
 #   ]
 # }
-import warnings
-
 import numpy as np
 from scipy import stats
 
 from fx_trader.discovery.stats import bh_fdr
-from fx_trader.predict.gpu_models import default_device, torch_or_none
 
 _FDR = 0.1
 _CONFIRM_T = 2.0
 _MIN_ROWS = 60
 _MIN_MONTHS = 6
-# 一度にまとめて順位を付ける特徴の数
-_FEATURES_AT_ONCE = 16
 
 
 # {
@@ -40,125 +36,61 @@ def _check_months(month: np.ndarray, *rows: int) -> None:
 
 
 # {
-#   "責務": {"monthly_rank_ic": "月ごとの、2つの値の順位の相関を返す"},
-#   "処理": ["月の中で両方が有限の行だけ使う", "行が足りないか、片方が一定の月はnan"],
-#   "引数": {"x": "値", "y": "値", "month": "行の月番号(昇順)", "min_rows": "月に必要な行の数"},
-#   "戻り値": ["月番号", "相関"]
+#   "責務": {"monthly_product": "特徴の行ごとに、2つの値の積の月ごとの平均を返す"},
+#   "処理": ["両方が有限の行だけ使う", "行が足りない月はnan", "平均は引かない"],
+#   "引数": {
+#     "x": "特徴×行(そろえた値)", "y": "そろえた目的。行の1次元か、特徴×行",
+#     "month": "行の月番号(昇順)", "min_rows": "月に必要な行の数"
+#   },
+#   "戻り値": ["月番号", "特徴×月の値"],
+#   "エラー": {"ValueError": "行の数が違うか、月が昇順でない"}
 # }
-def monthly_rank_ic(
+def monthly_product(
     x: np.ndarray, y: np.ndarray, month: np.ndarray, min_rows: int = _MIN_ROWS
 ) -> tuple[np.ndarray, np.ndarray]:
-    _check_months(month, len(x), len(y))
-    months, first = np.unique(month, return_index=True)
-    edges = np.append(first, len(month))
-    finite = np.isfinite(x) & np.isfinite(y)
-    out = np.full(len(months), np.nan)
-    for at, (begin, end) in enumerate(zip(edges[:-1], edges[1:], strict=True)):
-        keep = finite[begin:end]
-        if keep.sum() < min_rows:
-            continue
-        a = stats.rankdata(x[begin:end][keep])
-        b = stats.rankdata(y[begin:end][keep])
-        a -= a.mean()
-        b -= b.mean()
-        scale = np.sqrt((a @ a) * (b @ b))
-        if scale > 0:
-            out[at] = (a @ b) / scale
-    return months, out
-
-
-# {
-#   "責務": {"monthly_rank_ic_many": "特徴の行ごとに、月ごとの順位の相関をまとめて返す"},
-#   "処理": [
-#     "PyTorchがあれば、月を並べた行列にして一度に順位を付ける",
-#     "GPUのメモリが足りない場合はCPUで計算する",
-#     "PyTorchがない環境では、1行ずつmonthly_rank_icで計算する"
-#   ],
-#   "引数": {
-#     "x": "特徴×行", "y": "目的。行の1次元か、特徴×行", "month": "行の月番号(昇順)",
-#     "min_rows": "月に必要な行の数", "device": "装置。NoneはCUDAが使えればcuda"
-#   },
-#   "戻り値": ["月番号", "特徴×月の相関"]
-# }
-def monthly_rank_ic_many(
-    x: np.ndarray,
-    y: np.ndarray,
-    month: np.ndarray,
-    min_rows: int = _MIN_ROWS,
-    device: str | None = None,
-) -> tuple[np.ndarray, np.ndarray]:
     x = np.atleast_2d(np.asarray(x, dtype=np.float64))
-    y = np.broadcast_to(np.asarray(y, dtype=np.float64), x.shape)
-    _check_months(month, x.shape[1])
-    months = np.unique(month)
-    torch = torch_or_none()
-    if torch is None:
-        found = [monthly_rank_ic(a, b, month, min_rows)[1] for a, b in zip(x, y, strict=True)]
-        return months, np.vstack(found)
-    where = default_device(torch, device)
-    try:
-        return months, _ranked(torch, x, y, month, min_rows, where)
-    except torch.cuda.OutOfMemoryError:
-        warnings.warn("GPUのメモリが足りないため、順位の相関をCPUで計算します", stacklevel=2)
-        torch.cuda.empty_cache()
-        return months, _ranked(torch, x, y, month, min_rows, "cpu")
+    _check_months(month, x.shape[1], np.shape(y)[-1])
+    product = x * np.asarray(y, dtype=np.float64)
+    months, first = np.unique(month, return_index=True)
+    known = np.isfinite(product)
+    total = np.add.reduceat(np.where(known, product, 0.0), first, axis=1)
+    count = np.add.reduceat(known.astype(np.int64), first, axis=1)
+    with np.errstate(invalid="ignore", divide="ignore"):
+        return months, np.where(count >= max(min_rows, 1), total / count, np.nan)
 
 
 # {
-#   "責務": {"_average_ranks": "最後の次元の順位(同じ値は平均の順位)を返す"},
-#   "引数": {"torch": "torch", "values": "値", "mask": "使う位置"},
-#   "戻り値": {"ranks": "順位(0始まり)。使わない位置の値は意味を持たない"}
+#   "責務": {"_ranked": "特徴を、最初の期間の分布の順位(平均0、ばらつき1の目安)に直す"},
+#   "処理": ["最初の期間の値の中での位置を0から1にし、0.5を引いて12の平方根を掛ける"],
+#   "引数": {"values": "特徴×行", "learn": "最初の期間の行"},
+#   "戻り値": {"ranked": "特徴×行。値がない行と、最初の期間の行が足りない特徴はnan"}
 # }
-def _average_ranks(torch, values, mask):
-    length = values.shape[-1]
-    ordered, order = torch.where(mask, values, torch.inf).sort(dim=-1)
-    position = torch.arange(length, device=values.device).expand(ordered.shape)
-    edge = torch.ones_like(ordered[..., :1], dtype=torch.bool)
-    changed = ordered[..., 1:] != ordered[..., :-1]
-    starts = torch.cat((edge, changed), dim=-1)
-    ends = torch.cat((changed, edge), dim=-1)
-    first = torch.where(starts, position, 0).cummax(dim=-1).values
-    last = torch.where(ends, position, length - 1).flip(-1).cummin(dim=-1).values.flip(-1)
-    ranks = torch.empty_like(values)
-    return ranks.scatter_(-1, order, (first + last).to(values.dtype) / 2)
-
-
-# {
-#   "責務": {"_ranked": "指定の装置で、特徴×月の順位の相関を計算する"},
-#   "処理": [
-#     "月ごとの行を、長さをそろえた行列に並べる",
-#     "特徴をまとめて、両方が有限の位置の順位を付け、相関にする"
-#   ],
-#   "引数": {
-#     "torch": "torch", "x": "特徴×行", "y": "特徴×行", "month": "月",
-#     "min_rows": "必要な行の数", "where": "装置"
-#   },
-#   "戻り値": {"ic": "特徴×月(float64)"}
-# }
-def _ranked(torch, x, y, month, min_rows: int, where: str) -> np.ndarray:
-    _, first, count = np.unique(month, return_index=True, return_counts=True)
-    offset = np.arange(int(count.max()))
-    inside = offset < count[:, None]
-    rows = torch.as_tensor(np.where(inside, first[:, None] + offset, 0), device=where)
-    inside = torch.as_tensor(inside, device=where)
-    out = np.full((len(x), len(count)), np.nan)
-    for begin in range(0, len(x), _FEATURES_AT_ONCE):
-        part = slice(begin, begin + _FEATURES_AT_ONCE)
-        a = torch.as_tensor(np.array(x[part]), device=where)[:, rows]
-        b = torch.as_tensor(np.array(y[part]), device=where)[:, rows]
-        mask = inside & torch.isfinite(a) & torch.isfinite(b)
-        used = mask.sum(dim=-1)
-        centered = []
-        for values in (a, b):
-            ranks = torch.where(mask, _average_ranks(torch, values, mask), 0.0)
-            mean = ranks.sum(dim=-1, keepdim=True) / used.clamp(min=1)[..., None]
-            centered.append(torch.where(mask, ranks - mean, 0.0))
-        left, right = centered
-        scale = ((left * left).sum(dim=-1) * (right * right).sum(dim=-1)).sqrt()
-        ic = (left * right).sum(dim=-1) / scale
-        ic = torch.where((used >= min_rows) & (scale > 0), ic, torch.nan)
-        out[part] = ic.cpu().numpy()
+def _ranked(values: np.ndarray, learn: np.ndarray) -> np.ndarray:
+    out = np.full(values.shape, np.nan)
+    for at, feature in enumerate(values):
+        known = np.isfinite(feature)
+        seen = np.sort(feature[learn & known])
+        if len(seen) < _MIN_ROWS:
+            continue
+        low = np.searchsorted(seen, feature[known], side="left")
+        high = np.searchsorted(seen, feature[known], side="right")
+        out[at, known] = ((low + high) / (2 * len(seen)) - 0.5) * np.sqrt(12)
     return out
+
+
+# {
+#   "責務": {"_scaled": "目的を、最初の期間の値でそろえる"},
+#   "処理": ["中心を指定した場合は引き、最初の期間の中心からの二乗平均の平方根で割る"],
+#   "引数": {"target": "目的", "learn": "最初の期間の行", "centered": "最初の期間の平均を引くか"},
+#   "戻り値": {"scaled": "そろえた値。そろえられない場合はnan"}
+# }
+def _scaled(target: np.ndarray, learn: np.ndarray, centered: bool) -> np.ndarray:
+    seen = target[learn & np.isfinite(target)]
+    if len(seen) < _MIN_ROWS:
+        return np.full(len(target), np.nan)
+    centre = seen.mean() if centered else 0.0
+    spread = np.sqrt(np.mean((seen - centre) ** 2))
+    return (target - centre) / spread if spread > 0 else np.full(len(target), np.nan)
 
 
 # {
@@ -212,7 +144,10 @@ def _gate_edges(feature: np.ndarray, learn: np.ndarray) -> tuple[float, float]:
 
 # {
 #   "責務": {"_shape": "特徴の五分位ごとの先の値動きの平均を、特徴の値の代わりにする"},
-#   "処理": ["区切りと平均は最初の期間だけから決める"],
+#   "処理": [
+#     "区切りと平均は最初の期間だけから決める",
+#     "平均は、最初の期間の二乗平均の平方根でそろえる"
+#   ],
 #   "引数": {"feature": "特徴", "target": "先の値動き", "learn": "最初の期間の行"},
 #   "戻り値": {"mapped": "行ごとの、区分の平均。作れない行はnan"}
 # }
@@ -225,35 +160,42 @@ def _shape(feature: np.ndarray, target: np.ndarray, learn: np.ndarray) -> np.nda
     total = np.bincount(group[use], weights=target[use], minlength=5)
     count = np.bincount(group[use], minlength=5)
     mean = total / np.maximum(count, 1)
-    return np.where(np.isfinite(feature), mean[group], np.nan)
+    spread = np.sqrt(np.mean(mean[group[use]] ** 2))
+    if not spread > 0:
+        return np.full(len(feature), np.nan)
+    return np.where(np.isfinite(feature), mean[group] / spread, np.nan)
 
 
 # {
 #   "責務": {"_symbol_values": "1銘柄と1つの先の長さの、使い道ごとの特徴×月の値を返す"},
 #   "処理": [
-#     "場面は、基本の合図を特徴の上の区分と下の区分に分けた相関の差",
-#     "形は、最初の期間の五分位の平均に置き換えた値の相関"
+#     "場面は、そろえた基本の合図と値動きの積を、特徴の上の区分と下の区分で平均した差",
+#     "形は、最初の期間の五分位の平均に置き換えた値と値動きの積"
 #   ],
 #   "引数": {
-#     "table": "銘柄の表", "values": "特徴×行", "horizon": "先の長さ", "learn": "最初の期間の行"
+#     "table": "銘柄の表", "values": "特徴×行", "ranked": "順位に直した特徴×行",
+#     "horizon": "先の長さ", "learn": "最初の期間の行"
 #   },
 #   "戻り値": ["月番号", "使い道から特徴×月の値への辞書"]
 # }
-def _symbol_values(table: dict, values: np.ndarray, horizon, learn: np.ndarray):
+def _symbol_values(table: dict, values, ranked, horizon, learn: np.ndarray):
     month = table["month"]
     direction = table["targets"]["direction"][horizon]
-    months, own = monthly_rank_ic_many(values, direction, month)
+    moved = _scaled(direction, learn, centered=False)
+    size = _scaled(table["targets"]["size"][horizon], learn, centered=True)
+    months, own = monthly_product(ranked, moved, month)
     found = {"方向": own}
-    found["値幅"] = monthly_rank_ic_many(values, table["targets"]["size"][horizon], month)[1]
-    mapped = np.vstack([_shape(feature, direction, learn) for feature in values])
-    found["形"] = monthly_rank_ic_many(mapped, direction, month)[1]
+    found["値幅"] = monthly_product(ranked, size, month)[1]
+    mapped = np.vstack([_shape(feature, moved, learn) for feature in values])
+    found["形"] = monthly_product(mapped, moved, month)[1]
     edges = np.array([_gate_edges(feature, learn) for feature in values])
     sides = (values > edges[:, 1:], values <= edges[:, :1])
     for base, signal in table["bases"].items():
+        placed = _ranked(np.asarray(signal, dtype=np.float64)[None, :], learn)
         high, low = (
-            monthly_rank_ic_many(
-                np.where(side, signal, np.nan), direction, month, min_rows=_MIN_ROWS // 3
-            )[1]
+            monthly_product(np.where(side, placed, np.nan), moved, month, min_rows=_MIN_ROWS // 3)[
+                1
+            ]
             for side in sides
         )
         found[f"場面:{base}"] = high - low
@@ -263,7 +205,7 @@ def _symbol_values(table: dict, values: np.ndarray, horizon, learn: np.ndarray):
 # {
 #   "責務": {"screen": "全部の特徴を、使い道と先の長さごとに測り、候補の印を付ける"},
 #   "処理": [
-#     "方向は先の値動き、値幅は先の値動きの大きさとの相関",
+#     "方向は先の値動き、値幅は先の値動きの大きさとの積の月の平均",
 #     "場面は、基本の合図の効き方の差",
 #     "形は、最初の期間の五分位の平均に置き換えた値と、先の値動きの相関",
 #     "誤りの割合は、形とそれ以外で別に、全部の組をまとめて抑える"
@@ -289,8 +231,11 @@ def screen(tables: dict, periods: dict) -> list[dict]:
     measured = {}
     for symbol, table in tables.items():
         values = np.vstack([table["features"][name] for name in features]).astype(np.float64)
+        ranked = _ranked(values, learn[symbol])
         for horizon in horizons:
-            measured[(symbol, horizon)] = _symbol_values(table, values, horizon, learn[symbol])
+            measured[(symbol, horizon)] = _symbol_values(
+                table, values, ranked, horizon, learn[symbol]
+            )
     rows = []
     for at, feature in enumerate(features):
         for horizon in horizons:
