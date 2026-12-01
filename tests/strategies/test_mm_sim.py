@@ -4,7 +4,10 @@
 # }
 import numpy as np
 
-from fx_trader.strategies.mm_sim import MMParams, bn_toxicity, daily_result, markouts, run_mm
+import pytest
+pytest.importorskip("numba")
+
+from fx_trader.strategies.mm_sim import MMParams, bn_toxicity, daily_result, markouts, run_mm  # noqa: E402
 
 T0 = 1_700_000_000.0
 

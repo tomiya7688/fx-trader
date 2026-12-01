@@ -1,8 +1,10 @@
 # 再検定の部品のテスト: 未来を使わないこと、約定の探索、指標、選択の逐次性
 import numpy as np
-import pandas as pd
 
-from fx_trader.engine import retests as X
+import pytest
+pd = pytest.importorskip("pandas")
+
+from fx_trader.engine import retests as X  # noqa: E402
 
 
 # Wilson下限は点推定より小さく、標本が増えると近づく
