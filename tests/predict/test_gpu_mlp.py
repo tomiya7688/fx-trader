@@ -119,3 +119,33 @@ def test_the_profile_reaches_the_gpu_network(monkeypatch, profile, alpha):
     regressor = models._regressor("mlp", 0, 1000, profile).regressor.steps[-1][1]
     assert isinstance(classifier, GpuMLPClassifier) and isinstance(regressor, GpuMLPRegressor)
     assert classifier.alpha == regressor.alpha == alpha
+
+
+def test_rows_with_more_weight_decide_the_network():
+    x = np.zeros((4000, 3), dtype=np.float32)
+    y = (np.arange(4000) < 2000).astype(int)
+    weight = np.where(y == 1, 9.0, 1.0)
+    model = GpuMLPClassifier(max_iter=30, device="cpu").fit(x, y, sample_weight=weight)
+    assert model.predict_proba(x[:1])[0, 1] == pytest.approx(0.9, abs=0.05)
+    regressor = GpuMLPRegressor(max_iter=30, device="cpu")
+    regressor.fit(x, y.astype(np.float32), sample_weight=weight)
+    assert regressor.predict(x[:1])[0] == pytest.approx(0.9, abs=0.05)
+
+
+@pytest.mark.parametrize("device", ["cpu", "cuda"])
+def test_the_app_can_weight_the_rows_of_the_network(monkeypatch, device):
+    monkeypatch.setattr(models, "production_device", lambda: device)
+    if device == "cuda":
+        # GPUの版を、テストではCPUで動かす
+        for name in ("GpuMLPClassifier", "GpuMLPRegressor"):
+            made = getattr(gpu_mlp, name)
+            monkeypatch.setattr(models, name, lambda made=made, **kw: made(**kw, device="cpu"))
+    rng = np.random.default_rng(0)
+    x = rng.normal(size=(1500, 4)).astype(np.float32)
+    change = x[:, 0] + rng.normal(size=len(x))
+    weight = np.linspace(0.1, 1.0, len(x))
+    direction = models.DirectionModel("mlp")
+    direction.fit(x, np.sign(change), x, np.sign(change), weight, weight)
+    move = models.MoveModel("mlp")
+    move.fit(x, change, weight)
+    assert np.isfinite(direction.probability_up(x[:3])).all()

@@ -60,16 +60,18 @@ class _Forest(BaseEstimator):
 
     # {
     #   "責務": {"_train": "森を学ぶ"},
-    #   "引数": {"x": "行×特徴", "y": "目的"},
+    #   "引数": {"x": "行×特徴", "y": "目的", "sample_weight": "行ごとの重み(Noneは全部同じ)"},
     #   "戻り値": [],
     #   "副作用": {"booster_": "学んだ森を置き換える", "mean_": "目的の平均を置き換える"}
     # }
-    def _train(self, x: np.ndarray, y: np.ndarray) -> None:
+    def _train(self, x: np.ndarray, y: np.ndarray, sample_weight=None) -> None:
         x = np.asarray(x)
         y = np.asarray(y, dtype=np.float64)
-        mean = float(y.mean())
+        mean = float(np.average(y, weights=sample_weight))
         features = x.shape[1]
-        share = self.max_features or np.sqrt(features) / features
+        share = self.max_features
+        if share is None:
+            share = np.sqrt(features) / features
         settings = {
             "boosting": "rf",
             "objective": "regression",
@@ -86,7 +88,7 @@ class _Forest(BaseEstimator):
             "num_threads": self.n_jobs,
             "verbosity": -1,
         }
-        data = lightgbm.Dataset(x, label=y - mean, params={"verbosity": -1})
+        data = lightgbm.Dataset(x, label=y - mean, weight=sample_weight, params={"verbosity": -1})
         self.booster_ = lightgbm.train(settings, data, num_boost_round=self.n_estimators)
         self.mean_ = mean
 
@@ -106,15 +108,15 @@ class _Forest(BaseEstimator):
 class LightForestClassifier(ClassifierMixin, _Forest):
     # {
     #   "責務": {"fit": "2つの値を学ぶ"},
-    #   "引数": {"x": "行×特徴", "y": "2種類の値"},
+    #   "引数": {"x": "行×特徴", "y": "2種類の値", "sample_weight": "行ごとの重み(Noneは全部同じ)"},
     #   "戻り値": {"model": "自分"},
     #   "エラー": {"ValueError": "値が2種類でない"}
     # }
-    def fit(self, x: np.ndarray, y: np.ndarray) -> Self:
+    def fit(self, x: np.ndarray, y: np.ndarray, sample_weight=None) -> Self:
         classes, labels = np.unique(np.asarray(y), return_inverse=True)
         if len(classes) != 2:
             raise ValueError(f"分ける値は2種類です: {len(classes)}種類")
-        self._train(x, labels)
+        self._train(x, labels, sample_weight)
         self.classes_ = classes
         return self
 
@@ -143,11 +145,11 @@ class LightForestClassifier(ClassifierMixin, _Forest):
 class LightForestRegressor(RegressorMixin, _Forest):
     # {
     #   "責務": {"fit": "値を学ぶ"},
-    #   "引数": {"x": "行×特徴", "y": "目的"},
+    #   "引数": {"x": "行×特徴", "y": "目的", "sample_weight": "行ごとの重み(Noneは全部同じ)"},
     #   "戻り値": {"model": "自分"}
     # }
-    def fit(self, x: np.ndarray, y: np.ndarray) -> Self:
-        self._train(x, y)
+    def fit(self, x: np.ndarray, y: np.ndarray, sample_weight=None) -> Self:
+        self._train(x, y, sample_weight)
         return self
 
     # {

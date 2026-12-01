@@ -90,26 +90,37 @@ class _Network(BaseEstimator):
     # {
     #   "責務": {"_train": "装置を選んで学び、重みをNumPyで持つ"},
     #   "処理": ["GPUのメモリが足りない場合はCPUで学び直す"],
-    #   "引数": {"x": "行×特徴", "y": "目的(float32)", "binary": "上下の分類か"},
+    #   "引数": {
+    #     "x": "行×特徴", "y": "目的(float32)", "binary": "上下の分類か",
+    #     "sample_weight": "行ごとの重み(Noneは全部同じ)"
+    #   },
     #   "戻り値": [],
     #   "副作用": {"self": "weights_、biases_、n_iter_、used_を置き換える"},
-    #   "エラー": {"ValueError": "使えない値がある"}
+    #   "エラー": {"ValueError": "使えない値や重みがある"}
     # }
-    def _train(self, x: np.ndarray, y: np.ndarray, binary: bool) -> None:
+    def _train(self, x: np.ndarray, y: np.ndarray, binary: bool, sample_weight=None) -> None:
         values = np.asarray(x, dtype=np.float32)
         if values.ndim != 2 or len(values) != len(y) or not len(values):
             raise ValueError("xは行×特徴、yは行の数の1次元です")
         if not (np.isfinite(values).all() and np.isfinite(y).all()):
             raise ValueError("学ぶ値に無限大かnanがあります")
+        weight = None
+        if sample_weight is not None:
+            weight = np.asarray(sample_weight, dtype=np.float64)
+            usable = weight.shape == (len(y),) and np.isfinite(weight).all()
+            if not (usable and (weight >= 0).all() and weight.sum() > 0):
+                raise ValueError("重みは行の数の0以上の有限の値で、合計は正にします")
+            # 平均を1にすると、罰の強さが重みの大きさで変わらない
+            weight = (weight / weight.mean()).astype(np.float32)
         torch = require_torch()
         where = self.device or ("cuda" if torch.cuda.is_available() else "cpu")
         try:
-            self._grow(torch, values, y, binary, where)
+            self._grow(torch, values, y, binary, where, weight)
         except torch.cuda.OutOfMemoryError:
             warnings.warn("GPUのメモリが足りないため、CPUで学びます", stacklevel=3)
             torch.cuda.empty_cache()
             where = "cpu"
-            self._grow(torch, values, y, binary, where)
+            self._grow(torch, values, y, binary, where, weight)
         self.used_ = where
 
     # {
@@ -121,10 +132,15 @@ class _Network(BaseEstimator):
     #     "GPUでは、重みをまとめて直す方式(fused)を使う",
     #     "損失が良くならない周回が続いたら止める"
     #   ],
-    #   "引数": {"torch": "torch", "x": "値", "y": "目的", "binary": "分類か", "where": "装置"},
+    #   "引数": {
+    #     "torch": "torch", "x": "値", "y": "目的", "binary": "分類か", "where": "装置",
+    #     "weight": "平均を1にした行の重みかNone"
+    #   },
     #   "戻り値": []
     # }
-    def _grow(self, torch, x: np.ndarray, y: np.ndarray, binary: bool, where: str) -> None:
+    def _grow(
+        self, torch, x: np.ndarray, y: np.ndarray, binary: bool, where: str, weight=None
+    ) -> None:
         rng = np.random.default_rng(self.random_state)
         sizes = [x.shape[1], *self.hidden_layer_sizes, 1]
         weights, biases = [], []
@@ -136,17 +152,22 @@ class _Network(BaseEstimator):
         data = torch.as_tensor(x, device=where)
         target = torch.as_tensor(np.asarray(y, dtype=np.float32), device=where)
         rows = len(data)
+        weights_of_rows = None if weight is None else torch.as_tensor(weight, device=where)
         # 行が少ない時は小さいまとまりにして、直す回数を保つ
         size = min(self.batch_size, max(_SMALL_BATCH, rows // _STEPS), rows)
         optimizer = torch.optim.Adam(
             weights + biases, lr=self.learning_rate_init, eps=1e-8, fused=where != "cpu"
         )
         penalty = self.alpha / (2 * min(_PENALTY_ROWS, rows))
-        loss_of = (
-            torch.nn.functional.binary_cross_entropy_with_logits
-            if binary
-            else lambda out, truth: 0.5 * torch.mean((out - truth) ** 2)
-        )
+
+        def loss_of(out, truth, share):
+            if binary:
+                return torch.nn.functional.binary_cross_entropy_with_logits(
+                    out, truth, weight=share
+                )
+            square = (out - truth) ** 2
+            return 0.5 * torch.mean(square if share is None else share * square)
+
         best, stale = np.inf, 0
         self.n_iter_ = 0
         for _ in range(self.max_iter):
@@ -159,7 +180,8 @@ class _Network(BaseEstimator):
                 for weight, bias in zip(weights[:-1], biases[:-1], strict=True):
                     out = torch.relu(out @ weight + bias)
                 out = (out @ weights[-1] + biases[-1])[:, 0]
-                loss = loss_of(out, target[part])
+                share = None if weights_of_rows is None else weights_of_rows[part]
+                loss = loss_of(out, target[part], share)
                 loss = loss + penalty * sum((w * w).sum() for w in weights)
                 optimizer.zero_grad(set_to_none=True)
                 loss.backward()
@@ -193,15 +215,15 @@ class _Network(BaseEstimator):
 class GpuMLPClassifier(ClassifierMixin, _Network):
     # {
     #   "責務": {"fit": "2つの値を学ぶ"},
-    #   "引数": {"x": "行×特徴", "y": "2種類の値"},
+    #   "引数": {"x": "行×特徴", "y": "2種類の値", "sample_weight": "行ごとの重み(Noneは全部同じ)"},
     #   "戻り値": {"model": "自分"},
     #   "エラー": {"ValueError": "値が2種類でないか、使えない値がある"}
     # }
-    def fit(self, x: np.ndarray, y: np.ndarray) -> Self:
+    def fit(self, x: np.ndarray, y: np.ndarray, sample_weight=None) -> Self:
         classes, labels = np.unique(np.asarray(y), return_inverse=True)
         if len(classes) != 2:
             raise ValueError(f"分ける値は2種類です: {len(classes)}種類")
-        self._train(x, labels.astype(np.float32), True)
+        self._train(x, labels.astype(np.float32), True, sample_weight)
         self.classes_ = classes
         return self
 
@@ -230,12 +252,13 @@ class GpuMLPClassifier(ClassifierMixin, _Network):
 class GpuMLPRegressor(RegressorMixin, _Network):
     # {
     #   "責務": {"fit": "値を学ぶ"},
-    #   "引数": {"x": "行×特徴", "y": "目的"},
+    #   "引数": {"x": "行×特徴", "y": "目的", "sample_weight": "行ごとの重み(Noneは全部同じ)"},
     #   "戻り値": {"model": "自分"},
     #   "エラー": {"ValueError": "使えない値がある"}
     # }
-    def fit(self, x: np.ndarray, y: np.ndarray) -> Self:
-        self._train(x, np.asarray(y, dtype=np.float32).reshape(-1), False)
+    def fit(self, x: np.ndarray, y: np.ndarray, sample_weight=None) -> Self:
+        target = np.asarray(y, dtype=np.float32).reshape(-1)
+        self._train(x, target, False, sample_weight)
         return self
 
     # {

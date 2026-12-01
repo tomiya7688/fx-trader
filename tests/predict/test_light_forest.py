@@ -111,3 +111,27 @@ def test_an_unknown_forest_setting_is_an_error(monkeypatch):
     monkeypatch.setenv("FX_TRADER_FOREST", "xgboost")
     with pytest.raises(ValueError):
         models._classifier("random_forest", 0, 1000)
+
+
+@pytest.mark.parametrize("model_class", [LightForestRegressor, LightForestClassifier])
+def test_rows_with_more_weight_decide_the_answer(model_class):
+    x = np.ones((2000, 3))
+    y = np.arange(2000) < 1000
+    weight = np.where(y, 9.0, 1.0)
+    model = model_class(n_estimators=20).fit(x, y.astype(int), sample_weight=weight)
+    if model_class is LightForestRegressor:
+        answer = model.predict(x[:1])[0]
+    else:
+        answer = model.predict_proba(x[:1])[0, 1]
+    assert answer == pytest.approx(0.9, abs=0.02)
+
+
+def test_the_app_can_weight_the_rows_of_the_forest(monkeypatch):
+    monkeypatch.setenv("FX_TRADER_FOREST", "lightgbm")
+    x, change = data(2000)
+    weight = np.linspace(0.1, 1.0, len(x))
+    direction = models.DirectionModel("random_forest")
+    direction.fit(x, np.sign(change), x, np.sign(change), weight, weight)
+    move = models.MoveModel("random_forest")
+    move.fit(x, change, weight)
+    assert np.isfinite(direction.probability_up(x[:3])).all()
