@@ -34,7 +34,9 @@ _HOUR_MS = 3_600_000
 #     "horizon_min": "時間幅", "step_min": "予測の間隔",
 #     "pos": "各行で使う最後の1分足の位置(外部の予想役に使う)。合成の行ではNone",
 #     "series": "1分足(境目で切った後)。合成の行ではNone",
-#     "atr_unit": "ATRを1とした結果。外部の予想役の学習に使う。なければNone"
+#     "atr_unit": "ATRを1とした結果。外部の予想役の学習に使う。なければNone",
+#     "atr_bp": "予測の時刻のATR(bp)", "peers": "他の銘柄の行(銘柄をプールする手法用)",
+#     "symbol": "銘柄名。プールする手法が対象を見分けるのに使う。なければNone"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -56,6 +58,7 @@ class Frame:
     atr_unit: np.ndarray | None = None
     atr_bp: np.ndarray | None = None
     peers: Mapping[str, Frame] | None = None
+    symbol: str | None = None
 
     # {
     #   "責務": {"make": "時刻から年、年月、日本時間の時を求めて、行を作る"},
@@ -64,7 +67,7 @@ class Frame:
     #     "ret_bp": "結果(bp)", "cost_bp": "費用(bp)", "avail_ms": "結果の確定時刻",
     #     "horizon_min": "時間幅", "step_min": "予測の間隔", "spread_bp": "スプレッド(bp)",
     #     "pos": "足の位置", "series": "1分足", "atr_unit": "ATRを1とした結果",
-    #     "atr_bp": "予測の時刻のATR(bp)", "peers": "他の銘柄の行"
+    #     "atr_bp": "予測の時刻のATR(bp)", "peers": "他の銘柄の行", "symbol": "銘柄名"
     #   },
     #   "戻り値": {"frame": "行"}
     # }
@@ -72,6 +75,7 @@ class Frame:
     def make(
         cls, ts_ms, names, matrix, ret_bp, cost_bp, avail_ms, *, horizon_min, step_min,
         spread_bp=None, pos=None, series=None, atr_unit=None, atr_bp=None, peers=None,
+        symbol=None,
     ):  # fmt: skip
         ts_ms = np.asarray(ts_ms, dtype=np.int64)
         months = ts_ms.astype("datetime64[ms]").astype("datetime64[M]")
@@ -83,7 +87,7 @@ class Frame:
             np.asarray(ret_bp, dtype=np.float64), np.asarray(cost_bp, dtype=np.float64),
             np.zeros(len(ts_ms)) if spread_bp is None else np.asarray(spread_bp, dtype=np.float64),
             np.asarray(avail_ms, dtype=np.int64), years, month, hour, int(horizon_min),
-            int(step_min), pos, series, atr_unit, atr_bp, peers,
+            int(step_min), pos, series, atr_unit, atr_bp, peers, symbol,
         )  # fmt: skip
 
     # {
@@ -129,7 +133,8 @@ def clip_series(series: Series, end_ms: int | None) -> Series:
 #     "step_min": "予測の間隔(分)", "costs": "手数料とすべり", "groups": "特徴の追加の群",
 #     "rule": "取引日の規則", "market": "fxかcrypto。1日後の時間幅だけ必要",
 #     "from_ms": "行の開始(含む)", "end_ms": "価格を読む終わり(含まない)",
-#     "max_rows": "行数の上限。新しい方から残す", "atr_multiple": "損切りの倍率(ATRを求める)"
+#     "max_rows": "行数の上限。新しい方から残す", "atr_multiple": "損切りの倍率(ATRを求める)",
+#     "symbol": "銘柄名(行に持たせる)"
 #   },
 #   "戻り値": {"frame": "行。条件を満たす時刻がなければ0行"},
 #   "補足": ["最終確認の境目は、呼ぶ側が end_ms に渡します"]
@@ -147,6 +152,7 @@ def build_frame(
     end_ms: int | None = None,
     max_rows: int | None = None,
     atr_multiple: float = 2.0,
+    symbol: str | None = None,
 ) -> Frame:
     series = clip_series(series, end_ms)
     features = build_features(series, step_min=step_min, others={}, groups=groups, rule=rule)
@@ -166,7 +172,7 @@ def build_frame(
     return Frame.make(
         ts_ms, features.names, matrix, ret_bp, cost_bp, avail_ms, horizon_min=horizon_min,
         step_min=step_min, spread_bp=series.spread[pos] / close * 1e4, pos=pos, series=series,
-        atr_unit=atr_unit, atr_bp=atr_bp,
+        atr_unit=atr_unit, atr_bp=atr_bp, symbol=symbol,
     )  # fmt: skip
 
 

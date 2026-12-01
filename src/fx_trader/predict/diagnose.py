@@ -18,6 +18,7 @@ from fx_trader.predict.config import GuardConfig
 from fx_trader.predict.diagnose_frame import Frame
 from fx_trader.predict.diagnose_methods import (
     DEFAULT_METHODS,
+    PROBABILITY_METHODS,
     MethodRegistry,
     default_registry,
 )
@@ -319,6 +320,19 @@ def _render_decile(stage: Mapping[str, Any]) -> list[str]:
             "    十分位別の先リターン(bp): "
             + " ".join(_f(d["mean_bp"], 1, True) for d in row["deciles"])
         )
+        if name in PROBABILITY_METHODS:
+            lines.append(
+                f"    正解率(全体) {_f(row.get('accuracy'), 4)} 基準の上げ率 "
+                f"{_f(row.get('base_up_rate'), 4)}"
+            )
+            lines.append(
+                "    較正(予測の上げ確率→実際の上げ率): "
+                + " ".join(
+                    f"{d['score_mean'] + 0.5:.3f}→{d['up_rate']:.3f}"
+                    for d in row["deciles"]
+                    if d.get("score_mean") is not None
+                )
+            )
         for share, edge in row["edges"].items():
             lines.append(
                 f"    両端{float(share):.0%}: n={edge['n']} 的中 {_f(edge['hit'])} "

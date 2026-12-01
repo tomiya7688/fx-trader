@@ -16,6 +16,15 @@ from sklearn.linear_model import Ridge
 
 from fx_trader.external.experts import external_inputs, external_names, fit_external_experts
 from fx_trader.external.signals import SignalSettings
+from fx_trader.predict.diagnose_capitulation import (
+    FEATURE_NAMES,
+    capitulation_features,
+    capitulation_fit,
+    pool_members,
+)
+from fx_trader.predict.diagnose_capitulation import (
+    METHOD_NAME as CAPITULATION,
+)
 from fx_trader.predict.diagnose_extra import calendar_columns, lag_columns, range_change_column
 from fx_trader.predict.diagnose_frame import Frame
 
@@ -40,6 +49,10 @@ DEFAULT_METHODS = ("reversal", "day_trend", "ridge_few", "ridge_all", "shallow_b
 _MIN_FEW = 3
 # 新手法の名前。登録の順
 NEW_METHODS = ("calm_reversal", "reversal_tail", "pooled_ridge", "ridge_lags", "ridge_crypto")
+# 暗号資産専用の手法の名前(既存の新手法の一覧は変えない)。診断の鍵と試した数は、指定した時だけ増える
+CRYPTO_METHODS = (CAPITULATION,)
+# 予測が「上がる確率-0.5」の手法。較正(予測と実際の上げ率)を表に出す
+PROBABILITY_METHODS = (CAPITULATION,)
 # 反転の合図に使う特徴(標準化の平均に-1を掛ける)
 _REVERSAL = ("ret_15", "ret_60", "stoch")
 # トレンド日らしさに使う特徴と、方向の一貫性に使う特徴
@@ -58,6 +71,8 @@ _STRENGTH_EDGES = (0.5, 0.8, 0.95)
 _TREND_EDGES = (0.25, 0.5, 0.75)
 # 他の銘柄の行が、これより少なければプールに入れない
 _MIN_POOL_ROWS = 500
+# 急落後の反発の学習に必要な行数の下限。これ未満なら予測は0(見送り)
+_MIN_CAPITULATION_ROWS = 2000
 
 
 # {
@@ -133,7 +148,8 @@ class MethodRegistry:
 # }
 def resolve_names(names: Iterable[str]) -> list[str]:
     known = {
-        *DEFAULT_METHODS, *NEW_METHODS, *(EXTERNAL_PREFIX + name for name in external_names())
+        *DEFAULT_METHODS, *NEW_METHODS, *CRYPTO_METHODS,
+        *(EXTERNAL_PREFIX + name for name in external_names())
     }  # fmt: skip
     resolved: list[str] = []
     for name in names:
@@ -162,6 +178,7 @@ def default_registry() -> MethodRegistry:
     registry.register("pooled_ridge", _pooled_ridge)
     registry.register("ridge_lags", _extra_ridge(lag_columns))
     registry.register("ridge_crypto", _extra_ridge(_crypto_columns))
+    registry.register(CAPITULATION, _capitulation_pool)
     for name in external_names():
         registry.register(EXTERNAL_PREFIX + name, _external(name))
     return registry
@@ -524,3 +541,58 @@ def _extra_ridge(columns: Callable[[Frame], tuple[tuple[str, ...], np.ndarray]])
         return fit
 
     return make
+
+
+# {
+#   "責務": {"_capitulation_pool": "急落後の反発の手法の作り方。4銘柄をプールして学習する"},
+#   "処理": [
+#     "対象とpeersから、BTC、ETH、XRP、SOLの行を選び、各行の特徴を一度だけ作る(BTCの動きを渡す)",
+#     "学習の行は、対象の学習の行と、他の銘柄の、確定が学習の行以前の行(pooled_ridgeと同じ)",
+#     "ロジスティックと浅い勾配ブースティングの確率の平均から0.5を引いたものを予測にする"
+#   ],
+#   "引数": {"frame": "行。銘柄名、1分足、peers(他の銘柄の行)を持つ"},
+#   "戻り値": {"fit": "学習の関数"},
+#   "エラー": {"MethodUnavailable": "銘柄名や足がない、対象が4銘柄でない、BTCの足がない"}
+# }
+def _capitulation_pool(frame: Frame) -> Fit:
+    try:
+        members, lead = pool_members(frame)
+    except ValueError as error:
+        raise MethodUnavailable(str(error)) from error
+    tables = {
+        name: capitulation_features(item.series, lead, item.ts_ms) for name, item in members.items()
+    }
+    own = tables[frame.symbol]
+    assert own.shape[1] == len(FEATURE_NAMES)
+
+    def usable(item: Frame, table: np.ndarray) -> np.ndarray:
+        return np.isfinite(table).all(axis=1) & np.isfinite(item.ret_bp)
+
+    def fit(_frame: Frame, rows: np.ndarray) -> Predict:
+        cutoff, first = frame.avail_ms[rows].max(), frame.ts_ms[rows].min()
+        mine = rows[usable(frame, own)[rows]]
+        parts = [(own[mine], frame.ret_bp[mine])]
+        for name, item in members.items():
+            if name == frame.symbol:
+                continue
+            chosen = np.flatnonzero(
+                (item.avail_ms <= cutoff) & (item.ts_ms >= first) & usable(item, tables[name])
+            )
+            parts.append((tables[name][chosen], item.ret_bp[chosen]))
+        matrix = np.vstack([part[0] for part in parts])
+        up = np.concatenate([part[1] for part in parts]) > 0
+        if len(up) < _MIN_CAPITULATION_ROWS:
+            return lambda selected: np.zeros(len(selected))
+        predict = capitulation_fit(matrix, up.astype(int))
+
+        def score(selected: np.ndarray) -> np.ndarray:
+            values = own[selected]
+            good = np.isfinite(values).all(axis=1)
+            out = np.zeros(len(selected))
+            if good.any():
+                out[good] = predict(values[good])
+            return out
+
+        return score
+
+    return fit

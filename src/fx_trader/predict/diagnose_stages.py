@@ -445,7 +445,9 @@ def decile_stage(frame, scored, folds, options: DiagnoseOptions, judge: Judge) -
 # {
 #   "責務": {"_decile_one": "手法1つの十分位の結果を作る"},
 #   "引数": {"frame": "行", "item": "予測", "folds": "分け方", "options": "設定", "judge": "判定"},
-#   "戻り値": {"result": "ic_by_year、ic_mean、t、same_sign、deciles、edges、edge"}
+#   "戻り値": {
+#     "result": "accuracy、base_up_rate、ic_by_year、ic_mean、t、same_sign、deciles、edges、edge"
+#   }
 # }
 def _decile_one(
     frame, item: Scored, folds, options: DiagnoseOptions, judge: Judge
@@ -470,6 +472,12 @@ def _decile_one(
             if (ok & (bucket == k)).any()
             else None,
             "n": int((ok & (bucket == k)).sum()),
+            "score_mean": float(score[ok & (bucket == k)].mean())
+            if (ok & (bucket == k)).any()
+            else None,
+            "up_rate": float((ret[ok & (bucket == k)] > 0).mean())
+            if (ok & (bucket == k)).any()
+            else None,
         }
         for k in range(10)
     ]
@@ -487,7 +495,12 @@ def _decile_one(
         row["positive_year_share"] = float(np.mean(years)) if years else None
         row["edge"] = is_edge(row, options.min_trades) and bool(years) and np.mean(years) >= 0.5
         edges[f"{share:g}"] = row
+    live = ok & (score != 0) & (ret != 0)
     return {
+        "accuracy": float((np.sign(score[live]) == np.sign(ret[live])).mean())
+        if live.any()
+        else None,
+        "base_up_rate": float((ret[ok] > 0).mean()) if ok.any() else None,
         "ic_by_year": ics, "ic_mean": summary["ic_mean"], "t": summary["t"],
         "same_sign": summary["same_sign"], "deciles": deciles, "edges": edges,
         "edge": any(row["edge"] for row in edges.values()),

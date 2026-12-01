@@ -30,6 +30,8 @@ _DAY_MS = 86_400_000
 _LEAD_DAYS = 45
 # 銘柄をプールする学習(pooled_ridge)の対象の組。取り込み済みで足がある銘柄だけを使う
 POOL_SYMBOLS = ("BTC", "ETH", "SOL", "XRP", "DOGE", "LTC")
+# 急落後の反発(capitulation_pool)がプールする銘柄
+CAPITULATION_SYMBOLS = ("BTC", "ETH", "SOL", "XRP")
 
 
 # {
@@ -186,12 +188,26 @@ def run_diagnose(
         end_ms=end_ms,
         max_rows=max_rows,
         atr_multiple=config.atr_multiple,
+        symbol=symbol,
     )
-    if "pooled_ridge" in names:
+    pool = POOL_SYMBOLS if "pooled_ridge" in names else ()
+    if "capitulation_pool" in names:
+        pool = pool or CAPITULATION_SYMBOLS
+    if pool:
         frame = replace(
             frame,
             peers=_peer_frames(
-                store, config, source, symbol, horizon_min, now_ms, first_ms, say, frame, groups
+                store,
+                config,
+                source,
+                symbol,
+                horizon_min,
+                now_ms,
+                first_ms,
+                say,
+                frame,
+                groups,
+                pool,
             ),
         )
     options = replace(
@@ -271,7 +287,8 @@ def _year_start(year: int) -> int:
 #   "引数": {
 #     "store": "保存先", "config": "設定", "source": "取得元", "symbol": "対象の銘柄",
 #     "horizon_min": "時間幅", "now_ms": "現在", "first_ms": "行の開始", "say": "進み具合",
-#     "frame": "対象の行(予測の間隔を揃える)", "groups": "特徴の群"
+#     "frame": "対象の行(予測の間隔を揃える)", "groups": "特徴の群",
+#     "pool": "プールする銘柄(既定はPOOL_SYMBOLS)"
 #   },
 #   "戻り値": {"peers": "銘柄から行の表"}
 # }
@@ -286,15 +303,16 @@ def _peer_frames(
     say: Callable[[str], None],
     frame: Frame,
     groups: Sequence[str],
+    pool: Sequence[str] = POOL_SYMBOLS,
 ) -> dict[str, Frame]:
-    if symbol not in POOL_SYMBOLS:
+    if symbol not in pool:
         return {}
     venue = trading_venue(source, symbol)
     costs = Costs(
         rate_of(config.fee_rates, config.fx_conversion_rates, venue), config.slippage_spreads
     )
     peers: dict[str, Frame] = {}
-    for other in POOL_SYMBOLS:
+    for other in pool:
         if other == symbol:
             continue
         end_ms = _boundary(store, other, horizon_min, config, now_ms)
@@ -316,5 +334,6 @@ def _peer_frames(
             from_ms=first_ms,
             end_ms=end_ms,
             atr_multiple=config.atr_multiple,
+            symbol=other,
         )
     return peers

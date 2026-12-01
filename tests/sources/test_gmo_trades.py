@@ -1,0 +1,78 @@
+# {
+#   "責務": {"test_gmo_trades": "GMOの公開約定ファイルの取得部品を、偽の取得関数で検査する"},
+#   "補足": ["ネットワークは使いません"]
+# }
+import gzip
+from datetime import date
+from urllib.error import HTTPError
+
+import pytest
+
+from fx_trader.http import RateLimiter
+from fx_trader.sources.gmo_trades import (
+    USER_AGENT,
+    fetch_day,
+    fetch_days,
+    parse_trades,
+    trades_url,
+)
+
+CSV = (
+    "symbol,side,size,price,timestamp\n"
+    "BTC,SELL,0.01,100.5,2025-06-01 00:00:01.500\n"
+    "BTC,BUY,0.02,100.6,2025-06-01 00:00:00.250\n"
+)
+
+
+# {"責務": {"_Response": "urlopenの応答の代わり"}}
+class _Response:
+    def __init__(self, body: bytes) -> None:
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args) -> None:
+        return None
+
+    def read(self) -> bytes:
+        return self.body
+
+
+# {"責務": {"test_url_and_parse": "URLの形と、列の読み取り(時刻順、向き)"}}
+def test_url_and_parse():
+    assert trades_url("BTC", date(2025, 6, 1)) == (
+        "https://api.coin.z.com/data/trades/BTC/2025/06/20250601_BTC.csv.gz"
+    )
+    trades = parse_trades(gzip.compress(CSV.encode()))
+    assert list(trades.buy) == [True, False] and trades.t_s[1] - trades.t_s[0] == 1.25
+    assert trades.price[0] == 100.6
+
+
+# {"責務": {"test_headers_and_cache": "名乗る名前を付け、保存した日は再取得しない。404は日なし"}}
+def test_user_agent_cache_and_404(tmp_path):
+    seen = []
+
+    def opener(request, timeout):
+        seen.append(request.get_header("User-agent"))
+        if request.full_url.endswith("20250602_BTC.csv.gz"):
+            raise HTTPError(request.full_url, 404, "x", None, None)
+        return _Response(gzip.compress(CSV.encode()))
+
+    limiter = RateLimiter(0.0)
+    assert (
+        fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener) is not None
+    )
+    fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
+    assert fetch_day("BTC", date(2025, 6, 2), limiter, cache_dir=tmp_path, opener=opener) is None
+    assert seen == [USER_AGENT, USER_AGENT] and USER_AGENT == "fx-trader-research"
+
+
+# {"責務": {"test_min_delay": "0.3秒未満の間隔は拒否し、複数日はつなぐ"}}
+def test_min_delay_and_join(tmp_path):
+    with pytest.raises(ValueError):
+        fetch_days("BTC", date(2025, 6, 1), 2, min_delay_s=0.1)
+    joined = fetch_days(
+        "BTC", date(2025, 6, 1), 2, opener=lambda r, timeout: _Response(gzip.compress(CSV.encode()))
+    )
+    assert len(joined.t_s) == 4
