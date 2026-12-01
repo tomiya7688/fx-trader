@@ -24,6 +24,8 @@ from fx_trader.integration.streams import Stream, build_book, load_streams
 _EXCLUDE = {
     "ll25_lev_sp0": "レバレッジで売買差0の仮定",
     "ll25_lev_sp50": "売買差を半分だけ払う仮定",
+    "ll25_lev_sp0_ext": "レバレッジで売買差0の仮定(SOL・DOGEを足した版)",
+    "ll25_lev_sp50_ext": "売買差を半分だけ払う仮定(SOL・DOGEを足した版)",
     "ll25_spot_fee0": "現物で手数料0の仮定",
     "crypto_leadlag_multi_fee0": "現物の価格にレバレッジの手数料0を当てた無効な組み合わせ",
     "newB_basis": "最後の約定の価格の跳ね返りによる見かけ",
