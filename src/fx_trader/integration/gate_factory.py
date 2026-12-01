@@ -21,7 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
-from fx_trader.integration.combiner import Policy, run_combiner, run_meta
+from fx_trader.integration.combiner import Policy, _cap_weights, _finish, run_combiner, run_meta, weight_matrix
+from fx_trader.integration.weighting import decay_weights as _decay
 from fx_trader.integration.gating import (
     CAL_NAMES,
     GateConfig,
@@ -389,6 +390,47 @@ def run_method(book: StreamBook, method: str, keep) -> dict:
             book = with_vol_regime(book)
         res = run_combiner(book, pol)
     return integration_row(res, keep)
+
+
+# {
+#   "責務": {"ctxpred_weights": "場面つき・較正済みの期待損益で重みを決める。重み ∝ max(期待損益,0)÷分散(ケリー型)。強い場面の流れは大きく、弱い場面は小さく・見送り"},
+#   "引数": {"book": "表", "E": "日×流れの較正済み期待損益(bp。予測なしはNaN)", "P": "日×流れの較正済み勝つ確率", "sd": "日×流れの標準偏差", "policy": "上限などの方針", "min_p": "これ未満の勝つ確率の流れは見送る", "start": "この日の位置より前は重み0"},
+#   "戻り値": {"W": "日×流れの素の重み(_finishへ渡す)"}
+# }
+def ctxpred_weights(book: StreamBook, E, P, sd, policy: Policy, min_p: float = 0.0, start: int = 0):
+    t_n, n = E.shape
+    W = np.zeros((t_n, n))
+    for t in range(start, t_n):
+        e = np.nan_to_num(E[t], nan=0.0)
+        ok = (e > 0) & (np.nan_to_num(P[t], nan=0.0) >= min_p)
+        if not ok.any():
+            continue
+        sc = np.where(ok, e / np.maximum(sd[t], 1e-6) ** 2, 0.0)
+        w = _cap_weights(sc / sc.sum(), book.groups, policy)
+        W[t] = w
+    return W
+
+
+# {
+#   "責務": {"meta_with": "重みの方式の選び(メタ)に、外から作った重みの行列(場面つき期待損益など)も腕として加える"},
+#   "引数": {"book": "表", "policy": "方針", "methods": "既存の方式", "extra": "{名前: 日×流れの素の重み}", "eta": "選びの強さ", "floor": "各腕の下限(合計)"},
+#   "戻り値": {"result": "CombinerResult", "lam": "日×腕の重み", "arms": "腕の名前"}
+# }
+def meta_with(book: StreamBook, policy: Policy, methods, extra: dict, eta: float = 3.0, floor: float = 0.05):
+    mats = [weight_matrix(book, replace(policy, method=m)) for m in methods] + list(extra.values())
+    arms = list(methods) + list(extra)
+    virt = np.stack([np.einsum("tn,tn->t", book.pnl, W) for W in mats], axis=1)
+    t_n, k = virt.shape
+    lam = np.full((t_n, k), 1.0 / k)
+    for t in range(policy.warmup_days + 10, t_n):
+        lo = max(0, t - policy.lookback_days)
+        v = virt[lo:t]
+        dws = _decay(len(v), policy.halflife_days)
+        score = eta * ((v / (v.std(0) + 1e-9)) * dws[:, None]).sum(0) / dws.sum()
+        e = np.exp(score - score.max())
+        lam[t] = floor / k + (1 - floor) * e / e.sum()
+    W = sum(lam[:, [j]] * mats[j] for j in range(k))
+    return _finish(book, W, policy), lam, arms
 
 
 # {
