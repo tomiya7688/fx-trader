@@ -977,3 +977,18 @@ def _s12(pre, days, slast):
     ab = act.reindex(idx).fillna(False) | tick.reindex(idx).notna()
     specs = {"S2a_alone": windows(base[ab], 0), "S2a+leadlag_equal": windows(comb[ab], 0), "leadlag_alone": windows(tick.reindex(idx).dropna(), len(d))}
     return _pack("S12", specs, data_state("T", days, slast))
+
+
+# {
+#   "責務": {"_nb1": "NB1(記述のみ) 新しい他の手法の234流れの集計(results/new_methods/summary.csv)を読み、試した数・日シャープ0.1以上の数・q<0.1の数・最大の日シャープを記録する"},
+#   "戻り値": {"rec": "記録"},
+#   "エラー": "集計のcsvが無い時は空の記録を返す"
+# }
+@retest("NB1")
+def _nb1(pre, days, slast):
+    p = ROOT / "results" / "new_methods" / "summary.csv"
+    if not p.exists():
+        return {"data": data_state("S", days, slast), "metrics": {}, "summary": "集計なし", "extra": {}}
+    s = pd.read_csv(p)
+    ex = {"streams": len(s), "sharpe_ge_0_1": int((s.sharpe >= 0.1).sum()), "q_lt_0_1": int((s.q_bh < 0.1).sum()), "max_sharpe": float(s.sharpe.max())}
+    return {"data": data_state("S", days, slast), "metrics": {}, "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()), "extra": ex}

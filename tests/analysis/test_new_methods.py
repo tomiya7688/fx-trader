@@ -16,7 +16,10 @@ from fx_trader.analysis.new_methods import (
 def test_hold_trades_non_overlap_and_delay():
     close = np.array([100, 100, 101, 102, 103, 104, 105, 106, 107.0])
     e, r = hold_trades(close, [0, 1, 3], [1, 1, -1], hold=2, delay=1)
-    assert list(e) == [1, 4]  # 位置1で入り3で出る。位置1の合図は建玉中なので捨て、位置3の合図で4に入る
+    assert list(e) == [
+        1,
+        4,
+    ]  # 位置1で入り3で出る。位置1の合図は建玉中なので捨て、位置3の合図で4に入る
     assert r[0] > 0 and r[1] < 0  # 買いは上昇で得、売りは上昇で損
 
 

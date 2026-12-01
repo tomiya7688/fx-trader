@@ -25,7 +25,9 @@ M = ROOT / "results" / "new_methods"
 #   "引数": {"wide": "日×流れの損益表(稼働しない日はNaN)", "name": "出力の流れの名前", "group": "仲間の名前"},
 #   "戻り値": {"df": "day, stream, group, pnl_bp, trades の表"}
 # }
-def forward_select(wide: pd.DataFrame, name: str, group: str, lb: int = 180, step: int = 91) -> pd.DataFrame:
+def forward_select(
+    wide: pd.DataFrame, name: str, group: str, lb: int = 180, step: int = 91
+) -> pd.DataFrame:
     days = wide.index.to_numpy()
     out = []
     for start in range(int(days.min()) + lb, int(days.max()) + 1, step):
@@ -37,8 +39,22 @@ def forward_select(wide: pd.DataFrame, name: str, group: str, lb: int = 180, ste
             continue
         pick = sh.idxmax()
         te = wide.loc[(wide.index >= start) & (wide.index < start + step), pick].dropna()
-        out.append(pd.DataFrame({"day": te.index, "stream": name, "group": group, "pnl_bp": te.to_numpy(), "trades": 1}))
-    return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=["day", "stream", "group", "pnl_bp", "trades"])
+        out.append(
+            pd.DataFrame(
+                {
+                    "day": te.index,
+                    "stream": name,
+                    "group": group,
+                    "pnl_bp": te.to_numpy(),
+                    "trades": 1,
+                }
+            )
+        )
+    return (
+        pd.concat(out, ignore_index=True)
+        if out
+        else pd.DataFrame(columns=["day", "stream", "group", "pnl_bp", "trades"])
+    )
 
 
 def main():
@@ -60,9 +76,37 @@ def main():
     res["q_bh"] = bh_fdr(res["p_one"].to_numpy())
     res = res.sort_values("sharpe", ascending=False)
     res.to_csv(M / "summary.csv", index=False)
-    print("試した流れ数", len(res), " q<0.1:", int((res.q_bh < 0.1).sum()), " 日シャープ>=0.1:", int((res.sharpe >= 0.1).sum()))
+    print(
+        "試した流れ数",
+        len(res),
+        " q<0.1:",
+        int((res.q_bh < 0.1).sum()),
+        " 日シャープ>=0.1:",
+        int((res.sharpe >= 0.1).sum()),
+    )
     pd.set_option("display.width", 250, "display.max_columns", 30, "display.max_rows", 80)
-    print(res.head(25)[["stream", "n", "mean_bp", "sharpe", "win", "wilson_lo", "sh90", "sh180", "sh365", "q_bh", "ll_common", "ll_corr", "ll_win_when_base_loses", "ll_win_small_days"]].round(3).to_string(index=False))
+    print(
+        res.head(25)[
+            [
+                "stream",
+                "n",
+                "mean_bp",
+                "sharpe",
+                "win",
+                "wilson_lo",
+                "sh90",
+                "sh180",
+                "sh365",
+                "q_bh",
+                "ll_common",
+                "ll_corr",
+                "ll_win_when_base_loses",
+                "ll_win_small_days",
+            ]
+        ]
+        .round(3)
+        .to_string(index=False)
+    )
     # 族ごとの前向き選択
     fw = []
     for grp, g in df.groupby(df["group"].str.replace(r"_(BTC|ETH|XRP|SOL|DOGE)$", "", regex=True)):
@@ -80,7 +124,26 @@ def main():
             rows.append({"stream": s, **m, **{f"ll_{k}": v for k, v in c.items()}})
     fr = pd.DataFrame(rows).sort_values("sharpe", ascending=False)
     fr.to_csv(M / "forward_select.csv", index=False)
-    print(fr[["stream", "n", "mean_bp", "sharpe", "win", "wilson_lo", "sh90", "sh180", "sh365", "ll_common", "ll_corr", "ll_win_when_base_loses"]].round(3).to_string(index=False))
+    print(
+        fr[
+            [
+                "stream",
+                "n",
+                "mean_bp",
+                "sharpe",
+                "win",
+                "wilson_lo",
+                "sh90",
+                "sh180",
+                "sh365",
+                "ll_common",
+                "ll_corr",
+                "ll_win_when_base_loses",
+            ]
+        ]
+        .round(3)
+        .to_string(index=False)
+    )
 
 
 if __name__ == "__main__":
