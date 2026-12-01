@@ -1144,9 +1144,9 @@ def test_ensemble_trains_all_members_once(fx_db, tmp_path, monkeypatch):
     #   "引数": {"self": "模型", "args": "学習の引数"},
     #   "戻り値": []
     # }
-    def direction_fit(self, *args):
+    def direction_fit(self, *args, **named):
         direction_kinds.append(self.kind)
-        real_direction(self, *args)
+        real_direction(self, *args, **named)
 
     # {
     #   "責務": {"move_fit": "種類を残して、元の学習を呼ぶ"},
@@ -1154,9 +1154,9 @@ def test_ensemble_trains_all_members_once(fx_db, tmp_path, monkeypatch):
     #   "引数": {"self": "模型", "args": "学習の引数"},
     #   "戻り値": []
     # }
-    def move_fit(self, *args):
+    def move_fit(self, *args, **named):
         move_kinds.append(self.kind)
-        real_move(self, *args)
+        real_move(self, *args, **named)
 
     # {
     #   "責務": {"range_fit": "呼び出しを数えて、元の学習を呼ぶ"},
@@ -1164,9 +1164,9 @@ def test_ensemble_trains_all_members_once(fx_db, tmp_path, monkeypatch):
     #   "引数": {"self": "模型", "args": "学習の引数"},
     #   "戻り値": []
     # }
-    def range_fit(self, *args):
+    def range_fit(self, *args, **named):
         range_calls.append(1)
-        real_range(self, *args)
+        real_range(self, *args, **named)
 
     monkeypatch.setattr(DirectionModel, "fit", direction_fit)
     monkeypatch.setattr(MoveModel, "fit", move_fit)
@@ -1339,11 +1339,11 @@ def test_skipped_fold_is_skipped_for_all_methods(fx_db, trained_once, tmp_path, 
     #   "戻り値": [],
     #   "エラー": {"NotEnoughData": "最初のboostingの学習"}
     # }
-    def fit(self, *args):
+    def fit(self, *args, **named):
         if self.kind == "boosting" and not failed:
             failed.append(1)
             raise NotEnoughData("テストで失敗させた分割")
-        real(self, *args)
+        real(self, *args, **named)
 
     monkeypatch.setattr(DirectionModel, "fit", fit)
     messages = []
