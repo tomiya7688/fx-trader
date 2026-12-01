@@ -64,6 +64,35 @@ def book(t_ms: np.ndarray, price: np.ndarray, side: np.ndarray, start_s: int, co
 
 
 # {
+#   "責務": {"signals": "先行側と追随側の差が、直前の平均から大きく離れた秒と向きを返す"},
+#   "処理": [
+#     "差の偏差を、その秒までの値で作る",
+#     "閾値を超えた最初の秒を、向きつきで時刻順に並べる"
+#   ],
+#   "引数": {
+#     "lead_yen": "先行側の円の価格(秒)", "follow_mid": "追随側の中値(秒)",
+#     "lookback": "平均の秒数", "threshold": "偏差の閾値(bp)"
+#   },
+#   "戻り値": ["合図の秒の番号", "向き(+1は買い)"]
+# }
+def signals(
+    lead_yen: np.ndarray, follow_mid: np.ndarray, lookback: int, threshold: float
+) -> tuple[np.ndarray, np.ndarray]:
+    ok = np.isfinite(lead_yen) & np.isfinite(follow_mid)
+    gap = np.where(ok, np.log(lead_yen) - np.log(follow_mid), np.nan)
+    filled = ffill(gap) if ok.any() else gap
+    filled = np.where(np.isfinite(filled), filled, 0.0)
+    dev = (filled - rolling_mean(filled, lookback)) * 1e4
+    dev[:lookback] = 0.0
+    dev = np.where(ok, dev, 0.0)
+    up, down = cross_events(dev > threshold), cross_events(dev < -threshold)
+    index = np.concatenate([up, down])
+    side = np.concatenate([np.ones(up.size), -np.ones(down.size)])
+    order = np.argsort(index, kind="stable")
+    return index[order].astype(np.int64), side[order]
+
+
+# {
 #   "責務": {"run": "偏差が閾値を超えた最初の秒を合図にして、重ならない取引を作る"},
 #   "処理": [
 #     "先行側と追随側の対数の差から、直前の指定の秒の平均を引いて偏差にする(その秒までの値だけ)",
@@ -85,26 +114,84 @@ def run(
     delay: int,
     max_wait: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    ok = np.isfinite(lead_yen) & np.isfinite(follow.mid)
-    gap = np.where(ok, np.log(lead_yen) - np.log(follow.mid), np.nan)
-    filled = ffill(gap) if ok.any() else gap
-    filled = np.where(np.isfinite(filled), filled, 0.0)
-    dev = (filled - rolling_mean(filled, lookback)) * 1e4
-    dev[:lookback] = 0.0
-    dev = np.where(ok, dev, 0.0)
-    up, down = cross_events(dev > threshold), cross_events(dev < -threshold)
-    index = np.concatenate([up, down])
-    side = np.concatenate([np.ones(up.size), -np.ones(down.size)])
-    order = np.argsort(index, kind="stable")
+    index, side = signals(lead_yen, follow.mid, lookback, threshold)
     return sided_trades(
-        index[order].astype(np.int64),
-        side[order],
+        index,
+        side,
         *follow.next_buy,
         *follow.next_sell,
         hold,
         delay,
         max_wait,
     )
+
+
+# {
+#   "責務": {"run_ms": "合図が分かる時刻から指定のミリ秒だけ遅れた後の約定で、建てて返す"},
+#   "処理": [
+#     "合図の秒の終わりを、合図が分かる時刻とする",
+#     "その時刻に遅れを足した後の、最初の同じ向きの約定で建てる",
+#     "建てた秒から保有秒の後に、同じ遅れを足して、反対の向きの約定で返す",
+#     "建てるか返す約定が上限の秒を超えて無い合図は捨てる。建玉がある間の合図も捨てる"
+#   ],
+#   "引数": {
+#     "lead_yen": "先行側の円の価格(秒)", "follow": "追随側のBook(中値に使う)",
+#     "trades": "追随側の約定(時刻ミリ秒の昇順、価格、向き)", "start_s": "格子の最初の秒",
+#     "lookback": "平均の秒数", "threshold": "偏差の閾値(bp)", "hold": "保有の秒数",
+#     "latency_ms": "遅れ(ミリ秒)", "max_wait": "約定を待つ上限の秒数"
+#   },
+#   "戻り値": ["建てた秒の番号", "損益(bp)"],
+#   "補足": ["遅れ0は、run の遅れ1と同じ結果になります"]
+# }
+def run_ms(
+    lead_yen: np.ndarray,
+    follow: Book,
+    trades: tuple[np.ndarray, np.ndarray, np.ndarray],
+    start_s: int,
+    lookback: int,
+    threshold: float,
+    hold: int,
+    latency_ms: int,
+    max_wait: int,
+) -> tuple[np.ndarray, np.ndarray]:
+    t_ms, price, side = trades
+    count = follow.mid.size
+    index, direction = signals(lead_yen, follow.mid, lookback, threshold)
+    inside = (t_ms >= start_s * 1000) & (t_ms < (start_s + count) * 1000)
+    times = {sign: t_ms[inside & (side == sign)] for sign in (1, -1)}
+    values = {sign: price[inside & (side == sign)] for sign in (1, -1)}
+
+    # 目標の時刻の後の最初の約定。上限より後か、無ければNone
+    def fill(sign: int, target: int) -> tuple[int, float] | None:
+        at = int(np.searchsorted(times[sign], target))
+        if at == times[sign].size:
+            return None
+        second = int(times[sign][at]) // 1000 - start_s
+        if second - (target // 1000 - start_s) > max_wait:
+            return None
+        return second, float(values[sign][at])
+
+    entries, results = [], []
+    free = -1
+    for second, way in zip(index.tolist(), direction.tolist(), strict=True):
+        if second < free:
+            continue
+        if second + 1 >= count:
+            break
+        way = int(way)
+        opened = fill(way, (start_s + second + 1) * 1000 + latency_ms)
+        if opened is None or not opened[1] > 0:
+            continue
+        leave = opened[0] + hold
+        if leave >= count:
+            break
+        closed = fill(-way, (start_s + leave) * 1000 + latency_ms)
+        if closed is None or not closed[1] > 0:
+            continue
+        entries.append(opened[0])
+        results.append(way * (closed[1] / opened[1] - 1.0) * 1e4)
+        free = closed[0]
+    return np.array(entries, dtype=np.int64), np.array(results, dtype=np.float64)
 
 
 # {
