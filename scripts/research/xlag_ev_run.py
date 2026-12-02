@@ -112,6 +112,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("config/xlag_trades.toml"))
     parser.add_argument("--out", type=Path, default=Path("results/flows/xlag_ev.json"))
     parser.add_argument("--min-thr", type=float, default=0.0, help="候補にする閾値の下限(bp)")
+    parser.add_argument("--macro-db", type=Path, default=None, help="日単位の外部要因のDB")
     parser.add_argument("--alpha", type=float, default=300.0)
     parser.add_argument("--halflife", type=float, default=90.0)
     parser.add_argument("--min-train", type=int, default=800)
@@ -213,6 +214,26 @@ def main() -> None:
         x = base_x if ext is None else np.concatenate([base_x, ext], 1)
         x = np.nan_to_num(x, nan=-999.0, posinf=0.0, neginf=0.0)
         preds[label] = ev_model.walk_forward_gbdt(x, net, t["signal_s"], close_s, month_edges, **gb)
+    if args.macro_db is not None:
+        # 日単位の外部要因(原油・ドル・株・金利・VIXなど)。同じ日の取引は同じ値を持つ
+        spec = importlib.util.spec_from_file_location(
+            "day_macro", Path(__file__).with_name("xlag_day_macro_run.py")
+        )
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        day_of_trade = t["signal_s"] // 86400
+        uniq = np.unique(day_of_trade)
+        for label, shift, mcs in (
+            ("提案6:提案5x+日単位の外部要因", 0, 200),
+            ("提案6s:提案5x+日単位の外部要因(木を粗く)", 0, 3000),
+            ("提案6p:提案5x+日単位の外部要因を7日ずらす", 7, 200),
+        ):
+            m, _ = mod.macro_matrix(args.macro_db, uniq, shift=shift)
+            xm = m[np.searchsorted(uniq, day_of_trade)]
+            x = np.nan_to_num(np.concatenate([base_x, xm], 1), nan=-999.0, posinf=0.0, neginf=0.0)
+            preds[label] = ev_model.walk_forward_gbdt(
+                x, net, t["signal_s"], close_s, month_edges, min_child_samples=mcs, **gb
+            )
     window = None
     for value in preds.values():
         window = np.isfinite(value) if window is None else window & np.isfinite(value)
