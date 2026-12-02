@@ -62,6 +62,10 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fred-dir", type=Path, required=True)
     parser.add_argument("--aux-db", type=Path, required=True)
+    # 感度の確認(見た後の追記)。取り分と往復の費用の倍率、結果の名前の接尾
+    parser.add_argument("--markup-scale", type=float, default=1.0)
+    parser.add_argument("--cost-scale", type=float, default=1.0)
+    parser.add_argument("--suffix", default="")
     args = parser.parse_args()
     config = tomllib.loads((ROOT / "config" / "fx_em_carry.toml").read_text(encoding="utf-8"))
     periods = {
@@ -112,7 +116,7 @@ def main() -> None:
             if diff is None or not np.isfinite(diff):
                 continue
             gaps.append(diff - implied)
-        markup = float(np.median(gaps))
+        markup = float(np.median(gaps)) * args.markup_scale
         markups[name] = {"markup": markup, "samples": len(gaps)}
         move = np.zeros(len(days))
         move[1:] = value[1:] / value[:-1] - 1
@@ -120,7 +124,7 @@ def main() -> None:
         carry[1:] = (rate[:-1] - i_jpy[:-1] - markup) * gap[1:] / 365
         daily = np.nan_to_num(move + carry)
         enough = np.nan_to_num(rate - i_jpy) >= float(config["filter"]["min_rate_diff"])
-        half = float(spec["round_trip_bp"]) / 2 / 1e4
+        half = float(spec["round_trip_bp"]) * args.cost_scale / 2 / 1e4
         for kind, hold in (("always", np.ones(len(days), dtype=bool)), ("filtered", calm & enough)):
             held = hold.astype(float)
             switch = np.abs(np.diff(held, prepend=0.0))
@@ -149,10 +153,21 @@ def main() -> None:
             "periods": table,
             "passed": bool(passed),
             "held": float(held),
+            "by_year": {
+                year: float(
+                    pnl[
+                        (ordinal >= dt.date(year, 1, 1).toordinal())
+                        & (ordinal < dt.date(year + 1, 1, 1).toordinal())
+                    ].sum()
+                )
+                for year in range(start.year, end.year + 1)
+            },
         }
     target = ROOT / "results" / "fx_em_carry"
     target.mkdir(parents=True, exist_ok=True)
-    (target / "summary.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), "utf-8")
+    (target / f"summary{args.suffix}.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=2), "utf-8"
+    )
     print(f"補正したt値の基準: {need_t:.2f} 取り分: {markups}")
     for key, item in out["results"].items():
         cells = []
