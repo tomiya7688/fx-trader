@@ -1,0 +1,31 @@
+# 新興国の高金利通貨の円に対するキャリー(見送りつき)。2026-12-02、結果を見る前に固定。
+# 設計: docs/features/fx-swaps.md
+version = 1
+fixed_on = "2026-12-02"
+# 試した数: MXN、ZAR、2通貨の等分の束 × 見送りなし・あり
+trials = 6
+
+[periods]
+discovery = ["2007-01-01", "2019-01-01"]
+confirm = ["2019-01-01", "2023-01-01"]
+recent = ["2023-01-01", "2026-08-29"]
+
+# usd_per_unit=false: 系列は1ドルが何単位か。円の価値は DEXJPUS ÷ この系列
+[currencies]
+MXN = { fx = "DEXMXUS", rate = "IR3TIB01MXM156N", gmo = "MXN_JPY", round_trip_bp = 4.0 }
+ZAR = { fx = "DEXSFUS", rate = "IR3TIB01ZAM156N", gmo = "ZAR_JPY", round_trip_bp = 11.0 }
+
+[jpy]
+fx = "DEXJPUS"
+rate = "IR3TIB01JPM156N"
+
+[filter]
+# 前の日のVIXの終値が、前の252営業日の80%点以上なら持たない(持ち直しは80%点未満に戻った翌日)
+vix_quantile = 0.8
+vix_window = 252
+# 金利差(前の月の値)がこの年率未満の通貨は持たない
+min_rate_diff = 0.03
+
+[markup]
+# 業者の取り分(年率)。GMOコインの2023年10月〜2026年11月の実績の、金利差−買いのスワップの年率の中央値を使う
+source = "results/gmo_swaps/history.csv"
