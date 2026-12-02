@@ -28,4 +28,4 @@
 | R7 | [統合（ep）と歩進の単体上位の分解](r7-integration-decompose.md) | 差は変動の大きさ |
 | R8 | [手数料の誤りの訂正](r8-fee-correction.md) | 修正済み |
 | R9 | [指標・会合の前後の窓](r9-event-window.md) | 見送りの候補（p約0.05） |
-| R10 | [非線形・銘柄別・合成の手法の比較](r10-model-zoo.md) | ヒストグラムGBDTが最良。DSR 0.37〜0.55 |
+| R10 | [非線形・銘柄別・合成の手法の比較](r10-model-zoo.md) | 中央値の目的のGBDT(動8)が最良。DSR 0.79 |
