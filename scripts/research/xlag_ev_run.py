@@ -528,6 +528,15 @@ def main() -> None:
         cond2 = rule & (t["vol1h"] <= vq) & (lm >= lq)
         run("条件規則2:静か×先行の直近60秒が向きに大(閾値は検証前だけ)", np.where(cond2, 10.0, -10.0))
         run("条件規則3:規則1または規則2", np.where(cond | cond2, 10.0, -10.0))
+        # 保有時間ごとの条件規則2(追試12の曲線: 短い保有ほど取引が増える)
+        for hold_s in sorted(set(t["hold"].tolist())):
+            rule_h = (t["look"] == 3600) & (t["thr"] == 24.0) & (t["hold"] == hold_s)
+            if (rule_h & before).sum() < 300:
+                continue
+            vq_h = np.quantile(t["vol1h"][before & rule_h], 1 / 3)
+            lq_h = np.quantile(lm[before & rule_h], 2 / 3)
+            cond_h = rule_h & (t["vol1h"] <= vq_h) & (lm >= lq_h)
+            run(f"条件規則2(保有{int(hold_s)}秒)", np.where(cond_h, 10.0, -10.0))
     run("参考:全部建てる(偏差8bp以上、最初の合図)", np.full(net.size, 10.0))
     for name in preds:
         cal = ev_model.calibrated_margin(
