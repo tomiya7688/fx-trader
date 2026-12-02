@@ -1,0 +1,54 @@
+# 2段目の追加(調査の後、2026-12-02、結果を見る前に固定)。外部の報告にある「地元の通貨は自国の営業時間に安くなる」型。
+# 設計: docs/features/fx-stage2-flows.md の「追加の事前固定」。
+version = 1
+fixed_on = "2026-12-02"
+source = "fxcm"
+fee_bp = 0.2
+# 試した数: B(ユーロドル)の2本の足と合計、A(ドル円)の2本の足と合計
+trials = 6
+
+[periods]
+discovery = ["2012-01-01", "2019-01-01"]
+confirm = ["2019-01-01", "2023-01-01"]
+recent = ["2023-01-01", "2026-05-01"]
+
+# B: ユーロドルを欧州の時間に売り、米国の午後に買う(QuantRocketの再検証、Breedon and Ranaldo 2013)
+[[rule]]
+name = "B_short"
+pair = "EUR_USD"
+anchor = "03:00"
+tz = "America/New_York"
+entry_min = 0
+exit_min = 480
+side = -1
+group = "B"
+[[rule]]
+name = "B_long"
+pair = "EUR_USD"
+anchor = "11:00"
+tz = "America/New_York"
+entry_min = 0
+exit_min = 300
+side = 1
+group = "B"
+
+# A: ドル円の東京のW字(Krohn, Mueller and Whelan 2024)。仲値の前はドル買い、後はドル売り。
+# 論文の入りはNY17時だが、日々の切り替えの時刻は価格差が広いので、日本時間8:00に入る
+[[rule]]
+name = "A_buy"
+pair = "USD_JPY"
+anchor = "08:00"
+tz = "Asia/Tokyo"
+entry_min = 0
+exit_min = 115
+side = 1
+group = "A"
+[[rule]]
+name = "A_sell"
+pair = "USD_JPY"
+anchor = "09:55"
+tz = "Asia/Tokyo"
+entry_min = 0
+exit_min = 305
+side = -1
+group = "A"
