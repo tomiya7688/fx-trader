@@ -132,7 +132,7 @@ def take_first(pred, signal_s, close_s, margin: float) -> np.ndarray:
 # }
 def walk_forward_gbdt(
     x, y, signal_s, close_s, month_edges, halflife_days: float, min_train: int,
-    quantile: float | None = None, threads: int = 2,
+    quantile: float | None = None, threads: int = 2, min_child_samples: int = 200,
 ) -> np.ndarray:  # fmt: skip
     import lightgbm as lgb
 
@@ -146,7 +146,7 @@ def walk_forward_gbdt(
         w = 0.5 ** (age_days / halflife_days)
         params = {
             "n_estimators": 200, "learning_rate": 0.05, "num_leaves": 15,
-            "min_child_samples": 200, "subsample": 0.8, "subsample_freq": 1,
+            "min_child_samples": min_child_samples, "subsample": 0.8, "subsample_freq": 1,
             "colsample_bytree": 0.8, "reg_lambda": 10.0, "random_state": 0,
             "n_jobs": threads, "verbose": -1,
         }  # fmt: skip

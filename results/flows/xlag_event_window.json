@@ -1,0 +1,26 @@
+{
+ "nfp+us_cpi+fomc|300|1800": {
+  "n_inside": 534,
+  "mean_inside_bp": -3.1676478593261823,
+  "n_outside": 14187,
+  "mean_outside_bp": 4.496315447627248,
+  "welch_t": -2.0019243418845303,
+  "welch_p": 0.04570772903654223
+ },
+ "nfp+us_cpi+fomc|600|3600": {
+  "n_inside": 592,
+  "mean_inside_bp": -2.4750319420777362,
+  "n_outside": 14129,
+  "mean_outside_bp": 4.498755906880714,
+  "welch_t": -1.9360743218123517,
+  "welch_p": 0.05323796731313781
+ },
+ "nfp+us_cpi+fomc+boj+ecb+boe|300|1800": {
+  "n_inside": 555,
+  "mean_inside_bp": -2.5176125986344746,
+  "n_outside": 14166,
+  "mean_outside_bp": 4.4822093950903374,
+  "welch_t": -1.8840537046249846,
+  "welch_p": 0.059980879956905715
+ }
+}

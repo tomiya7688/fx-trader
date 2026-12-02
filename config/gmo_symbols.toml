@@ -36,3 +36,28 @@ SOL = 0.1
 SUI = 1.0
 MNT = 10.0
 BNB = 0.01
+
+# GMOコインの外国為替FX21組。API注文の手数料は約定金額の0.002%(片道0.2bp)。画面の注文は無料。
+# 出典: docs/features/flow-windows.md(公式の取引ルールの確認)、docs/features/fx-pro-review.md D7
+[fx_fee_oneway_bp]
+USD_JPY = 0.2
+EUR_JPY = 0.2
+GBP_JPY = 0.2
+AUD_JPY = 0.2
+NZD_JPY = 0.2
+CAD_JPY = 0.2
+CHF_JPY = 0.2
+EUR_USD = 0.2
+TRY_JPY = 0.2
+ZAR_JPY = 0.2
+MXN_JPY = 0.2
+GBP_USD = 0.2
+AUD_USD = 0.2
+NZD_USD = 0.2
+HUF_JPY = 0.2
+SEK_JPY = 0.2
+EUR_GBP = 0.2
+AUD_NZD = 0.2
+AUD_CAD = 0.2
+NZD_CAD = 0.2
+NOK_SEK = 0.2

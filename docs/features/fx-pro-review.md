@@ -93,3 +93,17 @@
 
 - 点検の対象: `src/fx_trader/predict/`、`src/fx_trader/integration/expected_profit.py`、`src/fx_trader/market_hours.py`、`src/fx_trader/trading/virtual.py`、`config/predict.toml`
 - 文献: Melvin and Prins (2015) "Equity hedging and exchange rates at the London 4 p.m. fix"、Krohn, Mueller and Whelan (2024) "Foreign exchange fixings and returns around the clock"、Andersen, Bollerslev, Diebold and Vega (2003) "Micro effects of macro announcements"、Asness, Moskowitz and Pedersen (2013) "Value and momentum everywhere"、Menkhoff, Sarno, Schmeling and Schrimpf (2012) "Carry trades and global foreign exchange volatility"
+
+## 5. 対応状況（2026-12-02、取り込みの記録）
+
+| 番号 | 状況 | 内容 |
+| --- | --- | --- |
+| D7 | 対応済み | `config/gmo_symbols.toml` にFX21組のAPI手数料（片道0.2bp）を足し、`symbol_of` がFXの組を判定する。表にない組は失敗にする（テストあり）。スプレッドの中央値は未測定（FX9の記録待ち） |
+| D5 | 対応中 | 先行遅行は暗号14銘柄へ広げ済み。FXは先行側（Binance現物）が無く、別の流れ（FX1〜FX4）で21組に広げる |
+| D1 | 部品を追加 | `flows/fx_clock.py`（NY17時・ロンドン16時・東京仲値を現地時刻から作る。米英の切り替えのずれ、テストあり）。`predict/sessions.py` の日の区切りなど既存の固定時刻への結線は未（予想の物差しの版を上げて行う） |
+| D2 | 部品を追加・測定 | 暦は `data/external.sqlite3` の events 表にあった（日銀・FOMC・ECB・英中銀・米雇用統計・米CPI、2012〜2028年）。`flows/event_calendar.py` で窓の判定を作り、先行遅行の取引で測定（[R9](../reports/r9-event-window.md)）。他の流れへの「発表の前後は建てない」の結線は未 |
+| D3・D6 | 未着手 | 次の対応 |
+| FX1〜FX10 | 未着手 | 検証は事前の固定の後。段の順は4章のとおり |
+| やめること | 受け入れ | 価格特徴だけの1〜4時間先の予想に試行を足さない。先行遅行の期待値モデルは、取引所間の価格差の別の流れとして扱う |
+
+先行遅行（暗号）の期待値モデルについては、[R5の追試](../reports/r5-overfit-test.md)のとおり、学習した版が固定の規則に勝ったとは言えません。この点は、2章の見立て（個人の勝ち筋は時刻の流れ・リスクの対価・指標の反応・静かな時間帯の逆張り）と整合します。

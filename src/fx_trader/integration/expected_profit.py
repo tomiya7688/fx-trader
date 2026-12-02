@@ -30,12 +30,15 @@ _GMO = tomllib.loads(
 )
 FEE_ONEWAY_BP = {k: float(v) for k, v in _GMO["fee_oneway_bp"].items()}
 MIN_UNITS = {k: float(v) for k, v in _GMO["min_units"].items()}
+# FX21組のAPI注文の手数料(片道、bp)
+FX_FEE_ONEWAY_BP = {k: float(v) for k, v in _GMO["fx_fee_oneway_bp"].items()}
 # 最小注文の建玉(円)。BTC・ETHは config/predict.toml の最小数量×概算の価格。他は未確認なので仮定(1000円)
 MIN_ORDER_JPY = {"BTC": 15_000.0, "ETH": 5_000.0, "XRP": 1_000.0, "SOL": 1_000.0, "DOGE": 1_000.0}
 # 区間の幅(標準誤差の倍数)。adaptive方式と同じ
 EP_Z = 1.0
 # 期待損益が、1日の費用のこの割合に届かなければ見送る(モデルの誤差の余裕)
 EP_COST_MARGIN = 0.25
+_FX_RE = re.compile(r"(?<![A-Z])([A-Z]{3}_[A-Z]{3})(?![A-Z])")
 _SYMBOL_RE = re.compile(
     r"(?<![A-Z])(" + "|".join(sorted(FEE_ONEWAY_BP, key=len, reverse=True)) + r")(?![A-Z])"
 )
@@ -67,7 +70,8 @@ class CostModel:
     def per_trade_bp(self, symbol: str | None) -> float:
         if symbol is None:
             return 0.0
-        c = 2.0 * self.fee_bp.get(symbol, 0.0) + self.slip_bp
+        fee = self.fee_bp.get(symbol, FX_FEE_ONEWAY_BP.get(symbol, 0.0))
+        c = 2.0 * fee + self.slip_bp
         if not self.spread_included:
             c += self.spread_bp.get(symbol, 0.0)
         return float(c * self.scale)
@@ -79,6 +83,13 @@ class CostModel:
 #   "戻り値": {"symbol": "銘柄。見つからなければNone"}
 # }
 def symbol_of(name: str) -> str | None:
+    fx = _FX_RE.search(name)
+    if fx:
+        if fx.group(1) not in FX_FEE_ONEWAY_BP:
+            raise ValueError(
+                f"費用の表にないFXの組です: {fx.group(1)}(config/gmo_symbols.toml に足してください)"
+            )
+        return fx.group(1)
     m = _SYMBOL_RE.search(name)
     return m.group(1) if m else None
 
