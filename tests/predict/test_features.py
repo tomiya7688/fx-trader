@@ -572,6 +572,7 @@ def test_feature_groups_match_the_design():
             ),
         ),
         ("event_clock", ("to_event", "since_event")),
+        ("holidays", ("hol_jp", "hol_us", "hol_uk")),
         ("macro", ()),
     ]
 

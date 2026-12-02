@@ -7,6 +7,7 @@ import pytest
 from fx_trader.fxclock import (
     fixing_times,
     in_local_hours,
+    local_holiday,
     local_minute,
     local_weekday,
     minutes_to_fixing,
@@ -73,3 +74,15 @@ def test_ny_close_matches_zoneinfo_around_switch():
         assert (local.hour, local.minute) == (17, 0)
         assert local.weekday() < 5
     assert len(times) == 10
+
+
+def test_local_holiday_uses_local_date():
+    # 2024-07-04は米国の祝日。米東部の4日0時はUTC4時、日本時間13時
+    ts = np.array([_ms(2024, 7, 4, 3, 59), _ms(2024, 7, 4, 4, 0), _ms(2024, 7, 5, 4, 0)])
+    assert local_holiday(ts, "new_york").tolist() == [False, True, False]
+    # 2024-12-26は英国のボクシングデー。日本は祝日でない
+    day = np.array([_ms(2024, 12, 26, 12)])
+    assert local_holiday(day, "london").tolist() == [True]
+    assert local_holiday(day, "tokyo").tolist() == [False]
+    # 2024-05-03は日本の憲法記念日
+    assert local_holiday(np.array([_ms(2024, 5, 3, 3)]), "tokyo").tolist() == [True]

@@ -183,3 +183,44 @@ def fixing_times(start_ms: int, end_ms: int, name: str) -> np.ndarray:
     weekday = (days + 3) % 7
     keep = (weekday < 5) & (utc >= start_ms) & (utc < end_ms)
     return utc[keep]
+
+
+# 祝日を調べる市場と、holidaysの国の名前
+_HOLIDAY_COUNTRIES = {"tokyo": "JP", "new_york": "US", "london": "GB"}
+
+
+# {
+#   "責務": {"local_holiday": "時刻の、市場の現地の日付が祝日かを返す"},
+#   "処理": [
+#     "現地の日付を求める",
+#     "出てくる年の祝日をholidaysで求め(結果は再利用する)、日付が含まれるかを調べる"
+#   ],
+#   "引数": {"ts_ms": "UTCのエポックミリ秒(int64の配列)", "zone": "tokyo、new_york、london"},
+#   "戻り値": {"holiday": "祝日ならTrue(boolの配列)"},
+#   "エラー": {"KeyError": "祝日を扱わない市場"},
+#   "補足": ["英国はイングランドの祝日です。週末は祝日に含めません"]
+# }
+def local_holiday(ts_ms: np.ndarray, zone: str) -> np.ndarray:
+    country = _HOLIDAY_COUNTRIES[zone]
+    ts = np.asarray(ts_ms, dtype=np.int64)
+    days = (ts + utc_offset_ms(ts, zone)) // _DAY_MS
+    if days.size == 0:
+        return np.zeros(ts.shape, dtype=bool)
+    years = np.unique(
+        (days.astype("datetime64[D]").astype("datetime64[Y]").astype(np.int64)) + 1970
+    )
+    marked = np.concatenate([_holiday_days(country, int(year)) for year in years])
+    return np.isin(days, marked)
+
+
+# {
+#   "責務": {"_holiday_days": "国の1年の祝日を、1970-01-01からの日数で返す"},
+#   "引数": {"country": "国の名前", "year": "年"},
+#   "戻り値": {"days": "日数(int64の配列)"}
+# }
+@lru_cache(maxsize=256)
+def _holiday_days(country: str, year: int) -> np.ndarray:
+    import holidays
+
+    found = holidays.country_holidays(country, years=year)
+    return np.array(sorted((day - _EPOCH).days for day in found), dtype=np.int64)

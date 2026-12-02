@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.flows.calendar import gotobi_days
-from fx_trader.fxclock import in_local_hours, minutes_to_fixing
+from fx_trader.fxclock import in_local_hours, local_holiday, minutes_to_fixing
 from fx_trader.macro import MacroSpec
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.indicators import (
@@ -82,6 +82,8 @@ FEATURE_GROUPS: dict[str, tuple[str, ...]] = {
     # 重要な指標の発表(FOMC、日銀、ECB、雇用統計)までと、発表からの長さ。1日で頭打ち、1日を1。
     # 暦は config/events/calendar.csv(前もって公表される日程で、先の値ではない)。2026-12-02に追加
     "event_clock": ("to_event", "since_event"),
+    # 日本・米国・英国の祝日(各市場の現地の日付)。薄い相場の日を表す(2026-12-02に追加)
+    "holidays": ("hol_jp", "hol_us", "hol_uk"),
     # 外部市場の日足から作る群。列の名前は、設定のmacroの系列で決まる
     "macro": (),
 }
@@ -432,6 +434,9 @@ def _group_columns(
         yield from _fixing_columns(ts_ms)
     if "event_clock" in groups:
         yield from _event_columns(ts_ms)
+    if "holidays" in groups:
+        for zone in ("tokyo", "new_york", "london"):
+            yield local_holiday(ts_ms, zone)
 
 
 # 日足の群で見る、完了した取引日の数(短い方と長い方)
