@@ -1,0 +1,4 @@
+# 遅れに強い3規則の仮想取引(評価モード)。2026-12-03に固定し、後は変えません(docs/features/discovery-forward.md)。
+# 規則の定義は docs/features/discovery-log.md の通りで、src/fx_trader/discovery/forward3.py に実装しました。
+registered = "2026-12-03"
+forward_start = "2026-12-03T00:00:00"   # この時刻以後の判断を「前向き」として別に集計します(UTC)

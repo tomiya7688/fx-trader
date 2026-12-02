@@ -1,0 +1,200 @@
+"""遅れに強い3規則の仮想取引(評価モード)と、局面別(荒さ・時間帯・曜日)の得意不得意の表を作る(発注はしない)。
+
+- 入力: GMO暗号資産の1分足(データベース)、Binance先物のロング/ショート比のCSV(あれば)。
+- 判断: 毎時、BTC・ETH・XRP・SOL。入りは判断の5分後(遅れ20分も別に出す)。費用は往復2bp。
+- 前向き: config/disc3_forward.toml の forward_start 以後の判断だけを「前向き」として別に集計する。それ以前は「過去(再計算)」。
+- 出力: results/discovery/disc3_forward.json(規則別の成績と局面別の表)、disc3_trades.csv(判断ごとの仮想取引)。
+"""
+
+import argparse
+import datetime as dt
+import json
+import sqlite3
+import sys
+import tomllib
+from contextlib import closing
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from fx_trader.discovery import forward3 as f3
+from fx_trader.discovery.panel import SYMBOLS, T0_MS, _agg
+
+HOLD = {"disc_spike60": 12, "disc_bounce60": 12, "disc_crowd240": 48}
+
+
+# {
+#   "責務": {"load_gmo": "銘柄ごとにGMOの1分足を5分の格子(終値・出来高)にする"},
+#   "引数": {"db": "データベースのパス", "end_ms": "格子の終わり"},
+#   "戻り値": ["{銘柄: (終値, 出来高)}"]
+# }
+def load_gmo(db: Path, end_ms: int) -> dict:
+    nbins = int((end_ms - T0_MS) // f3.BIN_MS)
+    out = {}
+    for s in SYMBOLS:
+        with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as c:
+            r = np.array(
+                c.execute(
+                    "select start_ms, cast(open as real), cast(high as real), cast(low as real),"
+                    " cast(close as real), cast(coalesce(volume,'0') as real) from bars"
+                    " where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms<? order by start_ms",
+                    (s, end_ms),
+                ).fetchall(),
+                dtype=float,
+            )
+        a = _agg(r[:, 0].astype(np.int64), r[:, 1], r[:, 2], r[:, 3], r[:, 4], [r[:, 5]], nbins)
+        out[s] = (a["close"], np.where(a["n"] > 0, a["extras"][0], np.nan), a["n"])
+    return out
+
+
+# {
+#   "責務": {"load_crowd": "Binance先物の全体のロング/ショート比(5分)を、1時間の平均にして返す"},
+#   "引数": {"folder": "metricsの置き場", "symbol": "Binanceの銘柄"},
+#   "戻り値": ["時間の開始(UTCミリ秒)と平均のSeries。無ければ空"]
+# }
+def load_crowd(folder: Path, symbol: str) -> pd.Series:
+    files = sorted((folder / symbol).glob("*.csv"))
+    if not files:
+        return pd.Series(dtype=float)
+    d = pd.concat(
+        [pd.read_csv(f, usecols=["create_time", "count_long_short_ratio"]) for f in files]
+    )
+    t = pd.to_datetime(d["create_time"], utc=True)
+    hourly = d.set_index(t)["count_long_short_ratio"].astype(float).resample("1h").mean()
+    return pd.Series(
+        hourly.to_numpy(),
+        index=((hourly.index - pd.Timestamp(0, tz="UTC")) // pd.Timedelta("1ms")).to_numpy(),
+    )
+
+
+# {
+#   "責務": {"crowd_at": "判断時点ごとに、直前に確定した1時間の値を返す(その時間の終わりまで待つ)"},
+#   "引数": {"hourly": "load_crowdの結果", "ts_ms": "判断時点"},
+#   "戻り値": ["判断時点ごとの値(無ければNaN)"]
+# }
+def crowd_at(hourly: pd.Series, ts_ms: np.ndarray) -> np.ndarray:
+    if hourly.empty:
+        return np.full(ts_ms.size, np.nan)
+    t = hourly.index.to_numpy() + 3_600_000  # その時間が終わった後から使う
+    k = np.searchsorted(t, ts_ms, side="right") - 1
+    return np.where(k >= 0, hourly.to_numpy()[np.maximum(k, 0)], np.nan)
+
+
+# {
+#   "責務": {"summarize": "仮想取引の費用後の損益(bp)から、件数・平均・的中・日でまとめたt値を返す"},
+#   "引数": {"net": "費用後の損益", "day": "日の番号"},
+#   "戻り値": ["指標の辞書"]
+# }
+def summarize(net: np.ndarray, day: np.ndarray) -> dict:
+    if net.size == 0:
+        return {"n": 0}
+    sums = pd.Series(net).groupby(day).sum()
+    t = (
+        float(sums.mean() / (sums.std(ddof=1) / np.sqrt(len(sums))))
+        if len(sums) > 2 and sums.std() > 0
+        else None
+    )
+    return {
+        "n": int(net.size),
+        "平均bp": float(net.mean()),
+        "的中": float((net > 0).mean()),
+        "日のt": t,
+    }
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--db", type=Path, required=True)
+    ap.add_argument("--metrics", type=Path, default=None, help="data/binance_metrics/metrics")
+    ap.add_argument("--config", type=Path, default=Path("config/disc3_forward.toml"))
+    ap.add_argument("--out", type=Path, default=Path("results/discovery/disc3_forward.json"))
+    args = ap.parse_args()
+    sys.stdout.reconfigure(encoding="utf-8")
+    cfg = tomllib.loads(args.config.read_text(encoding="utf-8"))
+    fwd_ms = int(
+        dt.datetime.fromisoformat(cfg["forward_start"]).replace(tzinfo=dt.UTC).timestamp() * 1000
+    )
+    end_ms = int(dt.datetime.now(dt.UTC).timestamp() * 1000) // f3.BIN_MS * f3.BIN_MS
+    gmo = load_gmo(args.db, end_ms)
+    rows = []
+    for si, s in enumerate(SYMBOLS):
+        close, vol, n = gmo[s]
+        feat = f3.symbol_features(close, vol)
+        nb = close.size
+        idx = np.arange(f3.STEP * 100, nb - 100, f3.STEP)
+        idx = idx[n[idx] > 0]
+        ts = T0_MS + idx.astype(np.int64) * f3.BIN_MS + f3.BIN_MS
+        sub = {k: v[idx] for k, v in feat.items() if k != "filled"}
+        crowd = None
+        if args.metrics is not None:
+            hourly = load_crowd(args.metrics, f"{s}USDT")
+            crowd = f3.trailing_z(crowd_at(hourly, ts)) if not hourly.empty else None
+        pos = f3.positions(sub, crowd)
+        std_hi = f3.trailing_threshold(sub["std96"], 2 / 3)
+        std_lo = f3.trailing_threshold(sub["std96"], 1 / 3)
+        reg = np.where(
+            sub["std96"] <= std_lo, "静か", np.where(sub["std96"] > std_hi, "荒れ", "中")
+        )
+        jst = ((ts // 3_600_000) + 9) % 24
+        dow = ((ts // 86_400_000) + 4) % 7  # 0=月曜
+        for rule, p in pos.items():
+            for delay, tag in ((1, "5分"), (4, "20分")):
+                y = f3.forward_return(feat["filled"], idx, HOLD[rule], delay)
+                ok = (p != 0) & np.isfinite(y)
+                net = p * y - f3.COST_BP
+                for i in np.nonzero(ok)[0]:
+                    rows.append(
+                        (
+                            int(ts[i]),
+                            s,
+                            rule,
+                            tag,
+                            int(p[i]),
+                            float(net[i]),
+                            str(reg[i]),
+                            int(jst[i] // 6 * 6),
+                            int(dow[i]),
+                        )
+                    )
+    t = pd.DataFrame(
+        rows, columns=["ts", "sym", "rule", "delay", "dir", "net", "荒さ", "JST時間帯", "曜日"]
+    )
+    t["day"] = (t["ts"] + 2 * 3600 * 1000) // 86_400_000
+    t["期間"] = np.where(t["ts"] >= fwd_ms, "前向き", "過去")
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    t[t["期間"] == "前向き"].to_csv(args.out.with_name("disc3_trades.csv"), index=False)
+    out: dict = {
+        "forward_start": cfg["forward_start"],
+        "作成": dt.datetime.now(dt.UTC).isoformat(),
+        "規則": {},
+    }
+    for (rule, delay), g in t.groupby(["rule", "delay"]):
+        entry = {
+            "全期間(過去)": summarize(
+                g[g["期間"] == "過去"]["net"].to_numpy(), g[g["期間"] == "過去"]["day"].to_numpy()
+            ),
+            "前向き": summarize(
+                g[g["期間"] == "前向き"]["net"].to_numpy(),
+                g[g["期間"] == "前向き"]["day"].to_numpy(),
+            ),
+            "局面別(過去)": {},
+        }
+        past = g[g["期間"] == "過去"]
+        for col in ("荒さ", "JST時間帯", "曜日", "sym"):
+            entry["局面別(過去)"][col] = {
+                str(k): summarize(v["net"].to_numpy(), v["day"].to_numpy())
+                for k, v in past.groupby(col)
+            }
+        out["規則"][f"{rule}|{delay}"] = entry
+        a, b = entry["全期間(過去)"], entry["前向き"]
+        print(
+            f"{rule} 遅れ{delay}: 過去 n={a.get('n')} 平均{a.get('平均bp', 0):+.1f}bp t={a.get('日のt')} | 前向き n={b.get('n')} 平均{b.get('平均bp', 0):+.1f}bp"
+        )
+    args.out.write_text(
+        json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"
+    )
+
+
+if __name__ == "__main__":
+    main()
