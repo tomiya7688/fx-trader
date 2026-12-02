@@ -1,0 +1,80 @@
+{
+ "stream": "ll25_lev_sp0.csv.gz",
+ "days": 305,
+ "ep": {
+  "total_yen": 202654.39576448165,
+  "mean": 664.4406418507596,
+  "sd": 2143.8900102214216,
+  "sharpe": 0.30992291520689347,
+  "win_rate": 0.5245901639344263,
+  "nonzero_days": 271,
+  "max_dd_yen": -5423.033546333398
+ },
+ "top": {
+  "total_yen": 320426.47128000006,
+  "mean": 1050.5785943606559,
+  "sd": 3364.716102013046,
+  "sharpe": 0.31223394857358533,
+  "win_rate": 0.6262295081967213,
+  "nonzero_days": 305,
+  "max_dd_yen": -21193.793040000048
+ },
+ "ep_scaled_to_top_sd": {
+  "scale": 1.5694443679344992,
+  "total_yen": 318054.80006973475,
+  "mean": 1042.8026231794581,
+  "sd": 3364.716102013046,
+  "sharpe": 0.3099229152068934,
+  "win_rate": 0.5245901639344263,
+  "nonzero_days": 271,
+  "max_dd_yen": -8511.1494564128
+ },
+ "corr": 0.7813969026092954,
+ "effective_streams_ep": 8.022155233747858,
+ "effective_streams_top": 1.0,
+ "top_switches": 23,
+ "top_distinct_streams": 4,
+ "top_pick_percentile_mean": 0.7142789786277626,
+ "all_streams_mean_bp_per_day": -31.40749067153597,
+ "top_pick_bp_per_day": 52.528929718032785,
+ "variants": {
+  "上限なし(max_weight=1,group_cap=1)": {
+   "total_yen": 216448.4362419665,
+   "mean": 709.6670040720213,
+   "sd": 2266.217793023303,
+   "sharpe": 0.31315039810241396,
+   "win_rate": 0.5278688524590164,
+   "nonzero_days": 274,
+   "max_dd_yen": -6176.983900390827,
+   "mean_total_weight": 0.898360655737705,
+   "effective_streams": 8.054109996267231
+  },
+  "上限なし+集中2": {
+   "total_yen": 254617.71805628933,
+   "mean": 834.8121903484896,
+   "sd": 2480.2717117498496,
+   "sharpe": 0.33658094248050086,
+   "win_rate": 0.5377049180327869,
+   "nonzero_days": 280,
+   "max_dd_yen": -6929.990989395614,
+   "mean_total_weight": 0.9180327868852459,
+   "effective_streams": 5.632309966278211
+  },
+  "上限なし+集中4": {
+   "total_yen": 304091.7694293951,
+   "mean": 997.0221948504757,
+   "sd": 2752.733825976171,
+   "sharpe": 0.3621934621655303,
+   "win_rate": 0.5770491803278689,
+   "nonzero_days": 286,
+   "max_dd_yen": -9485.037877418705,
+   "mean_total_weight": 0.9377049180327869,
+   "effective_streams": 3.282551502449204
+  }
+ },
+ "ep_skipped_days": {
+  "count": 34,
+  "top_total_yen": 28613.47412,
+  "top_win_rate": 0.6176470588235294
+ }
+}
