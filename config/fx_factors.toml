@@ -1,0 +1,32 @@
+# 実務家の点検の3段目(FX6、通貨の要因の組)の、事前に固定した決まり。2026-12-02、結果を見る前に固定。
+# 設計: docs/features/fx-factors.md。変える場合は、見た後の追記として文書に残し、試した数に足す。
+version = 1
+fixed_on = "2026-12-02"
+# 試した数(Bonferroniの補正に使う): キャリー、モメンタム、バリュー、3つの組み合わせ
+trials = 4
+
+[periods]
+discovery = ["2003-01-01", "2019-01-01"]
+confirm = ["2019-01-01", "2023-01-01"]
+recent = ["2023-01-01", "2026-08-29"]
+
+# 通貨ごとの、FREDの日々の為替の系列と向き(usd_per_unit: 1単位が何ドルかを表す系列ならtrue)と、3か月の金利の系列
+[currencies]
+JPY = { fx = "DEXJPUS", usd_per_unit = false, rate = "IR3TIB01JPM156N", cost_bp = 1.0 }
+EUR = { fx = "DEXUSEU", usd_per_unit = true, rate = "IR3TIB01EZM156N", cost_bp = 1.0 }
+GBP = { fx = "DEXUSUK", usd_per_unit = true, rate = "IR3TIB01GBM156N", cost_bp = 1.0 }
+AUD = { fx = "DEXUSAL", usd_per_unit = true, rate = "IR3TIB01AUM156N", cost_bp = 1.0 }
+CAD = { fx = "DEXCAUS", usd_per_unit = false, rate = "IR3TIB01CAM156N", cost_bp = 1.0 }
+CHF = { fx = "DEXSZUS", usd_per_unit = false, rate = "IR3TIB01CHM156N", cost_bp = 3.0 }
+NZD = { fx = "DEXUSNZ", usd_per_unit = true, rate = "IR3TIB01NZM156N", cost_bp = 3.0 }
+SEK = { fx = "DEXSDUS", usd_per_unit = false, rate = "IR3TIB01SEM156N", cost_bp = 3.0 }
+NOK = { fx = "DEXNOUS", usd_per_unit = false, rate = "IR3TIB01NOM156N", cost_bp = 3.0 }
+
+[usd]
+rate = "IR3TIB01USM156N"
+
+[portfolio]
+long_short = 3  # 順位の上位3通貨を買い、下位3通貨を売る(各1/3)
+momentum_days = 63  # モメンタムは、直前63営業日の超過収益
+value_years = [4.5, 5.5]  # バリューは、4.5〜5.5年前の平均の水準からの変化の逆(5年の戻り)
+swap_markup = 0.005  # 業者の取り分(年率)。建玉の総額に掛けて、毎日引く
