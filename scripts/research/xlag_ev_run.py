@@ -113,6 +113,9 @@ def main() -> None:
     parser.add_argument("--out", type=Path, default=Path("results/flows/xlag_ev.json"))
     parser.add_argument("--min-thr", type=float, default=0.0, help="候補にする閾値の下限(bp)")
     parser.add_argument("--zoo", action="store_true", help="非線形・銘柄別・平均の手法の比較")
+    parser.add_argument(
+        "--zoo3", action="store_true", help="2段(勝つ確率×値幅)・中央値・順位の目的の比較"
+    )
     parser.add_argument("--macro-db", type=Path, default=None, help="日単位の外部要因のDB")
     parser.add_argument("--alpha", type=float, default=300.0)
     parser.add_argument("--halflife", type=float, default=90.0)
@@ -313,6 +316,47 @@ def main() -> None:
         )
         zoo["動6:動1〜5の平均"] = np.where(np.isfinite(stack).all(1), stack.mean(1), np.nan)
         preds.update(zoo)
+    if args.zoo3:
+        from sklearn.ensemble import HistGradientBoostingClassifier, HistGradientBoostingRegressor
+
+        onehot = np.eye(len(items))[t["sym"]]
+        xz = np.nan_to_num(np.concatenate([base_x, onehot], 1), nan=0.0, posinf=0.0, neginf=0.0)
+        hp = dict(
+            max_iter=150, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=200,
+            l2_regularization=10.0, random_state=0,
+        )  # fmt: skip
+
+        # 2段: 勝つ確率 × 勝った時の平均 + 負ける確率 × 負けた時の平均(別々に学ぶ)
+        class TwoStage:
+            def fit(self, x, y, sample_weight=None):
+                win = y > 0
+                self.clf = HistGradientBoostingClassifier(**hp).fit(
+                    x, win, sample_weight=sample_weight
+                )
+                sw = sample_weight
+                self.pos = HistGradientBoostingRegressor(**hp).fit(
+                    x[win], y[win], sample_weight=None if sw is None else sw[win]
+                )
+                self.neg = HistGradientBoostingRegressor(**hp).fit(
+                    x[~win], y[~win], sample_weight=None if sw is None else sw[~win]
+                )
+                return self
+
+            def predict(self, x):
+                p = self.clf.predict_proba(x)[:, 1]
+                return p * self.pos.predict(x) + (1 - p) * self.neg.predict(x)
+
+        common3 = dict(
+            signal_s=t["signal_s"], close_s=close_s, month_edges=month_edges,
+            halflife_days=args.halflife, min_train=args.min_train,
+        )  # fmt: skip
+        preds["動7:2段(確率×値幅)"] = ev_model.walk_forward_model(TwoStage, xz, net, **common3)
+        preds["動8:中央値の目的(絶対誤差)"] = ev_model.walk_forward_model(
+            lambda: HistGradientBoostingRegressor(loss="absolute_error", **hp), xz, net, **common3
+        )
+        preds["動9:Huber風(目的の幅を20bpに制限)"] = ev_model.walk_forward_model(
+            lambda: HistGradientBoostingRegressor(**hp), xz, net, y_clip=20.0, **common3
+        )
     window = None
     for value in preds.values():
         window = np.isfinite(value) if window is None else window & np.isfinite(value)
