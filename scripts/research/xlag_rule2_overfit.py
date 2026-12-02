@@ -31,6 +31,8 @@ def main() -> None:
     ap.add_argument("--trades", type=Path, required=True)
     ap.add_argument("--config", type=Path, default=Path("config/xlag_trades.toml"))
     ap.add_argument("--out", type=Path, required=True)
+    ap.add_argument("--only", nargs="*", default=None, help="使う銘柄(例: BTC ETH)。無ければ全部")
+    ap.add_argument("--hold", type=int, default=60, help="規則4として見る保有秒")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     sw = _load("sw", Path(__file__).with_name("xlag_rule2_sweep.py"))
@@ -39,7 +41,7 @@ def main() -> None:
     cols = ("signal_s", "entry_s", "way", "look", "hold", "thr", "pnl_bp", "vol1h", "lead_move60")
     parts = []
     for f in sorted(args.trades.glob("*.npz")):
-        if f.stem in fees:
+        if f.stem in fees and (not args.only or f.stem in args.only):
             z = np.load(f)
             parts.append(
                 {k: z[k] for k in cols} | {"net": z["pnl_bp"] - 2 * fees[f.stem] - sw.SLIP_BP}
@@ -71,8 +73,8 @@ def main() -> None:
     k = m.shape[1]
     sr = m.mean(0) / np.where(m.std(0) > 0, m.std(0), np.inf)
     best = int(sr.argmax())
-    cand = names.index((3600, 24.0, 60, 1.0, 0.5))
-    base = names.index((3600, 24.0, 60, 0.33, 0.67))
+    cand = names.index((3600, 24.0, args.hold, 1.0, 0.5))
+    base = names.index((3600, 24.0, args.hold, 0.33, 0.67))
     out = {
         "設定数": k,
         "日数": n_days,
