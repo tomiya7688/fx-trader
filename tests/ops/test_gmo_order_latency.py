@@ -39,8 +39,9 @@ def test_summarize():
     assert gol.summarize([]) == {"n": 0}
 
 
-def test_script_has_no_network_call_without_execute_flag():
-    # --execute が無い経路で、署名と注文の呼び出しに到達しないことをソースで確かめる
+def test_execute_guard_comes_before_key_lookup():
+    # --execute が無い経路は、鍵の読込と署名・注文の呼び出しより前で終わる
     src = SCRIPT.read_text(encoding="utf-8")
-    assert src.index("if not args.execute:") < src.index('os.environ.get("GMO_API_KEY")')
-    assert "print(" in src and "API_SECRET" not in src.split('print(f"計画')[0].split("def main")[1]
+    guard = src.index("if not args.execute:")
+    assert guard < src.index('os.environ.get("GMO_API_KEY")')
+    assert guard < src.index('"/private/v1/order"')
