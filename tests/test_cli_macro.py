@@ -125,8 +125,8 @@ def test_fetch_chart_range_can_be_chosen():
     yahoo.fetch_chart("^GSPC", "1d", get=get, range_="20y")
     yahoo.fetch_chart("^GSPC", "1d", get=get)
     assert seen == [
-        {"interval": "1d", "range": "20y"},
-        {"interval": "1d", "range": yahoo.RANGES["1d"]},
+        {"interval": "1d", "range": "20y", "events": "split"},
+        {"interval": "1d", "range": yahoo.RANGES["1d"], "events": "split"},
     ]
 
 

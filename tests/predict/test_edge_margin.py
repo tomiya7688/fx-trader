@@ -1,8 +1,8 @@
 import shutil
 
 import numpy as np
-from conftest import Trained, light_models
 from pipeline_data import END_MS, small_config
+from predict_helpers import Trained, light_models
 
 from fx_trader.predict.backtest import Costs
 from fx_trader.predict.decision import decide, entry_cost

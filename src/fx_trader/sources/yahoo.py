@@ -3,9 +3,12 @@
 #   "補足": [
 #     "利用は本人の利用だけで、再配布しません。非公式のため仕様が変わりえます",
 #     "取引した価格の足だけで、買値と売値はありません。足は価格の種類tradeで保存します",
-#     "1分足は取得元yahooです。補助の5分足と日足は、取得元の名前を分けて混ぜません"
+#     "1分足は取得元yahooです。補助の5分足と日足は、取得元の名前を分けて混ぜません",
+#     "分割と併合(株数の変更)は events.splits で知ります",
+#     "分割の前の足が未調整なら、分割の比で割ってそろえます(split_factors)"
 #   ]
 # }
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from decimal import Decimal
@@ -32,6 +35,8 @@ _MIN_INSIDE_RATIO = 0.95
 _TIMEZONES = {"jpx": "Asia/Tokyo", "us": "America/New_York"}
 _PRICE_DIGITS = Decimal("0.0001")
 _FIELDS = ("open", "high", "low", "close")
+# 分割と併合の出来事を応答に含める指定
+EVENTS = "split"
 
 
 # {
@@ -71,6 +76,7 @@ def source_for(interval: str) -> str:
 #     "エラー、シンボル、粒度、タイムゾーン、時刻の差を確かめる",
 #     "時刻を分の境界のUTCにして、足の長さの短い系列は取引時間に入っているか確かめる",
 #     "日足の分の境界でない時刻(取引中の現在の足)は、飛ばして数える",
+#     "分割の前の未調整の足は、分割の比で価格を割り出来高を掛ける(split_factors)",
 #     "価格を4桁に丸め、空の足は飛ばし、矛盾する足は飛ばして数える"
 #   ],
 #   "引数": {
@@ -115,6 +121,8 @@ def parse_chart(
     if exchange is not None and traded:
         _check_time_basis(meta, traded, interval, exchange)
 
+    # 分割の前の足を、分割の後の株数の単位へそろえる係数
+    factors = [Decimal(str(factor)) for factor in split_factors(result, stamps, columns["close"])]
     bars, skipped = [], 0
     for index, start_ms in enumerate(starts):
         prices = [columns[name][index] for name in _FIELDS]
@@ -124,8 +132,11 @@ def parse_chart(
             skipped += 1
             continue
         volume = columns["volume"][index]
+        factor = factors[index]
         try:
-            values = [decimal_value(price).quantize(_PRICE_DIGITS) for price in prices]
+            values = [(decimal_value(price) / factor).quantize(_PRICE_DIGITS) for price in prices]
+            if volume is not None and factor != 1:
+                volume = decimal_value(volume) * factor
             bars.append(
                 Bar(
                     source,
@@ -144,6 +155,59 @@ def parse_chart(
     if not bars and not skipped:
         raise SourceError("足がありません")
     return Chart(bars, skipped)
+
+
+# {
+#   "責務": {"split_factors": "分割と併合の出来事から、足ごとに価格を割る係数を求める"},
+#   "処理": [
+#     "events.splits の各出来事で、比(numerator/denominator)を求める",
+#     "出来事の日の直前の終値と、その日以後の最初の終値の飛びを測る",
+#     "飛びが比に近い(比で割ると飛びが小さくなる)時だけ、出来事の日より前の足の係数に比を掛ける"
+#   ],
+#   "引数": {
+#     "result": "応答の結果の1件", "stamps": "足の時刻(エポック秒)",
+#     "closes": "足の終値(欠けはNone)"
+#   },
+#   "戻り値": {"factors": "足ごとの係数(1なら調整なし)。価格はこれで割り、出来高は掛ける"},
+#   "補足": [
+#     "Yahooの価格(quote)は通常は分割で調整済みです",
+#     "ただし分割の日の前後の数日が未調整で返ることや、取り込みの時期で混ざることがあります",
+#     "調整済みの応答を二重に割らないよう、実際の値の飛びで未調整かを判定します",
+#     "adjcloseは配当も含めて過去の値を毎回書き換え、始値・高値・安値がないため使いません"
+#   ]
+# }
+def split_factors(result: dict, stamps: list, closes: list) -> list[float]:
+    factors = [1.0] * len(stamps)
+    events = result.get("events")
+    splits = events.get("splits") if isinstance(events, dict) else None
+    if not isinstance(splits, dict):
+        return factors
+    # 時刻と終値がそろった足だけを、飛びの判定に使う
+    valid = [
+        (index, stamp, float(close))
+        for index, (stamp, close) in enumerate(zip(stamps, closes, strict=False))
+        if type(stamp) is int and close is not None and float(close) > 0
+    ]
+    for event in splits.values():
+        try:
+            date = int(event["date"])
+            ratio = float(event["numerator"]) / float(event["denominator"])
+        except KeyError, TypeError, ValueError, ZeroDivisionError:
+            continue
+        if not math.isfinite(ratio) or ratio <= 0 or ratio == 1:
+            continue
+        before = [close for _, stamp, close in valid if stamp < date]
+        after = [close for _, stamp, close in valid if stamp >= date]
+        if not before or not after:
+            continue
+        jump = math.log(after[0] / before[-1])
+        # 比で割った後の飛びが小さければ、分割の前の足は未調整
+        if abs(jump + math.log(ratio)) >= abs(jump):
+            continue
+        for index, stamp in enumerate(stamps):
+            if type(stamp) is int and stamp < date:
+                factors[index] *= ratio
+    return factors
 
 
 # {
@@ -212,7 +276,10 @@ def _check_time_basis(meta: dict, starts: list[int], interval: str, exchange: Ex
 
 # {
 #   "責務": {"fetch_chart": "1銘柄のチャートを取得して足にする"},
-#   "処理": ["範囲と足の長さを指定して取得する", "429は専用の失敗、404は拒否にして足にする"],
+#   "処理": [
+#     "範囲と足の長さと分割の出来事を指定して取得する",
+#     "429は専用の失敗、404は拒否にして足にする"
+#   ],
 #   "引数": {
 #     "symbol": "シンボル", "interval": "足の長さ", "get": "取得関数。名乗る名前と間隔を含む",
 #     "exchange": "時刻の基準を確かめる取引所", "range_": "取得する範囲。省略はRANGESの値"
@@ -231,7 +298,7 @@ def fetch_chart(
     exchange: Exchange | None = None,
     range_: str | None = None,
 ) -> Chart:
-    params = {"interval": interval, "range": range_ or RANGES[interval]}
+    params = {"interval": interval, "range": range_ or RANGES[interval], "events": EVENTS}
     try:
         payload = get(BASE_URL + symbol, params)
     except RateLimitedError as error:

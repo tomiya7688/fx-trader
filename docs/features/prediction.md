@@ -321,6 +321,7 @@ pwsh -File scripts/train-queued.ps1 -Symbol USD_JPY,EUR_JPY -Horizon 240,1440 -M
 - 正常系: 同じデータと版から同じ予測が出ること。
 - 異常系: 欠損や極端な値では予測を出さないこと。
 - 完了条件: 検証レポートで、費用を引いた後の成績と基準との差が分かること。
+- テストの共有の補助: `tests/predict/conftest.py` は fixture だけを持ちます。他のテストが import する補助（学習を軽くする `light_models`、学習の結果の `Trained`）は `tests/predict/predict_helpers.py` に置きます。`from conftest import` は、テストの指定の順で別の階層の `conftest` が先に読まれて失敗するためです（2026-12-02）。
 
 予測が利益になる保証はありません。基準を上回らない場合は、実践へ進みません。
 

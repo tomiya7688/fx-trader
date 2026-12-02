@@ -11,6 +11,7 @@ import numpy as np
 import pandas as pd
 
 from fx_trader.engine.catalog import SeriesSpec
+from fx_trader.flows.calendar import gotobi_mask
 
 MAX_FFILL = 10
 # 組み合わせ特徴を作る中核の系列(名前の前方一致で存在するものだけ使う)
@@ -269,7 +270,9 @@ def pair_features(a: pd.DataFrame, b: pd.DataFrame) -> pd.DataFrame:
 
 # {
 #   "責務": {"seasonal_features": "暦の季節性。曜日・月末・月の日・五十日・月・四半期末までの距離。予定が事前に分かるので当日の値を使う"},
-#   "引数": {"cal": "取引日の番号の配列"}, "戻り値": {"feats": "dict[名前, float32の配列]"}
+#   "処理": ["曜日と週末の印を作る", "月の日・月末・月初の印を作る", "五十日は flows.calendar.gotobi_mask(日本の祝日と年末年始を除いた営業日で数え、休みは直前の営業日へ繰り上げ)で決める", "月の周期と四半期の位置を作る"],
+#   "引数": {"cal": "取引日の番号の配列(1970年1月1日からの日数)"},
+#   "戻り値": {"feats": "dict[名前, float32の配列]"}
 # }
 def seasonal_features(cal: np.ndarray) -> dict[str, np.ndarray]:
     dt = pd.to_datetime(cal.astype("int64") * 86_400, unit="s")
@@ -283,7 +286,7 @@ def seasonal_features(cal: np.ndarray) -> dict[str, np.ndarray]:
     f["season|dom"] = dom.astype(np.float32)
     f["season|month_end2"] = (dim - dom <= 1).astype(np.float32)
     f["season|month_start2"] = (dom <= 2).astype(np.float32)
-    f["season|gotobi"] = (((dom % 5) == 0) | (dim - dom == 0)).astype(np.float32)
+    f["season|gotobi"] = gotobi_mask(cal.astype("int64")).astype(np.float32)
     mo = dt.month.to_numpy()
     f["season|month_sin"] = np.sin(2 * np.pi * mo / 12).astype(np.float32)
     f["season|month_cos"] = np.cos(2 * np.pi * mo / 12).astype(np.float32)

@@ -7,8 +7,8 @@ import weakref
 
 import numpy as np
 import pytest
-from conftest import light_models
 from pipeline_data import END_MS, small_config
+from predict_helpers import light_models
 
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import evaluate, sequence
