@@ -1,0 +1,76 @@
+import datetime as dt
+
+import numpy as np
+import pytest
+
+from fx_trader.predict.fx_factors import (
+    Panel,
+    backtest,
+    excess_returns,
+    monthly_usable,
+    rank_weights,
+    rebalance_rows,
+    signals,
+    stats,
+)
+
+
+def _panel(days=400, n=6, seed=0):
+    rng = np.random.default_rng(seed)
+    start = dt.date(2010, 1, 4)
+    all_days = [start + dt.timedelta(days=i) for i in range(int(days * 1.5))]
+    bdays = [d for d in all_days if d.weekday() < 5][:days]
+    spot = np.exp(np.cumsum(rng.normal(0, 0.005, (days, n)), axis=0))
+    rate = np.tile(np.linspace(0.0, 0.05, n), (days, 1))
+    return Panel(bdays, tuple(f"C{i}" for i in range(n)), spot, rate, np.full(days, 0.01))
+
+
+def test_monthly_value_is_used_from_next_month():
+    days = [dt.date(2024, 1, 31), dt.date(2024, 2, 1), dt.date(2024, 3, 1)]
+    out = monthly_usable([dt.date(2024, 1, 1), dt.date(2024, 2, 1)], np.array([1.0, 2.0]), days)
+    assert np.isnan(out[0])
+    assert out[1] == pytest.approx(0.01) and out[2] == pytest.approx(0.02)
+
+
+def test_excess_return_adds_rate_difference():
+    p = _panel(days=10)
+    r = excess_returns(p)
+    gap = (p.days[1] - p.days[0]).days
+    expected = p.spot[1] / p.spot[0] - 1 + (p.rate[0] - 0.01) * gap / 365
+    assert np.allclose(r[1], expected)
+
+
+def test_rank_weights_and_carry_pick():
+    w = rank_weights(np.array([0.1, 0.5, -0.2, 0.3]), 1)
+    assert w.tolist() == [0.0, 1.0, -1.0, 0.0]
+    assert not rank_weights(np.array([np.nan, 1.0, 2.0, 3.0]), 1).any()
+    p = _panel()
+    row = int(rebalance_rows(p.days)[3])
+    found = signals(p, excess_returns(p), row, 63, (0.5, 0.8))
+    # 金利の最も高い通貨が、キャリーの最上位
+    assert np.argmax(found["carry"]) == len(p.names) - 1
+
+
+def test_signals_do_not_use_the_rebalance_day_or_later():
+    p = _panel()
+    r = excess_returns(p)
+    row = int(rebalance_rows(p.days)[5])
+    before = signals(p, r, row, 63, (0.5, 0.8))
+    spot = p.spot.copy()
+    spot[row:] *= 3.0
+    changed = Panel(p.days, p.names, spot, p.rate, p.usd_rate)
+    after = signals(changed, excess_returns(changed), row, 63, (0.5, 0.8))
+    for name in before:
+        assert np.allclose(before[name], after[name], equal_nan=True)
+
+
+def test_backtest_costs_and_stats():
+    p = _panel()
+    out = backtest(p, 2, 63, (0.5, 0.8), np.full(len(p.names), 1.0), 0.005)
+    rows = rebalance_rows(p.days)
+    # 組み替えの日は売買の費用が乗る
+    first = int(rows[0])
+    assert out.cost["carry"][first] >= 4 * 0.5 / 1e4
+    assert set(out.pnl) == {"carry", "momentum", "value", "combo"}
+    s = stats(out.pnl["carry"], out.cost["carry"])
+    assert s["days"] > 100 and s["annual_cost"] > 0
