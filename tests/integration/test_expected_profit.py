@@ -299,3 +299,18 @@ def test_gmo_fee_table_covers_all_14_leverage_symbols():
         assert symbol_of(f"xlag:{s}:24") == s
     assert CostModel().per_trade_bp("LINK") == 7.0
     assert CostModel().per_trade_bp("LTC") == 1.0
+
+
+def test_fx_pairs_have_api_fee_and_unknown_pair_fails():
+    import pytest
+
+    from fx_trader.integration.expected_profit import FX_FEE_ONEWAY_BP
+
+    assert len(FX_FEE_ONEWAY_BP) == 21
+    assert all(v == 0.2 for v in FX_FEE_ONEWAY_BP.values())
+    assert symbol_of("flow:USD_JPY:nakane") == "USD_JPY"
+    # 往復の手数料0.4bp + 滑り1bp
+    assert CostModel().per_trade_bp("EUR_USD") == pytest.approx(1.4)
+    # FXに見えるが表に無い名前は、費用0で通さず失敗にする
+    with pytest.raises(ValueError):
+        symbol_of("flow:XXX_YYY:a")

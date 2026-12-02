@@ -227,8 +227,14 @@ def main() -> None:
             ("提案6:提案5x+日単位の外部要因", 0, 200),
             ("提案6s:提案5x+日単位の外部要因(木を粗く)", 0, 3000),
             ("提案6p:提案5x+日単位の外部要因を7日ずらす", 7, 200),
+            ("提案6r1:提案5x+日単位の外部要因を日ごと入れ替え(乱数1)", -1, 200),
+            ("提案6r2:提案5x+日単位の外部要因を日ごと入れ替え(乱数2)", -2, 200),
+            ("提案6r3:提案5x+日単位の外部要因を日ごと入れ替え(乱数3)", -3, 200),
         ):
             m, _ = mod.macro_matrix(args.macro_db, uniq, shift=shift)
+            if shift < 0:
+                # 置換の対照: 日と値の対応だけを壊す(値の分布・時間の並びの情報は日の入れ替えで消える)
+                m = m[np.random.default_rng(-shift).permutation(uniq.size)]
             xm = m[np.searchsorted(uniq, day_of_trade)]
             x = np.nan_to_num(np.concatenate([base_x, xm], 1), nan=-999.0, posinf=0.0, neginf=0.0)
             preds[label] = ev_model.walk_forward_gbdt(
