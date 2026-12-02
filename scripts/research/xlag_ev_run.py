@@ -515,6 +515,13 @@ def main() -> None:
     rule = (t["look"] == 3600) & (t["hold"] == 300) & (t["thr"] == 24.0)
     run("基準1:偏差24bp以上の固定の規則", np.where(rule, 10.0, -10.0))
     run("基準1+日ゲート", np.where(rule, 10.0, -10.0), gate=True)
+    # 条件規則(追試9・10): 検証期間より前の取引だけで閾値を決め(未来を見ない)、静かな時(変動が下位1/3)かつ大きな偏差(上位1/3)の合図だけ建てる
+    before = t["signal_s"] < start
+    if before.sum() > 300:
+        vq = np.quantile(t["vol1h"][before & rule], 1 / 3)
+        dq = np.quantile(t["abs_dev"][before & rule], 2 / 3)
+        cond = rule & (t["vol1h"] <= vq) & (t["abs_dev"] >= dq)
+        run("条件規則:静か×大偏差(閾値は検証前だけで決定)", np.where(cond, 10.0, -10.0))
     run("参考:全部建てる(偏差8bp以上、最初の合図)", np.full(net.size, 10.0))
     for name in preds:
         cal = ev_model.calibrated_margin(
