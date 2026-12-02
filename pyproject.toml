@@ -7,7 +7,7 @@ name = "fx-trader"
 version = "0.1.0"
 authors = [{ name = "Tomiya" }]
 requires-python = ">=3.14"
-dependencies = ["websockets==17.4", "numpy==2.5.5", "scikit-learn==1.9.1", "holidays==0.108"]
+dependencies = ["websockets==17.4", "numpy==2.5.5", "scikit-learn==1.9.1", "holidays==0.108", "tzdata==2026.6"]
 
 [project.optional-dependencies]
 # 状態の画面(status serve)で使う。ADR-0004
@@ -41,6 +41,7 @@ select = ["E", "F", "I", "UP", "B"]
 
 # 取り込みの新しい部品は、JSON風コメントの行が長いので、行の長さの検査から外す(整理は別の作業で行う)
 [tool.ruff.lint.per-file-ignores]
+"src/fx_trader/flows/fx_clock.py" = ["E501"]
 "src/fx_trader/sources/binance_vision.py" = ["E501"]
 "src/fx_trader/sources/external_data.py" = ["E501"]
 "tests/sources/test_binance_vision.py" = ["E501"]
