@@ -403,7 +403,7 @@ def test_command_runs_text_and_json(tmp_path, capsys):
     )
     text = capsys.readouterr().out
     assert "較正" in text and "日単位" in text
-    assert "logit" in json.loads(out_json.read_text())
+    assert "logit" in json.loads(out_json.read_text(encoding="utf-8"))
     assert command.run(parser.parse_args([])) == 2
     capsys.readouterr()
     f = tmp_path / "t.csv"

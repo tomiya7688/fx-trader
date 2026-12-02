@@ -285,3 +285,17 @@ def test_recalibrate_fixes_overconfidence_and_decide_from_forecast():
         [5.0, 5.0, 0.1], [2.0, -5.0, -1.0], [1.0, 1.0, 1.0], "BTC", 100_000.0
     )
     assert list(out["action"]) == ["take", "shrink", "skip"] and out["expected_yen"][0] > 0
+
+
+def test_gmo_fee_table_covers_all_14_leverage_symbols():
+    from fx_trader.integration.expected_profit import FEE_ONEWAY_BP, MIN_UNITS
+
+    zero = {"BTC", "ETH", "BCH", "LTC", "XRP"}
+    three = {"DOT", "ATOM", "ADA", "LINK", "DOGE", "SOL", "SUI", "MNT", "BNB"}
+    assert {s for s, v in FEE_ONEWAY_BP.items() if v == 0.0} == zero
+    assert {s for s, v in FEE_ONEWAY_BP.items() if v == 3.0} == three
+    assert set(MIN_UNITS) == zero | three
+    for s in zero | three:
+        assert symbol_of(f"xlag:{s}:24") == s
+    assert CostModel().per_trade_bp("LINK") == 7.0
+    assert CostModel().per_trade_bp("LTC") == 1.0

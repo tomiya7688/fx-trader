@@ -7,11 +7,13 @@
 #     "流れの損益(pnl_bp)は1単位を建てた時のbp。費用が損益に入っていない流れ(手数料0の先行遅行)には、取引数×1回の追加費用を引く",
 #     "期待損益は、第t日より前の履歴だけから、減衰つきの平均を0へ縮めて出す(未来を使わない)。区間は 平均 ± z×標準偏差/√有効日数",
 #     "決め方: 期待損益が費用の一定割合に届かなければ見送り、区間の下限が負なら下限が負の度合いに応じて金額を縮め、下限が正なら満額",
-#     "GMO公開APIのティッカー(スプレッド中央値bp): BTC2.7 ETH5.7 XRP4.1 SOL5.1 DOGE2.1。レバレッジ手数料はBTC/ETH/XRPが0、SOL/DOGEが片道3bp"
+#     "GMO公開APIのティッカー(スプレッド中央値bp): BTC2.7 ETH5.7 XRP4.1 SOL5.1 DOGE2.1。レバレッジ手数料はBTC/ETH/BCH/LTC/XRPが0、他の9銘柄が片道3bp(config/gmo_symbols.toml)"
 #   ]
 # }
 import re
+import tomllib
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 
 import numpy as np
 
@@ -20,15 +22,23 @@ from fx_trader.integration.weighting import _wstats, decay_weights
 
 # GMO公開API ticker の実測スプレッド中央値(bp)
 SPREAD_BP = {"BTC": 2.7, "ETH": 5.7, "XRP": 4.1, "SOL": 5.1, "DOGE": 2.1}
-# レバレッジ取引の手数料(片道、bp)
-FEE_ONEWAY_BP = {"BTC": 0.0, "ETH": 0.0, "XRP": 0.0, "SOL": 3.0, "DOGE": 3.0}
+# GMOのレバレッジ暗号14銘柄の手数料(片道、bp)と最小注文数量は config/gmo_symbols.toml(公開APIで確認した値)
+_GMO = tomllib.loads(
+    (Path(__file__).resolve().parents[3] / "config" / "gmo_symbols.toml").read_text(
+        encoding="utf-8"
+    )
+)
+FEE_ONEWAY_BP = {k: float(v) for k, v in _GMO["fee_oneway_bp"].items()}
+MIN_UNITS = {k: float(v) for k, v in _GMO["min_units"].items()}
 # 最小注文の建玉(円)。BTC・ETHは config/predict.toml の最小数量×概算の価格。他は未確認なので仮定(1000円)
 MIN_ORDER_JPY = {"BTC": 15_000.0, "ETH": 5_000.0, "XRP": 1_000.0, "SOL": 1_000.0, "DOGE": 1_000.0}
 # 区間の幅(標準誤差の倍数)。adaptive方式と同じ
 EP_Z = 1.0
 # 期待損益が、1日の費用のこの割合に届かなければ見送る(モデルの誤差の余裕)
 EP_COST_MARGIN = 0.25
-_SYMBOL_RE = re.compile(r"(?<![A-Z])(BTC|ETH|XRP|SOL|DOGE)(?![A-Z])")
+_SYMBOL_RE = re.compile(
+    r"(?<![A-Z])(" + "|".join(sorted(FEE_ONEWAY_BP, key=len, reverse=True)) + r")(?![A-Z])"
+)
 
 
 # {
@@ -64,7 +74,7 @@ class CostModel:
 
 
 # {
-#   "責務": {"symbol_of": "流れの名前から、GMOの銘柄(BTC/ETH/XRP/SOL/DOGE)を取り出す"},
+#   "責務": {"symbol_of": "流れの名前から、GMOのレバレッジ暗号14銘柄の名前を取り出す"},
 #   "引数": {"name": "流れの名前"},
 #   "戻り値": {"symbol": "銘柄。見つからなければNone"}
 # }

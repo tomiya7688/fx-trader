@@ -295,6 +295,8 @@ def main() -> None:
         for lev in (1.0, 2.0):
             row[f"lev{lev:g}"] = summarize(series_of(take, lev), take.size)
         daily1 = series_of(take, 1.0)
+        # 過学習の検定(DSR・PBO)に使う日ごとの収益率(倍率1、bp)
+        row["daily_lev1_bp"] = [round(float(v), 4) for v in daily1]
         row["days_win_lose_zero"] = [
             int((daily1 > 0).sum()),
             int((daily1 < 0).sum()),
