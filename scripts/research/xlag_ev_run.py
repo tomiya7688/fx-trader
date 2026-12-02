@@ -116,6 +116,9 @@ def main() -> None:
     parser.add_argument(
         "--zoo3", action="store_true", help="2段(勝つ確率×値幅)・中央値・順位の目的の比較"
     )
+    parser.add_argument(
+        "--zoo4", action="store_true", help="動8(中央値の目的)の周辺: 分位・銘柄別・木の大きさ"
+    )
     parser.add_argument("--macro-db", type=Path, default=None, help="日単位の外部要因のDB")
     parser.add_argument("--alpha", type=float, default=300.0)
     parser.add_argument("--halflife", type=float, default=90.0)
@@ -356,6 +359,34 @@ def main() -> None:
         )
         preds["動9:Huber風(目的の幅を20bpに制限)"] = ev_model.walk_forward_model(
             lambda: HistGradientBoostingRegressor(**hp), xz, net, y_clip=20.0, **common3
+        )
+    if args.zoo4:
+        from sklearn.ensemble import HistGradientBoostingRegressor
+
+        onehot = np.eye(len(items))[t["sym"]]
+        xz = np.nan_to_num(np.concatenate([base_x, onehot], 1), nan=0.0, posinf=0.0, neginf=0.0)
+        xs = np.nan_to_num(base_x, nan=0.0, posinf=0.0, neginf=0.0)
+        hp = dict(
+            max_iter=150, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=200,
+            l2_regularization=10.0, random_state=0,
+        )  # fmt: skip
+        c4 = dict(
+            signal_s=t["signal_s"], close_s=close_s, month_edges=month_edges,
+            halflife_days=args.halflife, min_train=args.min_train,
+        )  # fmt: skip
+        # 事前に固定した4つ(結果を見て足さない): 分位0.4・0.6、銘柄別の中央値、大きい木の中央値
+        for q in (0.4, 0.6):
+            preds[f"動10:分位{q}"] = ev_model.walk_forward_model(
+                lambda q=q: HistGradientBoostingRegressor(loss="quantile", quantile=q, **hp),
+                xz, net, **c4,
+            )  # fmt: skip
+        preds["動11:中央値(銘柄別)"] = ev_model.walk_forward_model(
+            lambda: HistGradientBoostingRegressor(loss="absolute_error", **hp),
+            xs, net, symbol=t["sym"], **c4,
+        )  # fmt: skip
+        big = dict(hp, max_iter=300, max_leaf_nodes=31, min_samples_leaf=100)
+        preds["動12:中央値(大きい木)"] = ev_model.walk_forward_model(
+            lambda: HistGradientBoostingRegressor(loss="absolute_error", **big), xz, net, **c4
         )
     window = None
     for value in preds.values():
