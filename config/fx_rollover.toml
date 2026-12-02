@@ -1,0 +1,32 @@
+# スワップの付与の時刻(NY17時)と、水曜の3日分の前後の流れ。2026-12-02、結果を見る前に固定。
+# 設計: docs/features/fx-stage2-flows.md の「スワップの付与の時刻」。
+version = 1
+fixed_on = "2026-12-02"
+source = "fxcm"
+fee_bp = 0.2
+# 試した数: 水曜の付与の前の買い、後の売り
+trials = 2
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"]
+
+[periods]
+discovery = ["2012-01-01", "2019-01-01"]
+confirm = ["2019-01-01", "2023-01-01"]
+recent = ["2023-01-01", "2026-05-01"]
+
+# 金利の高い通貨を円に対して、水曜(NYの日付)の付与の前に買い、付与の後に売る
+[[rule]]
+name = "wed_pre_buy"
+anchor = "14:00"
+tz = "America/New_York"
+entry_min = 0
+exit_min = 175  # 16:55に閉じる(付与の直前の広い価格差を避ける)
+side = 1
+weekday = 2  # 水曜(月曜が0)
+[[rule]]
+name = "wed_post_sell"
+anchor = "17:30"
+tz = "America/New_York"
+entry_min = 0
+exit_min = 120  # 19:30に閉じる(東京の仲値の前)
+side = -1
+weekday = 2
