@@ -41,6 +41,9 @@ def simulate(
         "p_month_loss": float((month < 0).mean()),
         "ruin_prob": float(ruined),
         "end_median": float(np.median(equity[:, -1])),
+        # 複利の幾何平均の伸び(1日あたり、%)と、倍率1・元手あたりの日の平均損益(円)
+        "geo_growth_pct_per_day": float(np.mean(np.log1p(r)) * 100.0),
+        "mean_daily_yen": float(capital * lev * daily_bp.mean() / 1e4),
     }
 
 
@@ -78,11 +81,12 @@ def main() -> None:
     args.out.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{args.version} 日数{x.size} 元手{args.capital:.0f}円 破産線{args.ruin:.0%}")
     for label in ("month", "year"):
-        print(f"[{label}] 倍率 月の下側5% 中央 上側95% 月10万以上 月の損 破産(その期間内)")
+        print(f"[{label}] 倍率 月の下側5% 中央 上側95% 月10万以上 月の損 破産(その期間内) 日の平均円 幾何伸び%/日")
         for r in out[label]:
             print(
                 f"  {r['lev']:.0f}  {r['month_p05']:9.0f} {r['month_median']:9.0f} {r['month_p95']:9.0f}"
                 f"  {r['p_month_ge_100k']:.2f}  {r['p_month_loss']:.2f}  {r['ruin_prob']:.3f}"
+                f"  {r['mean_daily_yen']:7.0f}  {r['geo_growth_pct_per_day']:.3f}"
             )
 
 
