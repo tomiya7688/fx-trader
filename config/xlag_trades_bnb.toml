@@ -1,0 +1,21 @@
+# 取引ごとの期待値の測定の固定値(docs/features/integration-redesign.md)。結果を見る前に固定します。
+version = 1
+registered = "2026-12-02"
+# BNB追加の測定(結果を見る前に固定): 採用基準は、基準1(偏差24bp以上・見る長さ3600秒・保有300秒)の1取引平均が費用後で正、かつ取引200件以上、かつ区間のブートストラップ下限が0超
+start = "2026-01-01"            # UTCの日。両端を含みます
+end = "2026-11-30"
+usdjpy_source = "gmo_fx"
+latency_ms = 500                # 約定の遅れの仮定(以前の測定の基準)
+max_wait_s = 10
+lookback_s = [600, 3600]
+threshold_bp = [8.0, 12.0, 16.0, 24.0, 32.0]   # 閾値ごとの合図を全部拾い、絞るかはモデルが決めます(建玉の排他は口座の側で掛けます)
+hold_s = [300, 900]
+
+# GMOの公開API(/public/v1/symbols)の値(2026-12-02に確認)。fee_bp_sideは成行(テイカー)の片道の手数料(bp)
+# BTC・ETH・BCH・LTC・XRPは0、他は0.03%です。往復は2倍です。
+[[symbols]]
+name = "BNB"
+lead = "BNBUSDT"
+follow = "BNB_JPY"  # GMOに約定が1日30件ほど(ETHは約10800件)、公開は2026-10-31から。測定不能で除外
+min_units = 0.01
+fee_bp_side = 3.0
