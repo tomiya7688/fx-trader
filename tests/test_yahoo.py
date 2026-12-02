@@ -173,11 +173,11 @@ def test_fetch_chart_url_and_errors():
 
     chart = fetch_chart("SPY", "1m", get=get, exchange=US)
     assert len(chart.bars) == 4
-    assert seen == [(BASE_URL + "SPY", {"interval": "1m", "range": "5d"})]
+    assert seen == [(BASE_URL + "SPY", {"interval": "1m", "range": "5d", "events": "split"})]
     five = payload("spy_1m.json")
     five["chart"]["result"][0]["meta"]["dataGranularity"] = "5m"
     fetch_chart("SPY", "5m", get=lambda url, params: (seen.append((url, params)), five)[1])
-    assert seen[-1][1] == {"interval": "5m", "range": "60d"}
+    assert seen[-1][1] == {"interval": "5m", "range": "60d", "events": "split"}
 
     def limited(url, params):
         raise RateLimitedError("429")
@@ -338,3 +338,71 @@ def test_poll_continues_after_one_symbol_fails(store):
 
     run_poll(store, fetch, utc(11, 24, 15, 0), 1, symbols=("QQQ", "SPY"))
     assert len(store.bars("yahoo", "SPY", "trade", 0, 10**15)) == 4
+
+
+# 分割の試験用の、日足の合成の応答(東京の9時=UTC0時の日足)
+def split_payload(closes, split=None):
+    day = 86_400
+    stamps = [1_774_828_800 + day * index for index in range(len(closes))]
+    result = {
+        "meta": {"symbol": "1306.T", "dataGranularity": "1d"},
+        "timestamp": stamps,
+        "indicators": {
+            "quote": [
+                {
+                    "open": list(closes),
+                    "high": [c * D("1.01") for c in closes],
+                    "low": [c * D("0.99") for c in closes],
+                    "close": list(closes),
+                    "volume": [1000] * len(closes),
+                }
+            ]
+        },
+    }
+    if split is not None:
+        index, numerator, denominator = split
+        date = stamps[index]
+        result["events"] = {
+            "splits": {
+                str(date): {
+                    "date": date,
+                    "numerator": numerator,
+                    "denominator": denominator,
+                    "splitRatio": f"{numerator}:{denominator}",
+                }
+            }
+        }
+    return {"chart": {"result": [result], "error": None}}
+
+
+def day_moves(chart):
+    closes = [float(bar.close) for bar in chart.bars]
+    return [b / a - 1 for a, b in zip(closes, closes[1:], strict=False)]
+
+
+def test_parse_chart_adjusts_unadjusted_split():
+    # 10分割: 分割の前の足が未調整(3000円台)で、分割の日から300円台になる
+    closes = [D("3000"), D("3030"), D("3060"), D("306"), D("309"), D("312")]
+    chart = parse_chart(split_payload(closes, (3, 10, 1)), "1306.T", "1d")
+    # 分割の日に-90%の見かけの動きが出ない
+    assert max(abs(move) for move in day_moves(chart)) < 0.02
+    assert chart.bars[0].close == D("300.0000")
+    assert chart.bars[0].volume == D("10000")
+    assert chart.bars[3].close == D("306.0000")
+
+
+def test_parse_chart_adjusts_unadjusted_reverse_split():
+    # 10株を1株に併合: 併合の前が未調整(100円台)で、併合の日から1000円台になる
+    closes = [D("100"), D("101"), D("102"), D("1030"), D("1040")]
+    chart = parse_chart(split_payload(closes, (3, 1, 10)), "1306.T", "1d")
+    # 併合の日に+900%の見かけの動きが出ない
+    assert max(abs(move) for move in day_moves(chart)) < 0.02
+    assert chart.bars[0].close == D("1000.0000")
+
+
+def test_parse_chart_keeps_already_adjusted_split():
+    # 取得元が調整済みの値を返した時は、二重に割らない
+    closes = [D("300"), D("303"), D("306"), D("309")]
+    chart = parse_chart(split_payload(closes, (2, 10, 1)), "1306.T", "1d")
+    assert [bar.close for bar in chart.bars] == [c.quantize(D("0.0001")) for c in closes]
+    assert max(abs(move) for move in day_moves(chart)) < 0.02

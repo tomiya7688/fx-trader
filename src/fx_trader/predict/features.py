@@ -15,7 +15,7 @@ from pathlib import Path
 
 import numpy as np
 
-from fx_trader.flows.calendar import gotobi_days
+from fx_trader.flows.calendar import gotobi_mask
 from fx_trader.fxclock import in_local_hours, local_holiday, minutes_to_fixing
 from fx_trader.macro import MacroSpec
 from fx_trader.models import MINUTE_MS
@@ -762,7 +762,8 @@ def _calendar_events() -> tuple:
 # {
 #   "責務": {"calendar_flags": "取引日の日付が、特定の日にあたるかを返す"},
 #   "処理": [
-#     "五十日は、日本の祝日と年末年始を除いた営業日で数え、休みに当たる分は直前の営業日にする",
+#     "五十日は flows.calendar.gotobi_mask で決める",
+#     "五十日は日本の祝日と年末年始を除いた営業日で数え、休みの分は直前の営業日にする",
 #     "その月の最後の平日か調べる",
 #     "その月の最初の金曜日か調べる"
 #   ],
@@ -775,10 +776,7 @@ def calendar_flags(days: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray
     # 1970年1月1日は木曜日。月曜日を0にする
     weekday = (days + 3) % 7
     working, friday = weekday < 5, weekday == 4
-    gotobi = np.zeros(dates.shape, dtype=bool)
-    if dates.size:
-        found = gotobi_days(dates.min().astype(object), dates.max().astype(object))
-        gotobi = np.isin(dates, np.array(sorted(found), dtype="datetime64[D]"))
+    gotobi = gotobi_mask(dates)
     next_working = dates + np.where(friday, 3, 1).astype("timedelta64[D]")
     month_end = working & (next_working.astype("datetime64[M]") != dates.astype("datetime64[M]"))
     first_friday = friday & (_day_of_month(dates) <= 7)

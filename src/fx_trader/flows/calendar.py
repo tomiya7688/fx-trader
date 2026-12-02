@@ -76,6 +76,28 @@ def gotobi_days(start: dt.date, end: dt.date) -> set[dt.date]:
 
 
 # {
+#   "責務": {"gotobi_mask": "日付の列の各日が、日本の五十日(gotobi_days)にあたるかを返す"},
+#   "処理": [
+#     "日付の列を日の単位にする",
+#     "最小と最大の日の間の五十日を gotobi_days で求める",
+#     "各日が五十日の集合に入るかを調べる"
+#   ],
+#   "引数": {"dates": "日付の列(datetime64[D]へ直せるもの。1970年1月1日からの日数の整数も可)"},
+#   "戻り値": {"mask": "日ごとの真偽(bool)の列"},
+#   "補足": [
+#     "五十日の判定の共有の入口です",
+#     "特徴(engine、predict)と戦略(signals)はこれを使い、別の実装を持ちません"
+#   ]
+# }
+def gotobi_mask(dates: np.ndarray) -> np.ndarray:
+    days = np.asarray(dates).astype("datetime64[D]")
+    if not days.size:
+        return np.zeros(days.shape, dtype=bool)
+    found = gotobi_days(days.min().astype(object), days.max().astype(object))
+    return np.isin(days, np.array(sorted(found), dtype="datetime64[D]"))
+
+
+# {
 #   "責務": {"month_end_days": "月の最後の営業日を返す"},
 #   "処理": ["終了日の月の末日まで営業日を作り、月ごとの最後の日を選ぶ"],
 #   "引数": {"start": "開始日", "end": "終了日(含む)", "market": "市場の符号"},

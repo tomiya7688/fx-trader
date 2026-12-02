@@ -61,7 +61,7 @@ def test_backfill_yahoo_saves_both_markets(config_path, tmp_path, capsys):
     assert code == 0
     assert "7203.T" in out and "SPY" in out
     assert [url.rsplit("/", 1)[1] for url, _ in seen] == ["7203.T", "SPY"]
-    assert seen[0][1] == {"interval": "1m", "range": "5d"}
+    assert seen[0][1] == {"interval": "1m", "range": "5d", "events": "split"}
     db = tmp_path / "data" / "fx.sqlite3"
     assert len(stored(db, "yahoo", "7203.T")) == 4
     assert len(stored(db, "yahoo", "SPY")) == 4

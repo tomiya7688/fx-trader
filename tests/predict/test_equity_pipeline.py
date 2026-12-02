@@ -2,7 +2,6 @@ from dataclasses import replace
 
 import numpy as np
 import pytest
-from conftest import light_models
 from equity_data import (
     END_MS,
     NOW_MS,
@@ -13,6 +12,7 @@ from equity_data import (
     make_equity_db,
     usd_jpy_bars,
 )
+from predict_helpers import light_models
 
 from fx_trader.config import QualityStandard
 from fx_trader.models import MINUTE_MS

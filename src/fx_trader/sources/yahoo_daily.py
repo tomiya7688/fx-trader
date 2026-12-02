@@ -17,6 +17,8 @@ import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
+from fx_trader.sources.yahoo import EVENTS, split_factors
+
 USER_AGENT = "fx-trader-research"
 BASE_URL = "https://query1.finance.yahoo.com/v8/finance/chart/"
 # 429の後に待つ秒数(使い切ったら諦める)
@@ -29,7 +31,7 @@ _PARSE_ERRORS = (ValueError, KeyError, OSError)
 
 # {
 #   "責務": {"parse_chart": "チャートAPIのJSON文字列から、日付つきの日足(始値・高値・安値・終値・出来高)を取り出す"},
-#   "処理": ["タイムスタンプを取引所の時差つきで現地日付へ直す", "終値が欠けた日は捨てる", "同じ日付が重なったら後のものを使う"],
+#   "処理": ["タイムスタンプを取引所の時差つきで現地日付へ直す", "分割の前の未調整の日は、分割の比で価格を割り出来高を掛ける(yahoo.split_factors)", "終値が欠けた日は捨てる", "同じ日付が重なったら後のものを使う"],
 #   "引数": {"text": "APIの応答本文"},
 #   "戻り値": {"rows": "(日付, 始値, 高値, 安値, 終値, 出来高)のリスト(古い順)"},
 #   "エラー": {"ValueError": "結果が空、またはAPIがエラーを返した"}
@@ -42,14 +44,17 @@ def parse_chart(text: str) -> list[tuple]:
     offset = int(res.get("meta", {}).get("gmtoffset", 0))
     ts = res.get("timestamp") or []
     q = res["indicators"]["quote"][0]
+    # 分割の前の日を、分割の後の株数の単位へそろえる係数
+    factors = split_factors(res, ts, q["close"])
     out: dict[str, tuple] = {}
     for i, t in enumerate(ts):
         c = q["close"][i]
         if c is None:
             continue
         d = datetime.fromtimestamp(int(t) + offset, tz=timezone.utc).strftime("%Y-%m-%d")
-        g = lambda k: q[k][i] if q[k][i] is not None else c  # noqa: E731
-        out[d] = (d, g("open"), g("high"), g("low"), float(c), q["volume"][i] or 0)
+        f = factors[i]
+        g = lambda k: (q[k][i] if q[k][i] is not None else c) / f  # noqa: E731
+        out[d] = (d, g("open"), g("high"), g("low"), float(c) / f, (q["volume"][i] or 0) * f)
     return [out[k] for k in sorted(out)]
 
 
@@ -60,7 +65,7 @@ def parse_chart(text: str) -> list[tuple]:
 #   "副作用": ["HTTPS通信", "待機(sleep)"]
 # }
 def fetch_daily(symbol: str, range_: str = "20y"):
-    url = f"{BASE_URL}{urllib.parse.quote(symbol)}?range={range_}&interval=1d"
+    url = f"{BASE_URL}{urllib.parse.quote(symbol)}?range={range_}&interval=1d&events={EVENTS}"
     for wait in (0.0, *BACKOFF_S):
         if wait:
             time.sleep(wait)

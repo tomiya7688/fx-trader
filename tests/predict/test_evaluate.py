@@ -7,7 +7,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from conftest import light_models
 from pipeline_data import (
     DAY_MS,
     END_MS,
@@ -23,6 +22,7 @@ from pipeline_data import (
     price_bars,
     small_config,
 )
+from predict_helpers import light_models
 
 from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS, Quote

@@ -301,8 +301,8 @@ def test_compare_can_turn_weights_off_on_either_side(tmp_path):
 def train_signals(fx_template, tmp_path_factory, **changes):
     import shutil
 
-    from conftest import light_models
     from pipeline_data import END_MS, small_config
+    from predict_helpers import light_models
 
     from fx_trader.predict.evaluate import train
 

@@ -84,6 +84,31 @@ def test_seasonal_and_events():
     )
 
 
+# 五十日は flows.calendar と同じ(祝日・年末年始・土日は直前の営業日へ繰り上げ)
+def test_seasonal_gotobi_matches_flows_calendar():
+    from fx_trader.flows.calendar import gotobi_days
+
+    start, end = np.datetime64("2025-04-20"), np.datetime64("2026-01-31")
+    cal = np.arange(start, end + np.timedelta64(1, "D")).astype("int64")
+    flags = F.seasonal_features(cal)["season|gotobi"]
+    found = gotobi_days(start.astype(object), end.astype(object))
+    expected = np.isin(cal.astype("datetime64[D]"), np.array(sorted(found), "datetime64[D]"))
+    assert (flags == expected).all()
+
+    def flag(text):
+        return flags[int(np.datetime64(text).astype("int64") - cal[0])]
+
+    # 2025-05-05(こどもの日)は休みで、直前の営業日の5月2日(金)に繰り上げる
+    assert flag("2025-05-02") == 1 and flag("2025-05-05") == 0
+    # 2025-05-25は日曜日で、5月23日(金)に繰り上げる
+    assert flag("2025-05-23") == 1 and flag("2025-05-25") == 0
+    # 12月30日は営業日、12月31日は年末の休み。1月5日は月曜日の営業日
+    assert flag("2025-12-30") == 1 and flag("2025-12-31") == 0 and flag("2026-01-05") == 1
+    # 土日は五十日にならない
+    dow = (cal + 3) % 7
+    assert flags[dow >= 5].sum() == 0
+
+
 # BHのq値は単調で、全部有意ならすべて小さい
 def test_bh_q():
     q = S.bh_q(np.array([0.001, 0.02, 0.5, np.nan]))

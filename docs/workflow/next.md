@@ -4,7 +4,7 @@
 
 - 目的: これから行う仕事を、上から順に持ちます。終えたら消し、見つけたら足します。
 - 状態: 有効
-- 最終確認日: 2026-12-01
+- 最終確認日: 2026-12-02
 - 親ページ: [知見の積み上げと参照](knowledge.md)
 
 ## 順番
@@ -23,6 +23,6 @@
 8. 外部の案の次の候補 FW1〜FW5（[提案書](../features/proposals.md)）。
 9. 指値の条件（先行遅行、レバレッジと現物の差）を、気配と約定の記録を見る前に決めて測る。成行は成立しないことを確認済み。
 10. PAXGの戻りと急落後の反発XRPを監査する（古い値、未来の情報）。
-11. `1306.T` の分割による値の誤りを直す。
-12. `engine/features.py` の五十日の判定も `flows/calendar.py` にそろえる。
-13. `tests/predict` の共有の補助を `conftest.py` から別のモジュールへ移す（テストの指定の順で読み込みに失敗する）。
+11. 済（2026-12-02）: `1306.T` の分割による値の誤りを直しました。Yahooの取り込み（`sources/yahoo.py`、`sources/yahoo_daily.py`）で `events.splits` を取り、分割の前の未調整の足を分割の比で割ってそろえます（[株式とETF](../features/equities.md#取得元-yahoo-finance-の公開チャートapi)）。保存済みの日足は `backfill-yahoo --interval 1d` の取り直しで直ります。
+12. 済（2026-12-02）: `engine/features.py` の五十日を、共有の `flows.calendar.gotobi_mask`（祝日と年末年始を除いた営業日、休みは直前の営業日へ繰り上げ）にそろえ、`predict/features.py` と `strategies/signals.py` の二重の実装もこれに替えました。
+13. 済（2026-12-02）: `tests/predict` の共有の補助（`light_models`、`Trained`）を `tests/predict/predict_helpers.py` へ移し、`conftest.py` を fixture だけにしました（`from conftest import` をやめ、指定の順による読み込みの失敗をなくしました）。

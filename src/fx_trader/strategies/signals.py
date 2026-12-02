@@ -16,7 +16,7 @@ from typing import Any
 import numpy as np
 from numpy.lib.stride_tricks import sliding_window_view
 
-from fx_trader.flows.calendar import gotobi_days
+from fx_trader.flows.calendar import gotobi_mask
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.indicators import bollinger_position, rsi, sma
 from fx_trader.predict.series import Series, resample
@@ -189,6 +189,10 @@ def _random(size: int, rate: float, rng: np.random.Generator) -> np.ndarray:
 
 # {
 #   "責務": {"_timed": "日本時間の固定の時刻に終わる足を合図にする"},
+#   "処理": [
+#     "日本時間の分が戦略の時刻で、前の足が続いている足を選ぶ",
+#     "gotobi_openは五十日(flows.calendar.gotobi_mask)の日だけにする"
+#   ],
 #   "引数": {"name": "時間帯固定の戦略の名前", "series": "1分足"},
 #   "戻り値": {"signals": "買いの合図の一覧"}
 # }
@@ -197,11 +201,8 @@ def _timed(name: str, series: Series) -> list[tuple[int, int]]:
     minute = (local % _DAY_MS) // MINUTE_MS
     hit = (minute == _TIMED_MINUTES[name]) & _contiguous(series)
     if name == "gotobi_open":
-        days = (local // _DAY_MS).astype("datetime64[D]")
-        found: set = set()
-        if days.size:
-            found = gotobi_days(days.min().astype(object), days.max().astype(object))
-        hit &= np.isin(days, np.array(sorted(found), dtype="datetime64[D]"))
+        # 五十日は flows.calendar の共有の判定を使う
+        hit &= gotobi_mask(local // _DAY_MS)
     return [(int(i), 1) for i in np.flatnonzero(hit)]
 
 
