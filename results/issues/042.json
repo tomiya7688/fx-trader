@@ -1,0 +1,8 @@
+{
+ "body": "通信往復はGMO約11ms・Binance約20ms、モデル予測約1ms。GMOの気配の更新間隔は約0.5秒、スプレッドの中央はBTC 2.6bp・ETH 5.8bp。注文の処理時間は未測定。詳細は docs/reports/r11-latency-spread.md。改善案（注文処理時間を実注文なしで見積もる方法）を募集します。",
+ "comments": [],
+ "labels": [],
+ "number": 42,
+ "state": "OPEN",
+ "title": "[調査報告] R11 実測の遅れとスプレッド（先行遅行の仮定の確認）"
+}
