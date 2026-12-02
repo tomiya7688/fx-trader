@@ -2248,6 +2248,7 @@ def build_parser() -> argparse.ArgumentParser:
     from fx_trader.events.fetch import add_parser as add_events_parser
     from fx_trader.leadlag.command import add_parser as add_leadlag_parser
     from fx_trader.predict.carry_command import add_parser as add_carry_parser
+    from fx_trader.predict.carry_forward import add_parser as add_carry_forward_parser
     from fx_trader.predict.frozen_command import add_parser as add_frozen_parser
     from fx_trader.predict.spread_profile import add_parser as add_spread_parser
 
@@ -2255,6 +2256,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_events_parser(commands)
     add_frozen_parser(commands)
     add_carry_parser(commands)
+    add_carry_forward_parser(commands)
     add_spread_parser(commands)
     paper = commands.add_parser("paper", help="記録中の価格で仮想取引を続ける(注文は送らない)")
     paper.set_defaults(run=_paper)
