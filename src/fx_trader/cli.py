@@ -2112,6 +2112,26 @@ def _status(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_services": "常駐する処理の状態の確認・起動・停止・再起動・見張りを行う"},
+#   "処理": ["services/runner.run に操作を渡す"],
+#   "引数": {"context": "実行の文脈", "args": "action・names・--loop"},
+#   "戻り値": ["終了コード"],
+#   "副作用": ["プロセスを起動・終了する"]
+# }
+def _services(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.services.runner import run
+
+    return run(
+        args.action,
+        args.names,
+        Path("config/services.toml"),
+        Path.cwd(),
+        context.data_dir,
+        args.loop,
+    )
+
+
+# {
 #   "責務": {"_modes": "保存したモード変更から、今の運用モードを表示する"},
 #   "処理": [
 #     "モード変更の記録を読み、口座の識別子ごとに状態を復元して、1行ずつ表示する",
@@ -2535,6 +2555,13 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("action", nargs="?", choices=["serve", "web", "stop"], default="serve")
     status.add_argument("--port", type=int, default=8765, help="webの画面のポート(127.0.0.1のみ)")
     status.set_defaults(run=_status)
+    services = commands.add_parser(
+        "services", help="常駐する処理(価格・板・先行遅行の記録、仮想取引)を操作する"
+    )
+    services.add_argument("action", choices=["status", "start", "stop", "restart", "watch"])
+    services.add_argument("names", nargs="*", help="サービス名(省略で全部)")
+    services.add_argument("--loop", type=int, default=0, help="watchの繰り返し間隔(秒)。0で1回")
+    services.set_defaults(run=_services)
     virtual = commands.add_parser("run-virtual", help="採用した版で仮想口座の運用を続ける")
     virtual.add_argument(
         "--version",

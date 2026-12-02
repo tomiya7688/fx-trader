@@ -1,4 +1,4 @@
-﻿# サインインした時に価格の記録、板の記録、仮想取引を始めるタスクを登録する。-Remove で3つの登録を解除する。
+﻿# サインインした時に価格の記録、板の記録、仮想取引、記録の見張りを始めるタスクを登録する。-Remove で4つの登録を解除する。
 # 管理者の権限とパスワードの保存は使わない。サインインする前は動かない。
 param([switch]$Remove)
 $ErrorActionPreference = 'Stop'
@@ -6,6 +6,7 @@ $tasks = @(
     @{ Name = 'fx_trader-recorder'; Command = 'record'; Description = 'fx_trader の価格の記録' }
     @{ Name = 'fx_trader-book'; Command = 'record-book'; Description = 'fx_trader の板と約定の記録' }
     @{ Name = 'fx_trader-paper'; Command = 'paper'; Description = 'fx_trader の仮想取引' }
+    @{ Name = 'fx_trader-watch'; Command = 'services watch --loop 60'; Description = 'fx_trader の記録の見張り(止まった・固まった記録を直す)' }
 )
 if ($Remove) {
     foreach ($task in $tasks) {

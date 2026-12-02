@@ -300,6 +300,15 @@ class StatusWindow(QMainWindow):
             layout.addWidget(box, 1)
             self._tables[name] = table
 
+        from fx_trader.services.gui import ServicesPanel
+
+        root_dir = Path.cwd()
+        self.services_panel = ServicesPanel(
+            root_dir / "config" / "services.toml", root_dir, self.status_path.parent
+        )
+        layout.addWidget(self.services_panel, 1)
+        self.services_panel.refresh()
+
         buttons = QHBoxLayout()
         for kind, op in OPERATIONS.items():
             button = QPushButton(op.label)

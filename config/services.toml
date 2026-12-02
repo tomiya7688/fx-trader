@@ -1,0 +1,27 @@
+# 常駐する処理(サービス)の一覧。GUIとシェル(fx_trader services ...)が同じ表を読んで、状態の確認・起動・停止・再起動・見張りを行う。
+# args は `python -m fx_trader` の後に続く引数。freshness は freshness.check の行の名前で、保存が止まったら「固まり」とみなす。
+# 注文は送らない(記録と仮想取引だけ)。
+
+[[service]]
+name = "price"
+title = "価格の記録"
+args = ["record"]
+freshness = ["price"]
+
+[[service]]
+name = "book"
+title = "板と約定の記録"
+args = ["record-book"]
+freshness = ["book"]
+
+[[service]]
+name = "leadlag"
+title = "先行遅行の記録(Binance・GMO)"
+args = ["record-leadlag"]
+freshness = ["leadlag-lead", "leadlag-follow"]
+
+[[service]]
+name = "paper"
+title = "仮想取引"
+args = ["paper"]
+freshness = []

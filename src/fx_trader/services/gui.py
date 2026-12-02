@@ -1,0 +1,150 @@
+"""常駐する処理の操作パネル(PySide6)。状態の画面に組み込み、シェルの `fx_trader services` と同じ操作を行う。
+
+操作は services.runner の関数を呼ぶだけで、画面側に判断を持たない。
+プロセスの一覧の取得に時間がかかるので、読み込みは別スレッドで行い、画面を止めない。
+"""
+
+from collections.abc import Callable
+from pathlib import Path
+
+from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QGroupBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+)
+
+from fx_trader.services import runner
+from fx_trader.services.registry import load_registry
+
+HEADERS = ["状態", "名前", "処理", "最後の保存", "PID"]
+ACTIONS = {"start": "起動", "stop": "停止", "restart": "再起動", "watch": "止まった物を直す"}
+
+
+class _Done(QObject):
+    done = Signal(object)
+
+
+# {
+#   "責務": {"_Job": "別スレッドで関数を実行し、結果をシグナルで返す"},
+#   "フィールド": {"fn": "実行する関数", "signals": "結果を返すシグナル"}
+# }
+class _Job(QRunnable):
+    def __init__(self, fn: Callable[[], object], signals: _Done) -> None:
+        super().__init__()
+        self.fn = fn
+        self.signals = signals
+
+    def run(self) -> None:
+        try:
+            result = self.fn()
+        except Exception as error:  # noqa: BLE001  画面に出すため、全ての失敗を文字列にする
+            result = error
+        self.signals.done.emit(result)
+
+
+# {
+#   "責務": {"ServicesPanel": "サービスの一覧と、起動・停止・再起動・見張りのボタンを持つ枠"},
+#   "フィールド": {"registry": "一覧のTOML", "root": "リポジトリの根", "data": "保存先", "table": "状態の表", "message": "操作の結果の表示"}
+# }
+class ServicesPanel(QGroupBox):
+    def __init__(self, registry: Path, root: Path, data: Path, interval_ms: int = 15000) -> None:
+        super().__init__("常駐する処理(記録・仮想取引)")
+        self.registry, self.root, self.data = registry, root, data
+        self.setObjectName("services-panel")
+        self.setAccessibleName("常駐する処理")
+        self._pool = QThreadPool.globalInstance()
+        self._signals = _Done()
+        self._signals.done.connect(self._on_done)
+        layout = QVBoxLayout(self)
+        self.table = QTableWidget(0, len(HEADERS))
+        self.table.setObjectName("table-services")
+        self.table.setAccessibleName("常駐する処理の状態")
+        self.table.setHorizontalHeaderLabels(HEADERS)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.horizontalHeader().setStretchLastSection(True)
+        layout.addWidget(self.table)
+        buttons = QHBoxLayout()
+        for kind, label in ACTIONS.items():
+            button = QPushButton(label)
+            button.setObjectName(f"service-{kind}")
+            button.setAccessibleName(label)
+            button.clicked.connect(lambda _checked=False, k=kind: self.run_action(k))
+            buttons.addWidget(button)
+        refresh = QPushButton("更新")
+        refresh.setObjectName("service-refresh")
+        refresh.setAccessibleName("更新")
+        refresh.clicked.connect(self.refresh)
+        buttons.addWidget(refresh)
+        layout.addLayout(buttons)
+        self.message = QLabel("")
+        self.message.setObjectName("services-message")
+        self.message.setAccessibleName("操作の結果")
+        layout.addWidget(self.message)
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.refresh)
+        self._timer.start(interval_ms)
+
+    # {
+    #   "責務": {"refresh": "状態を別スレッドで読み、表を更新する"},
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def refresh(self) -> None:
+        services = load_registry(self.registry)
+        self._pool.start(_Job(lambda: runner.snapshot(services, self.data)[0], self._signals))
+
+    # {
+    #   "責務": {"run_action": "選んだ行(無ければ全部)に操作を行う。見張りは全部が対象"},
+    #   "引数": {"kind": "start・stop・restart・watch"},
+    #   "戻り値": [],
+    #   "副作用": ["プロセスを起動・終了する(別スレッド)"]
+    # }
+    def run_action(self, kind: str) -> None:
+        names = [] if kind == "watch" else self.selected_names()
+        services = load_registry(self.registry)
+        self.message.setText(f"{ACTIONS[kind]}を実行中...")
+        self._pool.start(
+            _Job(lambda: runner.act(kind, names, services, self.root, self.data), self._signals)
+        )
+
+    # {
+    #   "責務": {"selected_names": "表で選ばれている行のサービス名を返す"},
+    #   "引数": {},
+    #   "戻り値": ["サービス名のリスト(未選択なら空=全部)"]
+    # }
+    def selected_names(self) -> list[str]:
+        rows = {index.row() for index in self.table.selectedIndexes()}
+        return [self.table.item(r, 1).text() for r in sorted(rows)]
+
+    def _on_done(self, result: object) -> None:
+        if isinstance(result, Exception):
+            self.message.setText(f"失敗しました: {result}")
+        elif result and isinstance(result[0], str):
+            self.message.setText(" / ".join(result))
+            self.refresh()
+        else:
+            self.fill(result)
+
+    # {
+    #   "責務": {"fill": "状態の一覧を表に書く"},
+    #   "引数": {"rows": "ServiceStatusのリスト"},
+    #   "戻り値": []
+    # }
+    def fill(self, rows) -> None:
+        self.table.setRowCount(len(rows))
+        for r, row in enumerate(rows):
+            age = "-" if row.age_s is None else f"{row.age_s}s"
+            for c, text in enumerate(
+                [row.state, row.name, row.title, age, ",".join(map(str, row.pids)) or "-"]
+            ):
+                item = QTableWidgetItem(text)
+                if c == 0 and row.state != "稼働":
+                    item.setForeground(Qt.GlobalColor.red)
+                self.table.setItem(r, c, item)

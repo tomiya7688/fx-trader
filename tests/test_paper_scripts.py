@@ -84,8 +84,8 @@ def test_stop_paper_script_matches_only_paper():
 
 # {
 #   "責務": {
-#     "test_autostart_registers_three_tasks":
-#       "自動起動が3つのタスクを登録し、解除も同じ一覧を使うことを確かめる"
+#     "test_autostart_registers_four_tasks":
+#       "自動起動が4つのタスク(記録3つと見張り)を登録し、解除も同じ一覧を使うことを確かめる"
 #   },
 #   "処理": [
 #     "タスクの一覧の名前とコマンドを読む",
@@ -94,12 +94,13 @@ def test_stop_paper_script_matches_only_paper():
 #   "引数": [],
 #   "戻り値": []
 # }
-def test_autostart_registers_three_tasks():
+def test_autostart_registers_four_tasks():
     text = read_script("register-autostart.ps1")
     assert re.findall(r"@\{ Name = '([^']+)'; Command = '([^']+)'", text) == [
         ("fx_trader-recorder", "record"),
         ("fx_trader-book", "record-book"),
         ("fx_trader-paper", "paper"),
+        ("fx_trader-watch", "services watch --loop 60"),
     ]
     assert len(re.findall(r"\$tasks\s*=", text)) == 1
     remove, register = text.split("if ($Remove) {")[1].split("exit 0", 1)
