@@ -43,8 +43,9 @@ ROOT = Path(__file__).resolve().parents[2]
 def _closes(db: Path, symbol: str) -> tuple[list[dt.date], np.ndarray]:
     with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as link:
         rows = link.execute(
+            # 取得元yahoo_1dの足は日足(足の長さの列は1mで保存されている)
             "SELECT start_ms, CAST(close AS REAL) FROM bars WHERE source='yahoo_1d' AND symbol=? "
-            "AND timeframe='1d' ORDER BY start_ms",
+            "ORDER BY start_ms",
             (symbol,),
         ).fetchall()
     dates = [dt.datetime.fromtimestamp(ms / 1000, dt.UTC).date() for ms, _ in rows]
