@@ -21,6 +21,11 @@ DEFAULT_PAIRS: dict[str, str] = {
     "ETH_JPY": "ETHUSDT",
     "SOL_JPY": "SOLUSDT",
     "XRP_JPY": "XRPUSDT",
+    # 2026-12-03に追加: 規則4の研究で円の約8割を占めた銘柄。前向きに気配で確かめる
+    "BCH_JPY": "BCHUSDT",
+    "LTC_JPY": "LTCUSDT",
+    "DOGE_JPY": "DOGEUSDT",
+    "ADA_JPY": "ADAUSDT",
 }
 
 

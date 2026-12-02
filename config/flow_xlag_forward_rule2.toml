@@ -49,3 +49,19 @@ follow = "ETH_JPY"
 [[symbols]]
 lead = "XRPUSDT"
 follow = "XRP_JPY"
+
+[[symbols]]
+lead = "BCHUSDT"
+follow = "BCH_JPY"
+
+[[symbols]]
+lead = "LTCUSDT"
+follow = "LTC_JPY"
+
+[[symbols]]
+lead = "DOGEUSDT"
+follow = "DOGE_JPY"
+
+[[symbols]]
+lead = "ADAUSDT"
+follow = "ADA_JPY"
