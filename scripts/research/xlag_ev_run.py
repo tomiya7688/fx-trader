@@ -284,7 +284,33 @@ def main() -> None:
                 hgb, xs, net, symbol=t["sym"], **common
             ),
         }
-        stack = np.stack(list(zoo.values()), 1)
+        # 動2の設定の感度: 木の大きさ・本数・最小葉を変えても、同じ向きの成績かを見る(固定の別設定。結果を見て選ばない)
+        for tag, kw in (
+            ("a:大きい木", dict(max_iter=300, max_leaf_nodes=31, min_samples_leaf=100)),
+            ("b:小さい木", dict(max_iter=100, max_leaf_nodes=7, min_samples_leaf=400)),
+            (
+                "c:学習率2倍",
+                dict(max_iter=150, learning_rate=0.1, max_leaf_nodes=15, min_samples_leaf=200),
+            ),
+        ):
+
+            def make(kw=kw):
+                base = dict(
+                    max_iter=150, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=200,
+                    l2_regularization=10.0, random_state=0,
+                )  # fmt: skip
+                base.update(kw)
+                return HistGradientBoostingRegressor(**base)
+
+            zoo[f"動2{tag}"] = ev_model.walk_forward_model(make, xz, net, **common)
+        stack = np.stack(
+            [
+                zoo[k]
+                for k in list(zoo)
+                if k[:2] in ("動1", "動2", "動3", "動4", "動5") and len(k) <= 20 and k[2] == ":"
+            ],
+            1,
+        )
         zoo["動6:動1〜5の平均"] = np.where(np.isfinite(stack).all(1), stack.mean(1), np.nan)
         preds.update(zoo)
     window = None

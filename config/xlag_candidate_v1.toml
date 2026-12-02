@@ -1,0 +1,44 @@
+# 前向きの確認(candidateの口座)に載せる、先行遅行の取引ごとの期待値モデルの凍結仕様(版1)。
+# 2026-12-02に固定。結果を見て変えない。変える時は version を上げ、新しい版として並べて測る。
+# 根拠: docs/reports/r10-model-zoo.md(動2。基準1との差の95%区間 [9.3, 59.2]、月別は10か月すべてプラス、DSR 0.39)
+version = 1
+frozen = "2026-12-02"
+name = "動2:ヒストグラムGBDT(全銘柄)"
+
+[universe]
+symbols = ["BTC", "ETH", "XRP", "BCH", "LTC", "SOL", "DOGE", "ADA", "DOT", "LINK", "ATOM", "SUI"]  # MNT・BNBは測れていないので除く
+min_deviation_bp = 24.0          # 候補は偏差24bp以上の合図だけ
+lookback_s = [600, 3600]         # 見る長さ(取引表の格子)
+hold_s = [300, 900]
+latency_ms = 500
+
+[model]
+kind = "HistGradientBoostingRegressor"
+max_iter = 150
+learning_rate = 0.05
+max_leaf_nodes = 15
+min_samples_leaf = 200
+l2_regularization = 10.0
+random_state = 0
+target_clip_bp = 100.0           # 目的の値の丸め
+halflife_days = 90.0             # 学習の重みの半減期
+min_train = 800
+retrain = "monthly"              # 月ごとに、その月より前に決済した取引だけで学習し直す
+
+[features]
+# 成績(銘柄別の直近50件の費用後の平均・件数の対数・手数料)+値動き15個+強さz+銘柄別の強さの曲線+銘柄の one-hot
+# 定義は scripts/research/xlag_ev_run.py の perf・motion・z・curve_z。
+columns = "perf(3)+motion(15)+z(1)+curve_z(1)+onehot(symbols)"
+
+[decision]
+take_if_pred_above_bp = 1.0      # 予想の費用後の値幅が1bpを超えた時だけ建てる
+one_position_at_a_time = true    # 建玉が空いてから次を建てる
+leverage = 2.0
+slippage_bp = 1.0
+
+[promotion]
+# 評価の梯子(docs/features/evaluation-ladder.md)。candidateで基準1と同じ日に並べて測る
+min_days = 60
+min_trades = 200
+min_profit_factor = 1.2
+must_beat_baseline_ci = true     # 基準1との日の平均損益の差の95%区間の下限が0を超えること
