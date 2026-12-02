@@ -66,8 +66,11 @@ def main() -> None:
     parser.add_argument("--markup-scale", type=float, default=1.0)
     parser.add_argument("--cost-scale", type=float, default=1.0)
     parser.add_argument("--suffix", default="")
+    # v2の見送りの改善(config/fx_em_carry_v2.toml)。指定すると、vol・cut・vol+cutの流れも足す
+    parser.add_argument("--v2", type=Path, default=None)
     args = parser.parse_args()
     config = tomllib.loads((ROOT / "config" / "fx_em_carry.toml").read_text(encoding="utf-8"))
+    v2 = tomllib.loads(args.v2.read_text(encoding="utf-8")) if args.v2 else None
     periods = {
         k: (dt.date.fromisoformat(a), dt.date.fromisoformat(b))
         for k, (a, b) in config["periods"].items()
@@ -125,14 +128,39 @@ def main() -> None:
         daily = np.nan_to_num(move + carry)
         enough = np.nan_to_num(rate - i_jpy) >= float(config["filter"]["min_rate_diff"])
         half = float(spec["round_trip_bp"]) * args.cost_scale / 2 / 1e4
-        for kind, hold in (("always", np.ones(len(days), dtype=bool)), ("filtered", calm & enough)):
+        kinds = [("always", np.ones(len(days), dtype=bool)), ("filtered", calm & enough)]
+        if v2 is not None:
+            spec2 = v2["filter"]
+            # 前の日までの変化の標準偏差(その日の変化は使わない)
+            vol = np.full(len(days), np.nan)
+            n_vol = int(spec2["vol_days"])
+            for t in range(n_vol + 1, len(days)):
+                vol[t] = np.nanstd(move[t - n_vol : t])
+            quiet = np.zeros(len(days), dtype=bool)
+            w = int(spec2["vol_window"])
+            for t in range(w + 1, len(days)):
+                hist = vol[t - w : t]
+                hist = hist[np.isfinite(hist)]
+                if hist.size > w // 2 and np.isfinite(vol[t]):
+                    quiet[t] = vol[t] < np.quantile(hist, float(spec2["vol_quantile"]))
+            diff_now = np.nan_to_num(rate - i_jpy)
+            lag = int(spec2["rate_drop_days"])
+            no_cut = np.ones(len(days), dtype=bool)
+            no_cut[lag:] = diff_now[lag:] > diff_now[:-lag] - float(spec2["rate_drop"])
+            base = calm & enough
+            kinds += [
+                ("vol", base & quiet),
+                ("cut", base & no_cut),
+                ("vol+cut", base & quiet & no_cut),
+            ]
+        for kind, hold in kinds:
             held = hold.astype(float)
             switch = np.abs(np.diff(held, prepend=0.0))
             legs[(name, kind)] = held * daily - switch * half
     names = list(config["currencies"])
-    for kind in ("always", "filtered"):
+    for kind in [k for _, k in legs if _ == names[0]]:
         legs[("basket", kind)] = sum(legs[(n, kind)] for n in names) / len(names)
-    need_t = bonferroni_t(int(config["trials"]))
+    need_t = bonferroni_t(int((v2 or config)["trials"]))
     out: dict = {"need_t": need_t, "markups": markups, "results": {}}
     ordinal = np.array([d.toordinal() for d in days])
     spans = dict(periods)
@@ -165,6 +193,12 @@ def main() -> None:
         }
     target = ROOT / "results" / "fx_em_carry"
     target.mkdir(parents=True, exist_ok=True)
+    # 日の損益(割合)を流れごとに書く。円の再投資の計算に使う
+    keys = list(legs)
+    lines = ["day," + ",".join(f"{n}:{k}" for n, k in keys)]
+    for i, day in enumerate(days):
+        lines.append(day.isoformat() + "," + ",".join(f"{legs[key][i]:.8f}" for key in keys))
+    (target / f"daily{args.suffix}.csv").write_text("\n".join(lines) + "\n", "utf-8")
     (target / f"summary{args.suffix}.json").write_text(
         json.dumps(out, ensure_ascii=False, indent=2), "utf-8"
     )
