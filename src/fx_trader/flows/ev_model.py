@@ -159,6 +159,48 @@ def walk_forward_gbdt(
 
 
 # {
+#   "責務": {"walk_forward_model": "月ごとに、その月より前に決済した取引だけで、任意のsklearn形式のモデルを学習し、その月を予想する(非線形の手法の比較用)"},
+#   "処理": [
+#     "学習は新しい取引ほど重い(半減期 halflife_days)。目的の値は ±y_clip bp に丸めて、まれな大きな値に引きずられないようにする",
+#     "symbol を渡すと、銘柄ごとに別のモデルを学習する(銘柄の癖を分ける)。渡さなければ全銘柄で1つ",
+#     "モデルが sample_weight を受け付けなければ、重みなしで学習する"
+#   ],
+#   "引数": {
+#     "make_model": "引数なしでモデルを作る関数", "x": "特徴量", "y": "費用後の値幅", "signal_s": "合図の秒",
+#     "close_s": "決済の秒", "month_edges": "月の境の秒", "halflife_days": "重みの半減期", "min_train": "学習の最小件数",
+#     "y_clip": "目的の値の丸め(bp)", "symbol": "銘柄の番号の配列かNone", "scale_x": "Trueなら学習の平均・標準偏差で特徴を標準化"
+#   },
+#   "戻り値": ["予想(行ごと。作れない行はNaN)"]
+# }
+def walk_forward_model(
+    make_model, x, y, signal_s, close_s, month_edges, halflife_days: float, min_train: int,
+    y_clip: float = 100.0, symbol=None, scale_x: bool = False,
+) -> np.ndarray:  # fmt: skip
+    pred = np.full(y.size, np.nan)
+    yc = np.clip(y, -y_clip, y_clip)
+    groups = [None] if symbol is None else list(np.unique(symbol))
+    for lo, hi in zip(month_edges[:-1], month_edges[1:], strict=True):
+        for g in groups:
+            in_g = np.ones(y.size, dtype=bool) if g is None else symbol == g
+            test = (signal_s >= lo) & (signal_s < hi) & in_g
+            train = (close_s < lo) & in_g
+            if not test.any() or train.sum() < min_train:
+                continue
+            xt, xe = x[train], x[test]
+            if scale_x:
+                mu, sd = xt.mean(0), xt.std(0) + 1e-9
+                xt, xe = (xt - mu) / sd, (xe - mu) / sd
+            w = 0.5 ** ((lo - close_s[train]) / 86400.0 / halflife_days)
+            model = make_model()
+            try:
+                model.fit(xt, yc[train], sample_weight=w)
+            except TypeError:
+                model.fit(xt, yc[train])
+            pred[test] = model.predict(xe)
+    return pred
+
+
+# {
 #   "責務": {"calibrated_margin": "行ごとの建てる基準を、前の月までの予想と実現から決める(較正してから決める)"},
 #   "処理": [
 #     "その月の開始より前に決済した行のうち、予想が作れた行(前向きの予想)を使う",

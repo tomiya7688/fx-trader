@@ -112,6 +112,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=Path("config/xlag_trades.toml"))
     parser.add_argument("--out", type=Path, default=Path("results/flows/xlag_ev.json"))
     parser.add_argument("--min-thr", type=float, default=0.0, help="候補にする閾値の下限(bp)")
+    parser.add_argument("--zoo", action="store_true", help="非線形・銘柄別・平均の手法の比較")
     parser.add_argument("--macro-db", type=Path, default=None, help="日単位の外部要因のDB")
     parser.add_argument("--alpha", type=float, default=300.0)
     parser.add_argument("--halflife", type=float, default=90.0)
@@ -240,6 +241,52 @@ def main() -> None:
             preds[label] = ev_model.walk_forward_gbdt(
                 x, net, t["signal_s"], close_s, month_edges, min_child_samples=mcs, **gb
             )
+    if args.zoo:
+        # 線形・単純な木以外の手法の動物園。同じ特徴で、非線形・銘柄別・平均の合成を比べる
+        from sklearn.ensemble import ExtraTreesRegressor, HistGradientBoostingRegressor
+        from sklearn.neural_network import MLPRegressor
+
+        onehot = np.eye(len(items))[t["sym"]]
+        xz = np.nan_to_num(np.concatenate([base_x, onehot], 1), nan=0.0, posinf=0.0, neginf=0.0)
+        xs = np.nan_to_num(base_x, nan=0.0, posinf=0.0, neginf=0.0)
+
+        def et():
+            return ExtraTreesRegressor(
+                n_estimators=150, min_samples_leaf=100, max_features=0.5, random_state=0, n_jobs=2
+            )
+
+        def hgb():
+            return HistGradientBoostingRegressor(
+                max_iter=150, learning_rate=0.05, max_leaf_nodes=15, min_samples_leaf=200,
+                l2_regularization=10.0, random_state=0,
+            )  # fmt: skip
+
+        def mlp():
+            return MLPRegressor(
+                hidden_layer_sizes=(64, 32), alpha=1e-2, early_stopping=True, max_iter=60,
+                random_state=0,
+            )  # fmt: skip
+
+        common = dict(
+            signal_s=t["signal_s"], close_s=close_s, month_edges=month_edges,
+            halflife_days=args.halflife, min_train=args.min_train,
+        )  # fmt: skip
+        zoo = {
+            "動1:ExtraTrees(全銘柄)": ev_model.walk_forward_model(et, xz, net, **common),
+            "動2:ヒストグラムGBDT(全銘柄)": ev_model.walk_forward_model(hgb, xz, net, **common),
+            "動3:多層ニューラルネット(全銘柄)": ev_model.walk_forward_model(
+                mlp, xz, net, scale_x=True, **common
+            ),
+            "動4:ExtraTrees(銘柄別)": ev_model.walk_forward_model(
+                et, xs, net, symbol=t["sym"], **common
+            ),
+            "動5:ヒストグラムGBDT(銘柄別)": ev_model.walk_forward_model(
+                hgb, xs, net, symbol=t["sym"], **common
+            ),
+        }
+        stack = np.stack(list(zoo.values()), 1)
+        zoo["動6:動1〜5の平均"] = np.where(np.isfinite(stack).all(1), stack.mean(1), np.nan)
+        preds.update(zoo)
     window = None
     for value in preds.values():
         window = np.isfinite(value) if window is None else window & np.isfinite(value)
