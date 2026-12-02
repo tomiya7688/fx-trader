@@ -1,0 +1,51 @@
+# 条件規則2(静か × 先行側の直近60秒が向きに大)の前向きの確認。2026-12-03に固定し、後は変えません
+# (docs/features/cross-venue-lag.md)。閾値は検証開始(2026-02-01)より前の取引だけで決めた値です
+# (scripts/research/xlag_rule2_thresholds.py)。研究の結果: 保有60秒・倍率2で日+436円、月の損5%未満。
+# 遅れ500ミリ秒の仮定が効くため、前向きの受け取った気配で、遅れ別(1・2・5秒)に測ります。
+registered = "2026-12-03"
+first_day = "2026-12-03"        # UTCの日。記録が止まった間は欠けです
+delay_s = [1, 2, 5]
+max_age_s = 10
+notional_jpy = 100000
+usdjpy_source = "gmo_fx"
+
+[groups.rule2]
+lookback_s = [3600]
+threshold_bp = [24.0]
+hold_s = [60, 120, 180]
+rule2 = true
+
+# 保有ごとの固定の閾値(vol1h_max以下 かつ 向きを掛けたlead_move60がlead_move60_min以上)
+[[rule2]]
+hold_s = 60
+vol1h_max = 1.831902
+lead_move60_min = 61.698301
+
+[[rule2]]
+hold_s = 120
+vol1h_max = 1.909403
+lead_move60_min = 69.267896
+
+[[rule2]]
+hold_s = 180
+vol1h_max = 1.839804
+lead_move60_min = 55.175046
+
+[judge]
+group = "rule2"
+delay_s = 2
+stop_days = 30                  # この日数で合計が負なら止めます
+pass_days = 60                  # この日数で合計が正かつHACのt値が下の値以上なら、少額の確認の案を出します
+min_t = 1.5
+
+[[symbols]]
+lead = "BTCUSDT"
+follow = "BTC_JPY"
+
+[[symbols]]
+lead = "ETHUSDT"
+follow = "ETH_JPY"
+
+[[symbols]]
+lead = "XRPUSDT"
+follow = "XRP_JPY"

@@ -136,15 +136,59 @@ def relative_signals(
 
 
 # {
+#   "責務": {"quiet_lead_features": "条件規則2に使う、1時間の変動(bp/秒の二乗平均の平方根)と先行側の直近60秒の動き(bp)を秒ごとに返す"},
+#   "処理": [
+#     "追随側の中値の対数の1秒差(bp)を、欠けは0にして、3600秒の二乗平均の平方根にする",
+#     "先行側の対数価格の60秒前との差(bp)。先頭の60秒は無し(NaN)"
+#   ],
+#   "引数": {"lead_yen": "先行側の円の価格(秒)", "follow_mid": "追随側の中値(秒)"},
+#   "戻り値": ["vol1h(その秒までの値)", "lead_move60(その秒までの値。向きは掛けていない)"],
+#   "補足": ["研究の取引表(xlag_trades_run.features)と同じ定義です。テストで一致を確かめます"]
+# }
+def quiet_lead_features(
+    lead_yen: np.ndarray, follow_mid: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    logm = np.log(np.where(follow_mid > 0, follow_mid, np.nan))
+    r = np.diff(logm, prepend=np.nan) * 1e4
+    r = np.where(np.isfinite(r), r, 0.0)
+    vol1h = np.sqrt(rolling_mean(r * r, 3600))
+    loglead = np.log(np.where(lead_yen > 0, lead_yen, np.nan))
+    move = np.full(loglead.size, np.nan)
+    move[60:] = (loglead[60:] - loglead[:-60]) * 1e4
+    return vol1h, move
+
+
+# {
+#   "責務": {"rule2_keep": "合図のうち、静かで、先行側の直近60秒が合図の向きに大きいものだけを通す"},
+#   "処理": ["合図の秒のvol1hが上限以下", "向きを掛けたlead_move60が下限以上(NaNは通さない)"],
+#   "引数": {"lead_yen": "先行側の円の価格", "follow_mid": "追随側の中値", "index": "合図の秒の番号", "side": "向き(+1買い)", "vol1h_max": "上限", "lead_move60_min": "下限(bp)"},
+#   "戻り値": ["通すかの真偽の配列(合図と同じ長さ)"],
+#   "補足": ["閾値は検証開始より前の取引だけで決めた固定値(scripts/research/xlag_rule2_thresholds.py)を渡します"]
+# }
+def rule2_keep(
+    lead_yen: np.ndarray,
+    follow_mid: np.ndarray,
+    index: np.ndarray,
+    side: np.ndarray,
+    vol1h_max: float,
+    lead_move60_min: float,
+) -> np.ndarray:
+    vol1h, move = quiet_lead_features(lead_yen, follow_mid)
+    idx = np.asarray(index, dtype=int)
+    with np.errstate(invalid="ignore"):
+        return (vol1h[idx] <= vol1h_max) & (move[idx] * np.asarray(side) >= lead_move60_min)
+
+
+# {
 #   "責務": {"run": "偏差が閾値を超えた最初の秒を合図にして、重ならない取引を作る"},
 #   "処理": [
 #     "先行側と追随側の対数の差から、直前の指定の秒の平均を引いて偏差にする(その秒までの値だけ)",
-#     "偏差が閾値を超えた最初の秒を合図にし、遅れの後の最初の約定で入り、保有の後の反対側で出る"
+#     "偏差が閾値を超えた最初の秒を合図にし、(keepがあれば通ったものだけ残し)遅れの後の最初の約定で入り、保有の後の反対側で出る"
 #   ],
 #   "引数": {
 #     "lead_yen": "先行側の円の価格(秒の格子)", "follow": "Book", "lookback": "平均の秒数",
 #     "threshold": "偏差の閾値(bp)", "hold": "保有の秒", "delay": "合図から約定までの秒",
-#     "max_wait": "約定を待つ上限の秒"
+#     "max_wait": "約定を待つ上限の秒", "keep": "(合図の秒の番号, 向き)から通すかの真偽の配列を返す関数。無ければ全部通す"
 #   },
 #   "戻り値": ["入りの秒の位置", "費用(手数料と滑り)の前の損益(bp)"]
 # }
@@ -156,8 +200,12 @@ def run(
     hold: int,
     delay: int,
     max_wait: int,
+    keep=None,
 ) -> tuple[np.ndarray, np.ndarray]:
     index, side = signals(lead_yen, follow.mid, lookback, threshold)
+    if keep is not None:
+        ok = np.asarray(keep(index, side), dtype=bool)
+        index, side = index[ok], side[ok]
     return sided_trades(
         index,
         side,

@@ -84,6 +84,21 @@ def _follow(link, symbol: str, start: int, count: int, setup: dict):
 
 
 # {
+#   "責務": {"_rule2_keep": "束が条件規則2を使う時、保有に対応する固定の閾値で、合図を絞る関数を返す"},
+#   "引数": {"setup": "条件", "grid": "束の設定", "hold": "保有の秒", "lead": "先行側の円の価格", "follow": "Book"},
+#   "戻り値": ["(合図の秒の番号, 向き)から通すかの真偽を返す関数。条件規則2でなければNone"],
+#   "エラー": ["保有に対応する閾値が設定に無ければKeyError(固定していない保有は測らない)"]
+# }
+def _rule2_keep(setup: dict, grid: dict, hold: int, lead: np.ndarray, follow):
+    if not grid.get("rule2"):
+        return None
+    fixed = {int(r["hold_s"]): r for r in setup["rule2"]}[int(hold)]
+    return lambda index, side: xlag.rule2_keep(
+        lead, follow.mid, index, side, fixed["vol1h_max"], fixed["lead_move60_min"]
+    )
+
+
+# {
 #   "責務": {"main": "前向きの日ごとに全部の条件を測り、束の合計と判定の状況を書く"},
 #   "引数": {},
 #   "戻り値": [],
@@ -121,13 +136,21 @@ def main() -> None:
                     for look in grid["lookback_s"]:
                         for th in grid["threshold_bp"]:
                             for hold in grid["hold_s"]:
+                                keep = _rule2_keep(setup, grid, hold, lead, follow)
                                 for delay in setup["delay_s"]:
                                     entry, pnl = xlag.run(
-                                        lead, follow, look, th, hold, delay, setup["max_age_s"]
+                                        lead,
+                                        follow,
+                                        look,
+                                        th,
+                                        hold,
+                                        delay,
+                                        setup["max_age_s"],
+                                        keep=keep,
                                     )
-                                    keep = (entry + start >= low) & (entry + start < low + DAY_S)
+                                    inday = (entry + start >= low) & (entry + start < low + DAY_S)
                                     cell = totals.setdefault((group, delay), [])
-                                    cell.append((float(pnl[keep].sum()), int(keep.sum())))
+                                    cell.append((float(pnl[inday].sum()), int(inday.sum())))
             for (group, delay), cells in sorted(totals.items()):
                 rows.append(
                     {
