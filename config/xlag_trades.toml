@@ -1,0 +1,97 @@
+# 取引ごとの期待値の測定の固定値(docs/features/integration-redesign.md)。結果を見る前に固定します。
+version = 1
+registered = "2026-12-02"
+start = "2026-01-01"            # UTCの日。両端を含みます
+end = "2026-11-30"
+usdjpy_source = "gmo_fx"
+latency_ms = 500                # 約定の遅れの仮定(以前の測定の基準)
+max_wait_s = 10
+lookback_s = [600, 3600]
+threshold_bp = 8.0              # 多く拾い、絞るかどうかはモデルが決めます
+hold_s = [300, 900]
+
+# GMOの公開API(/public/v1/symbols)の値(2026-12-02に確認)。fee_bp_sideは成行(テイカー)の片道の手数料(bp)
+# BTC・ETH・BCH・LTC・XRPは0、他は0.03%です。往復は2倍です。
+[[symbols]]
+name = "BTC"
+lead = "BTCUSDT"
+follow = "BTC_JPY"
+min_units = 0.001
+fee_bp_side = 0.0
+
+[[symbols]]
+name = "ETH"
+lead = "ETHUSDT"
+follow = "ETH_JPY"
+min_units = 0.01
+fee_bp_side = 0.0
+
+[[symbols]]
+name = "XRP"
+lead = "XRPUSDT"
+follow = "XRP_JPY"
+min_units = 10
+fee_bp_side = 0.0
+
+[[symbols]]
+name = "BCH"
+lead = "BCHUSDT"
+follow = "BCH_JPY"
+min_units = 0.1
+fee_bp_side = 0.0
+
+[[symbols]]
+name = "LTC"
+lead = "LTCUSDT"
+follow = "LTC_JPY"
+min_units = 1
+fee_bp_side = 0.0
+
+[[symbols]]
+name = "SOL"
+lead = "SOLUSDT"
+follow = "SOL_JPY"
+min_units = 0.1
+fee_bp_side = 3.0
+
+[[symbols]]
+name = "DOGE"
+lead = "DOGEUSDT"
+follow = "DOGE_JPY"
+min_units = 10
+fee_bp_side = 3.0
+
+[[symbols]]
+name = "ADA"
+lead = "ADAUSDT"
+follow = "ADA_JPY"
+min_units = 10
+fee_bp_side = 3.0
+
+[[symbols]]
+name = "DOT"
+lead = "DOTUSDT"
+follow = "DOT_JPY"
+min_units = 1
+fee_bp_side = 3.0
+
+[[symbols]]
+name = "LINK"
+lead = "LINKUSDT"
+follow = "LINK_JPY"
+min_units = 1
+fee_bp_side = 3.0
+
+[[symbols]]
+name = "ATOM"
+lead = "ATOMUSDT"
+follow = "ATOM_JPY"
+min_units = 1
+fee_bp_side = 3.0
+
+[[symbols]]
+name = "SUI"
+lead = "SUIUSDT"
+follow = "SUI_JPY"
+min_units = 1
+fee_bp_side = 3.0

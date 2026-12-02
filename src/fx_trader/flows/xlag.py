@@ -64,6 +64,21 @@ def book(t_ms: np.ndarray, price: np.ndarray, side: np.ndarray, start_s: int, co
 
 
 # {
+#   "責務": {"deviation": "先行側と追随側の差の、直前の平均からの偏差(bp)を秒ごとに返す"},
+#   "引数": {"lead_yen": "先行側の円の価格(秒)", "follow_mid": "追随側の中値(秒)", "lookback": "平均の秒数"},
+#   "戻り値": ["秒ごとの偏差(bp)。その秒までの値だけを使う"]
+# }
+def deviation(lead_yen: np.ndarray, follow_mid: np.ndarray, lookback: int) -> np.ndarray:
+    ok = np.isfinite(lead_yen) & np.isfinite(follow_mid)
+    gap = np.where(ok, np.log(lead_yen) - np.log(follow_mid), np.nan)
+    filled = ffill(gap) if ok.any() else gap
+    filled = np.where(np.isfinite(filled), filled, 0.0)
+    dev = (filled - rolling_mean(filled, lookback)) * 1e4
+    dev[:lookback] = 0.0
+    return np.where(ok, dev, 0.0)
+
+
+# {
 #   "責務": {"signals": "先行側と追随側の差が、直前の平均から大きく離れた秒と向きを返す"},
 #   "処理": [
 #     "差の偏差を、その秒までの値で作る",
@@ -78,13 +93,7 @@ def book(t_ms: np.ndarray, price: np.ndarray, side: np.ndarray, start_s: int, co
 def signals(
     lead_yen: np.ndarray, follow_mid: np.ndarray, lookback: int, threshold: float
 ) -> tuple[np.ndarray, np.ndarray]:
-    ok = np.isfinite(lead_yen) & np.isfinite(follow_mid)
-    gap = np.where(ok, np.log(lead_yen) - np.log(follow_mid), np.nan)
-    filled = ffill(gap) if ok.any() else gap
-    filled = np.where(np.isfinite(filled), filled, 0.0)
-    dev = (filled - rolling_mean(filled, lookback)) * 1e4
-    dev[:lookback] = 0.0
-    dev = np.where(ok, dev, 0.0)
+    dev = deviation(lead_yen, follow_mid, lookback)
     up, down = cross_events(dev > threshold), cross_events(dev < -threshold)
     index = np.concatenate([up, down])
     side = np.concatenate([np.ones(up.size), -np.ones(down.size)])
@@ -192,7 +201,7 @@ def by_side(
 #   },
 #   "戻り値": ["建てた秒の番号", "損益(bp)"]
 # }
-def fills_ms(
+def fills_ms_detail(
     index: np.ndarray,
     direction: np.ndarray,
     sides: dict[int, tuple[np.ndarray, np.ndarray]],
@@ -201,7 +210,7 @@ def fills_ms(
     hold: int,
     latency_ms: int,
     max_wait: int,
-) -> tuple[np.ndarray, np.ndarray]:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     # 目標の時刻の後の最初の約定。上限より後か、無ければNone
     def fill(sign: int, target: int) -> tuple[int, float] | None:
         times, values = sides[sign]
@@ -213,7 +222,7 @@ def fills_ms(
             return None
         return second, float(values[at])
 
-    entries, results = [], []
+    entries, results, signals_at = [], [], []
     free = -1
     for second, way in zip(index.tolist(), direction.tolist(), strict=True):
         if second < free:
@@ -231,9 +240,24 @@ def fills_ms(
         if closed is None:
             continue
         entries.append(opened[0])
+        signals_at.append(second)
         results.append(way * (closed[1] / opened[1] - 1.0) * 1e4)
         free = closed[0]
-    return np.array(entries, dtype=np.int64), np.array(results, dtype=np.float64)
+    return (
+        np.array(entries, dtype=np.int64),
+        np.array(results, dtype=np.float64),
+        np.array(signals_at, dtype=np.int64),
+    )
+
+
+# {
+#   "責務": {"fills_ms": "fills_ms_detail の、建てた秒と損益だけを返す形"},
+#   "引数": {"*args": "fills_ms_detail と同じ"},
+#   "戻り値": ["建てた秒の番号", "損益(bp)"]
+# }
+def fills_ms(*args, **kwargs) -> tuple[np.ndarray, np.ndarray]:
+    entries, results, _ = fills_ms_detail(*args, **kwargs)
+    return entries, results
 
 
 # {
