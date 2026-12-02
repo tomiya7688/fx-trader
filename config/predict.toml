@@ -164,6 +164,10 @@ shuffle_seed = 0
 [portfolio.carry]
 verified = false  # 確かめるまでfalse。falseの間はレポートに「持ち越しの費用は未確認」と表示する
 triple_weekday = 3  # FXで3日分を数える区切りの曜日。0が月曜で、3は木曜7時の区切り
+# 金利差から月ごとのスワップを求める場合は、外部データの保存先を書く(fetch-external で FRED の短期金利を保存)。
+# 受け取りの側は負の費用(収入)になる。markupは業者の取り分(年率)。2026-12-02に追加
+# rates_path = "data/external.sqlite3"
+# markup = 0.005
 
 # 1日の費用の、建値に対する割合。buyは買いの建玉、sellは売りの建玉。受け取りの側は0にする。
 # FXは銘柄の行を使い、ない銘柄は*の行(受け取りの側が分からないので両方を支払いにする)

@@ -88,6 +88,9 @@ _DAY_SHIFT_MS = 2 * 3_600_000
 _PRIME_MS = 5 * MINUTE_MS
 # 最後の価格がこれより古ければ、予測を処理しない(中値を決められないため)
 _STALE_QUOTE_MS = 2 * MINUTE_MS
+# 仮想口座の成行が約定するまでの遅れ(ミリ秒)。注文のAPIの往復の仮定で、実測するまで500にする
+# (以前は0で、ペーパー取引の成績が実際より良く出ていた。2026-12-02)
+PAPER_LATENCY_MS = 500
 # 画面の異常の一覧に出す件数
 _ALERT_LIMIT = 20
 # 気配が届かない異常を調べる間隔
@@ -165,7 +168,12 @@ class AccountSlot:
             modes = replace(modes, budget_yen=self.risk.budget_yen)
         self.config = replace(config, risk=self.risk, modes=modes)
         costs = Costs(config.predict.fee_rates[source], config.predict.slippage_spreads)
-        self.account = VirtualAccount(source, self.risk.budget_yen, VirtualConfig(costs), rate=rate)
+        self.account = VirtualAccount(
+            source,
+            self.risk.budget_yen,
+            VirtualConfig(costs, latency_ms=PAPER_LATENCY_MS),
+            rate=rate,
+        )
         self.entries: dict[str, _Entry] = {}
         self.by_position: dict[str, _Entry] = {}
         # 建てた注文のうち、まだ建玉の番号を対応づけていないもの

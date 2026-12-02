@@ -1226,7 +1226,7 @@ class PaperAccount:
             else:
                 previous, fee = entry, _money(self.config.fee_rates[order.source]) * entry
             value = order.quantity * (order.direction * (mark - previous) - fee) * rate
-            daily = entry * _money(carry.rate(order.direction))
+            daily = entry * _money(carry.rate_on(order.direction, day))
             cost = -order.quantity * daily * count * rate
             shared = {
                 "account": self.spec.name,
@@ -1258,7 +1258,7 @@ class PaperAccount:
         carry = self._carry(order)
         if carry is not None:
             days = carry_days(order.entry_ms, exit_ms, carry.triple_weekday)
-            pnl -= entry * _money(carry.rate(order.direction)) * sum(count for _, count in days)
+            pnl -= entry * _money(carry.total(order.direction, days))
         return order.quantity * fee * rate, order.quantity * pnl * rate
 
     # {

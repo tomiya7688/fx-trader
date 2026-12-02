@@ -6,8 +6,11 @@
 #     "日をまたぐ1日後の取引は、損益を取引日ごとに分け、持ち越しの費用を引きます"
 #   ]
 # }
+from bisect import bisect_right
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -73,17 +76,23 @@ class Costs:
 #   "フィールド": {
 #     "buy": "買いの建玉の1日の費用の、建値に対する割合",
 #     "sell": "売りの建玉の1日の費用の、建値に対する割合",
-#     "triple_weekday": "3日分を付ける区切りの曜日(月曜が0)。ない場合はNone"
-#   }
+#     "triple_weekday": "3日分を付ける区切りの曜日(月曜が0)。ない場合はNone",
+#     "table": "金利差の(使い始める日, 買いの1日の費用, 売りの1日の費用)の古い順。空なら固定",
+#   },
+#   "補足": [
+#     "tableの費用は負にもなります(受け取りの側のスワップ)",
+#     "tableの最初の日より前の日は、固定の値(buyとsell)を使います"
+#   ]
 # }
 @dataclass(frozen=True)
 class InstrumentCarry:
     buy: float
     sell: float
     triple_weekday: int | None
+    table: tuple[tuple[int, float, float], ...] = ()
 
     # {
-    #   "責務": {"rate": "建玉の向きの、1日の費用の割合を返す"},
+    #   "責務": {"rate": "建玉の向きの、固定の1日の費用の割合を返す"},
     #   "処理": ["買いはbuy、売りはsellにする"],
     #   "引数": {"direction": "買いが1、売りが-1"},
     #   "戻り値": {"rate": "建値に対する割合"}
@@ -91,17 +100,44 @@ class InstrumentCarry:
     def rate(self, direction: int) -> float:
         return self.buy if direction > 0 else self.sell
 
+    # {
+    #   "責務": {"rate_on": "建玉の向きの、指定の取引日の1日の費用の割合を返す"},
+    #   "処理": ["表があれば、その日より前に始まった最後の行を使う。なければ固定の値"],
+    #   "引数": {"direction": "買いが1、売りが-1", "day": "取引日の番号(1970-01-01からの日数)"},
+    #   "戻り値": {"rate": "建値に対する割合。負は受け取り"}
+    # }
+    def rate_on(self, direction: int, day: int) -> float:
+        if not self.table:
+            return self.rate(direction)
+        position = bisect_right([row[0] for row in self.table], day) - 1
+        if position < 0:
+            return self.rate(direction)
+        row = self.table[position]
+        return row[1] if direction > 0 else row[2]
+
+    # {
+    #   "責務": {"total": "区切りの一覧の、持ち越しの費用の合計の割合を返す"},
+    #   "処理": ["区切りごとに、その日の1日の費用に回数を掛けて足す"],
+    #   "引数": {"direction": "買いが1、売りが-1", "days": "carry_daysの(取引日, 回数)の一覧"},
+    #   "戻り値": {"total": "建値に対する割合"}
+    # }
+    def total(self, direction: int, days: Sequence[tuple[int, int]]) -> float:
+        return sum(self.rate_on(direction, day) * count for day, count in days)
+
 
 # {
 #   "責務": {"Carry": "持ち越しの費用の設定を保持する"},
 #   "フィールド": {
 #     "pay_rate": "FXの銘柄か暗号資産の区分ごとの、向き(buyとsell)の1日の費用の割合",
 #     "triple_weekday": "FXで3日分を付ける区切りの曜日(月曜が0)。ない場合はNone",
-#     "verified": "値を公式の資料で確かめた場合はTrue"
+#     "verified": "値を公式の資料で確かめた場合はTrue",
+#     "rates_path": "通貨の短期金利の外部データ(SQLite)。あればFXは金利差から月ごとの費用にする",
+#     "markup": "金利差から引く業者の取り分(年率の割合)。買いと売りの両方から引く"
 #   },
 #   "補足": [
 #     "キー*は、表にないFXの銘柄に使います",
-#     "試行と版にJSONで残すので、組のキーは使いません"
+#     "試行と版にJSONで残すので、組のキーは使いません",
+#     "金利差の費用は、前の月の平均の金利を使います(先の値を使わない)。受け取りの側は負の費用です"
 #   ]
 # }
 @dataclass(frozen=True)
@@ -109,6 +145,8 @@ class Carry:
     pay_rate: dict[str, dict[str, float]]
     triple_weekday: int | None
     verified: bool
+    rates_path: str | None = None
+    markup: float = 0.005
 
     # {
     #   "責務": {"instrument": "取引先と銘柄の、持ち越しの費用の条件を返す"},
@@ -122,14 +160,65 @@ class Carry:
     # }
     def instrument(self, venue: str, symbol: str) -> InstrumentCarry:
         market = venue_class(venue, symbol)
+        table: tuple[tuple[int, float, float], ...] = ()
         if market == "fx":
             rates = self.pay_rate.get(symbol, self.pay_rate.get(_ANY_SYMBOL))
             triple = self.triple_weekday
+            if self.rates_path is not None:
+                table = rate_carry_table(self.rates_path, symbol, self.markup)
         else:
             rates, triple = self.pay_rate.get(market), None
         if rates is None:
             raise ValueError(f"持ち越しの費用の設定がありません: {venue} {symbol}")
-        return InstrumentCarry(rates["buy"], rates["sell"], triple)
+        return InstrumentCarry(rates["buy"], rates["sell"], triple, table)
+
+
+# {
+#   "責務": {"_load_rates_cached": "外部データの金利を読み、同じ保存先は再利用する"},
+#   "引数": {"path": "外部データのSQLite"},
+#   "戻り値": {"rates": "通貨ごとの(月の始めの日, 年率)"}
+# }
+@lru_cache(maxsize=4)
+def _load_rates_cached(path: str) -> dict:
+    from fx_trader.predict.carry_command import load_rates
+
+    return load_rates(Path(path))
+
+
+# {
+#   "責務": {"rate_carry_table": "通貨の短期金利から、銘柄の月ごとの1日の持ち越しの費用の表を作る"},
+#   "処理": [
+#     "外部データから通貨ごとの月の金利を読む(結果は再利用する)",
+#     "2つの通貨の月の始めの日を合わせ、各日に前の月までに分かる値の差を求める",
+#     "買いの費用は(取り分−差)/365、売りの費用は(取り分＋差)/365にする"
+#   ],
+#   "引数": {"path": "外部データのSQLite", "symbol": "銘柄(A_B)", "markup": "取り分(年率)"},
+#   "戻り値": {"table": "(使い始める日, 買いの費用, 売りの費用)の古い順。通貨の金利がなければ空"},
+#   "補足": ["差は、Aの金利−Bの金利です。買いはAを持ちBを借りるので、差が正なら受け取りです"]
+# }
+@lru_cache(maxsize=64)
+def rate_carry_table(path: str, symbol: str, markup: float) -> tuple[tuple[int, float, float], ...]:
+    # 循環の読み込みを避けるため、ここで読み込む
+    from fx_trader.predict.carry import rate_swaps
+
+    rates = _load_rates_cached(path)
+    if "_" not in symbol:
+        return ()
+    base, quote = symbol.split("_", 1)
+    if base not in rates or quote not in rates:
+        return ()
+    starts = sorted(
+        {int(day) for currency in (base, quote) for day in np.asarray(rates[currency][0])[1:]}
+    )
+    first = max(int(np.asarray(rates[currency][0])[1]) for currency in (base, quote))
+    days = np.array([day for day in starts if day >= first], dtype=np.int64)
+    if days.size == 0:
+        return ()
+    buy, sell = rate_swaps(days, {c: rates[c] for c in (base, quote)}, [symbol], markup)[symbol]
+    return tuple(
+        (int(day), float(-b / 365.0), float(-s / 365.0))
+        for day, b, s in zip(days, buy, sell, strict=True)
+    )
 
 
 # {
@@ -510,7 +599,7 @@ def _trade(
             cost = [0.0] * len(day_boundaries(entry_ms, exit_ms))
         else:
             days = carry_days(entry_ms, exit_ms, carry.triple_weekday)
-            cost = [carry.rate(direction) * count for _, count in days]
+            cost = [carry.rate_on(direction, day) * count for day, count in days]
         trade = replace(trade, pnl_rate=pnl_rate - sum(cost))
         return replace(trade, day_parts=day_parts(trade, series, cost))
 

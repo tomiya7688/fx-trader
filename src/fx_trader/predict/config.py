@@ -315,7 +315,7 @@ class CarryConfig:
 #     "guard": "過学習の関門の設定。省略すると既定",
 #     "adaptive": "適応的な重み付けの設定。省略すると既定",
 #     "carry": "キャリー(スワップ狙い)の研究の設定。省略すると既定",
-#     "spread_percentile": "仮定と取引先のスプレッドの表で、時ごとに取る百分位。既定90(厳しめ)",
+#     "spread_percentile": "仮定と取引先のスプレッドの表で、時ごとに取る百分位。既定50(中央値。下限に使うため)",
 #     "adopt_min_traded_day_ratio": "勝ちの日を取引した日で数える時の、取引した日の割合の下限",
 #     "model_profile": "模型の設定の組。defaultかregularized(強い正則化)",
 #     "calibration": "確率の補正。platt(既定)、isotonic、sigmoid(素のPlatt)",
@@ -351,7 +351,7 @@ class PredictConfig:
     guard: GuardConfig = field(default_factory=GuardConfig)
     adaptive: AdaptiveConfig = field(default_factory=AdaptiveConfig)
     carry: CarryConfig = field(default_factory=CarryConfig)
-    spread_percentile: int = 90
+    spread_percentile: int = 50
     adopt_min_traded_day_ratio: float = 0.3
     model_profile: str = "default"
     calibration: str = DEFAULT_KIND
@@ -394,7 +394,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("guard", {})
     raw.setdefault("adaptive", {})
     raw.setdefault("carry", {})
-    raw.setdefault("spread_percentile", 90)
+    raw.setdefault("spread_percentile", 50)
     raw.setdefault("adopt_min_traded_day_ratio", 0.3)
     raw.setdefault("model_profile", "default")
     raw.setdefault("calibration", DEFAULT_KIND)
@@ -1056,7 +1056,8 @@ def _widths(name: str, value: object) -> tuple[float, ...]:
 #   "処理": [
 #     "項目の過不足、確認の印の型、3日分の曜日の範囲を調べる",
 #     "費用の表に、表にない銘柄と暗号資産の区分の行があるか調べる",
-#     "行ごとに、買いと売りの割合が0以上1未満か調べる"
+#     "行ごとに、買いと売りの割合が0以上1未満か調べる",
+#     "任意の金利の保存先(rates_path)と取り分(markup)を調べる"
 #   ],
 #   "引数": {"value": "設定の表"},
 #   "戻り値": {"carry": "検査済みの設定"},
@@ -1064,8 +1065,16 @@ def _widths(name: str, value: object) -> tuple[float, ...]:
 # }
 def _carry(value: object) -> Carry:
     names = {field.name for field in fields(Carry)}
-    if not isinstance(value, dict) or set(value) != names:
+    # 金利差から求める項目(2026-12-02に追加)は省略できる
+    optional = {"rates_path", "markup"}
+    if not isinstance(value, dict) or not (names - optional <= set(value) <= names):
         raise ConfigError(f"carry は {', '.join(sorted(names))} の表にします")
+    rates_path = value.get("rates_path")
+    if rates_path is not None and (not isinstance(rates_path, str) or not rates_path):
+        raise ConfigError("carry.rates_path は空でない文字列にします")
+    markup = _finite("carry.markup", value.get("markup", 0.005))
+    if not 0 <= markup < 0.1:
+        raise ConfigError("carry.markup は0以上0.1未満にします")
     if type(value["verified"]) is not bool:
         raise ConfigError("carry.verified は true か false にします")
     triple = value["triple_weekday"]
@@ -1081,7 +1090,7 @@ def _carry(value: object) -> Carry:
         pay_rate[key] = {side: _finite("carry.pay_rate", rate) for side, rate in row.items()}
         if not all(0 <= rate < 1 for rate in pay_rate[key].values()):
             raise ConfigError(f"carry.pay_rate.{key} は0以上1未満にします")
-    return Carry(pay_rate, triple, value["verified"])
+    return Carry(pay_rate, triple, value["verified"], rates_path, markup)
 
 
 # {

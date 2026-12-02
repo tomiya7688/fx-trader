@@ -381,7 +381,7 @@ def reprediction_exit(
     # 持ち越しの費用は、決済の損益と同じく1日後だけに付く
     if carry is not None and is_day_horizon(horizon_min):
         days = carry_days(entry_ms, predicted_ms, carry.triple_weekday)
-        pnl -= entry_price * carry.rate(direction) * sum(count for _, count in days)
+        pnl -= entry_price * carry.total(direction, days)
     edge = -abs(ev) if side == -direction else direction * ev
     remaining_min = (forced_exit_ms(entry_ms, horizon_min, market) - predicted_ms) // MINUTE_MS
     cost = float(entry_cost(close, spread, costs))
