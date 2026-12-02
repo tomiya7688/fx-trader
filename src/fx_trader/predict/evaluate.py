@@ -56,7 +56,7 @@ from fx_trader.predict.guard import (
     trial_key,
 )
 from fx_trader.predict.indicators import atr
-from fx_trader.predict.labels import Labels, make_labels
+from fx_trader.predict.labels import Labels, barrier_labels, make_labels
 from fx_trader.predict.macro import LEAD_MS, describe_macro, load_macro
 from fx_trader.predict.metrics import (
     accuracy,
@@ -772,7 +772,15 @@ def _run_training(
     record["feature_groups"] = list(config.feature_groups)
     if not len(features.ts_ms):
         raise ValueError("特徴を作れる予測の時刻がありません")
-    labels = make_labels(series, features.index, horizon_min, rule, market=market_name)
+    labels = _labels(
+        series,
+        features.index,
+        horizon_min,
+        rule,
+        market_name,
+        config.atr_multiple,
+        config.label_barrier,
+    )
     record["excluded"] = _excluded(
         series, features, labels, step_min, horizon_min, holdout_ms - embargo_ms, rule, market_name
     )
@@ -1250,7 +1258,16 @@ def _prepare_check(
         )
 
     positions = features.index[rows]
-    labels = make_labels(series, positions, horizon_min, rule, market=market)
+    # 以前の版の設定にはないので、従来の正解になる
+    labels = _labels(
+        series,
+        positions,
+        horizon_min,
+        rule,
+        market,
+        config["atr_multiple"],
+        config.get("label_barrier", 0.0),
+    )
     # 予測の前に装置を決めて、予測と記録で同じ値を使う
     device = resolve_device(AUTO_DEVICE) if sequential else "cpu"
     predicted = _predict(bundle, features, rows, config["threshold"], bars, device)
@@ -1872,9 +1889,37 @@ def _decisions(data: _Evaluation) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         cost * data.costs.edge_margin,
     )
     # 指標の発表の前後の行は建てない(設定で使う場合だけ)
-    if data.blackout is not None:
-        sides = np.where(data.blackout, 0, sides)
+    # 比較などで、見送りを持たない形の値も渡されるので、ない場合は使わない
+    blackout = getattr(data, "blackout", None)
+    if blackout is not None:
+        sides = np.where(blackout, 0, sides)
     return price, cost, sides
+
+
+# {
+#   "責務": {"_labels": "設定に合わせて、終値どうしか、上下の壁の正解を作る"},
+#   "処理": ["barrierが0なら従来の正解", "正なら、損切りの幅のその倍の壁で作る"],
+#   "引数": {
+#     "series": "1分足", "index": "予測で使う最後の足の位置", "horizon_min": "時間幅",
+#     "rule": "取引日の規則", "market": "fxかcrypto", "atr_multiple": "損切りのATRの倍率",
+#     "barrier": "壁の、損切りの幅に対する倍数"
+#   },
+#   "戻り値": {"labels": "正解"}
+# }
+def _labels(
+    series: Series,
+    index: np.ndarray,
+    horizon_min: int,
+    rule: SessionRule,
+    market: str | None,
+    atr_multiple: float,
+    barrier: float,
+) -> Labels:
+    if barrier <= 0:
+        return make_labels(series, index, horizon_min, rule, market=market)
+    stop = stop_widths(series, rule.stop_basis_min(horizon_min), atr_multiple)
+    width = stop[index] * rule.stop_scale(horizon_min) * barrier
+    return barrier_labels(series, index, horizon_min, width, rule, market=market)
 
 
 # {

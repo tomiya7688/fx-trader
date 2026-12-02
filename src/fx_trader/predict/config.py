@@ -322,7 +322,8 @@ class CarryConfig:
 #     "direction_floor_spreads": "向きの学習から除く小さな動きの、スプレッドの倍数。0は従来",
 #     "event_blackout_min": "重要な指標の発表の前後で建てない分。0は使わない(既定)",
 #     "event_calendar": "指標の発表の暦のCSV(fetch-eventsで作る)",
-#     "event_kinds": "建てない対象の発表の種類"
+#     "event_kinds": "建てない対象の発表の種類",
+#     "label_barrier": "正解を損切りの幅のこの倍の上下の壁で作る(三つの壁)。0は従来の終値どうしの差"
 #   }
 # }
 @dataclass(frozen=True)
@@ -362,6 +363,7 @@ class PredictConfig:
     event_blackout_min: int = 0
     event_calendar: str = "config/events/calendar.csv"
     event_kinds: tuple[str, ...] = ("fomc", "boj", "ecb", "nfp")
+    label_barrier: float = 0.0
 
 
 # {
@@ -408,6 +410,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("event_blackout_min", 0)
     raw.setdefault("event_calendar", "config/events/calendar.csv")
     raw.setdefault("event_kinds", ["fomc", "boj", "ecb", "nfp"])
+    raw.setdefault("label_barrier", 0.0)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -494,6 +497,10 @@ def load_predict_config(path: Path) -> PredictConfig:
     if not isinstance(kinds, (list, tuple)) or not all(isinstance(k, str) for k in kinds):
         raise ConfigError("event_kinds は文字列の一覧にします")
     raw["event_kinds"] = tuple(kinds)
+    barrier = _finite("label_barrier", raw["label_barrier"])
+    if barrier < 0:
+        raise ConfigError("label_barrier は0以上にします")
+    raw["label_barrier"] = barrier
     if raw["calibration"] not in CALIBRATIONS:
         raise ConfigError(f"calibration は {', '.join(CALIBRATIONS)} のどれかにします")
     raw["portfolio"] = _portfolio(raw["portfolio"])
