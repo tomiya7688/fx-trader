@@ -39,3 +39,10 @@ R1と同じ12銘柄・偏差24bp以上の取引表、同じ特徴（成績・値
 ## 再現
 
 `scripts/research/xlag_ev_run.py --min-thr 24 --zoo`、`xlag_ev_compare_run.py`、`xlag_ev_overfit_run.py`。結果は `results/flows/xlag_ev_compare_zoo.json`、`xlag_ev_overfit_zoo.json`。
+
+## 追試（2026-12-02）: 動2の月別と設定の感度
+
+- 月別（倍率1の日の損益の合計）: 動2は2〜11月の10か月すべてプラスで、基準1に勝った月は8か月。提案3qとExtraTreesは5か月だった。
+- 設定の感度（固定の別設定3つ）: 小さい木 +41.1bp/日（差の区間 [0.2, 48.9]）、学習率2倍 +34.7（[-13.2, 51.4]）、大きい木は日のシャープ0.135。全てプラスだが、大きさは日のシャープ0.13〜0.23と振れ、DSRは0.03〜0.20。**向きは頑健だが、大きさは不確か**。
+- PBO 0.09、標本外で損になる確率 0.05（87版）。
+- 判定: 動2を凍結し、前向きの確認に回す。仕様は [config/xlag_candidate_v1.toml](../../config/xlag_candidate_v1.toml)。採用は前向きで、基準1との差の区間の下限が0を超えることを条件にする。
