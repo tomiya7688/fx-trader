@@ -374,3 +374,17 @@ def test_load_events_rejects_bad_flag(tmp_path, bad: str) -> None:
     path.write_text(f"utc_iso,kind,currency,time_known\n2024-01-05T13:30:00Z,nfp,USD,{bad}\n")
     with pytest.raises(ValueError):
         load_events(path)
+
+
+def test_event_blackout_in_evaluate(tmp_path):
+    from fx_trader.events.calendar import Event, save_events
+    from fx_trader.predict.evaluate import event_blackout
+
+    path = tmp_path / "calendar.csv"
+    t = 1_700_000_000_000
+    save_events(path, [Event(t, "nfp", "USD", True)])
+    ts = np.array([t - 31 * 60_000, t - 30 * 60_000, t, t + 29 * 60_000, t + 31 * 60_000])
+    assert event_blackout(ts, 0, str(path), ("nfp",)) is None
+    mask = event_blackout(ts, 30, str(path), ("nfp",))
+    assert mask.tolist() == [False, True, True, True, False]
+    assert not event_blackout(ts, 30, str(path), ("fomc",)).any()

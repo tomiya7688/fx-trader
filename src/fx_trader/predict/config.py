@@ -319,7 +319,10 @@ class CarryConfig:
 #     "adopt_min_traded_day_ratio": "勝ちの日を取引した日で数える時の、取引した日の割合の下限",
 #     "model_profile": "模型の設定の組。defaultかregularized(強い正則化)",
 #     "calibration": "確率の補正。platt(既定)、isotonic、sigmoid(素のPlatt)",
-#     "direction_floor_spreads": "向きの学習から除く小さな動きの、スプレッドの倍数。0は従来"
+#     "direction_floor_spreads": "向きの学習から除く小さな動きの、スプレッドの倍数。0は従来",
+#     "event_blackout_min": "重要な指標の発表の前後で建てない分。0は使わない(既定)",
+#     "event_calendar": "指標の発表の暦のCSV(fetch-eventsで作る)",
+#     "event_kinds": "建てない対象の発表の種類"
 #   }
 # }
 @dataclass(frozen=True)
@@ -356,6 +359,9 @@ class PredictConfig:
     model_profile: str = "default"
     calibration: str = DEFAULT_KIND
     direction_floor_spreads: float = 0.0
+    event_blackout_min: int = 0
+    event_calendar: str = "config/events/calendar.csv"
+    event_kinds: tuple[str, ...] = ("fomc", "boj", "ecb", "nfp")
 
 
 # {
@@ -399,6 +405,9 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("model_profile", "default")
     raw.setdefault("calibration", DEFAULT_KIND)
     raw.setdefault("direction_floor_spreads", 0.0)
+    raw.setdefault("event_blackout_min", 0)
+    raw.setdefault("event_calendar", "config/events/calendar.csv")
+    raw.setdefault("event_kinds", ["fomc", "boj", "ecb", "nfp"])
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -476,6 +485,15 @@ def load_predict_config(path: Path) -> PredictConfig:
     if floor < 0:
         raise ConfigError("direction_floor_spreads は0以上にします")
     raw["direction_floor_spreads"] = floor
+    blackout = raw["event_blackout_min"]
+    if type(blackout) is not int or blackout < 0:
+        raise ConfigError("event_blackout_min は0以上の整数にします")
+    if not isinstance(raw["event_calendar"], str) or not raw["event_calendar"]:
+        raise ConfigError("event_calendar は空でない文字列にします")
+    kinds = raw["event_kinds"]
+    if not isinstance(kinds, (list, tuple)) or not all(isinstance(k, str) for k in kinds):
+        raise ConfigError("event_kinds は文字列の一覧にします")
+    raw["event_kinds"] = tuple(kinds)
     if raw["calibration"] not in CALIBRATIONS:
         raise ConfigError(f"calibration は {', '.join(CALIBRATIONS)} のどれかにします")
     raw["portfolio"] = _portfolio(raw["portfolio"])

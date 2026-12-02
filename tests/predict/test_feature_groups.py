@@ -262,6 +262,15 @@ def test_fixings_times_use_local_time():
     assert row["to_ny_close"] == pytest.approx(60 / 1440)
 
 
+def test_event_clock_counts_to_next_release():
+    # 2024-03-08(金)22:30 日本時間は雇用統計(米東部8:30、冬時間)の発表
+    row = feature_row(datetime(2024, 3, 8, 21, 30), ["event_clock"])
+    assert row["to_event"] == pytest.approx(60 / 1440)
+    after = feature_row(datetime(2024, 3, 8, 23, 0), ["event_clock"])
+    assert after["since_event"] == pytest.approx(30 / 1440)
+    assert 0 <= after["to_event"] <= 1
+
+
 def test_to_fixing_is_fraction_of_day():
     assert feature_row(datetime(2026, 3, 11, 9, 55), ["session"])["to_fixing"] == 0
     row = feature_row(datetime(2026, 3, 11, 10, 0), ["session"])

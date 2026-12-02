@@ -10,6 +10,8 @@
 # }
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
 
 import numpy as np
 
@@ -77,6 +79,9 @@ FEATURE_GROUPS: dict[str, tuple[str, ...]] = {
         "to_ny_cut",
         "to_ny_close",
     ),
+    # 重要な指標の発表(FOMC、日銀、ECB、雇用統計)までと、発表からの長さ。1日で頭打ち、1日を1。
+    # 暦は config/events/calendar.csv(前もって公表される日程で、先の値ではない)。2026-12-02に追加
+    "event_clock": ("to_event", "since_event"),
     # 外部市場の日足から作る群。列の名前は、設定のmacroの系列で決まる
     "macro": (),
 }
@@ -425,6 +430,8 @@ def _group_columns(
         yield from _daily_columns(series, index, ts_ms, rule)
     if "fixings" in groups:
         yield from _fixing_columns(ts_ms)
+    if "event_clock" in groups:
+        yield from _event_columns(ts_ms)
 
 
 # 日足の群で見る、完了した取引日の数(短い方と長い方)
@@ -711,6 +718,40 @@ def _fixing_columns(ts_ms: np.ndarray) -> Iterator[np.ndarray]:
     yield in_local_hours(ts_ms, "new_york", 8 * 60, 16 * 60)
     for name in ("ecb_fix", "london_fix", "ny_cut", "ny_close"):
         yield minutes_to_fixing(ts_ms, name)
+
+
+# 指標の発表の暦の場所
+EVENT_CALENDAR = Path(__file__).resolve().parents[3] / "config" / "events" / "calendar.csv"
+
+
+# {
+#   "責務": {"_event_columns": "重要な指標の発表までと発表からの長さの列を作る"},
+#   "処理": [
+#     "暦を読み(結果は再利用する)、次の発表までと前の発表からの分を求める",
+#     "1日で頭打ちにして、1日を1とした値にする。暦がない、または前後に発表がない行は1"
+#   ],
+#   "引数": {"ts_ms": "予測の時刻のUTCエポックミリ秒"},
+#   "戻り値": {"columns": "to_event、since_eventの順の列"}
+# }
+def _event_columns(ts_ms: np.ndarray) -> Iterator[np.ndarray]:
+    from fx_trader.events.calendar import minutes_since_last, minutes_to_next
+
+    events = _calendar_events()
+    for minutes in (minutes_to_next(ts_ms, events), minutes_since_last(ts_ms, events)):
+        yield np.minimum(np.nan_to_num(minutes, nan=1440.0), 1440.0) / 1440.0
+
+
+# {
+#   "責務": {"_calendar_events": "指標の発表の暦を読み、再利用する"},
+#   "戻り値": {"events": "発表の一覧。暦のファイルがなければ空"}
+# }
+@lru_cache(maxsize=1)
+def _calendar_events() -> tuple:
+    from fx_trader.events.calendar import load_events
+
+    if not EVENT_CALENDAR.exists():
+        return ()
+    return tuple(load_events(EVENT_CALENDAR))
 
 
 # {

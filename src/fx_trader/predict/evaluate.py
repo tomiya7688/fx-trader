@@ -243,6 +243,7 @@ class _Evaluation:
     carry: InstrumentCarry | None = None
     carry_verified: bool | None = None
     min_traded_day_ratio: float | None = None
+    blackout: np.ndarray | None = None
 
 
 # {
@@ -907,6 +908,9 @@ def _run_training(
         market=market_name,
         carry=carry,
         carry_verified=None if carry is None else config.portfolio.carry.verified,
+        blackout=event_blackout(
+            test_ts, config.event_blackout_min, config.event_calendar, config.event_kinds
+        ),
     )
     outcomes = []
     # 同じ市場と時間幅で、検証の期間が重なって試した設定の数。今回の組も数える
@@ -1304,6 +1308,13 @@ def _prepare_check(
         market=market,
         carry=carry,
         carry_verified=None if carry is None else saved_carry["verified"],
+        # 以前の版の設定にはないので、見送りなし
+        blackout=event_blackout(
+            features.ts_ms[rows],
+            config.get("event_blackout_min", 0),
+            config.get("event_calendar", "config/events/calendar.csv"),
+            config.get("event_kinds", ("fomc", "boj", "ecb", "nfp")),
+        ),
     )
 
     ends = series.ts_ms + MINUTE_MS
@@ -1860,7 +1871,30 @@ def _decisions(data: _Evaluation) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         predicted.expected_change,
         cost * data.costs.edge_margin,
     )
+    # 指標の発表の前後の行は建てない(設定で使う場合だけ)
+    if data.blackout is not None:
+        sides = np.where(data.blackout, 0, sides)
     return price, cost, sides
+
+
+# {
+#   "責務": {"event_blackout": "行ごとに、重要な指標の発表の前後で建てない時刻かを返す"},
+#   "処理": ["分が0なら使わない", "暦を読み、発表の前後の分の窓に入る時刻をTrueにする"],
+#   "引数": {
+#     "ts_ms": "予測の時刻", "minutes": "前後の分", "calendar": "暦のCSV", "kinds": "発表の種類"
+#   },
+#   "戻り値": {"mask": "建てない行はTrue。使わない場合はNone"},
+#   "補足": ["時刻が決まっていない発表(日銀)は、日本時間のその日全体を窓にします"]
+# }
+def event_blackout(
+    ts_ms: np.ndarray, minutes: int, calendar: str, kinds: Sequence[str]
+) -> np.ndarray | None:
+    if minutes <= 0:
+        return None
+    from fx_trader.events.calendar import event_mask, load_events
+
+    events = load_events(calendar)
+    return event_mask(ts_ms, events, minutes, minutes, kinds, unknown_full_day=True)
 
 
 # {

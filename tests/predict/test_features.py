@@ -571,6 +571,7 @@ def test_feature_groups_match_the_design():
                 "to_ny_close",
             ),
         ),
+        ("event_clock", ("to_event", "since_event")),
         ("macro", ()),
     ]
 
