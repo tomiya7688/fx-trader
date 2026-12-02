@@ -22,3 +22,4 @@
 <!-- /tomiya-common-rules -->
 - **目標と恒常の指示**: 作業の前に `docs/requirements.md` を読む（日の勝率80%の定義、毎回全部やること、完了の基準）。同じ指示を利用者に二度言わせない。変わったらその文書を更新する。
 - **作業の前の参照（クラウドとローカル）**: `python scripts/knowledge.py brief` と `find` で恒常の指示・今の版・過去の結果を見てから、設計書を読んで作業する（`docs/workflow/knowledge.md`、`docs/requirements.md` の17〜20）。予想の変更は skill `prediction-work`。
+- **実装者間の共有**: 作業の前に `python scripts/knowledge.py brief` の「他の実装者との共有」（宣言中の領域・直近の作業ログ・main未反映の枝）を読み、触る場所を `python scripts/worklog.py claim` で宣言する。コミットの区切りごとに `worklog.py add` で、やった・次・注意を残し、origin/main へ反映する（[手順](docs/workflow/worklog.md)）。

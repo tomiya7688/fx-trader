@@ -5,6 +5,8 @@
   python scripts/knowledge.py find 先行遅行 指値
 """
 
+import datetime as dt
+import importlib.util
 import json
 import re
 import sys
@@ -72,6 +74,21 @@ def missing_parts(root: Path) -> list[str]:
 
 
 # {
+#   "責務": {"_worklog": "他の実装者との共有(宣言中の領域・直近の記録・未反映の枝)の行を返す"},
+#   "引数": {"root": "プロジェクトの場所"},
+#   "戻り値": {"lines": "行の一覧。worklog.pyが無ければ空"}
+# }
+def _worklog(root: Path) -> list[str]:
+    path = root / "scripts" / "worklog.py"
+    if not path.is_file():
+        return []
+    spec = importlib.util.spec_from_file_location("worklog", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.brief_section(root, dt.datetime.now(dt.UTC))
+
+
+# {
 #   "責務": {"brief": "作業の前に見る要約を作る"},
 #   "引数": {"root": "プロジェクトの場所"},
 #   "戻り値": {"text": "要約"}
@@ -105,6 +122,7 @@ def brief(root: Path = ROOT) -> str:
     lines += [line for line in queue if re.match(r"\s*\d+\.", line)][:15]
     lines += ["", "[部品]"]
     lines += missing_parts(root) or ["宣言した部品は全部入っています"]
+    lines += _worklog(root)
     lines += [
         "",
         "作業を始める前に: python scripts/knowledge.py find <言葉> で過去の結果を確かめ、",

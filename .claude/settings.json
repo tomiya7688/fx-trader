@@ -30,6 +30,11 @@
             "type": "command",
             "command": "bash \"$CLAUDE_PROJECT_DIR/scripts/sync-start.sh\" --check || true",
             "timeout": 60
+          },
+          {
+            "type": "command",
+            "command": "(python3 \"$CLAUDE_PROJECT_DIR/scripts/knowledge.py\" brief || python \"$CLAUDE_PROJECT_DIR/scripts/knowledge.py\" brief) 2>/dev/null | sed -n '/他の実装者との共有/,$p' || true",
+            "timeout": 60
           }
         ]
       }
