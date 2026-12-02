@@ -11,6 +11,7 @@
 
 元手は10万円です。金額は[恒常の指示22](../requirements.md)の形で出します。
 
+0a. **先行遅行の前向きの確認（10版の平均が主、動8が比較。[R10追試4](../reports/r10-model-zoo.md)）**。12月1日までの日ごとのデータを取得済み（`scripts/collect/xlag_ticks.py --cap-gb 5.3`、毎日1日分、約15MB）。**12月15日ごろ**に、`config/xlag_trades.toml` の終了日を延ばして取引表を作り直し（`xlag_trades_run.py`）、`xlag_ev_run.py --min-thr 24 --zoo --zoo3 --zoo4` で12月分を未使用の月として測り、基準1との差の区間の下限が0を超えるかで判定する。記録（価格・板・先行遅行）は `python -m fx_trader services status` で確認し、固まりは `services watch` が直す。登録（`register-autostart.ps1`）はユーザーが実行する。
 0. 年100万円の目標（[逆算](../features/goal-arithmetic.md)）に約4倍足りない。先行遅行をGMOの全銘柄へ広げる（SOL・DOGE・ADA・DOT・LINK・LTC・BCHの約3.5GBの取得に利用者の許可が要る）、建玉・資金調達率で大きく動く日を見分ける。[ChatGPT 220項目の目録](../features/tips-catalog.md)の未検証78から、期待の大きい順に測る。
 1. 決済日の前向きの確認を続ける（12月4日から。`scripts/research/flow_forward_run.py`）。秒の単位の遅れと滑りを測る。滑りが往復1bpで、過去の余りは半分になる。
 2. 予想の物差し（[版2](../features/prediction-scoreboard.md)、今の版は `v3_pooled`）を続ける。(a) 勝った版の銘柄をまとめて学ぶ経路を、本番の模型（`predict/models.py`、`evaluate.py`）へ入れて再確認する。(b) 1取引あたりの費用の前の損益が0.15bpと費用の約1bpに遠いので、時間幅を長く（1日以上）した版を、結果を見る前に登録して比べる。(c) 暗号資産の足の抜けを埋めて検証の行を増やす（今は1948行でほぼBTCだけ）。(d) 週明けの約34時間（月曜と火曜の前半）に行ができない作りを直す。
