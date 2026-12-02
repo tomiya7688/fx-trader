@@ -1,0 +1,40 @@
+# 実務家の点検の2段目(時刻と指標の流れ)の、事前に固定した決まり。2026-12-02、結果を見る前に固定。
+# 設計: docs/features/fx-stage2-flows.md。変える場合は、見た後の追記として文書に残し、試した数に足す。
+version = 1
+fixed_on = "2026-12-02"
+source = "fxcm"
+# 片道の手数料(bp)。GMOコインのFXのAPI注文(0.002%)。価格差はFXCMの実際の買値と売値
+fee_bp = 0.2
+# 試した数(Bonferroniの補正に使う)。FX1が2、FX3が8、FX4が1
+trials = 11
+
+[periods]
+discovery = ["2012-01-01", "2019-01-01"]
+confirm = ["2019-01-01", "2023-01-01"]
+recent = ["2023-01-01", "2026-05-01"]
+
+# FX1: 月末のロンドン16時のフィックスへ向けた、株のヘッジの調整
+[month_end_hedge]
+pairs = { USD_JPY = "^N225", EUR_USD = "^STOXX50E" }
+us_index = "^GSPC"
+entry = "15:00"  # ロンドンの現地時刻
+exit = "16:00"
+tz = "Europe/London"
+
+# FX3: 指標の発表の後の、最初の動きの続き
+[release_drift]
+pairs = ["USD_JPY", "EUR_USD"]
+kinds = ["nfp", "fomc"]
+observe_min = 2  # 発表の1分前の始値から、発表のobserve_min分後の始値までの動きを見る
+entry_delay_min = 1  # 見た後、さらに1分後の始値で入る
+hold_min = [30, 60]
+
+# FX4: 東京時間の静かな時間の逆張り
+[tokyo_fade]
+pairs = ["EUR_USD"]
+start = "09:00"  # 日本時間
+observe = "12:00"
+entry = "12:01"
+exit = "15:00"
+lookback_days = 60  # 動きの大きさの基準(中央値)を、前の60日だけで求める
+skip_kinds = ["boj"]
