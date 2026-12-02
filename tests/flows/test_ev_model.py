@@ -115,7 +115,9 @@ def test_curve_learns_symbol_specific_slope():
     strength = rng.uniform(0, 10, n)
     y = np.where(symbol == 0, strength - 5.0, -3.0) + rng.normal(0, 0.5, n)
     edges = np.arange(0, 7) * 86400 * 30
-    pred = ev_model.walk_forward_curve(symbol, cell, strength, y, signal_s, close_s, edges, 90.0, 50.0, 200)
+    pred = ev_model.walk_forward_curve(
+        symbol, cell, strength, y, signal_s, close_s, edges, 90.0, 50.0, 200
+    )
     late = signal_s >= edges[3]
     up = late & (symbol == 0) & (strength > 8)
     flat = late & (symbol == 1) & (strength > 8)
@@ -123,6 +125,41 @@ def test_curve_learns_symbol_specific_slope():
     assert pred[flat].mean() < -2.0
     y2 = y.copy()
     y2[signal_s >= edges[4]] = 1000.0
-    other = ev_model.walk_forward_curve(symbol, cell, strength, y2, signal_s, close_s, edges, 90.0, 50.0, 200)
+    other = ev_model.walk_forward_curve(
+        symbol, cell, strength, y2, signal_s, close_s, edges, 90.0, 50.0, 200
+    )
     early = signal_s < edges[4]
     np.testing.assert_allclose(pred[early], other[early], equal_nan=True)
+
+
+# {
+#   "責務": {"test_generic_model_walk_forward_no_lookahead_and_per_symbol": "任意のsklearn形式のモデルの歩進が、後の値を使わず、銘柄別の学習で銘柄ごとの関係を当てる"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_generic_model_walk_forward_no_lookahead_and_per_symbol():
+    from sklearn.ensemble import ExtraTreesRegressor
+
+    rng = np.random.default_rng(3)
+    n = 4000
+    signal_s = np.sort(rng.integers(0, 6 * 86400 * 30, n))
+    close_s = signal_s + 300
+    sym = rng.integers(0, 2, n)
+    x = rng.normal(size=(n, 2))
+    # 銘柄0は x0 が効き、銘柄1は逆向きに効く(全体で1本の線では当たらない)
+    y = np.where(sym == 0, 3.0, -3.0) * (x[:, 0] > 0) + rng.normal(0, 0.1, n)
+    edges = np.arange(0, 7) * 86400 * 30
+
+    def make():
+        return ExtraTreesRegressor(n_estimators=40, min_samples_leaf=20, random_state=0, n_jobs=1)
+
+    base = ev_model.walk_forward_model(make, x, y, signal_s, close_s, edges, 60.0, 300, symbol=sym)
+    y2 = y.copy()
+    y2[signal_s >= edges[4]] = 1000.0
+    other = ev_model.walk_forward_model(
+        make, x, y2, signal_s, close_s, edges, 60.0, 300, symbol=sym
+    )
+    early = signal_s < edges[4]
+    np.testing.assert_allclose(base[early], other[early], equal_nan=True)
+    late = (signal_s >= edges[3]) & (signal_s < edges[4])
+    assert np.corrcoef(base[late], y[late])[0, 1] > 0.8
