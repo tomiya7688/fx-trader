@@ -15,6 +15,14 @@ threshold_bp = [24.0]
 hold_s = [60, 180, 300]
 rule2 = true                    # 絞り込みの実装は規則2と同じ(vol1h_maxを実質無制限にして使う)
 
+# 狭い6銘柄(売買の価格差が約2〜5bp)だけの束。BCH・LTCは価格差が約17〜22bpと広く、約定が気配で成り立つかが未確認のため分ける
+[groups.rule4_liquid]
+lookback_s = [3600]
+threshold_bp = [24.0]
+hold_s = [180]
+rule2 = true
+symbols = ["BTC_JPY", "ETH_JPY", "SOL_JPY", "DOGE_JPY", "ADA_JPY", "XRP_JPY"]
+
 # 保有ごとの固定の閾値
 [[rule2]]
 hold_s = 60
@@ -32,7 +40,7 @@ vol1h_max = 1000000000.0
 lead_move60_min = 24.185871
 
 [judge]
-group = "rule4"
+group = "rule4_liquid"      # 研究(保有180秒): 選択+911円・確認+764円/日(倍率2)。BCH・LTCを除く
 delay_s = 2
 stop_days = 30
 pass_days = 60

@@ -133,6 +133,8 @@ def main() -> None:
                 inside = slice(_hist.WARM_S, _hist.WARM_S + DAY_S)
                 seconds += int((np.isfinite(lead[inside]) & np.isfinite(follow.mid[inside])).sum())
                 for group, grid in setup["groups"].items():
+                    if grid.get("symbols") and item["follow"] not in grid["symbols"]:
+                        continue
                     for look in grid["lookback_s"]:
                         for th in grid["threshold_bp"]:
                             for hold in grid["hold_s"]:
