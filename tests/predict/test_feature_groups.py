@@ -234,6 +234,34 @@ def test_session_flags(hour, minute, tokyo, europe, us):
     assert (row["sess_tokyo"], row["sess_europe"], row["sess_us"]) == (tokyo, europe, us)
 
 
+@pytest.mark.parametrize(
+    ("when", "london", "ny"),
+    [
+        # 夏(英米とも夏時間): ロンドンは日本時間15時から24時、ニューヨークは21時から5時
+        (datetime(2026, 7, 1, 15, 30), 1, 0),
+        (datetime(2026, 7, 1, 21, 30), 1, 1),
+        (datetime(2026, 7, 2, 0, 30), 0, 1),
+        (datetime(2026, 7, 2, 5, 30), 0, 0),
+        # 冬: ロンドンは16時から1時、ニューヨークは22時から6時
+        (datetime(2026, 1, 7, 15, 30), 0, 0),
+        (datetime(2026, 1, 7, 0, 30), 1, 1),
+        (datetime(2026, 1, 7, 5, 30), 0, 1),
+    ],
+)
+def test_fixings_sessions_follow_summer_time(when, london, ny):
+    row = feature_row(when, ["fixings"])
+    assert (row["sess_london"], row["sess_ny"]) == (london, ny)
+
+
+def test_fixings_times_use_local_time():
+    # 夏のロンドン16時は日本時間0時。冬は1時
+    assert feature_row(datetime(2026, 7, 2, 0, 0), ["fixings"])["to_london_fix"] == 0
+    assert feature_row(datetime(2026, 1, 7, 1, 0), ["fixings"])["to_london_fix"] == 0
+    # 冬のニューヨーク17時は日本時間7時。1時間前は1日の1/24
+    row = feature_row(datetime(2026, 1, 7, 6, 0), ["fixings"])
+    assert row["to_ny_close"] == pytest.approx(60 / 1440)
+
+
 def test_to_fixing_is_fraction_of_day():
     assert feature_row(datetime(2026, 3, 11, 9, 55), ["session"])["to_fixing"] == 0
     row = feature_row(datetime(2026, 3, 11, 10, 0), ["session"])

@@ -560,6 +560,17 @@ def test_feature_groups_match_the_design():
             "daily",
             ("d_ret_1", "d_ret_5", "d_ret_20", "d_vol_5", "d_vol_20", "d_range_20", "d_z_5"),
         ),
+        (
+            "fixings",
+            (
+                "sess_london",
+                "sess_ny",
+                "to_ecb_fix",
+                "to_london_fix",
+                "to_ny_cut",
+                "to_ny_close",
+            ),
+        ),
         ("macro", ()),
     ]
 

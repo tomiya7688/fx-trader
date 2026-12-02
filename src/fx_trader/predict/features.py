@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from fx_trader.flows.calendar import gotobi_days
+from fx_trader.fxclock import in_local_hours, minutes_to_fixing
 from fx_trader.macro import MacroSpec
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict.indicators import (
@@ -65,6 +66,16 @@ FEATURE_GROUPS: dict[str, tuple[str, ...]] = {
         "d_vol_20",
         "d_range_20",
         "d_z_5",
+    ),
+    # 夏時間を入れた現地の時刻の時間帯と、為替の決まった時刻までの長さ(2026-12-02に追加)。
+    # sessionの群は日本時間の固定の時刻のまま残す(保存した模型の値を変えないため)
+    "fixings": (
+        "sess_london",
+        "sess_ny",
+        "to_ecb_fix",
+        "to_london_fix",
+        "to_ny_cut",
+        "to_ny_close",
     ),
     # 外部市場の日足から作る群。列の名前は、設定のmacroの系列で決まる
     "macro": (),
@@ -412,6 +423,8 @@ def _group_columns(
     # dailyはFEATURE_GROUPSでeventsの後なので、列もその順にする
     if "daily" in groups:
         yield from _daily_columns(series, index, ts_ms, rule)
+    if "fixings" in groups:
+        yield from _fixing_columns(ts_ms)
 
 
 # 日足の群で見る、完了した取引日の数(短い方と長い方)
@@ -682,6 +695,22 @@ def _session_columns(ts_ms: np.ndarray) -> Iterator[np.ndarray]:
         # 日をまたぐ時間帯は、開始の後か終わりの前
         yield after & before if start < end else after | before
     yield (_FIXING_MIN - minute) % (24 * 60) / (24 * 60)
+
+
+# {
+#   "責務": {"_fixing_columns": "夏時間を入れた現地の時刻で、時間帯と決まった時刻の列を作る"},
+#   "処理": [
+#     "ロンドンの7時から16時と、ニューヨークの8時から16時の中なら1にする",
+#     "ECBの参照レート、ロンドンのフィックス、NYのオプションの期日とNY17時までの分を、1日を1とする"
+#   ],
+#   "引数": {"ts_ms": "予測の時刻のUTCエポックミリ秒"},
+#   "戻り値": {"columns": "FEATURE_GROUPSのfixingsの順の列"}
+# }
+def _fixing_columns(ts_ms: np.ndarray) -> Iterator[np.ndarray]:
+    yield in_local_hours(ts_ms, "london", 7 * 60, 16 * 60)
+    yield in_local_hours(ts_ms, "new_york", 8 * 60, 16 * 60)
+    for name in ("ecb_fix", "london_fix", "ny_cut", "ny_close"):
+        yield minutes_to_fixing(ts_ms, name)
 
 
 # {
