@@ -19,7 +19,13 @@ import numpy as np
 #   "戻り値": ["{保有秒: (vol1h上限, lead_move60下限, 件数)}"]
 # }
 def thresholds(
-    folder: Path, symbols: list[str], before_s: int, thr: float = 24.0, look: int = 3600
+    folder: Path,
+    symbols: list[str],
+    before_s: int,
+    thr: float = 24.0,
+    look: int = 3600,
+    qv: float = 1 / 3,
+    qm: float = 2 / 3,
 ) -> dict[int, tuple[float, float, int]]:
     parts = [np.load(folder / f"{s}.npz") for s in symbols]
     cat = {
@@ -36,8 +42,8 @@ def thresholds(
         )
         if m.sum() < 300:
             continue
-        vq = float(np.quantile(cat["vol1h"][m], 1 / 3))
-        lq = float(np.quantile((cat["lead_move60"] * cat["way"])[m], 2 / 3))
+        vq = float(np.quantile(cat["vol1h"][m], qv)) if qv < 1 else 1e9
+        lq = float(np.quantile((cat["lead_move60"] * cat["way"])[m], qm))
         out[int(hold)] = (vq, lq, int(m.sum()))
     return out
 
@@ -46,11 +52,18 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--trades", type=Path, required=True)
     ap.add_argument("--symbols", nargs="+", required=True)
+    ap.add_argument("--qv", type=float, default=1 / 3, help="vol1h上限の分位(1で条件なし)")
+    ap.add_argument("--qm", type=float, default=2 / 3, help="lead_move60下限の分位")
+    ap.add_argument("--holds", type=int, nargs="*", default=None)
     ap.add_argument("--before", type=dt.date.fromisoformat, default=dt.date(2026, 2, 1))
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     before_s = int(dt.datetime.combine(args.before, dt.time(), dt.UTC).timestamp())
-    for hold, (vq, lq, n) in thresholds(args.trades, args.symbols, before_s).items():
+    for hold, (vq, lq, n) in thresholds(
+        args.trades, args.symbols, before_s, qv=args.qv, qm=args.qm
+    ).items():
+        if args.holds and hold not in args.holds:
+            continue
         print(
             f"[[rule2]]  # 保有{hold}秒 件数{n}\nhold_s = {hold}\nvol1h_max = {vq:.6f}\nlead_move60_min = {lq:.6f}\n"
         )

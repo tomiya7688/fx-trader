@@ -1,0 +1,51 @@
+# 条件規則4(先行側の直近60秒が、合図の向きに約25bp以上動いた時だけ。静かさの条件なし)の前向きの確認。
+# 2026-12-03に固定し、後は変えません(docs/features/cross-venue-lag.md)。閾値は2026-02-01より前の取引だけで、
+# 向きを掛けたlead_move60の中央値として決めました(scripts/research/xlag_rule2_thresholds.py --qv 1 --qm 0.5)。
+# 研究(選択2〜6月、確認7〜11月、216設定から選択): 保有60秒・倍率2で日+1,270円(確認)。規則2の約2.7倍。
+registered = "2026-12-03"
+first_day = "2026-12-03"        # UTCの日。記録が止まった間は欠けです
+delay_s = [1, 2, 5]
+max_age_s = 10
+notional_jpy = 100000
+usdjpy_source = "gmo_fx"
+
+[groups.rule4]
+lookback_s = [3600]
+threshold_bp = [24.0]
+hold_s = [60, 180, 300]
+rule2 = true                    # 絞り込みの実装は規則2と同じ(vol1h_maxを実質無制限にして使う)
+
+# 保有ごとの固定の閾値
+[[rule2]]
+hold_s = 60
+vol1h_max = 1000000000.0
+lead_move60_min = 26.927044
+
+[[rule2]]
+hold_s = 180
+vol1h_max = 1000000000.0
+lead_move60_min = 25.940109
+
+[[rule2]]
+hold_s = 300
+vol1h_max = 1000000000.0
+lead_move60_min = 24.185871
+
+[judge]
+group = "rule4"
+delay_s = 2
+stop_days = 30
+pass_days = 60
+min_t = 1.5
+
+[[symbols]]
+lead = "BTCUSDT"
+follow = "BTC_JPY"
+
+[[symbols]]
+lead = "ETHUSDT"
+follow = "ETH_JPY"
+
+[[symbols]]
+lead = "XRPUSDT"
+follow = "XRP_JPY"
