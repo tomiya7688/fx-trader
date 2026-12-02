@@ -27,6 +27,13 @@ SLIP_BP = 1.0
 MARGIN_BP = 1.0
 WAIT_S = 10
 CAPITAL = 100_000.0
+CAL_FLOOR_BP = (
+    1.0  # 較正した基準: 過去の前向きの予想で、超えた行の実現の平均がこの値以上になる最も低い予想
+)
+CURVE_SHRINK_K = 200.0  # 曲線を同じ条件の全銘柄の曲線へ寄せる強さ(固定)
+GATE_DAYS = 10  # 開始ゲートの窓(日)。結果を見る前に固定
+LADDER_TRADES = 200  # 昇格に必要な決済済みの取引(config/modes.toml の promote_trades)
+LADDER_PF = 1.2  # 昇格に必要な利益合計÷損失合計(同 min_profit_factor)
 EXTERNAL = ["oi_change", "taker_ratio", "ls_ratio", "top_ratio", "funding"]
 
 
@@ -104,6 +111,7 @@ def main() -> None:
     parser.add_argument("--metrics", type=Path, required=True)
     parser.add_argument("--config", type=Path, default=Path("config/xlag_trades.toml"))
     parser.add_argument("--out", type=Path, default=Path("results/flows/xlag_ev.json"))
+    parser.add_argument("--min-thr", type=float, default=0.0, help="候補にする閾値の下限(bp)")
     parser.add_argument("--alpha", type=float, default=300.0)
     parser.add_argument("--halflife", type=float, default=90.0)
     parser.add_argument("--min-train", type=int, default=800)
@@ -122,6 +130,10 @@ def main() -> None:
         d["ext"] = external_matrix(args.metrics, item["lead"], d["signal_s"], d["way"], 0)
         d["ext_placebo"] = external_matrix(args.metrics, item["lead"], d["signal_s"], d["way"], 7)
         parts.append(d)
+    for p in parts:
+        keep = p["thr"] >= args.min_thr
+        for key in list(p.keys()):
+            p[key] = p[key][keep]
     keys = parts[0].keys()
     t = {key: np.concatenate([p[key] for p in parts]) for key in keys}
     order = np.argsort(t["signal_s"], kind="stable")
@@ -136,7 +148,7 @@ def main() -> None:
     day = t["weekday"] / 7.0 * 2 * np.pi
     motion = np.stack(
         [
-            t["abs_dev"], np.log(t["look"]), t["hold"] / 300.0, t["vol10m"], t["vol1h"],
+            t["abs_dev"], np.log(t["look"]), t["hold"] / 300.0, t["thr"], t["vol10m"], t["vol1h"],
             t["spread60"], t["intensity60"], t["lead_move60"] * way,
             t["follow_move60"] * way, t["usd_move1h"] * way,
             np.sin(hour), np.cos(hour), np.sin(day), np.cos(day),
@@ -161,22 +173,151 @@ def main() -> None:
         preds[name] = ev_model.walk_forward(
             x, net, t["signal_s"], close_s, month_edges, args.alpha, args.halflife, args.min_train
         )
+    full = np.nan_to_num(versions["提案2:成績+値動き+外部要因"], nan=0.0, posinf=0.0, neginf=0.0)
+    gb = dict(halflife_days=args.halflife, min_train=args.min_train)
+    preds["提案3:GBDT 成績+値動き+外部要因"] = ev_model.walk_forward_gbdt(
+        full, net, t["signal_s"], close_s, month_edges, **gb
+    )
+    preds["提案3q:GBDT下方25%分位>0"] = ev_model.walk_forward_gbdt(
+        full, net, t["signal_s"], close_s, month_edges, quantile=0.25, **gb
+    )
+    # 強さ(偏差÷直近1時間の変動)と偏差そのものの、銘柄別の単調な曲線
+    cell = (t["look"] == 3600).astype(int) * 2 + (t["hold"] == 300).astype(int)
+    z = np.nan_to_num(t["abs_dev"] / np.where(t["vol1h"] > 0, t["vol1h"], np.nan), nan=0.0)
+    curve_args = dict(
+        symbol=t["sym"], cell=cell, y=net, signal_s=t["signal_s"], close_s=close_s,
+        month_edges=month_edges, halflife_days=args.halflife, shrink_k=CURVE_SHRINK_K,
+        min_train=args.min_train,
+    )  # fmt: skip
+    curve_z = ev_model.walk_forward_curve(strength=z, **curve_args)
+    curve_dev = ev_model.walk_forward_curve(strength=t["abs_dev"], **curve_args)
+    # 成績だけで規則(銘柄×見る長さ×閾値×保有)を選ぶ版。これまでの統合を規則の単位へ細かくしたもの
+    rule_id = (
+        t["sym"] * 1000
+        + (t["look"] == 3600).astype(int) * 100
+        + (t["hold"] == 300).astype(int) * 10
+        + np.searchsorted(np.array([8.0, 12.0, 16.0, 24.0, 32.0]), t["thr"])
+    ).astype(int)
+    _, rule_id = np.unique(rule_id, return_inverse=True)
+    preds["基準3:規則ごとの過去の成績だけ"] = ev_model.walk_forward_cellmean(
+        rule_id, net, t["signal_s"], close_s, month_edges, args.halflife, 50.0, 20.0
+    )
+    preds["提案4:銘柄別の強さ曲線(偏差÷変動)"] = curve_z
+    preds["提案4b:銘柄別の強さ曲線(偏差)"] = curve_dev
+    base_x = np.concatenate([perf, motion, z[:, None], curve_z[:, None]], 1)
+    for label, ext in (
+        ("提案5:曲線+GBDT 成績+値動き+外部要因", t["ext"]),
+        ("提案5x:曲線+GBDT 成績+値動き(外部要因なし)", None),
+        ("提案5p:曲線+GBDT 外部要因を7日ずらす", t["ext_placebo"]),
+    ):
+        x = base_x if ext is None else np.concatenate([base_x, ext], 1)
+        x = np.nan_to_num(x, nan=-999.0, posinf=0.0, neginf=0.0)
+        preds[label] = ev_model.walk_forward_gbdt(x, net, t["signal_s"], close_s, month_edges, **gb)
+    window = None
+    for value in preds.values():
+        window = np.isfinite(value) if window is None else window & np.isfinite(value)
         window = np.isfinite(preds[name]) if window is None else window & np.isfinite(preds[name])
     start = int(t["signal_s"][window].min()) if window.any() else 0
     results["test_start_day"] = str(dt.date(1970, 1, 1) + dt.timedelta(days=start // 86400))
     pool = (t["signal_s"] >= start) & able
 
-    def run(label: str, pred) -> None:
+    span = np.arange(start // 86400, int(close_s[pool].max() // 86400) + 1)
+
+    # 取った取引から、検証期間の全日(建てない日も0)の収益率(bp)を作る
+    def series_of(take, lev: float) -> np.ndarray:
+        days, daily = account(net[take], close_s[take], lev)
+        series = np.zeros(span.size)
+        np.add.at(series, days - span[0], daily)
+        return series
+
+    # 開始ゲート: 前の10日の研究の口座(止めずに建てた場合)の平均が負なら、その日は閉じる
+    def open_days(research_series: np.ndarray) -> np.ndarray:
+        flags = np.ones(span.size, dtype=bool)
+        for i in range(GATE_DAYS, span.size):
+            flags[i] = research_series[i - GATE_DAYS : i].mean() >= 0.0
+        return flags
+
+    # 梯子(版の単位): 決済した件数と成績が昇格の条件を満たすまで研究、満たせば実践。直近30件のPFが0.9未満なら研究へ戻す
+    def ladder_live(take) -> np.ndarray:
+        order = take[np.argsort(close_s[take], kind="stable")]
+        history: list[float] = []
+        live_ids = []
+        status = False
+        done = 0
+        for i in take[np.argsort(t["signal_s"][take], kind="stable")]:
+            # 合図の秒より前に決済した取引だけで判定する
+            while done < order.size and close_s[order[done]] <= t["signal_s"][i]:
+                history.append(float(net[order[done]]))
+                done += 1
+                h = np.array(history)
+                if not status and h.size >= LADDER_TRADES:
+                    gain, loss = h[h > 0].sum(), -h[h < 0].sum()
+                    status = bool(h.mean() > 0 and (loss == 0 or gain / loss >= LADDER_PF))
+                elif status and h.size >= 30:
+                    gain, loss = h[-30:][h[-30:] > 0].sum(), -h[-30:][h[-30:] < 0].sum()
+                    if loss > 0 and gain / loss < 0.9:
+                        status, history = False, []
+            if status:
+                live_ids.append(i)
+        return np.array(live_ids, dtype=np.int64)
+
+    def run(label: str, pred, gate: bool = False, margin: float = MARGIN_BP) -> None:
         pred = np.where(pool, pred, np.nan)
-        take = ev_model.take_first(pred, t["signal_s"], close_s, MARGIN_BP)
+        take = ev_model.take_first(pred, t["signal_s"], close_s, margin)
         row = {"per_trade_bp": float(net[take].mean()) if take.size else None}
+        if gate:
+            flags = open_days(series_of(take, 1.0))
+            day_of = (t["signal_s"] // 86400 - span[0]).clip(0, span.size - 1)
+            closed = ~flags[day_of]
+            gated = np.where(closed, np.nan, pred)
+            take_all = take
+            take = ev_model.take_first(gated, t["signal_s"], close_s, margin)
+            skipped = take_all[closed[take_all]]
+            rng = np.random.default_rng(0)
+            kept = ~closed[take_all]
+            random_sums = []
+            for _ in range(200):
+                shut = np.zeros(span.size, dtype=bool)
+                shut[rng.choice(span.size, int((~flags).sum()), replace=False)] = True
+                random_sums.append(float(net[take_all][~shut[day_of[take_all]]].sum()))
+            row["gate_vs_random"] = {
+                "gate_sum_bp": float(net[take_all][kept].sum()),
+                "random_mean_bp": float(np.mean(random_sums)),
+                "random_p05_bp": float(np.percentile(random_sums, 5)),
+                "random_p95_bp": float(np.percentile(random_sums, 95)),
+            }
+            row["gate"] = {
+                "closed_days": int((~flags).sum()),
+                "skipped_trades": int(skipped.size),
+                "skipped_sum_bp": float(net[skipped].sum()) if skipped.size else 0.0,
+            }
+            row["per_trade_bp"] = float(net[take].mean()) if take.size else None
         for lev in (1.0, 2.0):
-            days, daily = account(net[take], close_s[take], lev)
-            # 検証期間の全日(建てない日も0で数える)
-            span = np.arange(start // 86400, int(close_s[pool].max() // 86400) + 1)
-            series = np.zeros(span.size)
-            np.add.at(series, days - span[0], daily)
-            row[f"lev{lev:g}"] = summarize(series, take.size)
+            row[f"lev{lev:g}"] = summarize(series_of(take, lev), take.size)
+        daily1 = series_of(take, 1.0)
+        row["days_win_lose_zero"] = [
+            int((daily1 > 0).sum()),
+            int((daily1 < 0).sum()),
+            int((daily1 == 0).sum()),
+        ]
+        ok = np.isfinite(pred)
+        if ok.sum() > 100:
+            edges = np.quantile(pred[ok], np.linspace(0, 1, 11))
+            which = np.clip(np.searchsorted(edges, pred[ok], side="right") - 1, 0, 9)
+            row["calibration_deciles"] = [
+                [float(pred[ok][which == k].mean()), float(net[ok][which == k].mean())]
+                for k in range(10)
+            ]
+            row["calibration_slope"] = float(np.polyfit(pred[ok], net[ok], 1)[0])
+        live = ladder_live(take) if take.size else take
+        row["ladder"] = {
+            "live_trades": int(live.size),
+            "live_multiple_per_year_lev2": summarize(series_of(live, 2.0), live.size)[
+                "multiple_per_year"
+            ]
+            if live.size
+            else None,
+        }
         by_symbol = {}
         for k, item in enumerate(items):
             m = t["sym"][take] == k
@@ -185,11 +326,32 @@ def main() -> None:
         row["by_symbol"] = by_symbol
         results["versions"][label] = row
 
-    rule = (t["look"] == 3600) & (t["hold"] == 300) & (t["abs_dev"] >= 24.0)
+    # 基準の根拠: 閾値ごとの1取引の費用後の値幅(全部の合図。排他なし)。固定の24bpが、費用と値幅の釣り合いで説明できるかを見る
+    results["by_threshold"] = {}
+    for thr in sorted(set(t["thr"].tolist())):
+        m = pool & (t["thr"] == thr) & (t["look"] == 3600) & (t["hold"] == 300)
+        results["by_threshold"][f"{thr:g}"] = {
+            "n": int(m.sum()),
+            "mean_net_bp": float(net[m].mean()) if m.any() else None,
+            "win_rate": float((net[m] > 0).mean()) if m.any() else None,
+        }
+    rule = (t["look"] == 3600) & (t["hold"] == 300) & (t["thr"] == 24.0)
     run("基準1:偏差24bp以上の固定の規則", np.where(rule, 10.0, -10.0))
+    run("基準1+日ゲート", np.where(rule, 10.0, -10.0), gate=True)
     run("参考:全部建てる(偏差8bp以上、最初の合図)", np.full(net.size, 10.0))
-    for name in versions:
-        run(name, preds[name])
+    for name in preds:
+        cal = ev_model.calibrated_margin(
+            preds[name], net, t["signal_s"], close_s, month_edges, floor_bp=CAL_FLOOR_BP
+        )
+        run(name + "[較正した基準]", preds[name], margin=cal)
+        run(name + "[較正した基準]+日ゲート", preds[name], gate=True, margin=cal)
+        run(name, preds[name], margin=0.0 if name.startswith("提案3q") else MARGIN_BP)
+        run(
+            name + "+日ゲート",
+            preds[name],
+            gate=True,
+            margin=0.0 if name.startswith("提案3q") else MARGIN_BP,
+        )
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(results, ensure_ascii=False, indent=1), encoding="utf-8")
     for label, row in results["versions"].items():

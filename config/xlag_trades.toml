@@ -7,7 +7,7 @@ usdjpy_source = "gmo_fx"
 latency_ms = 500                # 約定の遅れの仮定(以前の測定の基準)
 max_wait_s = 10
 lookback_s = [600, 3600]
-threshold_bp = 8.0              # 多く拾い、絞るかどうかはモデルが決めます
+threshold_bp = [8.0, 12.0, 16.0, 24.0, 32.0]   # 閾値ごとの合図を全部拾い、絞るかはモデルが決めます(建玉の排他は口座の側で掛けます)
 hold_s = [300, 900]
 
 # GMOの公開API(/public/v1/symbols)の値(2026-12-02に確認)。fee_bp_sideは成行(テイカー)の片道の手数料(bp)

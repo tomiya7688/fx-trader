@@ -116,29 +116,31 @@ def main() -> None:
             for look in cfg["lookback_s"]:
                 dev = xlag.deviation(lead, book.mid, look)
                 feats = features(lead, book, dev, usd, start)
-                index, way = xlag.signals(lead, book.mid, look, cfg["threshold_bp"])
-                for hold in cfg["hold_s"]:
-                    entry, pnl, sig = xlag.fills_ms_detail(
-                        index, way, sides, start, count, hold, latency, wait
-                    )
-                    when = entry + start
-                    keep = (when >= low) & (when < high)
-                    e, s = entry[keep], sig[keep]
-                    direction = way[np.searchsorted(index, s)]
-                    cols = {
-                        "entry_s": when[keep],
-                        "signal_s": s + start,
-                        "way": direction,
-                        "look": np.full(e.size, look),
-                        "hold": np.full(e.size, hold),
-                        "pnl_bp": pnl[keep],
-                        "price": book.mid[e],
-                        "dev_signed": dev[s],
-                    }
-                    for key, series in feats.items():
-                        cols[key] = series[s]
-                    for key, val in cols.items():
-                        rows.setdefault(key, []).append(val)
+                for thr in cfg["threshold_bp"]:
+                    index, way = xlag.signals(lead, book.mid, look, thr)
+                    for hold in cfg["hold_s"]:
+                        entry, pnl, sig = xlag.fills_ms_detail(
+                            index, way, sides, start, count, hold, latency, wait, exclusive=False
+                        )
+                        when = entry + start
+                        keep = (when >= low) & (when < high)
+                        e, s = entry[keep], sig[keep]
+                        direction = way[np.searchsorted(index, s)]
+                        cols = {
+                            "entry_s": when[keep],
+                            "signal_s": s + start,
+                            "way": direction,
+                            "look": np.full(e.size, look),
+                            "hold": np.full(e.size, hold),
+                            "thr": np.full(e.size, thr),
+                            "pnl_bp": pnl[keep],
+                            "price": book.mid[e],
+                            "dev_signed": dev[s],
+                        }
+                        for key, series in feats.items():
+                            cols[key] = series[s]
+                        for key, val in cols.items():
+                            rows.setdefault(key, []).append(val)
             print(
                 f"done {name} {dt.date(1970, 1, 1) + dt.timedelta(days=low // 86400)}", flush=True
             )

@@ -210,6 +210,7 @@ def fills_ms_detail(
     hold: int,
     latency_ms: int,
     max_wait: int,
+    exclusive: bool = True,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     # 目標の時刻の後の最初の約定。上限より後か、無ければNone
     def fill(sign: int, target: int) -> tuple[int, float] | None:
@@ -225,7 +226,7 @@ def fills_ms_detail(
     entries, results, signals_at = [], [], []
     free = -1
     for second, way in zip(index.tolist(), direction.tolist(), strict=True):
-        if second < free:
+        if exclusive and second < free:
             continue
         if second + 1 >= count:
             break
