@@ -168,6 +168,7 @@ fx_traderは、FXと暗号資産の自動売買を目標にするアプリです
 - [ADR一覧](decisions/README.md)
 - [Issueの監査（全項目の吟味とクローズ可否）](features/issue-audit.md)
 - [関係の事前登録（前向きの確認用）](features/prereg-relations.md)
+- [継続調整と複数の仮想口座の運用設計](features/continuous-adjustment.md)
 - [手法目録の測定の土台](features/catalog-harness.md)
 
 ## 開発の環境

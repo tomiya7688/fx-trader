@@ -111,3 +111,30 @@ def forward_path(filled: np.ndarray, idx: np.ndarray, hold: int, delay: int) -> 
     out = np.full((idx.size, hold), np.nan)
     out[ok] = np.log(filled[steps[ok]] / filled[e[ok]][:, None]) * 1e4
     return out
+
+
+# {
+#   "責務": {"strengths": "判断の行ごとに、3規則の信号の強さ(閾値からの超過)を返す。自信の軸の入力で、向きは含まない(0以上)"},
+#   "処理": [
+#     "出来高の異常: lvol24が直前90日の上位2%の閾値をどれだけ超えたか",
+#     "高ボラ×安値圏: 荒さ(std96)が閾値を超えた比と、安値圏の深さ(閾値-up96)の合計を、それぞれ閾値で割った値",
+#     "買い偏り: zの絶対値"
+#   ],
+#   "引数": {"feat": "判断の行に絞った特徴", "crowd_z": "zまたはNone"},
+#   "戻り値": ["{規則名: 強さの配列(信号の無い行は0)}"]
+# }
+def strengths(feat: dict, crowd_z: np.ndarray | None = None) -> dict:
+    lv = feat["lvol24"]
+    thr_v = trailing_threshold(lv, 0.98)
+    thr_s = trailing_threshold(feat["std96"], 0.8)
+    thr_u = trailing_threshold(feat["up96"], 0.2)
+    out = {
+        "disc_spike60": np.nan_to_num(np.clip(lv - thr_v, 0, None)),
+        "disc_bounce60": np.nan_to_num(
+            np.clip(feat["std96"] / thr_s - 1, 0, None)
+            + np.clip((thr_u - feat["up96"]) / np.abs(thr_u), 0, None)
+        ),
+    }
+    if crowd_z is not None:
+        out["disc_crowd240"] = np.nan_to_num(np.abs(crowd_z))
+    return out

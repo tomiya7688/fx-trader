@@ -22,17 +22,17 @@ import pandas as pd
 #   "引数": {"folder": "流れの表の置き場", "min_days": "最小の稼働日数"},
 #   "戻り値": ["日x流れのDataFrame(取引の無い日はNaN)"]
 # }
-def load_matrix(folder: Path, min_days: int) -> pd.DataFrame:
+def load_matrix(folder: Path, min_days: int, value: str = "pnl_bp") -> pd.DataFrame:
     parts = []
     for f in sorted(glob.glob(str(folder / "*.csv*"))):
         try:
-            d = pd.read_csv(f, usecols=["stream", "day", "pnl_bp"])
+            d = pd.read_csv(f, usecols=["stream", "day", value])
         except ValueError, KeyError:
             continue
         d["stream"] = Path(f).name.split(".")[0] + "|" + d["stream"].astype(str)
-        parts.append(d.groupby(["stream", "day"], as_index=False)["pnl_bp"].sum())
+        parts.append(d.groupby(["stream", "day"], as_index=False)[value].sum())
     t = pd.concat(parts)
-    m = t.pivot(index="day", columns="stream", values="pnl_bp")
+    m = t.pivot(index="day", columns="stream", values=value)
     return m.loc[:, m.notna().sum() >= min_days]
 
 

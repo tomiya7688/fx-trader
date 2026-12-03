@@ -21,3 +21,21 @@ def test_path_is_nan_when_hold_exceeds_data():
     filled = np.linspace(100, 101, 20)
     path = f3.forward_path(filled, np.array([15]), hold=12, delay=1)
     assert np.isnan(path).all()
+
+
+def test_strengths_zero_without_signal_and_nonnegative():
+    rng = np.random.default_rng(1)
+    n = 800
+    feat = {
+        "lvol24": rng.normal(0, 1, n),
+        "rg12": rng.normal(0, 1, n),
+        "std96": np.abs(rng.normal(1, 0.3, n)),
+        "up96": np.abs(rng.normal(5, 2, n)),
+    }
+    out = f3.strengths(feat, rng.normal(0, 1, n))
+    for v in out.values():
+        assert (v >= 0).all()
+        assert np.isfinite(v).all()
+    feat2 = {k: v.copy() for k, v in feat.items()}
+    feat2["lvol24"][600:] += 100  # 後の行を書き換えても前の強さは変わらない
+    assert np.allclose(out["disc_spike60"][:600], f3.strengths(feat2)["disc_spike60"][:600])

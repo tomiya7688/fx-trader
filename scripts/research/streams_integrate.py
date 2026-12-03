@@ -35,6 +35,7 @@ def main() -> None:
         "--cache", type=Path, default=Path("E:/program_files/soft/claude/tmp/streams_matrix.pkl")
     )
     ap.add_argument("--min-days", type=int, default=200)
+    ap.add_argument("--extra-cost", type=float, default=0.0, help="取引1回あたりの追加費用(bp)")
     ap.add_argument("--start", type=int, default=19600, help="評価の開始日(日番号)")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -45,6 +46,15 @@ def main() -> None:
         args.cache.parent.mkdir(parents=True, exist_ok=True)
         m.to_pickle(args.cache)
     m = m.sort_index()
+    if args.extra_cost > 0:  # 取引1回あたりの追加費用(bp)を、取引数に掛けて引く
+        tc = args.cache.with_name("streams_trades.pkl")
+        if tc.exists():
+            tr = pd.read_pickle(tc)
+        else:
+            tr = _load_matrix_mod().load_matrix(args.folder, args.min_days, value="trades")
+            tr.to_pickle(tc)
+        tr = tr.reindex(index=m.index, columns=m.columns)
+        m = m - args.extra_cost * tr.fillna(0.0).where(m.notna())
     act = m.notna()
     x = m.fillna(0.0)
     # 稼働日だけの直近窓の統計(その日を含まないよう1日ずらす)

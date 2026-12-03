@@ -131,6 +131,7 @@ def main() -> None:
             hourly = load_crowd(args.metrics, f"{s}USDT")
             crowd = f3.trailing_z(crowd_at(hourly, ts)) if not hourly.empty else None
         pos = f3.positions(sub, crowd)
+        strg = f3.strengths(sub, crowd)
         std_hi = f3.trailing_threshold(sub["std96"], 2 / 3)
         std_lo = f3.trailing_threshold(sub["std96"], 1 / 3)
         reg = np.where(
@@ -155,10 +156,12 @@ def main() -> None:
                             str(reg[i]),
                             int(jst[i] // 6 * 6),
                             int(dow[i]),
+                            float(strg[rule][i]),
                         )
                     )
     t = pd.DataFrame(
-        rows, columns=["ts", "sym", "rule", "delay", "dir", "net", "荒さ", "JST時間帯", "曜日"]
+        rows,
+        columns=["ts", "sym", "rule", "delay", "dir", "net", "荒さ", "JST時間帯", "曜日", "強さ"],
     )
     t["day"] = (t["ts"] + 2 * 3600 * 1000) // 86_400_000
     t["期間"] = np.where(t["ts"] >= fwd_ms, "前向き", "過去")
