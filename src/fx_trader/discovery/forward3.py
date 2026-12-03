@@ -97,3 +97,17 @@ def forward_return(filled: np.ndarray, idx: np.ndarray, hold: int, delay: int) -
     out = np.full(idx.size, np.nan)
     out[ok] = np.log(filled[x[ok]] / filled[e[ok]]) * 1e4
     return out
+
+
+# {
+#   "責務": {"forward_path": "判断の5分の終わりからdelay本あとに入り、保有の間の各5分の終わりまでの対数収益(bp)の経路を返す"},
+#   "引数": {"filled": "穴埋めした終値", "idx": "判断の5分の番号", "hold": "保有の5分の本数", "delay": "入りの遅れ(5分の本数)"},
+#   "戻り値": ["(判断数, hold)の経路(向きは掛けない)。足りない所はNaN"]
+# }
+def forward_path(filled: np.ndarray, idx: np.ndarray, hold: int, delay: int) -> np.ndarray:
+    e = idx + delay
+    steps = e[:, None] + np.arange(1, hold + 1)[None, :]
+    ok = steps[:, -1] < filled.size
+    out = np.full((idx.size, hold), np.nan)
+    out[ok] = np.log(filled[steps[ok]] / filled[e[ok]][:, None]) * 1e4
+    return out
