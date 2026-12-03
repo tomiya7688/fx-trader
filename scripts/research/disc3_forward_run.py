@@ -124,6 +124,25 @@ def summarize(net: np.ndarray, day: np.ndarray) -> dict:
     }
 
 
+# {
+#   "責務": {"write_outputs": "結果と取引表を保存する。入力が古い時は別名の結果だけを残す"},
+#   "引数": {"path": "結果の場所", "t": "判断ごとの仮想取引", "out": "結果の辞書", "main_symbols": "発見の4銘柄か"},
+#   "戻り値": []
+# }
+def write_outputs(path: Path, t: pd.DataFrame, out: dict, *, main_symbols: bool) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    body = json.dumps(out, ensure_ascii=False, indent=1, default=float)
+    if out["入力の不足"]:  # 古い入力の結果で、本体の結果と取引表を上書きしない
+        path.with_suffix(".stale.json").write_text(body, encoding="utf-8")
+        return
+    if main_symbols:
+        t[t["期間"] == "前向き"].to_csv(path.with_name("disc3_trades.csv"), index=False)
+        t.to_csv(path.with_name("disc3_trades_all.csv"), index=False)  # 過去も含む(信頼の軸用)
+    else:  # 他の銘柄の取引表は、本線を上書きせず、コミット対象外の置き場へ出す
+        t.to_csv(Path("E:/program_files/soft/claude/tmp/disc3_oos_trades.csv"), index=False)
+    path.write_text(body, encoding="utf-8")
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--db", type=Path, required=True)
@@ -201,14 +220,6 @@ def main() -> None:
     )
     t["day"] = (t["ts"] + 2 * 3600 * 1000) // 86_400_000
     t["期間"] = np.where(t["ts"] >= fwd_ms, "前向き", "過去")
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    if syms == list(SYMBOLS):  # 他の銘柄での検証では、本線の取引表を上書きしない
-        t[t["期間"] == "前向き"].to_csv(args.out.with_name("disc3_trades.csv"), index=False)
-        t.to_csv(
-            args.out.with_name("disc3_trades_all.csv"), index=False
-        )  # 信頼の軸の計算用(過去も含む)
-    else:  # 他の銘柄の取引表は、期間分割などの追加分析用にコミット対象外の置き場へ出す
-        t.to_csv(Path("E:/program_files/soft/claude/tmp/disc3_oos_trades.csv"), index=False)
     out: dict = {
         "forward_start": cfg["forward_start"],
         "作成": dt.datetime.now(dt.UTC).isoformat(),
@@ -238,9 +249,7 @@ def main() -> None:
         print(
             f"{rule} 遅れ{delay}: 過去 n={a.get('n')} 平均{a.get('平均bp', 0):+.1f}bp t={a.get('日のt')} | 前向き n={b.get('n')} 平均{b.get('平均bp', 0):+.1f}bp"
         )
-    args.out.write_text(
-        json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"
-    )
+    write_outputs(args.out, t, out, main_symbols=syms == list(SYMBOLS))
     for s, v in seen.items():
         print(
             s,

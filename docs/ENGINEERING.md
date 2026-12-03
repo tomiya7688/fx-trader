@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: AIエージェントと定期実行が安全に作業を繰り返し、結果を機械が確かめる仕組みを決めます。
-- 状態: 設計済み（実装中）
+- 状態: 実装済み（定期実行の登録は利用者の確認待ち）
 - 最終確認日: 2026-12-04
 - 親ページ: [設計書の目次](README.md)
 - 関連: [判断記録 ADR-0007](decisions/0007-daily-graph.md)、[3規則の仮想取引](features/discovery-forward.md)、[前向きの入力の不具合](verification/20261204-forward-inputs.md)、[実装者間の作業共有](workflow/worklog.md)
@@ -36,7 +36,7 @@
 - 検査: `scripts/check.ps1`（整形、静的検査、テスト）、`scripts/ops/check_code_doc_map.py`（対応表）。
 - 制限: 危険な操作はフックが拒みます。実注文の経路は無効です。
 
-足す仕組みは次のとおりです。
+加えた仕組みは次のとおりです。
 
 - `scripts/ops/check_research_rules.py`: 調査の決まりの静的検査です。足の表を読むSQLに価格の種類の指定がないもの、多重検定の戻り値を鍵なしで使うものを見つけます。既存の指摘は基準の一覧（`config/research_rules_baseline.txt`）に置き、増えたら失敗にします。`scripts/check.ps1` から呼びます。
 
@@ -46,11 +46,11 @@
 
 | 項目 | 決まり |
 | --- | --- |
-| 引き金 | 1日1回の定期実行。登録は `scripts/register-daily-forward.ps1`（利用者が実行） |
+| 引き金 | 1日1回の定期実行（既定は18時）。登録は `scripts/register-daily-forward.ps1`。`-DryRun` で内容を確かめ、`-Remove` で解除します |
 | 中身 | 決まった手順のスクリプトだけです。定期実行ではAIを呼びません |
 | 停止条件 | 事前に固定した判定の基準（[3規則の判定](features/discovery-forward.md)、先行遅行の30日と60日）を読むだけで、書き換えません |
 | 状態の保存 | `results/ops/daily_status.json` に、節ごとの結果と時刻を残します |
-| 引き継ぎ | 失敗か判定の変化があれば、開始時の要約に1行出します。見に行く繰り返しはしません |
+| 引き継ぎ | 失敗、飛ばし、判定の変化は開始時の要約（`knowledge.py brief`）に出ます。36時間より古ければ、止まっていると出します |
 | 仮説を作るループ | 未実装です。作る時は、試した案を全部 `trials` の表に残し、補正の母数にします（Issue #29〜#31） |
 
 ## グラフ
@@ -67,10 +67,10 @@ flowchart LR
   bars --> x4[先行遅行 rule4]
 ```
 
-- 実装は標準ライブラリの `graphlib` を使います。理由は [ADR-0007](decisions/0007-daily-graph.md) です。
+- 実装は `src/fx_trader/runtime/dag.py` と `scripts/ops/daily_forward.py` です。標準ライブラリの `graphlib` を使います。理由は [ADR-0007](decisions/0007-daily-graph.md) です。
 - 上流が失敗した節は実行せず、「飛ばし」と記録します。全体の終了コードは1です。
 - 記録の稼働の失敗は、取り込みを止めません（点検の節は辺にしません）。
-- 3規則の節は、入力が古い時に本体の結果を上書きしません。
+- 3規則の節は、入力が古い時に本体の結果と取引表を上書きせず、別名の `.stale.json` だけを残します。
 
 ### コードの依存方向
 

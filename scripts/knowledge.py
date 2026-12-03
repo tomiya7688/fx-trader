@@ -15,6 +15,7 @@ from importlib import metadata
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+DAILY_MAX_AGE_H = 36  # 1日1回の定期実行が、これより古ければ止まっていると知らせる
 # 検索の順。記録を先に見る
 _FIRST = ("docs/features/adoption-log.md", "docs/features/idea-registry.md", "docs/requirements.md")
 
@@ -89,6 +90,25 @@ def _worklog(root: Path) -> list[str]:
 
 
 # {
+#   "責務": {"daily_status": "定期の前向きの確認の最後の状態と引き継ぎの行を返す"},
+#   "引数": {"root": "プロジェクトの場所", "now": "現在"},
+#   "戻り値": ["行の一覧。一度も実行していなければ空"]
+# }
+def daily_status(root: Path, now: dt.datetime) -> list[str]:
+    text = _read(root / "results" / "ops" / "daily_status.json")
+    if not text:
+        return []
+    body = json.loads(text)
+    ran = dt.datetime.fromisoformat(body["ran_at"])
+    lines = ["", f"[定期の確認] 最後の実行 {ran:%Y-%m-%d %H:%M} UTC (scripts/ops/daily_forward.py)"]
+    age = (now - ran).total_seconds() / 3600
+    if age > DAILY_MAX_AGE_H:
+        lines.append(f"  {age:.0f}時間前から止まっています。定期実行を確かめてください")
+    lines += [f"  {note}" for note in body["alerts"]] or ["  問題なし"]
+    return lines
+
+
+# {
 #   "責務": {"brief": "作業の前に見る要約を作る"},
 #   "引数": {"root": "プロジェクトの場所"},
 #   "戻り値": {"text": "要約"}
@@ -129,6 +149,7 @@ def brief(root: Path = ROOT) -> str:
     lines += ["", "[部品]"]
     lines += missing_parts(root) or ["宣言した部品は全部入っています"]
     lines += _worklog(root)
+    lines += daily_status(root, dt.datetime.now(dt.UTC))
     lines += [
         "",
         "作業を始める前に: python scripts/knowledge.py find <言葉> で過去の結果を確かめ、",

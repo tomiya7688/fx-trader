@@ -18,7 +18,7 @@
 - 出力: `results/discovery/disc3_forward.json`（規則別の成績と局面別の表）、`results/discovery/disc3_trades.csv`（前向きの仮想取引）です。
 - ほかの出力: `disc3_trades_all.csv`（過去を含む全判断と強さの列。コミットしません）。何度実行しても同じで、毎日実行すると前向きの件数が増えます。
 
-実行（記録は動かし続けます）。毎日の入口は次の1コマンドです。直近7日の約定の足と比率を取り込んでから、3規則と判定を回します。7日より長く止めた時は、`fx-trader backfill --days` に長い日数を指定して先に埋めます。
+実行（記録は動かし続けます）。毎日の入口は次の1コマンドです。直近7日の約定の足と比率を取り込んでから、3規則と判定を回します。手順の依存と定期実行は [ハーネス・ループ・グラフ](../ENGINEERING.md) にあります。7日より長く止めた時は、`fx-trader backfill --days` に長い日数を指定して先に埋めます。
 
 ```powershell
 .venv/Scripts/python.exe scripts/ops/daily_forward.py

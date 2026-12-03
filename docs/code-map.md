@@ -67,7 +67,10 @@
 | `src/fx_trader/strategies/` |  | [adoption-log](features/adoption-log.md)、[commodity-tokens](features/commodity-tokens.md) | | |
 | `src/fx_trader/streams.py` | 起動の方法に関係なく、出力を日本語で残せるようにする |  | | |
 | `src/fx_trader/trading/` |  | [fx-pro-review](features/fx-pro-review.md)、[2026-11-29-accounts-and-risk](plans/2026-11-29-accounts-and-risk.md) | | |
-| `scripts/ops/daily_forward.py` | 前向きの確認の毎日の入口(記録の稼働、入力の取り込み、3規則、判定、先行遅行) | [3規則の仮想取引](features/discovery-forward.md) | [前向きの入力の不具合](verification/20261204-forward-inputs.md) | `tests/ops/test_daily_forward.py` |
+| `scripts/ops/daily_forward.py` | 前向きの確認の毎日の入口(依存のグラフ、状態の保存) | [ハーネス・ループ・グラフ](ENGINEERING.md)、[3規則の仮想取引](features/discovery-forward.md) | [前向きの入力の不具合](verification/20261204-forward-inputs.md) | `tests/ops/test_daily_forward.py` |
+| `src/fx_trader/runtime/dag.py` | 手順の依存の実行と引き継ぎの行 | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/runtime/test_dag.py` |
+| `scripts/ops/check_research_rules.py` | 調査の決まりの静的検査と依存の向き | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/ops/test_check_research_rules.py` |
+| `scripts/register-daily-forward.ps1` | 毎日の前向きの確認の定期実行の登録 | [ハーネス・ループ・グラフ](ENGINEERING.md) | | |
 | `scripts/research/disc3_forward_run.py` | 3規則の仮想取引と局面別の表 | [3規則の仮想取引](features/discovery-forward.md) | [再計算](verification/20261203-disc3-recompute.md)、[入力の不具合](verification/20261204-forward-inputs.md) | `tests/discovery/test_forward3.py` |
 | `scripts/research/disc3_variants.py` | 3規則の建て方120通りの測定 | [3規則の仮想取引](features/discovery-forward.md) | [建て方](verification/20261203-disc3-variants.md) | `tests/discovery/test_forward3_path.py` |
 | `scripts/research/disc3_conf.py` | 信号の強さが自信として使えるかの測定 | [3規則の仮想取引](features/discovery-forward.md) | [強さ](verification/20261203-disc3-strength.md) | `tests/discovery/test_forward3_path.py` |

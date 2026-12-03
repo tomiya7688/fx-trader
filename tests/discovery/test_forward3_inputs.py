@@ -112,3 +112,21 @@ def test_stale_inputs_are_reported():
     assert len(run.stale_inputs(old, now)) == 2
     missing = {"BTC": {"trade_ms": None, "metrics_ms": None}}
     assert len(run.stale_inputs(missing, now)) == 2
+
+
+# {
+#   "責務": {"test_stale_run_keeps_previous_results": "入力が古い時は本体の結果と取引表を上書きしない"},
+#   "引数": {"tmp_path": "一時の置き場"},
+#   "戻り値": []
+# }
+def test_stale_run_keeps_previous_results(tmp_path):
+    out = tmp_path / "disc3_forward.json"
+    out.write_text("old", encoding="utf-8")
+    t = pd.DataFrame({"期間": ["前向き"], "net": [1.0]})
+    _runner().write_outputs(out, t, {"入力の不足": ["止まっています"]}, main_symbols=True)
+    assert out.read_text(encoding="utf-8") == "old"
+    assert (tmp_path / "disc3_forward.stale.json").exists()
+    assert not (tmp_path / "disc3_trades.csv").exists()
+    _runner().write_outputs(out, t, {"入力の不足": []}, main_symbols=True)
+    assert out.read_text(encoding="utf-8") != "old"
+    assert (tmp_path / "disc3_trades.csv").exists()

@@ -17,7 +17,7 @@ def _daily():
 
 
 # {
-#   "責務": {"test_metrics_step_covers_recent_days": "保存済みの銘柄を、昨日までの直近の日について取り込む"},
+#   "責務": {"test_metrics_step_covers_recent_days": "直近の日を、昨日まで取り込む"},
 #   "引数": {"tmp_path": "一時の置き場"},
 #   "戻り値": []
 # }
@@ -25,7 +25,7 @@ def test_metrics_step_covers_recent_days(tmp_path):
     folder = tmp_path / "metrics"
     (folder / "ETHUSDT").mkdir(parents=True)
     (folder / "BTCUSDT").mkdir()
-    _, cmd, _ = _daily().metrics_step(folder, dt.date(2026, 12, 4))
+    cmd = list(_daily().metrics_step(folder, dt.date(2026, 12, 4)).cmd)
     assert cmd[cmd.index("--start") + 1] == "2026-11-27"
     assert cmd[cmd.index("--end") + 1] == "2026-12-03"
     assert cmd[cmd.index("--symbols") + 1 :] == ["BTCUSDT", "ETHUSDT"]
@@ -39,3 +39,17 @@ def test_metrics_step_covers_recent_days(tmp_path):
 # }
 def test_metrics_step_without_folder(tmp_path):
     assert _daily().metrics_step(tmp_path / "none", dt.date(2026, 12, 4)) is None
+
+
+# {
+#   "責務": {"test_graph_stops_judge_when_inputs_fail": "判定と3規則の依存を確かめる"},
+#   "引数": {"tmp_path": "一時の置き場"},
+#   "戻り値": []
+# }
+def test_graph_stops_judge_when_inputs_fail(tmp_path):
+    (tmp_path / "metrics" / "BTCUSDT").mkdir(parents=True)
+    nodes = {n.name: n for n in _daily().graph(tmp_path / "metrics", dt.date(2026, 12, 4))}
+    assert set(nodes["3規則の前向き"].deps) == {"約定の足の取り込み", "ロング/ショート比の取り込み"}
+    assert nodes["局面仮説の判定"].deps == ("3規則の前向き",)
+    assert nodes["先行遅行 rule2"].deps == ("約定の足の取り込み",)
+    assert nodes["記録の稼働"].deps == ()

@@ -1,76 +1,47 @@
-"""前向きの確認を毎日1コマンドで回す(記録の稼働確認、入力の取り込み、3規則、先行遅行の2本)。
+"""前向きの確認を毎日1コマンドで回す(記録の稼働確認、入力の取り込み、3規則と判定、先行遅行の2本)。
 
+手順は依存のグラフで、上流が失敗した手順は実行せず飛ばします(fx_trader/runtime/dag.py)。
 実行: 作業コピーではなく data/ のあるリポジトリの直下で `.venv/Scripts/python.exe scripts/ops/daily_forward.py`。
-終了コード: 全ての手順が0なら0、1つでも失敗したら1(失敗した手順名を最後に出す)。
+終了コード: 全ての手順が成功なら0、1つでも失敗か飛ばしがあれば1。
+状態と引き継ぎは results/ops/daily_status.json に残し、開始時の要約(scripts/knowledge.py brief)が表示します。
 入力の取り込みは、GMOの公開の足と、Binanceの公開の日次ファイル(約1日遅れ、1銘柄1日約11KB)を読むだけです。
-入力が古いままなら、3規則の手順が終了コード1になります。
-設計: docs/features/discovery-forward.md、docs/workflow/next.md
+定期実行の登録は scripts/register-daily-forward.ps1。定期実行ではAIを呼びません。
+設計: docs/ENGINEERING.md、docs/features/discovery-forward.md
 """
 
 import datetime as dt
+import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
+
+from fx_trader.runtime import dag
 
 PY = sys.executable
 METRICS = Path("data/binance_metrics/metrics")
+STATUS = Path("results/ops/daily_status.json")
+JUDGE = Path("results/discovery/disc3_forward_judge.json")
+XLAG = {r: Path(f"results/flows/xlag_forward_{r}.json") for r in ("rule2", "rule4")}
 # 比率の日次ファイルは遅れて公開されるので、直近の数日を毎回見直す(保存済みは飛ばす)。
 # 足の取り込みも直近だけにする(全期間を調べると、上場前の日まで1日ずつ問い合わせてしまう)
 LOOKBACK_DAYS = 7
-# 手順名 → コマンド。出力の上限を絞るため、各手順の末尾の行だけを表示する
-STEPS: list[tuple[str, list[str], int]] = [
-    ("記録の稼働", [PY, "scripts/ops/check_recorders.py"], 6),
-    (
-        "約定の足の取り込み",
-        [PY, "-m", "fx_trader", "backfill", "--days", str(LOOKBACK_DAYS)],
-        6,
-    ),
-    (
-        "3規則の前向き",
-        [
-            PY,
-            "scripts/research/disc3_forward_run.py",
-            "--db",
-            "data/fx_trader.sqlite3",
-            "--metrics",
-            "data/binance_metrics/metrics",
-        ],
-        8,
-    ),
-    ("局面仮説の判定", [PY, "scripts/research/disc3_forward_judge.py"], 8),
-    *[
-        (
-            f"先行遅行 {r}",
-            [
-                PY,
-                "scripts/research/flow_xlag_forward_run.py",
-                "--records",
-                "data/leadlag.sqlite3",
-                "--db",
-                "data/fx_trader.sqlite3",
-                "--config",
-                f"config/flow_xlag_forward_{r}.toml",
-                "--out",
-                f"results/flows/xlag_forward_{r}.json",
-            ],
-            6,
-        )
-        for r in ("rule2", "rule4")
-    ],
-]
+BARS = "約定の足の取り込み"
+RATIO = "ロング/ショート比の取り込み"
+RULES = "3規則の前向き"
 
 
 # {
-#   "責務": {"metrics_step": "保存済みの銘柄について、直近の日のロング/ショート比を取り込む手順を作る"},
+#   "責務": {"metrics_step": "保存済みの銘柄について、直近の日のロング/ショート比を取り込む節を作る"},
 #   "引数": {"folder": "銘柄ごとの置き場", "today": "今日(UTC)"},
-#   "戻り値": ["(手順名, コマンド, 表示する行数)。銘柄の置き場がなければNone"]
+#   "戻り値": ["節。銘柄の置き場がなければNone"]
 # }
-def metrics_step(folder: Path, today: dt.date) -> tuple[str, list[str], int] | None:
+def metrics_step(folder: Path, today: dt.date) -> dag.Node | None:
     symbols = sorted(p.name for p in folder.iterdir() if p.is_dir()) if folder.is_dir() else []
     if not symbols:
         return None
-    cmd = [
+    cmd = (
         PY,
         "scripts/collect/binance_metrics.py",
         "--out",
@@ -81,45 +52,130 @@ def metrics_step(folder: Path, today: dt.date) -> tuple[str, list[str], int] | N
         str(today - dt.timedelta(days=1)),
         "--symbols",
         *symbols,
-    ]
-    return ("ロング/ショート比の取り込み", cmd, 3)
+    )
+    return dag.Node(RATIO, (), cmd, 3)
 
 
 # {
-#   "責務": {"main": "前向きの確認の各手順を順に実行し、末尾の行と終了コードを表示する"},
-#   "処理": ["手順ごとにサブプロセスで実行", "出力の末尾だけを表示", "失敗した手順を集める"],
+#   "責務": {"graph": "毎日の確認の節と依存を作る"},
+#   "引数": {"metrics": "比率の置き場", "today": "今日(UTC)"},
+#   "戻り値": ["節の一覧。比率の置き場がなければ比率の節はなく、3規則が不足を検出する"]
+# }
+def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
+    ratio = metrics_step(metrics, today)
+    nodes = [
+        dag.Node("記録の稼働", (), (PY, "scripts/ops/check_recorders.py"), 6),
+        dag.Node(BARS, (), (PY, "-m", "fx_trader", "backfill", "--days", str(LOOKBACK_DAYS)), 6),
+        *([ratio] if ratio else []),
+        dag.Node(
+            RULES,
+            (BARS, RATIO) if ratio else (BARS,),
+            (
+                PY,
+                "scripts/research/disc3_forward_run.py",
+                "--db",
+                "data/fx_trader.sqlite3",
+                "--metrics",
+                metrics.as_posix(),
+            ),
+            8,
+        ),
+        dag.Node("局面仮説の判定", (RULES,), (PY, "scripts/research/disc3_forward_judge.py"), 8),
+    ]
+    for r, out in XLAG.items():
+        cmd = (
+            PY,
+            "scripts/research/flow_xlag_forward_run.py",
+            "--records",
+            "data/leadlag.sqlite3",
+            "--db",
+            "data/fx_trader.sqlite3",
+            "--config",
+            f"config/flow_xlag_forward_{r}.toml",
+            "--out",
+            out.as_posix(),
+        )
+        nodes.append(dag.Node(f"先行遅行 {r}", (BARS,), cmd, 6))
+    return nodes
+
+
+# {
+#   "責務": {"verdicts": "事前に固定した判定の今の状態を読む(書き換えない)"},
 #   "引数": [],
-#   "戻り値": []
+#   "戻り値": ["{判定の名前: 状態}。読めないファイルは含めない"]
+# }
+def verdicts() -> dict:
+    out = {}
+    try:
+        for rule, v in json.loads(JUDGE.read_text(encoding="utf-8")).items():
+            out[rule] = v["state"]
+    except OSError, ValueError, KeyError:
+        pass
+    for r, path in XLAG.items():
+        try:
+            s = json.loads(path.read_text(encoding="utf-8"))["status"]
+            out[f"先行遅行 {r}"] = "停止" if s["stop"] else "通過" if s["pass"] else "継続"
+        except OSError, ValueError, KeyError:
+            pass
+    return out
+
+
+# {
+#   "責務": {"run_node": "節の命令を実行し、末尾の行を表示して終了コードを返す"},
+#   "引数": {"node": "節", "record": "節ごとの時間と末尾を書き込む辞書"},
+#   "戻り値": ["終了コード。起動できなければ1"]
+# }
+def run_node(node: dag.Node, record: dict) -> int:
+    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}  # 子の出力の文字化けを防ぐ
+    start = time.monotonic()
+    try:
+        r = subprocess.run(
+            node.cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env
+        )
+        code, text = r.returncode, r.stdout + r.stderr
+    except OSError as e:  # 起動に失敗した節も失敗として数える
+        code, text = 1, f"起動失敗: {e}"
+    lines = text.strip().splitlines()
+    shown = lines[-(node.tail if code == 0 else node.tail * 3) :]  # 失敗時は多めに出す
+    print(f"== {node.name} (終了コード {code})")
+    print(chr(10).join(shown))
+    record[node.name] = {
+        "code": code,
+        "seconds": round(time.monotonic() - start),
+        "tail": shown[-3:],
+    }
+    return code
+
+
+# {
+#   "責務": {"main": "グラフを実行し、状態と引き継ぎを保存する"},
+#   "引数": [],
+#   "戻り値": ["終了コード"]
 # }
 def main() -> int:
     if not Path("data").exists():
         print("data/ が見つかりません。データのあるリポジトリの直下で実行してください")
         return 1
-    sys.stdout.reconfigure(encoding="utf-8")
-    env = {**os.environ, "PYTHONIOENCODING": "utf-8"}  # 子の出力の文字化けを防ぐ
-    failed = []
-    metrics = metrics_step(METRICS, dt.datetime.now(dt.UTC).date())
-    # 取り込みは3規則の前に置く
-    steps = STEPS[:2] + ([metrics] if metrics else []) + STEPS[2:]
-    for name, cmd, tail in steps:
-        try:
-            r = subprocess.run(
-                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env
-            )
-        except OSError as e:  # 起動に失敗した手順も失敗として数え、後続を続ける
-            print(f"== {name} (起動失敗: {e})")
-            failed.append(name)
-            continue
-        print(f"== {name} (終了コード {r.returncode})")
-        lines = (r.stdout + r.stderr).strip().splitlines()
-        shown = lines[-(tail if r.returncode == 0 else tail * 3) :]  # 失敗時は多めに出す
-        print(chr(10).join(shown))
-        if r.returncode != 0:
-            failed.append(name)
-    if failed:
-        print("失敗: " + "、".join(failed))
-        return 1
-    return 0
+    if sys.stdout:  # 定期実行(pythonw)には画面の出力がない
+        sys.stdout.reconfigure(encoding="utf-8")
+    before = verdicts()
+    record: dict = {}
+    nodes = graph(METRICS, dt.datetime.now(dt.UTC).date())
+    status = dag.run_graph(nodes, lambda n: run_node(n, record))
+    after = verdicts()
+    notes = dag.alerts(status, before, after)
+    body = {
+        "ran_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
+        "status": status,
+        "nodes": record,
+        "verdicts": after,
+        "alerts": notes,
+    }
+    STATUS.parent.mkdir(parents=True, exist_ok=True)
+    STATUS.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8")
+    for line in notes:
+        print(line)
+    return 0 if all(v == "ok" for v in status.values()) else 1
 
 
 if __name__ == "__main__":
