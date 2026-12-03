@@ -308,6 +308,23 @@ def main() -> None:
             ys.append(tot)
         return np.array(ys)
 
+    def day_yen_own(strat: str, n_idx: int) -> np.ndarray:
+        # 補足用: 逆選択を、その日・その銘柄の入りだけで測る(adv_tab を省く)
+        ys = []
+        for di in used:
+            tot = 0.0
+            for si in range(len(symbols)):
+                tab = tabs["fwd"].get((di, si))
+                if tab is None or not len(tab.ret):
+                    v = 0.0
+                else:
+                    ef = effective_bp(tab, ks, gross, "mean")
+                    v = ef["market"][n_idx] if strat == "market" else ef["limit_all"][int(strat)][n_idx]
+                    v = 0.0 if np.isnan(v) else v
+                tot += frame["trades_per_day"] / 6 * scale[di] * v * grid[n_idx] / 1e4
+            ys.append(tot)
+        return np.array(ys)
+
     series: dict = {}
     windows = [int(w) for w in gate["windows_days"]]
     wmask = {w: _window_mask(dates, last, w) for w in windows}
@@ -327,6 +344,16 @@ def main() -> None:
         for n_idx, nj in enumerate(grid):
             aux[f"{strat}|{int(nj)}"] = _stats(day_yen("causal", None, strat, n_idx))
     out["causal_variant_day_stats"] = aux
+    # 補足（リスク用。合否には使わない）: 逆選択を、その日の約定だけから測り直す。
+    # 既定の値は銘柄の全期間の平均で、日の揺れが消えるため、最悪日と最大の落ち込みが過小になる。
+    # ここでは日ごとに自分の入りだけで測り、約定が無い日は0円とする。
+    own: dict = {}
+    for strat in ["market"] + [str(a) for a in range(n_k)]:
+        for n_idx, nj in enumerate(grid):
+            if int(nj) not in (300000, 100000, 30000):
+                continue
+            own[f"{strat}|{int(nj)}"] = _stats(day_yen_own(strat, n_idx))
+    out["risk_own_day_adverse"] = own
 
     # --- 厚い日ゲート ---
     f3 = np.stack(
