@@ -59,6 +59,8 @@ class CtxPolicy:
     threshold: float = 0.0
     gate: bool = False
     gate_ref: float = 0.10
+    calib: bool = False
+    act_prob: bool = False
     extra: dict = field(default_factory=dict)
 
 
@@ -136,6 +138,13 @@ def context_weights(pnl: np.ndarray, active: np.ndarray, policy: CtxPolicy | Non
     bookN = 0.0
     absb_s = absb_l = 1e-9
     lastz = np.zeros(N)
+    lastact = np.zeros(N)
+    dS = dL = 0.0
+    nS2 = np.zeros(N)
+    nL2 = np.zeros(N)
+    AtA = np.zeros((4, 4))
+    Aty = np.zeros(4)
+    Spy = Spp = 0.0
     # 直近60日の稼働日数
     cum = np.vstack([np.zeros((1, N)), np.cumsum(active.astype(np.float32), axis=0)])
     XtX = np.zeros((K, K))
@@ -188,6 +197,7 @@ def context_weights(pnl: np.ndarray, active: np.ndarray, policy: CtxPolicy | Non
         F[:, 0] = 1.0
         for k, name in enumerate(names):
             F[:, k + 1] = feats[name]
+        FA = np.column_stack([np.ones(N), nS2 / max(dS, 1e-9), nL2 / max(dL, 1e-9), lastact])
         elig = (c60 >= policy.min_active) & (nL >= policy.min_count)
         if rows >= policy.warm_rows and elig.any():
             reg = policy.ridge * wsum / max(rows, 1.0)
@@ -195,16 +205,24 @@ def context_weights(pnl: np.ndarray, active: np.ndarray, policy: CtxPolicy | Non
             pen[0, 0] = 0.0
             beta = np.linalg.solve(XtX + pen + 1e-9 * np.eye(K), Xty)
             z_hat = F @ beta
+            z_raw = z_hat  # 較正の傾きは、割り引く前の予測と実現から作る
+            if policy.calib:
+                z_hat = z_hat * float(np.clip(Spy / Spp, 0.0, 1.0)) if Spp > 0 else z_hat * 0.0
+            score = z_hat
+            if policy.act_prob:
+                bA = np.linalg.solve(AtA + 1e-6 * np.eye(4), Aty)
+                p_act = np.clip(FA @ bA, 0.02, 1.0)
+                score = z_hat * p_act
             idx = np.flatnonzero(elig)
-            pred[t, idx] = z_hat[idx]
-            cand = idx[z_hat[idx] > policy.threshold]
+            pred[t, idx] = z_raw[idx]
+            cand = idx[score[idx] > policy.threshold]
             if cand.size:
-                top = cand[np.argsort(-z_hat[cand])[: policy.top_m]]
+                top = cand[np.argsort(-score[cand])[: policy.top_m]]
                 raw = np.zeros(N)
-                raw[top] = z_hat[top] / sd[top]
+                raw[top] = score[top] / sd[top]
                 w = _cap_normalize(raw, policy.cap)
                 if policy.gate:
-                    avg = float((w * z_hat).sum())
+                    avg = float((w * score).sum())
                     w = w * float(np.clip(avg / policy.gate_ref, 0.0, 1.0))
                 W[t] = w
         # この日の損益が分かった後の更新
@@ -226,8 +244,22 @@ def context_weights(pnl: np.ndarray, active: np.ndarray, policy: CtxPolicy | Non
             pt = pred[t, train]
             ok = np.isfinite(pt)
             if ok.any():
+                Spy = lTrain * Spy + float((pt[ok] * yt[ok]).sum())
+                Spp = lTrain * Spp + float((pt[ok] ** 2).sum())
                 zs.append(pt[ok])
                 ys.append(yt[ok].astype(np.float32))
+        # 稼働確率の学習: 候補に近い流れ(減衰つきの稼働が一定以上)の全行で、当日の稼働を当てる
+        rowsA = nL >= policy.min_count
+        if rowsA.any():
+            AtA *= lTrain
+            Aty *= lTrain
+            AtA += FA[rowsA].T @ FA[rowsA]
+            Aty += FA[rowsA].T @ a[rowsA]
+        dS = lS * dS + 1.0
+        dL = lL * dL + 1.0
+        nS2 = lS * nS2 + a
+        nL2 = lL * nL2 + a
+        lastact = a
         win = (p > 0).astype(float) * a
         s1 = lL * s1 + a * p
         s2 = lL * s2 + a * p * p

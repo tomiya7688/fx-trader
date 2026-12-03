@@ -124,11 +124,22 @@ def main() -> None:
         "zL+ctx": ("zL", "vol_ratio", "streak", "lastz", "corr", "mkt_vol"),
         "all": ALL_FEATURES,
     }
-    grid = [(f, m) for f in fsets for m in (3, 5, 10, 20)]
+    # 続きの直し: (1)予測の較正+建玉の割引、(2)稼働確率を掛ける、(3)両方。選び窓で選ぶ(格子は特徴5組x本数4x直し4=80通り)
+    fixes = {"": {}, "+cal": {"calib": True, "gate": True, "gate_ref": 0.05},
+             "+act": {"act_prob": True}, "+cal+act": {"calib": True, "gate": True, "gate_ref": 0.05, "act_prob": True}}  # fmt: skip
+    grid = [(f + fx, m) for f in fsets for fx in fixes for m in (3, 5, 10, 20)]
     for f, m in grid:
+        base_f, fx = f, ""
+        for cand in fixes:
+            if cand and f.endswith(cand):
+                base_f, fx = f[: -len(cand)], cand
         name = f"ctx[{f}|{m}]"
         pol = CtxPolicy(
-            features=fsets[f], top_m=m, cap=0.34 if m == 3 else 0.2, min_active=a.min_active
+            **fixes[fx],
+            features=fsets[base_f],
+            top_m=m,
+            cap=0.34 if m == 3 else 0.2,
+            min_active=a.min_active,
         )
         W[name], _, diag[name] = context_weights(P, A, pol)
     print("grid done", flush=True)

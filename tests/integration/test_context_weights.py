@@ -63,3 +63,15 @@ def test_baselines():
     p3 = p.copy()
     p3[200:] += 100
     assert np.allclose(s[:201], seq_topk_weights(p3, a, el, 3)[:201])
+
+
+def test_calib_and_act_prob_do_not_use_future():
+    p, a = _book()
+    pol = CtxPolicy(warm_rows=200, top_m=5, calib=True, act_prob=True, gate=True)
+    w1, _, _ = context_weights(p, a, pol)
+    p2, a2 = p.copy(), a.copy()
+    p2[200:] = np.random.default_rng(3).normal(4, 8, p2[200:].shape)
+    a2[200:] = ~a2[200:]
+    w2, _, _ = context_weights(p2, a2, pol)
+    assert np.allclose(w1[:201], w2[:201])
+    assert (w1.sum(axis=1) <= 1 + 1e-9).all() and w1.sum() > 0
