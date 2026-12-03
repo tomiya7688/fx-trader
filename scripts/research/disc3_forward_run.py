@@ -164,6 +164,9 @@ def main() -> None:
     t["期間"] = np.where(t["ts"] >= fwd_ms, "前向き", "過去")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     t[t["期間"] == "前向き"].to_csv(args.out.with_name("disc3_trades.csv"), index=False)
+    t.to_csv(
+        args.out.with_name("disc3_trades_all.csv"), index=False
+    )  # 信頼の軸の計算用(過去も含む)
     out: dict = {
         "forward_start": cfg["forward_start"],
         "作成": dt.datetime.now(dt.UTC).isoformat(),

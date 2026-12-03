@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 統合が、手法ごとの判断を「どのくらい信頼でき、使え、役に立つか」を単一の重みでなく多軸で見て、自動で調整しながら判断を下せるようにします。
-- 状態: 設計です（2026-12-03）。実装と測定は未実施です。現状は、重みが1つの数に潰れています（[統合の再設計](integration-redesign.md)のD2・D5・D6、`integration/weighting.py` の `_multi_score`）。
+- 状態: 設計です（2026-12-03）。軸の計算（`integration/reliability_axes.py`、当たり外れ・自信・安定・リスク・限界貢献・一致率と誤りの相関）は実装済みで、3規則に適用しました（`scripts/research/disc3_axes.py`）。統合器への入力と自動調整は未実装です。現状は、重みが1つの数に潰れています（[統合の再設計](integration-redesign.md)のD2・D5・D6、`integration/weighting.py` の `_multi_score`）。
 - 最終確認日: 2026-12-03
 - 親ページ: [設計書の目次](../README.md)
 - 関連: [要求の正本](../requirements.md)の要件12・15・25・26、[統合の再設計](integration-redesign.md)、[手法の組み合わせ](method-combinations.md)、[過学習の防止](overfitting-guard.md)
