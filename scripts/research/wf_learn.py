@@ -67,8 +67,8 @@ def ext_features(c: pd.DataFrame, idx) -> np.ndarray:
     return np.stack([x.to_numpy() for x in cols], axis=1)
 
 
-def build(group: str):
-    o, h, lo, c, cost = load_daily(group)
+def build(group: str, max_hour: int | None = None):
+    o, h, lo, c, cost = load_daily(group, max_hour)
     sig = signals(o, h, lo, c)
     rg = regimes(c)
     names = list(sig)
@@ -127,8 +127,30 @@ def main() -> None:
     ap.add_argument("--ext", action="store_true")
     ap.add_argument("--only-hgb", action="store_true")
     ap.add_argument("--ens", action="store_true")
+    ap.add_argument(
+        "--max-hour", type=int, default=None, help="日足をUTCのこの時刻の足までで作る(例: 19)"
+    )
+    ap.add_argument(
+        "--cost-real",
+        action="store_true",
+        help="FX: 建ては0時・決済は23時(UTC)のGMO実測スプレッドで、往復の費用を置き換える",
+    )
     a = ap.parse_args()
-    idx, F, y, sd, cost = build(a.group)
+    idx, F, y, sd, cost = build(a.group, a.max_hour)
+    if a.cost_real and a.group == "fx":
+        # GMO FX 1分足の気配(2026-06〜08)の時間帯別中央値: (0時 + 23時) / 2
+        real = {"USD_JPY": 0.62, "EUR_JPY": 0.87, "GBP_JPY": 1.32, "AUD_JPY": 1.73, "EUR_USD": 0.95}
+        if a.max_hour is not None and a.max_hour <= 19:
+            # ロールオーバー前に決済するので、時間帯によらない平常のスプレッド(往復で1回分)
+            real = {
+                "USD_JPY": 0.31,
+                "EUR_JPY": 0.27,
+                "GBP_JPY": 0.42,
+                "AUD_JPY": 0.62,
+                "EUR_USD": 0.44,
+            }
+        o_, h_, l_, c_, _ = load_daily("fx")
+        cost = np.array([real[s] for s in c_.columns])
     if a.ext:
         o_, h_, l_, c_, _ = load_daily(a.group)
         E = np.nan_to_num(ext_features(c_, idx), nan=0.0)
@@ -190,7 +212,7 @@ def main() -> None:
             )
     (
         OUT
-        / f"wf_learn_{a.group}_m{a.mult:g}{'_ext' if a.ext else ''}{'_ens' if a.ens else ''}.json"
+        / f"wf_learn_{a.group}_m{a.mult:g}{'_ext' if a.ext else ''}{'_ens' if a.ens else ''}{'_realcost' if a.cost_real else ''}{f'_h{a.max_hour}' if a.max_hour is not None else ''}.json"
     ).write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
