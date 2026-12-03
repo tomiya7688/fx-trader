@@ -177,7 +177,9 @@ def layer_stats(gross: np.ndarray, net: np.ndarray, h: int, index: pd.DatetimeIn
     by_t = by_t[~np.isnan(by_t)]
     ht = hac_tstat(by_t, lags=h)
     # 層3・4: 日ごと(日本時間7:00区切り)と、単位建玉あたりの稼ぎ。各判断は建玉1/hで使う(重なる保有を足して建玉が1を超えない)
-    ts = (index.asi8 // 1_000_000 + 3_600_000 + 9 * 3_600_000 - 7 * 3_600_000) // 86_400_000
+    ts = (
+        index.as_unit("ns").asi8 // 1_000_000 + 3_600_000 + 9 * 3_600_000 - 7 * 3_600_000
+    ) // 86_400_000
     day = pd.Series(np.nansum(np.where(act, net, 0.0), axis=1) / h, index=ts)
     has = pd.Series(act.any(axis=1), index=ts)
     d = day.groupby(level=0).sum()[has.groupby(level=0).any()]
