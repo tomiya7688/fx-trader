@@ -53,7 +53,7 @@ PERIODS = {
 #   "引数": {"group": "fx または crypto"},
 #   "戻り値": {"o,h,l,c": "日×銘柄の表", "cost": "銘柄ごとの往復費用bp"}
 # }
-def load_daily(group: str):
+def load_daily(group: str, max_hour: int | None = None):
     syms = FX if group == "fx" else CRYPTO
     o, h, lo, c, cost = {}, {}, {}, {}, {}
     for s in syms:
@@ -72,6 +72,9 @@ def load_daily(group: str):
             d = pd.DataFrame({k: z[k] for k in "ohlc"}, index=pd.to_datetime(z["t"], unit="ms"))
             cost[s] = 4.0
         d = d[d.index < HOLDOUT]
+        if max_hour is not None:
+            # ロールオーバー(UTC21〜23時)でスプレッドが広がる時間を避け、その手前までの足で日足を作る
+            d = d[d.index.hour <= max_hour]
         g = d.groupby(d.index.floor("D"))
         o[s], h[s], lo[s], c[s] = g["o"].first(), g["h"].max(), g["l"].min(), g["c"].last()
     f = lambda x: pd.DataFrame(x).sort_index()  # noqa: E731

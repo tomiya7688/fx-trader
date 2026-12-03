@@ -29,10 +29,10 @@ HOLD = {"disc_spike60": 12, "disc_bounce60": 12, "disc_crowd240": 48}
 #   "引数": {"db": "データベースのパス", "end_ms": "格子の終わり"},
 #   "戻り値": ["{銘柄: (終値, 出来高)}"]
 # }
-def load_gmo(db: Path, end_ms: int) -> dict:
+def load_gmo(db: Path, end_ms: int, symbols=SYMBOLS) -> dict:
     nbins = int((end_ms - T0_MS) // f3.BIN_MS)
     out = {}
-    for s in SYMBOLS:
+    for s in symbols:
         with closing(sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True)) as c:
             r = np.array(
                 c.execute(
@@ -109,16 +109,22 @@ def main() -> None:
     ap.add_argument("--metrics", type=Path, default=None, help="data/binance_metrics/metrics")
     ap.add_argument("--config", type=Path, default=Path("config/disc3_forward.toml"))
     ap.add_argument("--out", type=Path, default=Path("results/discovery/disc3_forward.json"))
+    ap.add_argument(
+        "--symbols",
+        default=",".join(SYMBOLS),
+        help="銘柄(カンマ区切り)。発見に使わなかった銘柄での検証用。既定は発見の4銘柄",
+    )
     args = ap.parse_args()
+    syms = args.symbols.split(",")
     sys.stdout.reconfigure(encoding="utf-8")
     cfg = tomllib.loads(args.config.read_text(encoding="utf-8"))
     fwd_ms = int(
         dt.datetime.fromisoformat(cfg["forward_start"]).replace(tzinfo=dt.UTC).timestamp() * 1000
     )
     end_ms = int(dt.datetime.now(dt.UTC).timestamp() * 1000) // f3.BIN_MS * f3.BIN_MS
-    gmo = load_gmo(args.db, end_ms)
+    gmo = load_gmo(args.db, end_ms, syms)
     rows = []
-    for si, s in enumerate(SYMBOLS):
+    for s in syms:
         close, vol, n = gmo[s]
         feat = f3.symbol_features(close, vol)
         nb = close.size
@@ -166,10 +172,13 @@ def main() -> None:
     t["day"] = (t["ts"] + 2 * 3600 * 1000) // 86_400_000
     t["期間"] = np.where(t["ts"] >= fwd_ms, "前向き", "過去")
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    t[t["期間"] == "前向き"].to_csv(args.out.with_name("disc3_trades.csv"), index=False)
-    t.to_csv(
-        args.out.with_name("disc3_trades_all.csv"), index=False
-    )  # 信頼の軸の計算用(過去も含む)
+    if syms == list(SYMBOLS):  # 他の銘柄での検証では、本線の取引表を上書きしない
+        t[t["期間"] == "前向き"].to_csv(args.out.with_name("disc3_trades.csv"), index=False)
+        t.to_csv(
+            args.out.with_name("disc3_trades_all.csv"), index=False
+        )  # 信頼の軸の計算用(過去も含む)
+    else:  # 他の銘柄の取引表は、期間分割などの追加分析用にコミット対象外の置き場へ出す
+        t.to_csv(Path("E:/program_files/soft/claude/tmp/disc3_oos_trades.csv"), index=False)
     out: dict = {
         "forward_start": cfg["forward_start"],
         "作成": dt.datetime.now(dt.UTC).isoformat(),

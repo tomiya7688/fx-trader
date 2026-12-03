@@ -37,6 +37,21 @@ def main() -> None:
     ap.add_argument("--min-days", type=int, default=200)
     ap.add_argument("--extra-cost", type=float, default=0.0, help="取引1回あたりの追加費用(bp)")
     ap.add_argument("--start", type=int, default=19600, help="評価の開始日(日番号)")
+    ap.add_argument(
+        "--shift-null",
+        type=int,
+        default=None,
+        help="流れごとに日をランダムに円環でずらす帰無(選択の偏りと時間の持続を切り分ける)の乱数の種",
+    )
+    ap.add_argument(
+        "--fast", action="store_true", help="独立性・束の方式(I,J,K,L)を作らない(帰無の反復用)"
+    )
+    ap.add_argument(
+        "--pool-split",
+        type=int,
+        default=None,
+        help="日番号。この日より前の平均が正の流れだけをプールに残し、この日以降を評価する(流れの選択を事前にする)",
+    )
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     if args.cache.exists():
@@ -55,6 +70,26 @@ def main() -> None:
             tr.to_pickle(tc)
         tr = tr.reindex(index=m.index, columns=m.columns)
         m = m - args.extra_cost * tr.fillna(0.0).where(m.notna())
+    if (
+        args.shift_null is not None
+    ):  # 各流れの稼働窓ごと日の並びをずらす。流れの周辺分布(選択の偏り)は残る
+        rng = np.random.default_rng(args.shift_null)
+        arr = m.to_numpy().copy()
+        for j in range(arr.shape[1]):
+            arr[:, j] = np.roll(arr[:, j], int(rng.integers(0, arr.shape[0])))
+        m = pd.DataFrame(arr, index=m.index, columns=m.columns)
+    if (
+        args.pool_split is not None
+    ):  # プールの採否を分割日より前の成績だけで決める(事後の選択を除く)
+        early = m[m.index < args.pool_split]
+        if early.empty:  # 分割日が行列の日番号の範囲より前なら、プールを決められない
+            raise SystemExit(
+                f"分割日 {args.pool_split} より前の行がありません(日番号 {m.index.min()}〜)"
+            )
+        keep = (early.mean() > 0) & (early.count() >= 60)  # 稼働日が60日以上で平均が正
+        m = m.loc[:, keep]
+        args.start = args.pool_split
+        print(f"事前プール: 分割日 {args.pool_split}、残した流れ {int(keep.sum())} / {len(keep)}")
     act = m.notna()
     x = m.fillna(0.0)
     # 稼働日だけの直近窓の統計(その日を含まないよう1日ずらす)
@@ -72,39 +107,40 @@ def main() -> None:
         "G": (mu.clip(lower=0) / tail).fillna(0.0),
         "H": (mu.clip(lower=0) / tail * np.where(mu60 < mu, 0.5, 1.0)).fillna(0.0),
     }
-    # 独立性: 20日ごとに直近250日の相関を作り、似た流れの数(正の相関の合計)で割る
-    xa = x.to_numpy()
-    red = np.zeros(xa.shape)
-    lab = np.tile(np.arange(xa.shape[1]), (len(m), 1))  # 束の番号(既定は1流れ1束)
-    gsc = (mu.clip(lower=0) / tail).fillna(0.0).to_numpy()
-    for t in range(WIN, len(m), 20):
-        c = np.nan_to_num(np.corrcoef(xa[t - WIN : t].T))
-        np.fill_diagonal(c, 0.0)
-        red[t : t + 20] = np.clip(c, 0, None).sum(axis=1)
-        # 束: 直近の質(G)が高い順に、相関0.5以上の未割当の流れを束ねる
-        near = c >= 0.5
-        cl = -np.ones(xa.shape[1], dtype=int)
-        for i in np.argsort(-gsc[min(t, len(m) - 1)]):
-            if cl[i] < 0:
-                mem = np.nonzero(near[i] & (cl < 0))[0]
-                cl[mem] = i
-                cl[i] = i
-        lab[t : t + 20] = cl
-    indep = pd.DataFrame(1.0 / (1.0 + red), index=m.index, columns=m.columns)
-    score["I"] = score["G"] * indep
-    score["J"] = score["H"] * indep
-    two = {"K": np.zeros(xa.shape), "L": np.zeros(xa.shape)}
-    g_all = (score["G"].where(act, 0.0)).to_numpy()
-    for t in range(len(m)):
-        g, lb = g_all[t], lab[t]
-        sums = np.bincount(lb, weights=g, minlength=xa.shape[1])
-        cnt = np.bincount(lb, weights=(g > 0).astype(float), minlength=xa.shape[1])
-        inside = np.divide(g, sums[lb], out=np.zeros_like(g), where=sums[lb] > 0)
-        two["K"][t] = inside * (sums[lb] > 0)  # 束ごとに予算1
-        mean_sc = np.divide(sums, cnt, out=np.zeros_like(sums), where=cnt > 0)
-        two["L"][t] = inside * mean_sc[lb]  # 束の予算は束の平均の質に比例
-    for key, w in two.items():
-        score[key] = pd.DataFrame(w, index=m.index, columns=m.columns)
+    if not args.fast:
+        # 独立性: 20日ごとに直近250日の相関を作り、似た流れの数(正の相関の合計)で割る
+        xa = x.to_numpy()
+        red = np.zeros(xa.shape)
+        lab = np.tile(np.arange(xa.shape[1]), (len(m), 1))  # 束の番号(既定は1流れ1束)
+        gsc = (mu.clip(lower=0) / tail).fillna(0.0).to_numpy()
+        for t in range(WIN, len(m), 20):
+            c = np.nan_to_num(np.corrcoef(xa[t - WIN : t].T))
+            np.fill_diagonal(c, 0.0)
+            red[t : t + 20] = np.clip(c, 0, None).sum(axis=1)
+            # 束: 直近の質(G)が高い順に、相関0.5以上の未割当の流れを束ねる
+            near = c >= 0.5
+            cl = -np.ones(xa.shape[1], dtype=int)
+            for i in np.argsort(-gsc[min(t, len(m) - 1)]):
+                if cl[i] < 0:
+                    mem = np.nonzero(near[i] & (cl < 0))[0]
+                    cl[mem] = i
+                    cl[i] = i
+            lab[t : t + 20] = cl
+        indep = pd.DataFrame(1.0 / (1.0 + red), index=m.index, columns=m.columns)
+        score["I"] = score["G"] * indep
+        score["J"] = score["H"] * indep
+        two = {"K": np.zeros(xa.shape), "L": np.zeros(xa.shape)}
+        g_all = (score["G"].where(act, 0.0)).to_numpy()
+        for t in range(len(m)):
+            g, lb = g_all[t], lab[t]
+            sums = np.bincount(lb, weights=g, minlength=xa.shape[1])
+            cnt = np.bincount(lb, weights=(g > 0).astype(float), minlength=xa.shape[1])
+            inside = np.divide(g, sums[lb], out=np.zeros_like(g), where=sums[lb] > 0)
+            two["K"][t] = inside * (sums[lb] > 0)  # 束ごとに予算1
+            mean_sc = np.divide(sums, cnt, out=np.zeros_like(sums), where=cnt > 0)
+            two["L"][t] = inside * mean_sc[lb]  # 束の予算は束の平均の質に比例
+        for key, w in two.items():
+            score[key] = pd.DataFrame(w, index=m.index, columns=m.columns)
     cut = m.index >= args.start
     res = {}
     k = act.sum(axis=1).replace(0, np.nan)
@@ -115,6 +151,17 @@ def main() -> None:
         res[name] = ((w * x).sum(axis=1) / tot).fillna(0.0)
         res[name + "_used"] = (tot.notna()).astype(float)
     df = pd.DataFrame(res)[cut]
+    if args.pool_split is not None:
+        out_csv = Path(f"E:/program_files/soft/claude/tmp/streams_pool{args.pool_split}.csv")
+    elif args.shift_null is not None:  # 帰無の出力は結果の表と別に置く(コミット対象にしない)
+        out_csv = Path(f"E:/program_files/soft/claude/tmp/streams_shift{args.shift_null}.csv")
+    else:
+        out_csv = Path(
+            "results/streams/integration_daily.csv"
+            if args.extra_cost == 0
+            else f"results/streams/integration_daily_cost{args.extra_cost:g}.csv"
+        )
+    df[[c for c in df.columns if not c.endswith("_used")]].to_csv(out_csv)  # 検定・資本曲線の入力
     names = {
         "A": "等配分",
         "B": "下限が正だけ等配分",
@@ -127,6 +174,7 @@ def main() -> None:
         "L": "束の予算は質に比例・束内は質",
     }
     print(f"流れ数 {m.shape[1]}、評価日数 {len(df)}、稼働流れの中央 {int(k[cut].median())}")
+    names = {k: v for k, v in names.items() if k in df.columns}
     for key, label in names.items():
         s = df[key]
         trade = s[df.get(key + "_used", 1.0) > 0] if key != "A" else s
@@ -134,7 +182,7 @@ def main() -> None:
             f"{key} {label:14s} 日平均{s.mean():+7.2f}bp 日勝率(建てた日){(trade > 0).mean():.2f} 最悪日{s.min():+8.0f}"
             f" 総{s.sum():+9.0f} 日シャープ{s.mean() / s.std():+.3f}"
         )
-    for key in ("B", "F", "G", "H", "I", "J", "K", "L"):
+    for key in [k for k in ("B", "F", "G", "H", "I", "J", "K", "L") if k in df.columns]:
         d = df[key] - df["A"]
         print(f"{key}-A 日差 平均{d.mean():+.3f}bp t={d.mean() / (d.std() / np.sqrt(len(d))):+.2f}")
 
