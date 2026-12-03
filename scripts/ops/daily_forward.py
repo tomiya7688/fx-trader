@@ -26,6 +26,7 @@ STEPS: list[tuple[str, list[str], int]] = [
         ],
         8,
     ),
+    ("局面仮説の判定", [PY, "scripts/research/disc3_forward_judge.py"], 8),
     *[
         (
             f"先行遅行 {r}",
