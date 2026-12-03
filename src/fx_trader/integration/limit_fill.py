@@ -76,7 +76,9 @@ def exit_index(t, buy, k: int, hold_s: float) -> int:
 #   "引数": {"t": "時刻", "p": "価格", "q": "数量", "buy": "買い主導", "k": "入り", "notional": "建玉(円)", "k_bp": "指値の離し幅", "window_s": "置く秒数"},
 #   "戻り値": {"filled": "約定したか", "limit": "指値の価格"}
 # }
-def limit_filled(t, p, q, buy, k: int, notional: float, k_bp: float, window_s: float) -> tuple[bool, float]:
+def limit_filled(
+    t, p, q, buy, k: int, notional: float, k_bp: float, window_s: float
+) -> tuple[bool, float]:
     side = bool(buy[k])
     limit = p[k] * (1.0 - k_bp / 1e4) if side else p[k] * (1.0 + k_bp / 1e4)
     end = int(np.searchsorted(t, t[k] + window_s, side="right"))
@@ -108,11 +110,22 @@ class EntryTable:
     #   "戻り値": {"table": "つないだテーブル"}
     # }
     @staticmethod
-    def concat(tabs: Sequence["EntryTable"], n_k: int, n_g: int) -> "EntryTable":
+    def concat(tabs: Sequence[EntryTable], n_k: int, n_g: int) -> EntryTable:
         tabs = [x for x in tabs if len(x.ret)]
         if not tabs:
-            return EntryTable(np.zeros(0), np.zeros((0, n_g)), np.zeros((0, n_g)), np.zeros((0, n_k, n_g), bool), np.zeros((0, n_k)))
-        return EntryTable(*[np.concatenate([getattr(x, f) for x in tabs]) for f in ("ret", "roundtrip", "exit_slip", "fill", "ret_limit")])
+            return EntryTable(
+                np.zeros(0),
+                np.zeros((0, n_g)),
+                np.zeros((0, n_g)),
+                np.zeros((0, n_k, n_g), bool),
+                np.zeros((0, n_k)),
+            )
+        return EntryTable(
+            *[
+                np.concatenate([getattr(x, f) for x in tabs])
+                for f in ("ret", "roundtrip", "exit_slip", "fill", "ret_limit")
+            ]
+        )
 
 
 # {
@@ -142,7 +155,13 @@ def entry_table(t, p, q, buy, ks, grid, k_bps, hold_s, walk_s, window_s) -> Entr
         rows.append((ret, np.add(entry_walk, exit_walk), np.array(exit_walk), fill, retl))
     n_g, n_k = len(grid), len(k_bps)
     if not rows:
-        return EntryTable(np.zeros(0), np.zeros((0, n_g)), np.zeros((0, n_g)), np.zeros((0, n_k, n_g), bool), np.zeros((0, n_k)))
+        return EntryTable(
+            np.zeros(0),
+            np.zeros((0, n_g)),
+            np.zeros((0, n_g)),
+            np.zeros((0, n_k, n_g), bool),
+            np.zeros((0, n_k)),
+        )
     return EntryTable(*[np.array(c) for c in zip(*rows, strict=True)])
 
 
@@ -156,11 +175,17 @@ def entry_table(t, p, q, buy, ks, grid, k_bps, hold_s, walk_s, window_s) -> Entr
 #   "引数": {"tab": "EntryTable", "k_bps": "離し幅", "gross": "成行の1件の値幅(bp)。Noneなら控えの全件の値動きの平均", "stat": "mean か median(滑りの集計)", "adv_tab": "逆選択を測るテーブル(既定はtab)"},
 #   "戻り値": {"out": "market(格子)、fill_rate(k×格子)、adv(k×格子)、limit_filled(k×格子)、limit_all(k×格子)、n"}
 # }
-def effective_bp(tab: EntryTable, k_bps, gross, stat: str = "mean", adv_tab: EntryTable | None = None) -> dict:
+def effective_bp(
+    tab: EntryTable, k_bps, gross, stat: str = "mean", adv_tab: EntryTable | None = None
+) -> dict:
     agg = np.mean if stat == "mean" else np.median
     ref = adv_tab if adv_tab is not None else tab
     n_k, n_g = len(k_bps), tab.roundtrip.shape[1] if tab.roundtrip.ndim == 2 else 0
-    g0 = float(ref.ret.mean()) if gross is None and len(ref.ret) else (0.0 if gross is None else float(gross))
+    g0 = (
+        float(ref.ret.mean())
+        if gross is None and len(ref.ret)
+        else (0.0 if gross is None else float(gross))
+    )
     out = {"n": int(len(tab.ret)), "gross": g0}
     out["market"] = g0 - agg(tab.roundtrip, axis=0) if len(tab.ret) else np.full(n_g, np.nan)
     fr, adv, lf, la = (np.full((n_k, n_g), np.nan) for _ in range(4))

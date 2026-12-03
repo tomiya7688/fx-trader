@@ -70,6 +70,7 @@
 | `scripts/research/disc3_forward_run.py` | 3規則の仮想取引と局面別の表 | [3規則の仮想取引](features/discovery-forward.md) | [再計算](verification/20261203-disc3-recompute.md) | `tests/discovery/test_forward3.py` |
 | `scripts/research/disc3_variants.py` | 3規則の建て方120通りの測定 | [3規則の仮想取引](features/discovery-forward.md) | [建て方](verification/20261203-disc3-variants.md) | `tests/discovery/test_forward3_path.py` |
 | `scripts/research/disc3_conf.py` | 信号の強さが自信として使えるかの測定 | [3規則の仮想取引](features/discovery-forward.md) | [強さ](verification/20261203-disc3-strength.md) | `tests/discovery/test_forward3_path.py` |
+| `scripts/research/limit_capacity_run.py` | 規則4の指値版の容量曲線と厚い日ゲートの測定（コアは `src/fx_trader/integration/limit_fill.py`） | [容量と建玉](features/sizing-and-capacity.md#実測3b-指値版の容量曲線と厚い日ゲート2026-12-03事前に固定p1p2) | [指値版とゲート](verification/20261203-limit-capacity.md) | `tests/integration/test_limit_fill.py` |
 | `scripts/research/disc3_integrate.py` | 3規則の軸による配分の歩進測定 | [手法の信頼の軸](features/method-reliability-axes.md) | [3規則の配分](verification/20261203-disc3-integration.md) | `tests/integration/test_reliability_axes.py` |
 | `scripts/research/streams_integrate.py` | 多数の流れの軸による配分の歩進測定 | [手法の信頼の軸](features/method-reliability-axes.md) | [3,724流れの配分](verification/20261203-streams-integration.md) | `tests/integration/test_reliability_axes.py` |
 | `scripts/research/stream_cluster.py` | 流れの日損益の表と、相関による束ね | [手法の信頼の軸](features/method-reliability-axes.md) | [3,724流れの配分](verification/20261203-streams-integration.md) | |

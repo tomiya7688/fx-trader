@@ -1,4 +1,4 @@
-# 指値の約定と効き(integration/limit_fill.py)のテスト。合成の約定の列で、手計算の値と一致するかを見る
+# 指値の約定と効き(integration/limit_fill.py)のテスト。合成の約定の列で手計算の値と一致するかを見る
 import numpy as np
 
 from fx_trader.integration.limit_fill import (
@@ -13,7 +13,7 @@ from fx_trader.integration.limit_fill import (
 
 
 def _tape():
-    # 0秒: 買い主導 100円。10秒: 売り主導 99.97(-3bp)。60秒: 買い主導 100.30(+30bp)。200秒: 売り主導 100.20。
+    # 0秒:買い主導100円、10秒:売り主導99.97(-3bp)、60秒:買い主導100.30(+30bp)、200秒:売り主導100.20
     t = np.array([0.0, 10.0, 60.0, 200.0, 201.0])
     p = np.array([100.0, 99.97, 100.30, 100.20, 100.20])
     q = np.array([10.0, 5.0, 10.0, 10.0, 10.0])

@@ -133,6 +133,10 @@ def main() -> None:
     first = dt.date.fromisoformat(base["first"]) + dt.timedelta(days=args.offset_days)
     last = dt.date.fromisoformat(base["last"])
     lim, gate, frame = cfg["limit"], cfg["gate"], cfg["frame"]
+    # TOMLの表の配列[[gate.defs]]の後ろに書いた値(shuffles・seed・windows_days)は、最後の規則の表に入る。ここで gate へ戻す
+    for key in ("shuffles", "seed", "windows_days", "scale_trades_by_day_signals"):
+        if key not in gate:
+            gate[key] = gate["defs"][-1][key]
     mults = [float(m) for m in gate["multipliers"]]
     base_n = float(gate["base_notional_jpy"])
     grid = sorted({float(g) for g in lim["grid_jpy"]} | {base_n * m for m in mults})
@@ -160,17 +164,43 @@ def main() -> None:
             feat[di, si] = _day_features(t, p, q, buy)
             for name, fn in (("fwd", forward_entries), ("causal", causal_entries)):
                 idx = fn(t, p, buy, float(base["move_bp"]), float(base["move_s"]))
-                tabs[name][(di, si)] = entry_table(t, p, q, buy, idx, grid, ks, float(lim["hold_s"]), float(lim["walk_s"]), float(lim["window_s"]))
+                tabs[name][(di, si)] = entry_table(
+                    t,
+                    p,
+                    q,
+                    buy,
+                    idx,
+                    grid,
+                    ks,
+                    float(lim["hold_s"]),
+                    float(lim["walk_s"]),
+                    float(lim["window_s"]),
+                )
             got = True
         if got:
             used.append(di)
         print(day, got, flush=True)
     n_k, n_g = len(ks), len(grid)
     gi = {g: i for i, g in enumerate(grid)}
-    out = {"made": dt.date.today().isoformat(), "days_used": len(used), "step_days": step, "grid_jpy": grid, "k_bp": ks, "symbols": symbols}
+    out = {
+        "made": dt.date.today().isoformat(),
+        "days_used": len(used),
+        "step_days": step,
+        "grid_jpy": grid,
+        "k_bp": ks,
+        "symbols": symbols,
+    }
 
     def tables(name, di_sel=None, si_sel=None):
-        return _pool([v for (di, si), v in tabs[name].items() if (di_sel is None or di in di_sel) and (si_sel is None or si == si_sel)], n_k, n_g)
+        return _pool(
+            [
+                v
+                for (di, si), v in tabs[name].items()
+                if (di_sel is None or di in di_sel) and (si_sel is None or si == si_sel)
+            ],
+            n_k,
+            n_g,
+        )
 
     def pack(e) -> dict:
         return {k: (v.tolist() if isinstance(v, np.ndarray) else v) for k, v in e.items()}
@@ -182,9 +212,17 @@ def main() -> None:
         per_sym[name] = {}
         for si, sym in enumerate(symbols):
             tab = tables(name, si_sel=si)
-            per_sym[name][sym] = {"entries": int(len(tab.ret)), "per_day": len(tab.ret) / max(len(used), 1), "mean_ret_bp": float(tab.ret.mean()) if len(tab.ret) else None}
+            per_sym[name][sym] = {
+                "entries": int(len(tab.ret)),
+                "per_day": len(tab.ret) / max(len(used), 1),
+                "mean_ret_bp": float(tab.ret.mean()) if len(tab.ret) else None,
+            }
             for stat in ("mean", "median"):
-                for gname, g in (("g", gross), ("half", float(frame["gross_bp_half"]))) if name == "fwd" else (("measured", None),):
+                for gname, g in (
+                    (("g", gross), ("half", float(frame["gross_bp_half"])))
+                    if name == "fwd"
+                    else (("measured", None),)
+                ):
                     per_sym[name][sym][f"{stat}:{gname}"] = pack(effective_bp(tab, ks, g, stat))
     out["per_symbol"] = per_sym
     # 6銘柄の等配分(基準と同じ)の1入りあたりの効き
@@ -192,13 +230,24 @@ def main() -> None:
     for name in ("fwd", "causal"):
         for stat in ("mean", "median"):
             for gname in ("g", "half") if name == "fwd" else ("measured",):
-                rows = [per_sym[name][s][f"{stat}:{gname}"] for s in symbols if per_sym[name][s]["entries"]]
+                rows = [
+                    per_sym[name][s][f"{stat}:{gname}"]
+                    for s in symbols
+                    if per_sym[name][s]["entries"]
+                ]
                 agg = {}
                 for key in ("market", "fill_rate", "adv", "limit_filled", "limit_all"):
-                    agg[key] = np.nanmean([np.array(r[key], dtype=float) for r in rows], axis=0).tolist()
+                    agg[key] = np.nanmean(
+                        [np.array(r[key], dtype=float) for r in rows], axis=0
+                    ).tolist()
                 n_day = float(frame["trades_per_day"])
-                agg["yen_market"] = [n_day * v * g_ / 1e4 for v, g_ in zip(agg["market"], grid, strict=True)]
-                agg["yen_limit_all"] = [[n_day * v * g_ / 1e4 for v, g_ in zip(row, grid, strict=True)] for row in agg["limit_all"]]
+                agg["yen_market"] = [
+                    n_day * v * g_ / 1e4 for v, g_ in zip(agg["market"], grid, strict=True)
+                ]
+                agg["yen_limit_all"] = [
+                    [n_day * v * g_ / 1e4 for v, g_ in zip(row, grid, strict=True)]
+                    for row in agg["limit_all"]
+                ]
                 pooled[f"{name}:{stat}:{gname}"] = agg
     out["pooled"] = pooled
     # 6銘柄が同時に別の建玉を持てる場合の上限(建玉は格子の最大=30万円まで。基準の772円と同じ式を、30万円に頭打ちして)
@@ -211,15 +260,33 @@ def main() -> None:
             r = per_sym["fwd"][s][key]
             mk += max(frame["trades_per_day"] / 6 * r["market"][i] * grid[i] / 1e4 for i in top)
             for a in range(n_k):
-                lim_best[a] += max(frame["trades_per_day"] / 6 * r["limit_all"][a][i] * grid[i] / 1e4 for i in top)
+                lim_best[a] += max(
+                    frame["trades_per_day"] / 6 * r["limit_all"][a][i] * grid[i] / 1e4 for i in top
+                )
         ceil["fwd:" + key] = {"market": mk, "limit_all_by_k": lim_best}
     out["ceiling_6sym_simultaneous_le_300k"] = ceil
 
     # --- 日の系列 ---
-    sig = np.array([sum(len(tabs["fwd"][(di, si)].ret) for si in range(len(symbols)) if (di, si) in tabs["fwd"]) for di in range(len(days))], float)
+    sig = np.array(
+        [
+            sum(
+                len(tabs["fwd"][(di, si)].ret)
+                for si in range(len(symbols))
+                if (di, si) in tabs["fwd"]
+            )
+            for di in range(len(days))
+        ],
+        float,
+    )
     scale = {di: sig[di] / sig[used].mean() for di in used}
     dates = [days[di] for di in used]
-    glob = {name: {si: effective_bp(tables(name, si_sel=si), ks, gross if name == "fwd" else None, "mean") for si in range(len(symbols))} for name in ("fwd", "causal")}
+    glob = {
+        name: {
+            si: effective_bp(tables(name, si_sel=si), ks, gross if name == "fwd" else None, "mean")
+            for si in range(len(symbols))
+        }
+        for name in ("fwd", "causal")
+    }
 
     # 日×銘柄の効き(日の値。逆選択だけは銘柄の全期間の値を使う)
     def day_yen(name: str, g_bp: float | None, strat: str, n_idx: int) -> np.ndarray:
@@ -249,7 +316,11 @@ def main() -> None:
             for n_idx, nj in enumerate(grid):
                 y = day_yen("fwd", g_bp, strat, n_idx)
                 series[f"{gname}|{strat}|{int(nj)}"] = y
-    out["window_stats"] = {key: {str(w): _stats(y[wmask[w]]) for w in windows} for key, y in series.items() if key.startswith("g|") or key.startswith("half|")}
+    out["window_stats"] = {
+        key: {str(w): _stats(y[wmask[w]]) for w in windows}
+        for key, y in series.items()
+        if key.startswith("g|") or key.startswith("half|")
+    }
     # 先読みなしの補助は、控えの実測の値動きで(値幅は仮定しない)
     aux = {}
     for strat in ["market"] + [str(a) for a in range(n_k)]:
@@ -258,13 +329,22 @@ def main() -> None:
     out["causal_variant_day_stats"] = aux
 
     # --- 厚い日ゲート ---
-    f3 = np.stack([np.nansum(feat[used][:, :, 0], axis=1), np.nanmean(feat[used][:, :, 1], axis=1), np.nanmean(feat[used][:, :, 2], axis=1)], axis=1)
+    f3 = np.stack(
+        [
+            np.nansum(feat[used][:, :, 0], axis=1),
+            np.nanmean(feat[used][:, :, 1], axis=1),
+            np.nanmean(feat[used][:, :, 2], axis=1),
+        ],
+        axis=1,
+    )
     ratio = _ratios(f3, int(gate["min_history_days"]))
     vr, sr, br = ratio[:, 0], ratio[:, 1], ratio[:, 2]
     masks = {}
     for gd in gate["defs"]:
         with np.errstate(invalid="ignore"):
-            masks[gd["name"]] = _rule_mask(gd["rule"], {"volume_ratio": vr, "spread_ratio": sr, "vol_ratio": br})
+            masks[gd["name"]] = _rule_mask(
+                gd["rule"], {"volume_ratio": vr, "spread_ratio": sr, "vol_ratio": br}
+            )
     rng = np.random.default_rng(int(gate["seed"]))
     gres: dict = {}
     best_k = max(range(n_k), key=lambda a: series[f"g|{a}|{int(base_n)}"].mean())
@@ -286,28 +366,48 @@ def main() -> None:
                             pick[rng.choice(wm.sum(), k_on, replace=False)] = True
                             null.append(np.where(pick, y_mult[wm], y_base[wm]).mean())
                     row["windows"][str(w)] = {
-                        "flat_mean": float(flat), "gated": _stats(gated), "ratio": float(gated.mean() / flat) if flat > 0 else None,
-                        "thick_days": k_on, "null_q95": float(np.quantile(null, 0.95)) if null else None,
+                        "flat_mean": float(flat),
+                        "gated": _stats(gated),
+                        "ratio": float(gated.mean() / flat) if flat > 0 else None,
+                        "thick_days": k_on,
+                        "null_q95": float(np.quantile(null, 0.95)) if null else None,
                         "null_mean": float(np.mean(null)) if null else None,
                     }
                 gres[f"{strat_name}|x{m:g}|{gname}"] = row
-    out["gate"] = {"features_ratio_days_valid": int(np.isfinite(vr).sum()), "best_limit_k_at_base": ks[best_k], "results": gres, "prev_day_note": f"前の日は取れている日の直前(間隔{step}日)"}
+    out["gate"] = {
+        "features_ratio_days_valid": int(np.isfinite(vr).sum()),
+        "best_limit_k_at_base": ks[best_k],
+        "results": gres,
+        "prev_day_note": f"前の日は取れている日の直前(間隔{step}日)",
+    }
     # --- 合否(config/limit_capacity.toml の固定どおり) ---
     v = cfg["verdict"]
     cand = [(a, g) for a in range(n_k) for g in cfg_grid]
     mk_best = max(cfg_grid, key=lambda g: series[f"g|market|{int(g)}"].mean())
     lim_best = max(cand, key=lambda c: series[f"g|{c[0]}|{int(c[1])}"].mean())
-    mk_y, li_y = series[f"g|market|{int(mk_best)}"].mean(), series[f"g|{lim_best[0]}|{int(lim_best[1])}"].mean()
+    mk_y, li_y = (
+        series[f"g|market|{int(mk_best)}"].mean(),
+        series[f"g|{lim_best[0]}|{int(lim_best[1])}"].mean(),
+    )
     mk_h = max(series[f"half|market|{int(g)}"].mean() for g in cfg_grid)
     li_h = series[f"half|{lim_best[0]}|{int(lim_best[1])}"].mean()
     ia = gi[lim_best[1]]
     out["verdict"] = {
-        "market_best_notional": mk_best, "market_best_yen_per_day": float(mk_y),
-        "limit_best_k": ks[lim_best[0]], "limit_best_notional": lim_best[1], "limit_best_yen_per_day": float(li_y),
+        "market_best_notional": mk_best,
+        "market_best_yen_per_day": float(mk_y),
+        "limit_best_k": ks[lim_best[0]],
+        "limit_best_notional": lim_best[1],
+        "limit_best_yen_per_day": float(li_y),
         "ratio": float(li_y / mk_y) if mk_y > 0 else None,
-        "half_gross_limit": float(li_h), "half_gross_market_best": float(mk_h),
+        "half_gross_limit": float(li_h),
+        "half_gross_market_best": float(mk_h),
         "filled_only_bp_at_best": float(pooled["fwd:mean:g"]["limit_filled"][lim_best[0]][ia]),
-        "P1_pass": bool(mk_y > 0 and li_y >= v["p1_min_ratio_vs_market"] * mk_y and li_h >= mk_h and pooled["fwd:mean:g"]["limit_filled"][lim_best[0]][ia] >= 0),
+        "P1_pass": bool(
+            mk_y > 0
+            and li_y >= v["p1_min_ratio_vs_market"] * mk_y
+            and li_h >= mk_h
+            and pooled["fwd:mean:g"]["limit_filled"][lim_best[0]][ia] >= 0
+        ),
         "target_yen_per_day": float(frame["target_yen_per_day"]),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
