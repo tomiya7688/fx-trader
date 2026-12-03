@@ -1,0 +1,111 @@
+# 先行遅行の10銘柄への拡大の固定値(docs/features/xlag-multi-symbol.md)。2026-12-03に固定し、結果を見る前の値です。
+# 閾値・窓・保有・遅れ・滑り・倍率・手数料は、この文書の表と同じです。変える時は文書と台帳の試行数を直します。
+version = 1
+registered = "2026-12-03"
+start = "2026-01-01"            # UTCの日。両端を含みます
+end = "2026-11-30"
+usdjpy_source = "gmo_fx"        # 換算の米ドル円(1分足の終値を、次の分から使います)
+
+[grid]
+lookback_s = [600, 3600]        # 偏差の基準にする直前の秒数
+threshold_bp = [24.0]           # 偏差がこれ以上なら、GMOが追う向きに入ります
+hold_s = [300, 900]
+delay_ms = [500, 300, 800]      # 合図の秒の後、この遅れで追随側の約定を探します(主は500)
+max_wait_s = 10                 # その側の約定がこの秒数なければ見送ります
+
+[cost]
+slippage_bp = [1.0, 2.0]        # 往復の滑り(主は1、感度は2)
+
+[leverage]
+multiple = [1.0, 2.0]           # 建玉÷元手(主は1、感度は2)
+
+[main]
+delay_ms = 500
+slippage_bp = 1.0
+leverage = 1.0
+
+[account]
+capital_jpy = 100000
+
+# 手数料は往復(bp)。BTC・ETH・BCH・LTC・XRPは0、他の5銘柄は片道3bpの往復6bp
+# (config/gmo_symbols.toml の公開API値。2026-12-02に確認)。最小の注文数量も同じ表から取ります。
+# group は結果の並べ方だけに使います(original3 は以前の3銘柄の測定と同じ銘柄)
+[[symbols]]
+name = "BTC"
+lead = "BTCUSDT"
+follow = "BTC_JPY"
+fee_bp_round = 0.0
+min_units = 0.001
+group = "original3"
+
+[[symbols]]
+name = "ETH"
+lead = "ETHUSDT"
+follow = "ETH_JPY"
+fee_bp_round = 0.0
+min_units = 0.01
+group = "original3"
+
+[[symbols]]
+name = "XRP"
+lead = "XRPUSDT"
+follow = "XRP_JPY"
+fee_bp_round = 0.0
+min_units = 10.0
+group = "original3"
+
+[[symbols]]
+name = "SOL"
+lead = "SOLUSDT"
+follow = "SOL_JPY"
+fee_bp_round = 6.0
+min_units = 0.1
+group = "new7"
+
+[[symbols]]
+name = "DOGE"
+lead = "DOGEUSDT"
+follow = "DOGE_JPY"
+fee_bp_round = 6.0
+min_units = 10.0
+group = "new7"
+
+[[symbols]]
+name = "ADA"
+lead = "ADAUSDT"
+follow = "ADA_JPY"
+fee_bp_round = 6.0
+min_units = 10.0
+group = "new7"
+
+[[symbols]]
+name = "DOT"
+lead = "DOTUSDT"
+follow = "DOT_JPY"
+fee_bp_round = 6.0
+min_units = 1.0
+group = "new7"
+
+[[symbols]]
+name = "LINK"
+lead = "LINKUSDT"
+follow = "LINK_JPY"
+fee_bp_round = 6.0
+min_units = 1.0
+group = "new7"
+
+[[symbols]]
+name = "LTC"
+lead = "LTCUSDT"
+follow = "LTC_JPY"
+fee_bp_round = 0.0
+min_units = 1.0
+group = "new7"
+
+[[symbols]]
+name = "BCH"
+lead = "BCHUSDT"
+follow = "BCH_JPY"
+fee_bp_round = 0.0
+min_units = 0.1
+group = "new7"
