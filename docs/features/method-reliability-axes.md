@@ -6,7 +6,7 @@
 - 状態: 軸の計算（`integration/reliability_axes.py`）は実装済みです。日損益の流れへの歩進の配分（`scripts/research/streams_integrate.py`と`disc3_integrate.py`）は、実装と測定まで済んでいます。判断単位の記録を入力にする統合器、軸の自動学習、既存の統合（`integration/combiner.py`）への結線は未実装です。
 - 最終確認日: 2026-12-03
 - 親ページ: [設計書の目次](../README.md)
-- 関連: [要求の正本](../requirements.md)の要件12・15・25・26、[統合の再設計](integration-redesign.md)、[手法の組み合わせ](method-combinations.md)、[過学習の防止](overfitting-guard.md)、[3規則の仮想取引](discovery-forward.md)
+- 関連: [要求の正本](../requirements.md)の要件12・15・25・26、[統合の再設計](integration-redesign.md)、[手法の組み合わせ](method-combinations.md)、[過学習の防止](overfitting-guard.md)、[3規則の仮想取引](discovery-forward.md)、検証記録（[3,724流れの配分](../verification/20261203-streams-integration.md)、[3規則の配分](../verification/20261203-disc3-integration.md)）、[検証のポータル](../verification/README.md)、[コード対応表](../code-map.md)
 
 投資の助言ではありません。過去の記録の計算で、将来の利益を保証しません。
 

@@ -6,7 +6,7 @@
 - 状態: 運用開始（2026-12-03）。前向きの判断は 2026-12-03 以後だけを別に集計します。
 - 最終確認日: 2026-12-03
 - 親ページ: [設計書の目次](../README.md)
-- 関連: [自動探索の記録](discovery-log.md)、[作業共有](../workflow/worklog.md)
+- 関連: [自動探索の記録](discovery-log.md)、[作業共有](../workflow/worklog.md)、検証記録（[再計算](../verification/20261203-disc3-recompute.md)、[建て方](../verification/20261203-disc3-variants.md)、[強さ](../verification/20261203-disc3-strength.md)）、[検証のポータル](../verification/README.md)、[コード対応表](../code-map.md)
 
 ## 範囲と構成
 

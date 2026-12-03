@@ -120,6 +120,12 @@ def brief(root: Path = ROOT) -> str:
     lines += ["", "[次の仕事] docs/workflow/next.md"]
     queue = _read(root / "docs" / "workflow" / "next.md").splitlines()
     lines += [line for line in queue if re.match(r"\s*\d+\.", line)][:15]
+    lines += [
+        "",
+        "[文書と検証] 設計は docs/README.md、検証は docs/verification/README.md、コードと文書の対応は docs/code-map.md",
+        "  書く時は skill doc-writing-ja、設計は design-proposal、検証の記録は verification-record、調査は research-survey",
+        "  設計が変わったら本文を今の姿へ書き換える(日付つきの節を足さない)。検証は記録を書きポータルに載せる",
+    ]
     lines += ["", "[部品]"]
     lines += missing_parts(root) or ["宣言した部品は全部入っています"]
     lines += _worklog(root)
