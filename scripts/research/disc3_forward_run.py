@@ -177,6 +177,8 @@ def main() -> None:
         t.to_csv(
             args.out.with_name("disc3_trades_all.csv"), index=False
         )  # 信頼の軸の計算用(過去も含む)
+    else:  # 他の銘柄の取引表は、期間分割などの追加分析用にコミット対象外の置き場へ出す
+        t.to_csv(Path("E:/program_files/soft/claude/tmp/disc3_oos_trades.csv"), index=False)
     out: dict = {
         "forward_start": cfg["forward_start"],
         "作成": dt.datetime.now(dt.UTC).isoformat(),
