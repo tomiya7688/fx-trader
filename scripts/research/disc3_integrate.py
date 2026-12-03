@@ -163,6 +163,7 @@ def main() -> None:
 
     # 等配分との日ごとの差の対応のあるt値(重みで増えた分が偶然かを見る)
     piv = r.groupby(["day", "mode"])["pnl"].sum().unstack("mode").fillna(0.0)
+    piv.to_csv("results/discovery/disc3_integration_daily.csv")  # 検定・資本曲線の入力
     for mode in modes[1:]:
         d = piv[mode] - piv["A"]
         print(

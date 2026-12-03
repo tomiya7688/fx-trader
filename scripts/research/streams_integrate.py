@@ -115,6 +115,12 @@ def main() -> None:
         res[name] = ((w * x).sum(axis=1) / tot).fillna(0.0)
         res[name + "_used"] = (tot.notna()).astype(float)
     df = pd.DataFrame(res)[cut]
+    out_csv = Path(
+        "results/streams/integration_daily.csv"
+        if args.extra_cost == 0
+        else f"results/streams/integration_daily_cost{args.extra_cost:g}.csv"
+    )
+    df[[c for c in df.columns if not c.endswith("_used")]].to_csv(out_csv)  # 検定・資本曲線の入力
     names = {
         "A": "等配分",
         "B": "下限が正だけ等配分",
