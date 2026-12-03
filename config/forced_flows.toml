@@ -1,0 +1,102 @@
+# 道筋3（Issue #57、分析の台帳 P4）: FXの強制フローで、GMOコインのFXの倍率20倍を使えるか。
+# 2026-12-03、結果を見る前に固定します。設計: docs/features/yen-equation-levers.md の道筋3。
+# 既に測った窓（決済日の仲値の後の円クロス売り、全平日の仲値のW字、ロンドン16時のEUR_USD、
+# 月末のヘッジ(FX1)、雇用統計とFOMC(FX3)、東京時間のEUR_USD(FX4)、欧米の営業時間(B)、
+# 水曜の付与の前後14:00〜19:30）は、ここで測り直しません。
+version = 1
+fixed_on = "2026-12-03"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"]
+
+# 試した数（合否の補正に使う）。下の決まり5本。束だけで合否を決め、銘柄ごとの値は参考です
+trials = 5
+# DSRで使う、時刻の流れの系統で今までに試した数（2段目11、追加6、付与2、時刻の決まり10）と今回の和
+family_trials = 34
+
+[periods]
+discovery = ["2012-01-01", "2019-01-01"]
+confirm = ["2019-01-01", "2023-01-01"]
+recent = ["2023-01-01", "2026-11-21"]
+
+[history]
+source = "fxcm"
+start = "2012-01-01"
+end = "2026-11-21"
+
+[venue]
+source = "gmo_fx"
+start = "2023-10-30"
+end = "2026-11-28"
+
+[cost]
+fee_bp = 0.2        # GMOコインのFXのAPI注文、片道0.002%
+slip_bp = 0.5       # 片道の滑り（主の判定）。往復1bp
+slip_grid = [0.0, 0.5, 1.0]   # 感度（片道）
+
+[money]
+capital_jpy = 100000
+multiples = [20, 15, 10]   # 20倍は上限。20倍ちょうどは損が出た瞬間に維持率100%を割るため、15倍も並べる
+min_units = 100            # GMOコインのFXの最小の注文
+need_per_day_jpy = 2740    # 年100万円（再投資）に要る日の平均
+
+# 合否（結果を見る前に固定）。束（4組の日ごとの和）で判定します
+[pass]
+# 1. FXCMの確認(2019〜2022)と直近(2023〜)の両方で、費用（価格差+手数料+滑り片道0.5bp）の後の1回の平均が正
+# 2. 確認+直近の日の損益のt値が、試した数5で補正した値（両側5%）以上
+# 3. GMOコインの実際の買値と売値（2023-10-30〜）でも、同じ費用の後の平均が正
+# 3つとも満たした決まりを「費用の壁の向こうに残る流れ」とし、道筋3は1本以上で合格
+rule = "confirm_mean>0 & recent_mean>0 & t(confirm+recent)>=bonferroni(trials) & venue_mean>0"
+
+# 決まり。向き side は外貨（円クロス）の向き: 1=買い、-1=売り、0=直前の動きの逆
+[[rule]]
+name = "ldn_fix_rev_me"
+why = "月末のロンドン16時のフィックスに向けた、値段を選ばないヘッジと組み替えの注文は、フィックスの後に戻る(Krohn他2024、Melvin-Prins2015)。円クロスで未測定"
+tz = "Europe/London"
+days = "month_end_GB"
+signal_from = "15:00"
+signal_to = "15:55"
+entry = "16:05"   # フィックスの窓(15:57:30〜16:02:30)の後
+exit = "17:00"
+side = 0
+
+[[rule]]
+name = "ldn_fix_rev_daily"
+why = "同じ戻りを、英国の全営業日で。量は小さいが回数が多い"
+tz = "Europe/London"
+days = "business_GB"
+signal_from = "15:00"
+signal_to = "15:55"
+entry = "16:05"
+exit = "17:00"
+side = 0
+
+[[rule]]
+name = "wed_roll_late_sell"
+why = "水曜の付与(3日分)の後の売りは粗利+2.7bpだが早朝の価格差に負けた(FL-ROLLWED)。入りを価格差の狭まる時刻へ遅らせる"
+tz = "America/New_York"
+days = "wednesday_NY"
+control_days = "mon_tue_thu_NY"
+entry = "18:30"
+exit = "19:45"   # 東京の仲値(9:55)の前に閉じる
+side = -1
+
+[[rule]]
+name = "weekend_gap_fade"
+why = "週明けの寄りの窓は、週末の持ち越しを嫌う参加者の閉じと、薄い気配で作られ、東京の時間に戻る(セッションの境)"
+tz = "Asia/Tokyo"
+days = "monday_JP"
+ref = "friday_NY_16:55"   # 前の金曜のNY16:55の中値
+entry = "09:05"
+exit = "15:00"
+min_gap_bp = 10.0
+side = 0
+
+[[rule]]
+name = "ny_cut_rev"
+why = "NY10時のオプションの期日(NYカット)に向けた、値段を選ばないヘッジの注文は、期日の後に戻る"
+tz = "America/New_York"
+days = "business_NY"
+signal_from = "09:00"
+signal_to = "09:55"
+entry = "10:05"
+exit = "10:55"   # ロンドン16時のフィックスの前
+side = 0
