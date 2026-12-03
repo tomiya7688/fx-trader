@@ -171,14 +171,15 @@ def signals(o, h, lo, c) -> dict[str, pd.DataFrame]:
 #   "引数": {"gross": "日×銘柄の費用前bp(建てない日はNaN)", "net": "日×銘柄の費用後bp"},
 #   "戻り値": {"s": "層ごとの指標。取引が少なければNone"}
 # }
-def stats4(gross: pd.DataFrame, net: pd.DataFrame) -> dict | None:
+def stats4(gross: pd.DataFrame, net: pd.DataFrame, hold: int = 1) -> dict | None:
     g, x = gross.to_numpy().ravel(), net.to_numpy().ravel()
     g, x = g[~np.isnan(g)], x[~np.isnan(x)]
     if len(x) < 100:
         return None
-    day = net.mean(axis=1, skipna=True)
+    # 保有がholdの日なら、毎日の新規を1/holdの大きさで重ねる
+    day = net.mean(axis=1, skipna=True) / hold
     active = day.dropna()
-    ht = hac_tstat(active.to_numpy(), lags=5)
+    ht = hac_tstat(active.to_numpy(), lags=max(5, hold))
     w, lsum = x[x > 0], x[x < 0]
     cum = active.cumsum()
     return {
@@ -208,25 +209,26 @@ def main() -> None:
     o, h, lo, c, cost = load_daily(args.group)
     sig = signals(o, h, lo, c)
     # 翌日の最初の始値で建て、その日の終値で決済(保有1日)
-    ret = np.log(c / o) * 1e4
     costs = pd.Series(cost)[c.columns]
     cells = []
-    for name, pos in sig.items():
+    for hold, name, pos in ((hd, nm, ps) for hd in (1, 5, 20) for nm, ps in sig.items()):
+        # 翌日の始値で建て、hold日目の終値で決済
+        ret = np.log(c.shift(-(hold - 1)) / o) * 1e4
         pos = pos.shift(1)  # 前日の終値までで決めた位置を、当日に建てる
         pos = pos.where(pos != 0)
         gross = pos * ret
         net = gross - costs.to_numpy()[None, :]
-        row = {"method": name}
+        row = {"method": name, "hold": hold}
         for per, (a, b) in PERIODS[args.group].items():
             sl = slice(a, b)
-            row[per] = stats4(gross.loc[sl].dropna(how="all"), net.loc[sl].dropna(how="all"))
+            row[per] = stats4(gross.loc[sl].dropna(how="all"), net.loc[sl].dropna(how="all"), hold)
         cells.append(row)
     pv = np.array([cl["disc"]["p"] if cl["disc"] else 1.0 for cl in cells])
     bh = benjamini_hochberg(pv, 0.05)
     for cl, rej in zip(cells, bh["reject"], strict=True):
         cl["disc_bh_reject"] = bool(rej)
     OUT.mkdir(parents=True, exist_ok=True)
-    (OUT / f"catalog_run_{args.group}.json").write_text(
+    (OUT / f"catalog_run_{args.group}_h.json").write_text(
         json.dumps(
             {"group": args.group, "n_trials": len(cells), "cost_bp": cost, "cells": cells},
             ensure_ascii=False,
