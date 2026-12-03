@@ -1,0 +1,77 @@
+# ソースコードと文書の対応表
+
+## 要約
+
+- 目的: どのコードが、どの設計書・検証記録・テストに対応するかを1か所で引けるようにします。コードから設計を、設計からコードを、たどれます。
+- 状態: 運用開始（2026-12-03）。`src/fx_trader` の最上位は、設計書で言及されたパスから自動で推定した行です（設計書が無い行は空欄で、触る作業のたびに埋めます）。`scripts` は今回の作業の分だけを載せています。
+- 最終確認日: 2026-12-03
+- 親ページ: [設計書の目次](README.md)
+- 関連: [検証のポータル](verification/README.md)、[手法の信頼の軸](features/method-reliability-axes.md)
+
+## 使い方
+
+- コードを足したら、同じ作業で表に行を足します。設計書の「範囲と構成」にはコードのパスを、コードの先頭には設計書のパスを1行書きます。
+- 検査: `.venv/Scripts/python.exe scripts/ops/check_code_doc_map.py`（表のパスの実在と、載っていない最上位を確かめる。`--strict` で載っていない最上位も失敗にする）。
+- 行の候補の生成: 同じスクリプトに `--generate` を付けます。出力は目で見て貼ります。手で直した行を上書きしません。
+
+## 対応表
+
+| ソース | 役割 | 設計書 | 検証記録 | テスト |
+| --- | --- | --- | --- | --- |
+| `src/fx_trader/allocation/` |  | [2026-11-29-allocation](plans/2026-11-29-allocation.md) | | |
+| `src/fx_trader/analysis/` | 手法の結果を、勝敗だけでなくあらゆる角度から分析する再利用部品。純粋関数とnumpyだけで作る | [analysis-toolkit](features/analysis-toolkit.md)、[commodity-tokens](features/commodity-tokens.md) | | |
+| `src/fx_trader/backfill.py` | 過去データを、途中で止まっても抜けなく取り込む | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/bars.py` | 届いた気配から、買値と売値の1分足を作る | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/book.py` | 板の状態を保ち、板と約定を区切りごとの1行にまとめる | [market-microstructure](features/market-microstructure.md)、[2026-11-28-book-recording](plans/2026-11-28-book-recording.md) | | |
+| `src/fx_trader/book_recorder.py` | 板と約定の配信を受け取り続け、区切りの行を保存する | [market-microstructure](features/market-microstructure.md)、[2026-11-28-book-recording](plans/2026-11-28-book-recording.md) | | |
+| `src/fx_trader/book_storage.py` | 板と約定のまとめを、足とは別のSQLiteに保存する | [market-microstructure](features/market-microstructure.md)、[2026-11-28-book-recording](plans/2026-11-28-book-recording.md) | | |
+| `src/fx_trader/cli.py` | コマンドの引数を読み、各処理を実行する | [analysis-toolkit](features/analysis-toolkit.md)、[2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/config.py` | 設定ファイル(TOML)を読み込み、値を検査する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md)、[2026-11-27-prediction](plans/2026-11-27-prediction.md) | | |
+| `src/fx_trader/dbcheck.py` | 保存先のSQLiteが壊れていないか、読み取り専用で調べる |  | | |
+| `src/fx_trader/discovery/` | 自動探索の規則と、3規則の判断・損益・強さ・保有中の経路 | [3規則の仮想取引](features/discovery-forward.md)、[自動探索の記録](features/discovery-log.md) | [再計算](verification/20261203-disc3-recompute.md)、[建て方](verification/20261203-disc3-variants.md)、[強さ](verification/20261203-disc3-strength.md) | `tests/discovery/` |
+| `src/fx_trader/engine/` | 手元の全系列を横断して、関連と特徴を自動で大量に分析する『エンジン』。目録→特徴→走査→組み合わせ→検証の順に走る | [engine-design](features/engine-design.md) | | |
+| `src/fx_trader/equities.py` | 株式とETFの銘柄、市場の取引所、取引先の名前を、設定から決める |  | | |
+| `src/fx_trader/events/` |  | [event-calendar](features/event-calendar.md) | | |
+| `src/fx_trader/external/` |  |  | | |
+| `src/fx_trader/flows/` | 実需の時刻の流れ(時刻を決めて建てて閉じる取引)と、勝ち負けの分解です。""" | [requirements](requirements.md)、[fx-stage2-flows](features/fx-stage2-flows.md) | | |
+| `src/fx_trader/freshness.py` | 記録が止まっていないかを、保存先の最後の時刻で調べる |  | | |
+| `src/fx_trader/fxclock.py` | 為替の主要な市場の現地の時刻を、夏時間を入れて配列で速く求める |  | | |
+| `src/fx_trader/groups/` | 資産のグループ分け(静的な分類・動的な分類・季節性・グループ特徴・階層の信頼度の貸し借り)の部品群 | [asset-groups](features/asset-groups.md) | | |
+| `src/fx_trader/http.py` | 公開APIを、呼び出し間隔と再試行を守って取得する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/integration/` | 手法×銘柄の流れの統合（重み・配分・信頼の軸） | [手法の信頼の軸](features/method-reliability-axes.md)、[統合の再設計](features/integration-redesign.md) | [3規則の配分](verification/20261203-disc3-integration.md)、[3,724流れの配分](verification/20261203-streams-integration.md) | `tests/integration/` |
+| `src/fx_trader/leadlag/` | 海外の約定からGMOコインの証拠金の気配への先行遅行を、記録して模擬する | [lead-lag](features/lead-lag.md)、[20261202-173858-先行遅行](workflow/log/20261202-173858-先行遅行.md) | | |
+| `src/fx_trader/ledger/` | 予測、取引、損益の記録と、正解率と損益の分析、レポートをまとめる |  | | |
+| `src/fx_trader/live_bars.py` | 板の記録の処理が受信した約定から、記録中の約定の1分足を作って保存する | [market-microstructure](features/market-microstructure.md) | | |
+| `src/fx_trader/live_check.py` | 1つの銘柄の、記録中の約定の足の確認の結果を表す |  | | |
+| `src/fx_trader/locks.py` | 同じ処理が同時に2つ動かないようにする |  | | |
+| `src/fx_trader/macro.py` | 外部市場の日足の系列の設定と、日足の確定の時刻を扱う |  | | |
+| `src/fx_trader/macro_context/` |  |  | | |
+| `src/fx_trader/market_hours.py` | 取得元ごとに、市場が開いている時刻かを判定する | [fx-pro-review](features/fx-pro-review.md)、[2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/models.py` | 取得元に依存しない共通のデータ型と、値の検査を定義する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/modes/` |  | [2026-11-29-modes](plans/2026-11-29-modes.md)、[2026-11-29-status-screen](plans/2026-11-29-status-screen.md) | | |
+| `src/fx_trader/paper/` | 記録中の価格で仮想取引を続ける部品。注文は送らない | [2026-11-29-virtual-trading](plans/2026-11-29-virtual-trading.md) | | |
+| `src/fx_trader/predict/` | 価格の方向と値幅の予測と、過去データでの検証をまとめる | [carry-research](features/carry-research.md)、[fx-factors](features/fx-factors.md) | | |
+| `src/fx_trader/probe.py` | 公開APIの銘柄名、応答の形、時刻の基準を実データで確かめる | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/quality.py` | 足の欠け、期間の不足、異常な値動きを調べる | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/reconcile.py` | 毎日の照合として、直近の足と約定を取り直し、レポートを作る | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/recorder.py` | 現在の気配を受け取り続け、気配と1分足を保存する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/relative/` | 通貨・資産の相対値(強弱)を時間ごとに出す純粋関数の部品。通貨強弱の分解、三角の乖離、横断面(市場因子と固有の動き)、資 | [adoption-log](features/adoption-log.md)、[relative-value](features/relative-value.md) | | |
+| `src/fx_trader/reports.py` | 品質の判定結果をCSVに出力する |  | | |
+| `src/fx_trader/respawn.py` | 保存先の読み書きが壊れた記録を、新しいプロセスに入れ替える | [data-collection](features/data-collection.md) | | |
+| `src/fx_trader/runtime/` |  | [2026-11-29-multi-accounts](plans/2026-11-29-multi-accounts.md)、[2026-11-29-runtime](plans/2026-11-29-runtime.md) | | |
+| `src/fx_trader/services/` |  | [services-control](features/services-control.md) | | |
+| `src/fx_trader/sources/` | 取得元ごとの応答を共通のデータ型へ変換する | [adoption-log](features/adoption-log.md)、[data-collection](features/data-collection.md) | | |
+| `src/fx_trader/stats.py` | 時間帯ごとの値動きとスプレッドの統計を計算する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/status/` |  |  | | |
+| `src/fx_trader/storage.py` | 価格データ、取り込みの状態、予測の試行の記録をSQLiteに保存する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
+| `src/fx_trader/strategies/` |  | [adoption-log](features/adoption-log.md)、[commodity-tokens](features/commodity-tokens.md) | | |
+| `src/fx_trader/streams.py` | 起動の方法に関係なく、出力を日本語で残せるようにする |  | | |
+| `src/fx_trader/trading/` |  | [fx-pro-review](features/fx-pro-review.md)、[2026-11-29-accounts-and-risk](plans/2026-11-29-accounts-and-risk.md) | | |
+| `scripts/research/disc3_forward_run.py` | 3規則の仮想取引と局面別の表 | [3規則の仮想取引](features/discovery-forward.md) | [再計算](verification/20261203-disc3-recompute.md) | `tests/discovery/test_forward3.py` |
+| `scripts/research/disc3_variants.py` | 3規則の建て方120通りの測定 | [3規則の仮想取引](features/discovery-forward.md) | [建て方](verification/20261203-disc3-variants.md) | `tests/discovery/test_forward3_path.py` |
+| `scripts/research/disc3_conf.py` | 信号の強さが自信として使えるかの測定 | [3規則の仮想取引](features/discovery-forward.md) | [強さ](verification/20261203-disc3-strength.md) | `tests/discovery/test_forward3_path.py` |
+| `scripts/research/disc3_integrate.py` | 3規則の軸による配分の歩進測定 | [手法の信頼の軸](features/method-reliability-axes.md) | [3規則の配分](verification/20261203-disc3-integration.md) | `tests/integration/test_reliability_axes.py` |
+| `scripts/research/streams_integrate.py` | 多数の流れの軸による配分の歩進測定 | [手法の信頼の軸](features/method-reliability-axes.md) | [3,724流れの配分](verification/20261203-streams-integration.md) | `tests/integration/test_reliability_axes.py` |
+| `scripts/research/stream_cluster.py` | 流れの日損益の表と、相関による束ね | [手法の信頼の軸](features/method-reliability-axes.md) | [3,724流れの配分](verification/20261203-streams-integration.md) | |
+| `scripts/ops/gmo_order_latency.py` | 約定しない指値の発注と取消の往復時間の測定（実行は利用者） | [注文往復の測定](features/order-latency.md) | [道具のレビュー](verification/20261203-latency-tool-review.md) | `tests/ops/test_gmo_order_latency.py` |
+| `scripts/ops/check_code_doc_map.py` | このコード対応表の生成と検査 | [コード対応表](code-map.md) | | `tests/ops/test_check_code_doc_map.py` |
