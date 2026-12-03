@@ -75,7 +75,7 @@ def build_panel(fx_db: Path, bn_db: Path, end_ms: int) -> dict:
                 c.execute(
                     "select start_ms, cast(open as real), cast(high as real), cast(low as real),"
                     " cast(close as real), cast(coalesce(volume,'0') as real) from bars"
-                    " where source='gmo_crypto' and symbol=? and timeframe='1m' order by start_ms",
+                    " where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' order by start_ms",
                     (s,),
                 ).fetchall(),
                 dtype=float,

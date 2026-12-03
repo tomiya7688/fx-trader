@@ -3,7 +3,7 @@ $root = Split-Path -Parent $PSScriptRoot
 $python = "$root/.venv/Scripts/python.exe"
 New-Item -ItemType Directory -Force -Path "$root/data" | Out-Null
 Set-Location $root
-foreach ($step in @(@('-m', 'ruff', 'format', '--check', '.'), @('-m', 'ruff', 'check', '.'), @('-m', 'pytest', '-q'))) {
+foreach ($step in @(@('-m', 'ruff', 'format', '--check', '.'), @('-m', 'ruff', 'check', '.'), @('scripts/ops/check_research_rules.py'), @('-m', 'pytest', '-q'))) {
     & $python @step
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }

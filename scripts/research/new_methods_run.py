@@ -66,7 +66,7 @@ def load_all():
     gmo, bn = {}, {}
     for a, (gs, bs, _) in ASSETS.items():
         gmo[a] = load_grid(
-            "select start_ms ts_ms, cast(close as real) c from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms>=?",
+            "select start_ms ts_ms, cast(close as real) c from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' and start_ms>=?",
             DB,
             n,
             (gs, T0),
@@ -418,7 +418,7 @@ def fam_basis2(d):
         has = np.zeros(n, dtype=bool)
         con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
         q = pd.read_sql_query(
-            "select start_ms ts_ms from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms>=?",
+            "select start_ms ts_ms from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' and start_ms>=?",
             con,
             params=(gs, T0),
         )

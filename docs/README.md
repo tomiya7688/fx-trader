@@ -166,6 +166,7 @@ fx_traderは、FXと暗号資産の自動売買を目標にするアプリです
 - [作業の宣言](workflow/ACTIVE_WORK.md): 両側が今触っている領域。
 - [遅れに強い3規則の仮想取引と局面別の表](features/discovery-forward.md): 自動探索で見つけた3規則の前向きの仮想取引、局面別の得意不得意。
 - [注文の往復時間の測り方](features/order-latency.md): 約定しない指値の発注→取消で、GMOの実際の注文の遅れを測る道具と手順（実行は利用者）。
+- [ハーネス・ループ・グラフの整備](ENGINEERING.md): 機械で止める検査、定期の前向きの確認、手順と依存のグラフ。
 - [実装者間の作業共有](workflow/worklog.md): 作業ログ（やった・次・注意）と領域の宣言。開始時に `knowledge.py brief` で読み、区切りごとに `worklog.py add` で書く。
 
 ## 判断記録

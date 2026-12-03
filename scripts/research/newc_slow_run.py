@@ -42,7 +42,7 @@ def load_close():
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     out = {}
     for a, s in GMO.items():
-        df = pd.read_sql_query("select start_ms ts, cast(close as real) c from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms>=?", con, params=(s, T0))
+        df = pd.read_sql_query("select start_ms ts, cast(close as real) c from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' and start_ms>=?", con, params=(s, T0))
         arr = np.full(n, np.nan)
         i = (df["ts"].to_numpy() - T0) // MIN
         ok = (i >= 0) & (i < n)
