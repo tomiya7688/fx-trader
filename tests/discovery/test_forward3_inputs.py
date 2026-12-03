@@ -130,3 +130,4 @@ def test_stale_run_keeps_previous_results(tmp_path):
     _runner().write_outputs(out, t, {"入力の不足": []}, main_symbols=True)
     assert out.read_text(encoding="utf-8") != "old"
     assert (tmp_path / "disc3_trades.csv").exists()
+    assert not (tmp_path / "disc3_forward.stale.json").exists()  # 古い不足の結果は残さない

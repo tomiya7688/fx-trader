@@ -141,6 +141,7 @@ def write_outputs(path: Path, t: pd.DataFrame, out: dict, *, main_symbols: bool)
     else:  # 他の銘柄の取引表は、本線を上書きせず、コミット対象外の置き場へ出す
         t.to_csv(Path("E:/program_files/soft/claude/tmp/disc3_oos_trades.csv"), index=False)
     path.write_text(body, encoding="utf-8")
+    path.with_suffix(".stale.json").unlink(missing_ok=True)
 
 
 def main() -> None:

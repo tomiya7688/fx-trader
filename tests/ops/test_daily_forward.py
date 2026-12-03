@@ -2,7 +2,10 @@
 
 import datetime as dt
 import importlib.util
+import json
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -53,3 +56,25 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert nodes["局面仮説の判定"].deps == ("3規則の前向き",)
     assert nodes["先行遅行 rule2"].deps == ("約定の足の取り込み",)
     assert nodes["記録の稼働"].deps == ()
+
+
+# {
+#   "責務": {"test_interrupted_run_is_not_reported_ok": "途中で落ちた実行は、前の成功を残さない"},
+#   "引数": {"tmp_path": "一時の置き場", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_interrupted_run_is_not_reported_ok(tmp_path, monkeypatch):
+    run = _daily()
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "data").mkdir()
+    run.STATUS.parent.mkdir(parents=True)
+    run.STATUS.write_text('{"ran_at": "2026-12-03T00:00:00+00:00", "alerts": []}', "utf-8")
+
+    def boom(*_):
+        raise RuntimeError("途中で停止")
+
+    monkeypatch.setattr(run.dag, "run_graph", boom)
+    with pytest.raises(RuntimeError):
+        run.main()
+    body = json.loads(run.STATUS.read_text(encoding="utf-8"))
+    assert body["alerts"] == ["実行が終わっていません(途中で停止した可能性があります)"]

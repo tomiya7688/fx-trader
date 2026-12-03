@@ -148,6 +148,17 @@ def run_node(node: dag.Node, record: dict) -> int:
 
 
 # {
+#   "責務": {"save": "実行の状態と引き継ぎを保存する"},
+#   "引数": {"notes": "引き継ぎの行", "extra": "節の結果などの追加の項目"},
+#   "戻り値": []
+# }
+def save(notes: list[str], **extra) -> None:
+    body = {"ran_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"), "alerts": notes}
+    STATUS.parent.mkdir(parents=True, exist_ok=True)
+    STATUS.write_text(json.dumps(body | extra, ensure_ascii=False, indent=1), encoding="utf-8")
+
+
+# {
 #   "責務": {"main": "グラフを実行し、状態と引き継ぎを保存する"},
 #   "引数": [],
 #   "戻り値": ["終了コード"]
@@ -158,21 +169,15 @@ def main() -> int:
         return 1
     if sys.stdout:  # 定期実行(pythonw)には画面の出力がない
         sys.stdout.reconfigure(encoding="utf-8")
+    # 途中で落ちた時に、前の成功の状態が残らないように、先に書く
+    save(["実行が終わっていません(途中で停止した可能性があります)"])
     before = verdicts()
     record: dict = {}
     nodes = graph(METRICS, dt.datetime.now(dt.UTC).date())
     status = dag.run_graph(nodes, lambda n: run_node(n, record))
     after = verdicts()
     notes = dag.alerts(status, before, after)
-    body = {
-        "ran_at": dt.datetime.now(dt.UTC).isoformat(timespec="seconds"),
-        "status": status,
-        "nodes": record,
-        "verdicts": after,
-        "alerts": notes,
-    }
-    STATUS.parent.mkdir(parents=True, exist_ok=True)
-    STATUS.write_text(json.dumps(body, ensure_ascii=False, indent=1), encoding="utf-8")
+    save(notes, status=status, nodes=record, verdicts=after)
     for line in notes:
         print(line)
     return 0 if all(v == "ok" for v in status.values()) else 1
