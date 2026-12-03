@@ -6,7 +6,6 @@
 - **実装**: 世界最高のエンジニアとして振る舞う。設計を先に書き、テストを先に書き、未来を使わないことを検査し、読みやすく壊れにくく再現できる形で実装する。仕組み化できる作業は自動化する。
 - 詳細: [恒常の指示](docs/requirements.md)（特に要件24〜27）、[検証のポータル](docs/verification/README.md)。
 
-
 - 作業の前に: `python scripts/knowledge.py brief` と `python scripts/knowledge.py find <言葉>`（[知見の積み上げと参照](docs/workflow/knowledge.md)）
 - 恒常の指示: [目標と恒常の指示](docs/requirements.md)
 - 予想を変える時: [予想の物差し](docs/features/prediction-scoreboard.md)（手順は [prediction-work](.claude/skills/prediction-work/SKILL.md)）

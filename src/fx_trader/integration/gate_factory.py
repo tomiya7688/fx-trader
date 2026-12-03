@@ -130,7 +130,9 @@ def market_features(days, data_dir: Path):
         con = sqlite3.connect(f"file:{Path(data_dir) / 'yahoo_aux.sqlite3'}?mode=ro", uri=True)
         for sym in _YAHOO:
             rows = con.execute(
-                "select start_ms, close from bars where symbol=? order by start_ms", (sym,)
+                "select start_ms, close from bars "
+                "where source='yahoo_1d' and symbol=? order by start_ms",
+                (sym,),
             ).fetchall()
             if not rows:
                 missing.append(sym)

@@ -86,7 +86,8 @@ def check_source(source: str, path: str) -> list[Finding]:
         rule = None
         text = _text(node)
         if text is not None and not isinstance(parents.get(node), ast.JoinedStr):
-            if BARS.search(text) and "price_type" not in text:
+            # yahoo_1d の足は取り込みの作りで価格の種類がtradeだけなので、指定は要らない
+            if BARS.search(text) and "price_type" not in text and "source='yahoo_1d'" not in text:
                 rule = "bars-price-type"
         elif isinstance(node, ast.Call):
             f = node.func

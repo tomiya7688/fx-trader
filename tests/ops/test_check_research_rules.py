@@ -31,6 +31,8 @@ def test_bars_query_without_price_type():
     assert _rules(bad) == ["bars-price-type"]
     assert _rules(good) == []
     assert _rules(fstring) == ["bars-price-type"]
+    daily = """q = "select close from bars where source='yahoo_1d' and symbol=?"  """
+    assert _rules(daily) == []
 
 
 # {

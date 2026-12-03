@@ -123,9 +123,13 @@ def gold_spot_1m():
 def db_1m(source: str, sym: str):
     def make():
         c = sqlite3.connect(f"file:{DB}?mode=ro&immutable=1", uri=True)
+        # 気配の取得元は買値と売値の中値、暗号資産は約定の足だけを使う(混ぜない)
+        kinds = "('trade')" if source == "gmo_crypto" else "('bid','ask')"
         rows = c.execute(
-            "select start_ms, close from bars where source=? and symbol=? and timeframe='1m' order by start_ms",
-            (source, sym),
+            "select start_ms, avg(cast(close as real)) from bars where source=? and symbol=?"
+            f" and timeframe='1m' and price_type in {kinds}"
+            " group by start_ms having count(*)=? order by start_ms",
+            (source, sym, 1 if source == "gmo_crypto" else 2),
         ).fetchall()
         a = np.array(rows, dtype=np.float64)
         return _dedupe((a[:, 0] // 60000).astype(np.int64), a[:, 1])

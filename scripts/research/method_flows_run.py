@@ -321,7 +321,7 @@ def fam_macro(ts, sig, ent):
     out = []
     for sname in series:
         rows = con.execute(
-            "select start_ms, close from bars where symbol=? order by start_ms", (sname,)
+            "select start_ms, close from bars where source='yahoo_1d' and symbol=? order by start_ms", (sname,)
         ).fetchall()
         s = pd.Series({int(a) // 86_400_000: float(b) for a, b in rows})
         xr = np.log(s).diff()

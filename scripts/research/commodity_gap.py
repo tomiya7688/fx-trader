@@ -64,7 +64,7 @@ def events_daily(sym, km, kv, tokyo):
         "file:/home/user/fx-trader/data/yahoo_aux.sqlite3?mode=ro&immutable=1", uri=True
     )
     r = c.execute(
-        "select start_ms, open, close from bars where symbol=? and timeframe='1m' order by start_ms",
+        "select start_ms, open, close from bars where source='yahoo_1d' and symbol=? and timeframe='1m' order by start_ms",
         (sym,),
     ).fetchall()
     t = np.array([x[0] // 60000 for x in r], dtype=np.int64)

@@ -28,3 +28,6 @@ secrets/
 .claude/settings.local.json
 .claude/worktrees/
 .pytest-tmp*/
+
+# このPCの定期実行の状態(他の環境の開始時の要約を汚さない)
+results/ops/

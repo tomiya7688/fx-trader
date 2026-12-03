@@ -340,7 +340,7 @@ def load_vix(db: Path) -> tuple[list[dt.date], list[float]]:
     with closing(sqlite3.connect(f"file:{Path(db).as_posix()}?mode=ro", uri=True)) as link:
         rows = link.execute(
             "SELECT start_ms, CAST(close AS REAL) FROM bars WHERE source=? AND symbol=? "
-            "ORDER BY start_ms",
+            "ORDER BY start_ms",  # rules: yahoo_1d
             (VIX_SOURCE, VIX_SYMBOL),
         ).fetchall()
     return [dt.datetime.fromtimestamp(ms / 1000, dt.UTC).date() for ms, _ in rows], [
