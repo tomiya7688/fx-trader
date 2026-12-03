@@ -7,6 +7,8 @@
 - 鍵: 環境変数 GMO_API_KEY と GMO_API_SECRET から読む。このスクリプトとClaudeは、鍵を保存・表示・送信しない。
   取引権限のある鍵が要る(最小の権限で作り、測定後は無効にする)。手順は docs/features/order-latency.md。
 - 出力: results/ops/order_latency.json(各回の往復時間と分位。鍵・注文番号は含まない)。
+  取消に失敗した時だけ、利用者が取引所の画面で取り消せるよう、注文番号を画面(標準エラー)に1度だけ表示する(ファイルには書かない)。
+- 入力の検査: 回数は1〜50、数量は正、銘柄は許可リスト(XRP_JPY)だけ。発注の直前に気配を取り直し、価格が気配の9割を超えたら止める。
 """
 
 import argparse
@@ -21,6 +23,8 @@ from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
 HOST = "api.coin.z.com"
+ALLOWED_SYMBOLS = ("XRP_JPY",)  # 最小単位が小さく、手順書で確認済みの銘柄だけ
+MAX_N = 50
 GAP_S = 1.2  # 私設の注文は毎秒1回までなので、余裕を持たせる
 
 
@@ -107,6 +111,8 @@ def main() -> None:
     ap.add_argument("--execute", action="store_true", help="付けた時だけ実際に注文を出して取り消す")
     ap.add_argument("--out", type=Path, default=Path("results/ops/order_latency.json"))
     args = ap.parse_args()
+    if not 1 <= args.n <= MAX_N or Decimal(args.size) <= 0 or args.symbol not in ALLOWED_SYMBOLS:
+        raise SystemExit(f"回数は1〜{MAX_N}、数量は正、銘柄は{ALLOWED_SYMBOLS}だけです")
     conn = http.client.HTTPSConnection(HOST, timeout=10)
     ticker, ticker_ms = call(conn, "GET", f"/public/v1/ticker?symbol={args.symbol}", "", {})
     bid = ticker["data"][0]["bid"]
@@ -124,6 +130,11 @@ def main() -> None:
         )
     place_ms, cancel_ms, both_ms = [], [], []
     for i in range(args.n):
+        # 発注の直前に気配を取り直し、約定しない価格(気配の9割以下)を保つ
+        tk, _ = call(conn, "GET", f"/public/v1/ticker?symbol={args.symbol}", "", {})
+        price = safe_price(tk["data"][0]["bid"], args.tick)
+        if Decimal(price) > Decimal(tk["data"][0]["bid"]) * Decimal("0.9"):
+            raise SystemExit("価格が気配に近すぎます。止めます")
         t0 = time.perf_counter()
         order = {
             "symbol": args.symbol,
@@ -138,12 +149,17 @@ def main() -> None:
             raise SystemExit(
                 f"発注が通りませんでした(状態{res.get('status')} {res.get('messages')})。止めます"
             )
-        res2, c_ms = private(
-            conn, key, secret, "/private/v1/cancelOrder", {"orderId": int(res["data"])}
-        )
-        if res2.get("status") != 0:
+        order_id = int(res["data"])
+        try:
+            res2, c_ms = private(
+                conn, key, secret, "/private/v1/cancelOrder", {"orderId": order_id}
+            )
+            cancelled = res2.get("status") == 0
+        except Exception:  # 通信・解析の失敗でも、注文が残っていないか利用者に知らせる
+            cancelled = False
+        if not cancelled:
             raise SystemExit(
-                f"取消が通りませんでした。注文番号{res['data']}を、取引所の画面で取り消してください"
+                f"取消を確認できませんでした。注文番号{order_id}を、取引所の画面で取り消してください"
             )
         place_ms.append(p_ms)
         cancel_ms.append(c_ms)

@@ -45,3 +45,26 @@ def test_execute_guard_comes_before_key_lookup():
     guard = src.index("if not args.execute:")
     assert guard < src.index('os.environ.get("GMO_API_KEY")')
     assert guard < src.index('"/private/v1/order"')
+
+
+# {
+#   "責務": {"test_bad_arguments": "範囲外の回数・数量・銘柄なら通信前に終了する"},
+#   "処理": ["範囲外の引数でmainを呼ぶ", "SystemExitになることを確かめる"],
+#   "引数": ["monkeypatch"],
+#   "戻り値": []
+# }
+def test_bad_arguments_exit_before_any_network(monkeypatch):
+    import sys
+
+    import pytest
+
+    mod = gol
+    for argv in (
+        ["x", "-n", "0"],
+        ["x", "-n", "51"],
+        ["x", "--size", "0"],
+        ["x", "--symbol", "BTC_JPY"],
+    ):
+        monkeypatch.setattr(sys, "argv", argv)
+        with pytest.raises(SystemExit):
+            mod.main()
