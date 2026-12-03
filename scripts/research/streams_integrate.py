@@ -37,6 +37,12 @@ def main() -> None:
     ap.add_argument("--min-days", type=int, default=200)
     ap.add_argument("--extra-cost", type=float, default=0.0, help="取引1回あたりの追加費用(bp)")
     ap.add_argument("--start", type=int, default=19600, help="評価の開始日(日番号)")
+    ap.add_argument(
+        "--shift-null",
+        type=int,
+        default=None,
+        help="流れごとに日をランダムに円環でずらす帰無(選択の偏りと時間の持続を切り分ける)の乱数の種",
+    )
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     if args.cache.exists():
@@ -55,6 +61,14 @@ def main() -> None:
             tr.to_pickle(tc)
         tr = tr.reindex(index=m.index, columns=m.columns)
         m = m - args.extra_cost * tr.fillna(0.0).where(m.notna())
+    if (
+        args.shift_null is not None
+    ):  # 各流れの稼働窓ごと日の並びをずらす。流れの周辺分布(選択の偏り)は残る
+        rng = np.random.default_rng(args.shift_null)
+        arr = m.to_numpy().copy()
+        for j in range(arr.shape[1]):
+            arr[:, j] = np.roll(arr[:, j], int(rng.integers(0, arr.shape[0])))
+        m = pd.DataFrame(arr, index=m.index, columns=m.columns)
     act = m.notna()
     x = m.fillna(0.0)
     # 稼働日だけの直近窓の統計(その日を含まないよう1日ずらす)
@@ -115,11 +129,14 @@ def main() -> None:
         res[name] = ((w * x).sum(axis=1) / tot).fillna(0.0)
         res[name + "_used"] = (tot.notna()).astype(float)
     df = pd.DataFrame(res)[cut]
-    out_csv = Path(
-        "results/streams/integration_daily.csv"
-        if args.extra_cost == 0
-        else f"results/streams/integration_daily_cost{args.extra_cost:g}.csv"
-    )
+    if args.shift_null is not None:  # 帰無の出力は結果の表と別に置く(コミット対象にしない)
+        out_csv = Path(f"E:/program_files/soft/claude/tmp/streams_shift{args.shift_null}.csv")
+    else:
+        out_csv = Path(
+            "results/streams/integration_daily.csv"
+            if args.extra_cost == 0
+            else f"results/streams/integration_daily_cost{args.extra_cost:g}.csv"
+        )
     df[[c for c in df.columns if not c.endswith("_used")]].to_csv(out_csv)  # 検定・資本曲線の入力
     names = {
         "A": "等配分",

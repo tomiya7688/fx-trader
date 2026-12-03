@@ -53,6 +53,18 @@ def main() -> None:
         print(
             f"{c}: 基準との日差 平均{h['mean']:+.2f}bp HAC検定値{h['t']:+.2f} 区間[{ci['ci'][0]:+.2f},{ci['ci'][1]:+.2f}] RW調整後p={rw['adj_p'][j]:.3f}"
         )
+    sd = io.sharpe_diff_family(df[cols].to_numpy(), base, mean_block=args.block)
+    print("-- シャープ差(基準との差、年率換算。組のブートストラップ、調整後は最大統計量) --")
+    for j, c in enumerate(cols):
+        out["方式"][c]["シャープ差"] = {
+            "年率差": float(sd["diff_annual"][j]),
+            "区間": [float(sd["ci_lo"][j] * 365**0.5), float(sd["ci_hi"][j] * 365**0.5)],
+            "p": float(sd["p_raw"][j]),
+            "調整後p": float(sd["p_adj"][j]),
+        }
+        print(
+            f"{c}: シャープ差 {sd['diff_annual'][j]:+.2f} 区間[{sd['ci_lo'][j] * 365**0.5:+.2f},{sd['ci_hi'][j] * 365**0.5:+.2f}] p={sd['p_raw'][j]:.3f} 調整後p={sd['p_adj'][j]:.3f}"
+        )
     print("-- 元手に対する成績(目標の年率変動20%、元手10万円、年365日) --")
     for c in [args.base, *cols]:
         m = cm.capital_metrics(df[c].to_numpy())
