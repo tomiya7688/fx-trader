@@ -7,6 +7,8 @@ description: 設計書・検証記録・README・報告を書く、直す時に�
 
 正本のルール: `.claude/cloud-rules/DESIGN_DOCS_RULES.md`（共通は `E:/projects/templates/design-docs/DESIGN_DOCS_RULES.md`）。テンプレートは同じ場所の `FEATURE_TEMPLATE.md`、`VERIFICATION_TEMPLATE.md`、`CODE_MAP_TEMPLATE.md`、`VERIFICATION_PORTAL_TEMPLATE.md`、`ADR_TEMPLATE.md`。
 
+外部スキル `document-writing`（MIT、出典は `.claude/skills/document-writing/SOURCE.txt`）も併用する。文書をいきなり書かず、読み手とテーマを決めて見出しを設計してから書き（設計→執筆）、日本語の文体は同スキルの `locales/ja.md` と `rules/common.md` で校正する。このスキルの規則（検証記録・ポータル・コード対応・今の姿への書き換え）が、外部スキルと食い違う場合はこちらを優先する。
+
 ## 書く前に
 
 1. `docs/README.md`（目次）、`docs/verification/README.md`（検証のポータル）、`docs/code-map.md`（コード対応表）を開き、既存の文書があれば新しく作らず書き換える。
