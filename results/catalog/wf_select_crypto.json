@@ -1,0 +1,67 @@
+{
+ "n_cells": 2646,
+ "k": 10,
+ "res": {
+  "2.0": {
+   "picked_months": 52,
+   "selected": {
+    "days": 1200,
+    "mean_bp_per_day": 1.507,
+    "t": 0.19,
+    "day_win": 0.5017
+   },
+   "random_k": {
+    "days": 1581,
+    "mean_bp_per_day": -1.652,
+    "t": -2.93,
+    "day_win": 0.4428
+   },
+   "all_cells": {
+    "days": 1581,
+    "mean_bp_per_day": -1.454,
+    "t": -2.77,
+    "day_win": 0.4048
+   },
+   "by_year": {
+    "2022": -14.87,
+    "2023": 14.92,
+    "2024": -13.02,
+    "2025": 13.74,
+    "2026": 1.19
+   }
+  },
+  "3.0": {
+   "picked_months": 14,
+   "selected": {
+    "days": 98,
+    "mean_bp_per_day": -52.104,
+    "t": -1.17,
+    "day_win": 0.4694
+   },
+   "random_k": {
+    "days": 425,
+    "mean_bp_per_day": 0.913,
+    "t": 0.52,
+    "day_win": 0.4682
+   },
+   "all_cells": {
+    "days": 425,
+    "mean_bp_per_day": -0.11,
+    "t": -0.16,
+    "day_win": 0.4424
+   },
+   "by_year": {
+    "2024": -16.73,
+    "2025": -217.19,
+    "2026": -98.36
+   }
+  },
+  "4.0": {
+   "picked_months": 0,
+   "selected": null,
+   "random_k": null,
+   "all_cells": null,
+   "by_year": {}
+  }
+ }
+}
