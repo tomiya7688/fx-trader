@@ -88,23 +88,42 @@ def main() -> None:
         t.loc[g.index, "tier"] = np.where(
             q1.isna(), 1.0, np.where(s <= q1, 0.5, np.where(s <= q2, 1.0, 1.5))
         )
+    # 自信の順位力(強さと損益の順位相関)が直近の確定行で正の規則にだけ、強さの倍率を掛ける
+    t["tier2"] = 1.0
+    for rule, g in t.groupby("rule"):
+        done_sorted = g.sort_values("done")
+        d, st, nt = (
+            done_sorted["done"].to_numpy(),
+            done_sorted["強さ"].to_numpy(),
+            done_sorted["net"].to_numpy(),
+        )
+        day = (g["ts"] // 86_400_000).to_numpy()
+        corr_by_day = {}
+        for dd in np.unique(day):
+            m = d <= dd * 86_400_000
+            idx = np.nonzero(m)[0][-600:]
+            corr_by_day[dd] = ra._spearman(st[idx], nt[idx]) if len(idx) >= 200 else 0.0
+        use = np.array([corr_by_day[x] > 0.03 for x in day])
+        t.loc[g.index, "tier2"] = np.where(use, g["tier"].to_numpy(), 1.0)
     cells = {c: g.sort_values("done") for c, g in t.groupby("cell")}
     cell_done = {c: (g["done"].to_numpy(), g["net"].to_numpy()) for c, g in cells.items()}
     rule_done = {
         r: (g["done"].to_numpy(), g["net"].to_numpy())
         for r, g in t.sort_values("done").groupby("rule")
     }
-    modes = ("A", "B", "C", "D", "E", "F", "G", "H", "N", "M")
+    modes = ("A", "B", "C", "D", "E", "F", "G", "H", "N", "M", "Q", "P")
     rows = []
     for ts, g in t.groupby("ts"):
         k = len(g)
         for mode in modes:
             if mode == "A":
                 w = np.full(k, 1.0 / k)
+            elif mode == "Q":  # 等配分×規則ごとに自信が使える時だけの倍率
+                w = g["tier2"].to_numpy() / g["tier2"].sum()
             elif mode == "N":  # 等配分×強さの倍率(強さの自信だけ)
                 w = g["tier"].to_numpy() / g["tier"].sum()
             else:
-                m = {"E": "C", "M": "H"}.get(mode, mode)
+                m = {"E": "C", "M": "H", "P": "H"}.get(mode, mode)
                 sc = []
                 for _, r in g.iterrows():
                     d, x = rule_done[r["rule"]] if mode == "E" else cell_done[r["cell"]]
@@ -112,6 +131,8 @@ def main() -> None:
                 sc = np.asarray(sc)
                 if mode == "M":
                     sc = sc * g["tier"].to_numpy()
+                if mode == "P":
+                    sc = sc * g["tier2"].to_numpy()
                 w = sc / sc.sum() if sc.sum() > 0 else np.zeros(k)
             rows.append((ts, mode, float((w * g["net"].to_numpy()).sum()), float(w.sum())))
     r = pd.DataFrame(rows, columns=["ts", "mode", "pnl", "used"])
@@ -129,6 +150,8 @@ def main() -> None:
         "H": "平均÷大失敗×劣化",
         "N": "等配分×強さの倍率",
         "M": "H×強さの倍率",
+        "Q": "等配分×使える規則だけの倍率",
+        "P": "H×使える規則だけの倍率",
     }
     for mode in modes:
         s = r[r["mode"] == mode].groupby("day")["pnl"].sum()
