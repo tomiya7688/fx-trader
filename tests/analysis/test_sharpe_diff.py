@@ -44,3 +44,19 @@ def test_family_adjusted_p_is_at_least_raw_and_finds_the_good_column():
     assert np.all(r["p_adj"] >= r["p_raw"] - 1e-12)
     assert r["p_adj"][0] < 0.05
     assert r["p_adj"][2] > 0.5
+
+
+def test_invalid_inputs_are_rejected():
+    import pytest
+
+    ok = np.random.default_rng(4).normal(0, 1, 50)
+    with pytest.raises(ValueError):
+        io.sharpe_diff_test(ok, ok[:40])  # 長さ不一致
+    bad = ok.copy()
+    bad[3] = np.nan
+    with pytest.raises(ValueError):
+        io.sharpe_diff_test(bad, ok)  # 非有限
+    with pytest.raises(ValueError):
+        io.sharpe_diff_family(ok[:1], ok[:1])  # 長さ1
+    with pytest.raises(ValueError):
+        io.sharpe_diff_family(np.zeros((50, 2)), ok, b=0)  # 回数不正

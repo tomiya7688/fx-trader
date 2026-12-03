@@ -171,6 +171,25 @@ def stationary_bootstrap_ci(x, stat=np.mean, mean_block=10.0, b=2000, level=0.95
 
 
 # {
+#   "責務": {"_check_sharpe_diff_inputs": "シャープ差の検定の入力(形・有限・長さ・回数・水準)を検査し、不適合はValueErrorにする"},
+#   "処理": ["系列長の一致と2以上を確かめる", "非有限値を拒否する", "再抽出の回数・平均ブロック長・水準の範囲を確かめる"],
+#   "引数": {"x": "T か T×K の配列", "base": "長さTの配列", "mean_block": "平均ブロック長", "b": "再抽出の回数", "level": "信頼水準"},
+#   "戻り値": []
+# }
+def _check_sharpe_diff_inputs(x, base, mean_block, b, level) -> None:
+    if base.ndim != 1 or x.ndim not in (1, 2) or x.shape[0] != base.shape[0]:
+        raise ValueError(
+            "x は長さT(またはT×K)、base は長さTの1次元で、時間軸(先頭)の長さをそろえてください"
+        )
+    if base.shape[0] < 2:
+        raise ValueError("系列長は2以上が必要です")
+    if not (np.all(np.isfinite(x)) and np.all(np.isfinite(base))):
+        raise ValueError("非有限値(NaN/Inf)を含みます")
+    if b < 1 or mean_block < 1 or not 0 < level < 1:
+        raise ValueError("b>=1、mean_block>=1、0<level<1 が必要です")
+
+
+# {
 #   "責務": {"sharpe_diff_test": "2系列の(日の)シャープ比の差を、組にした定常ブートストラップで検定する"},
 #   "処理": ["差の推定値と、再抽出した差の区間を出す", "再抽出した差を中心化して、差が0以下という帰無の片側p値を出す"],
 #   "引数": {"a": "比べる側の日の損益", "base": "基準の日の損益", "mean_block": "平均ブロック長", "b": "再抽出の回数", "level": "信頼水準", "seed": "乱数の種"},
@@ -179,6 +198,7 @@ def stationary_bootstrap_ci(x, stat=np.mean, mean_block=10.0, b=2000, level=0.95
 def sharpe_diff_test(a, base, mean_block: float = 10.0, b: int = 2000, level=0.95, seed=0) -> dict:
     a = np.asarray(a, dtype=float)
     base = np.asarray(base, dtype=float)
+    _check_sharpe_diff_inputs(a, base, mean_block, b, level)
 
     def sr(x):
         s = x.std(axis=-1, ddof=1)
@@ -204,6 +224,7 @@ def sharpe_diff_family(
 ) -> dict:
     x = np.asarray(x, dtype=float)
     base = np.asarray(base, dtype=float)
+    _check_sharpe_diff_inputs(x, base, mean_block, b, level)
 
     def sr(m):  # 時間軸は先頭(m は T か T×K)
         s = m.std(axis=0, ddof=1)
