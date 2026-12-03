@@ -77,6 +77,7 @@
 | `scripts/research/macro_gate.py` | 予想した値幅の三分位で価格だけの信号を分ける | [継続的な調整](features/continuous-adjustment.md) | [661指標の多軸](verification/20261203-macro-factory.md) | |
 | `scripts/research/macro_size.py` | 予想した荒さで建玉を変えた版を一定の建玉と比べる | [継続的な調整](features/continuous-adjustment.md) | [荒さの予想と建玉](verification/20261203-macro-size.md) | |
 | `scripts/research/macro_intraday.py` | 1時間足の逆張り・順張りを荒さの予想の三分位で分けて測る | [継続的な調整](features/continuous-adjustment.md) | [荒さの予想と1時間足](verification/20261203-macro-intraday.md) | |
+| `scripts/research/source_check.py` | FXCMとGMOコインFXの1時間収益の一致を確かめる | [継続的な調整](features/continuous-adjustment.md) | [測定のデータ元](features/continuous-adjustment.md) | |
 | `scripts/research/stream_cluster.py` | 流れの日損益の表と、相関による束ね | [手法の信頼の軸](features/method-reliability-axes.md) | [3,724流れの配分](verification/20261203-streams-integration.md) | |
 | `scripts/ops/gmo_order_latency.py` | 約定しない指値の発注と取消の往復時間の測定（実行は利用者） | [注文往復の測定](features/order-latency.md) | [道具のレビュー](verification/20261203-latency-tool-review.md) | `tests/ops/test_gmo_order_latency.py` |
 | `scripts/ops/check_code_doc_map.py` | このコード対応表の生成と検査 | [コード対応表](code-map.md) | | `tests/ops/test_check_code_doc_map.py` |
