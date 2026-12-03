@@ -18,10 +18,13 @@ from fx_trader.analysis.inference_overfit import dsr, hac_tstat, sharpe_ratio
 from fx_trader.flows import capital
 from fx_trader.integration.combiner import Policy, _finish, run_combiner, weight_matrix
 from fx_trader.integration.metrics import daily_metrics
-from fx_trader.integration.streams import build_book
+from fx_trader.integration.streams import Stream, build_book, load_streams
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from integration_scale_run import _EXCLUDE, _MAKER, _load  # noqa: E402
+from integration_scale_run import _EXCLUDE  # noqa: E402
+
+# 日×流れの横長の表(streams_integrate の出力)は流れの形式ではないので読みません
+_NOT_STREAM = {"integration_daily.csv"}
 
 # 事前に固定した規則の数値。結果を見てから変えない
 TRAIL = 90
@@ -29,6 +32,38 @@ GAP_BP = 0.5
 WINDOWS = (None, 90, 180, 365)
 # integration_scale の結果に残る試行の数(DSRの試行の数に含める)
 PRIOR_TRIALS = 18
+
+
+# {
+#   "責務": {"_load_streams": "期間内の流れを、integration_scale_run の _load と同じ前置の名前で、流れの形式のファイルから読む"},
+#   "処理": ["横長の出力表(_NOT_STREAM)を除き、除外する流れ(_EXCLUDE)を外す"],
+#   "引数": {"folder": "流れのフォルダ", "first": "最初の日の番号", "last": "最後の日の番号"},
+#   "戻り値": {"streams": "除外後の流れの一覧"}
+# }
+def _load_streams(folder: Path, first: int, last: int) -> list[Stream]:
+    out = []
+    for path in sorted(folder.glob("*.csv*")):
+        tag = path.name.split(".")[0]
+        if path.name in _NOT_STREAM or tag in _EXCLUDE:
+            continue
+        for s in load_streams(path):
+            inside = (s.days >= first) & (s.days <= last)
+            if inside.any():
+                out.append(Stream(f"{tag}|{s.name}", s.group, s.days[inside], s.pnl_bp[inside], s.trades[inside]))
+    return out
+
+
+# {
+#   "責務": {"equal_weights": "全流れに同じ重み(1/流れの数)を、採点の始まる日から毎日置く(等配分の比較用)"},
+#   "補足": ["integration の method=equal は、この表では稼働日が0になり比較に使えなかったので、定義どおりの等配分を直接置く"],
+#   "引数": {"book": "流れの表", "policy": "方針(暖機の日数を使う)"},
+#   "戻り値": {"W": "素の重み(日×流れ)"}
+# }
+def equal_weights(book, policy) -> np.ndarray:
+    t_n, n = book.pnl.shape
+    W = np.zeros((t_n, n))
+    W[policy.warmup_days :] = 1.0 / n
+    return W
 
 
 # {
@@ -127,8 +162,7 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     first = (args.start - dt.date(1970, 1, 1)).days
     last = (args.end - dt.date(1970, 1, 1)).days
-    files = _load(args.streams_dir, first, last)
-    streams = [s for tag, v in files.items() if tag not in _EXCLUDE for s in v]
+    streams = _load_streams(args.streams_dir, first, last)
     book = build_book(streams)
 
     base = Policy(warmup_days=20, min_active=10, lookback_days=60, halflife_days=20.0)
@@ -139,9 +173,12 @@ def main() -> None:
     arms = {
         "selector_P7": _finish(book, W_sel, pol_ebt),
         "top1_always": _finish(book, top1_always_weights(book, w_ebt), pol_ebt),
-        "equal": run_combiner(book, Policy(**{**base.__dict__, "method": "equal"})),
+        "equal": _finish(book, equal_weights(book, pol_ebt), pol_ebt),
         "ebtopk": _finish(book, w_ebt, pol_ebt),
     }
+    # 補足のみ(判定に使わない): 見送りの規則を外した等配分。見送りの規則では稼働日が0になるため
+    pol_free = Policy(**{**pol_ebt.__dict__, "abstain_floor_bp": -1e9})
+    arms["equal_no_abstain_(補足)"] = _finish(book, equal_weights(book, pol_free), pol_free)
 
     score = slice(TRAIL, None)
     days = book.days[score]
