@@ -596,6 +596,19 @@ def _maintenance_wait(sleep: Callable[[float], None]) -> Callable[[], bool]:
 
 
 # {
+#   "責務": {"_positive_days": "日数の引数を、1以上の整数として読む"},
+#   "引数": {"text": "引数の文字列"},
+#   "戻り値": {"days": "日数"},
+#   "エラー": {"ArgumentTypeError": "1より小さい"}
+# }
+def _positive_days(text: str) -> int:
+    days = int(text)
+    if days < 1:
+        raise argparse.ArgumentTypeError("1以上の日数を指定してください")
+    return days
+
+
+# {
 #   "責務": {"_backfill": "GMOコインの過去の足を取り込む"},
 #   "処理": [
 #     "排他ロックを取る", "系列ごとに開始日を決めて取り込む",
@@ -615,7 +628,8 @@ def _backfill(context: Context, args: argparse.Namespace) -> int:
             for source, symbol, price_type, fetch in jobs:
                 now_ms = context.now_ms()
                 end = gmo.business_date(now_ms)
-                start = clamp_start(source, end - timedelta(days=context.config.history_days))
+                days = args.days or context.config.history_days
+                start = clamp_start(source, end - timedelta(days=days))
                 result = backfill_klines(
                     fetch,
                     store,
@@ -2299,6 +2313,9 @@ def build_parser() -> argparse.ArgumentParser:
     history = commands.add_parser("backfill-bitflyer", help="bitFlyerの約定履歴を取り込む")
     history.set_defaults(run=_backfill_bitflyer)
     klines = commands.add_parser("backfill", help="GMOコインの過去の足を取り込む")
+    klines.add_argument(
+        "--days", type=_positive_days, help="直近の日数だけを調べる(省略時は設定のhistory_days)"
+    )
     klines.set_defaults(run=_backfill)
     old = commands.add_parser("backfill-fxcm", help="FXCMの過去の1分足を取り込む")
     old.add_argument("--from-year", type=int, default=fxcm.FIRST_YEAR, help="開始の年")

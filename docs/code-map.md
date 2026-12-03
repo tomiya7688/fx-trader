@@ -67,7 +67,8 @@
 | `src/fx_trader/strategies/` |  | [adoption-log](features/adoption-log.md)、[commodity-tokens](features/commodity-tokens.md) | | |
 | `src/fx_trader/streams.py` | 起動の方法に関係なく、出力を日本語で残せるようにする |  | | |
 | `src/fx_trader/trading/` |  | [fx-pro-review](features/fx-pro-review.md)、[2026-11-29-accounts-and-risk](plans/2026-11-29-accounts-and-risk.md) | | |
-| `scripts/research/disc3_forward_run.py` | 3規則の仮想取引と局面別の表 | [3規則の仮想取引](features/discovery-forward.md) | [再計算](verification/20261203-disc3-recompute.md) | `tests/discovery/test_forward3.py` |
+| `scripts/ops/daily_forward.py` | 前向きの確認の毎日の入口(記録の稼働、入力の取り込み、3規則、判定、先行遅行) | [3規則の仮想取引](features/discovery-forward.md) | [前向きの入力の不具合](verification/20261204-forward-inputs.md) | `tests/ops/test_daily_forward.py` |
+| `scripts/research/disc3_forward_run.py` | 3規則の仮想取引と局面別の表 | [3規則の仮想取引](features/discovery-forward.md) | [再計算](verification/20261203-disc3-recompute.md)、[入力の不具合](verification/20261204-forward-inputs.md) | `tests/discovery/test_forward3.py` |
 | `scripts/research/disc3_variants.py` | 3規則の建て方120通りの測定 | [3規則の仮想取引](features/discovery-forward.md) | [建て方](verification/20261203-disc3-variants.md) | `tests/discovery/test_forward3_path.py` |
 | `scripts/research/disc3_conf.py` | 信号の強さが自信として使えるかの測定 | [3規則の仮想取引](features/discovery-forward.md) | [強さ](verification/20261203-disc3-strength.md) | `tests/discovery/test_forward3_path.py` |
 | `scripts/research/forced_flows_run.py` | FXの強制フロー5本で倍率20倍を使えるかの測定（道筋3、コアは `src/fx_trader/flows/forced.py`、固定は `config/forced_flows.toml`） | [円の式を変える道筋](features/yen-equation-levers.md) | [強制フローと20倍](verification/20261203-forced-flows.md) | `tests/flows/test_forced.py` |

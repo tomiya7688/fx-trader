@@ -213,7 +213,7 @@
 | `record-book` | 板と約定を記録し続けます。内容は[板と約定の記録](market-microstructure.md)です |
 | `paper` | 記録中の価格で仮想取引を続けます。注文は送りません。内容は[仮想取引](virtual-trading.md#操作)です |
 | `backfill-bitflyer` | bitFlyerの約定履歴を取り込み、1分足を作ります |
-| `backfill` | GMOコインの過去の足を取り込みます |
+| `backfill` | GMOコインの過去の足を取り込みます。`--days` は直近の日数だけを調べます（省略時は設定の `history_days`）。上場の前の日は完了にならないので、毎日の実行では必ず指定します |
 | `backfill-yahoo` | Yahoo Financeの株式とETFの足を取り込みます。`--interval` は `1m`（既定）、`5m`、`1d`。5分足と日足は補助で、別の保存先です |
 | `backfill-fxcm` | FXCMの2012年以降の1分足を取り込みます。`--from-year` で開始の年を指定します |
 | `import-histdata ファイル` | HistData.comの1分足を取り込みます |

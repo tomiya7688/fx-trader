@@ -14,6 +14,25 @@ STEP = 12  # 判断は毎時(5分の12本)
 WIN_90D = 2160
 WIN_30D = 720
 COST_BP = 2.0
+HOUR_MS = 3_600_000
+CROWD_MAX_AGE_MS = 2 * HOUR_MS  # 比率の時間が終わってから、値を使ってよい長さ
+
+
+# {
+#   "責務": {"latest_closed": "判断時点ごとに、直前に終わった1時間の値を返す。古すぎる値は前の値で埋めずに欠けにする"},
+#   "引数": {"hourly": "時間の開始(UTCミリ秒)を添字にした値", "ts_ms": "判断時点", "max_age_ms": "時間が終わってから使ってよい長さ"},
+#   "戻り値": ["判断時点ごとの値(無い・古い場合はNaN)"]
+# }
+def latest_closed(
+    hourly: pd.Series, ts_ms: np.ndarray, max_age_ms: int = CROWD_MAX_AGE_MS
+) -> np.ndarray:
+    if hourly.empty:
+        return np.full(ts_ms.size, np.nan)
+    ended = hourly.index.to_numpy() + HOUR_MS
+    k = np.searchsorted(ended, ts_ms, side="right") - 1
+    j = np.maximum(k, 0)
+    ok = (k >= 0) & (ts_ms - ended[j] <= max_age_ms)
+    return np.where(ok, hourly.to_numpy()[j], np.nan)
 
 
 # {

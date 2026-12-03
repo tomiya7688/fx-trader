@@ -198,3 +198,20 @@ def test_stale_keys():
         ("gmo_crypto", "BTC"),
     ]
     assert stale_keys({}, expected, started=100.0, now=120.0) == []
+
+
+# {
+#   "責務": {"test_backfill_days_limits_requests": "--daysは直近の日だけを問い合わせる"},
+#   "引数": {"config_path": "一時の設定"},
+#   "戻り値": []
+# }
+def test_backfill_days_limits_requests(config_path):
+    seen = []
+    code = main(
+        ["--config", str(config_path), "backfill", "--days", "2"],
+        get=fake_get(seen=seen),
+        now_ms=NOW,
+    )
+    dates = {p["date"] for url, p in seen if url.endswith("klines")}
+    assert code == 0
+    assert dates == {"20261128", "20261129", "20261130"}

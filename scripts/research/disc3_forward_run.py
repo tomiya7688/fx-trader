@@ -22,10 +22,12 @@ from fx_trader.discovery import forward3 as f3
 from fx_trader.discovery.panel import SYMBOLS, T0_MS, _agg
 
 HOLD = {"disc_spike60": 12, "disc_bounce60": 12, "disc_crowd240": 48}
+MAX_TRADE_AGE_H = 6
+MAX_METRICS_AGE_H = 72
 
 
 # {
-#   "責務": {"load_gmo": "銘柄ごとにGMOの1分足を5分の格子(終値・出来高)にする"},
+#   "責務": {"load_gmo": "銘柄ごとにGMOの約定の1分足を5分の格子(終値・出来高)にする。気配の足は混ぜない"},
 #   "引数": {"db": "データベースのパス", "end_ms": "格子の終わり"},
 #   "戻り値": ["{銘柄: (終値, 出来高)}"]
 # }
@@ -38,7 +40,8 @@ def load_gmo(db: Path, end_ms: int, symbols=SYMBOLS) -> dict:
                 c.execute(
                     "select start_ms, cast(open as real), cast(high as real), cast(low as real),"
                     " cast(close as real), cast(coalesce(volume,'0') as real) from bars"
-                    " where source='gmo_crypto' and symbol=? and timeframe='1m' and start_ms<? order by start_ms",
+                    " where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade'"
+                    " and start_ms<? order by start_ms",
                     (s, end_ms),
                 ).fetchall(),
                 dtype=float,
@@ -69,16 +72,34 @@ def load_crowd(folder: Path, symbol: str) -> pd.Series:
 
 
 # {
-#   "責務": {"crowd_at": "判断時点ごとに、直前に確定した1時間の値を返す(その時間の終わりまで待つ)"},
+#   "責務": {"crowd_at": "判断時点ごとに、直前に確定した1時間の値を返す(古い値は欠けにする)"},
 #   "引数": {"hourly": "load_crowdの結果", "ts_ms": "判断時点"},
 #   "戻り値": ["判断時点ごとの値(無ければNaN)"]
 # }
 def crowd_at(hourly: pd.Series, ts_ms: np.ndarray) -> np.ndarray:
-    if hourly.empty:
-        return np.full(ts_ms.size, np.nan)
-    t = hourly.index.to_numpy() + 3_600_000  # その時間が終わった後から使う
-    k = np.searchsorted(t, ts_ms, side="right") - 1
-    return np.where(k >= 0, hourly.to_numpy()[np.maximum(k, 0)], np.nan)
+    return f3.latest_closed(hourly, ts_ms)
+
+
+# {
+#   "責務": {"stale_inputs": "入力が止まっている銘柄を、理由の一覧にする。比率の日次ファイルは約1日遅れて公開されるので、長めに許す"},
+#   "引数": {"seen": "銘柄ごとの最後の約定の足と最後の比率の時刻(UTCミリ秒、無ければNone)", "now_ms": "現在"},
+#   "戻り値": ["理由の一覧(問題がなければ空)"]
+# }
+def stale_inputs(seen: dict, now_ms: int) -> list[str]:
+    out = []
+    for s, v in seen.items():
+        for key, name, limit in (
+            ("trade_ms", "約定の足", MAX_TRADE_AGE_H),
+            ("metrics_ms", "ロング/ショート比", MAX_METRICS_AGE_H),
+        ):
+            if key not in v:
+                continue
+            if v[key] is None:
+                out.append(f"{s}: {name}がありません")
+            elif now_ms - v[key] > limit * f3.HOUR_MS:
+                age = (now_ms - v[key]) / f3.HOUR_MS
+                out.append(f"{s}: {name}が{age:.0f}時間前で止まっています(上限{limit}時間)")
+    return out
 
 
 # {
@@ -124,8 +145,14 @@ def main() -> None:
     end_ms = int(dt.datetime.now(dt.UTC).timestamp() * 1000) // f3.BIN_MS * f3.BIN_MS
     gmo = load_gmo(args.db, end_ms, syms)
     rows = []
+    seen = {}
     for s in syms:
         close, vol, n = gmo[s]
+        # 格子は最後の約定の足で切る(その先を前の値で埋めた収益を作らない)
+        filled_bins = np.flatnonzero(n > 0)
+        size = int(filled_bins[-1]) + 1 if filled_bins.size else 0
+        close, vol, n = close[:size], vol[:size], n[:size]
+        seen[s] = {"trade_ms": T0_MS + size * f3.BIN_MS if size else None}
         feat = f3.symbol_features(close, vol)
         nb = close.size
         idx = np.arange(f3.STEP * 100, nb - 100, f3.STEP)
@@ -136,6 +163,9 @@ def main() -> None:
         if args.metrics is not None:
             hourly = load_crowd(args.metrics, f"{s}USDT")
             crowd = f3.trailing_z(crowd_at(hourly, ts)) if not hourly.empty else None
+            seen[s]["metrics_ms"] = (
+                int(hourly.dropna().index[-1]) + f3.HOUR_MS if not hourly.empty else None
+            )
         pos = f3.positions(sub, crowd)
         strg = f3.strengths(sub, crowd)
         std_hi = f3.trailing_threshold(sub["std96"], 2 / 3)
@@ -182,6 +212,8 @@ def main() -> None:
     out: dict = {
         "forward_start": cfg["forward_start"],
         "作成": dt.datetime.now(dt.UTC).isoformat(),
+        "入力の確定": seen,
+        "入力の不足": stale_inputs(seen, end_ms),
         "規則": {},
     }
     for (rule, delay), g in t.groupby(["rule", "delay"]):
@@ -209,6 +241,20 @@ def main() -> None:
     args.out.write_text(
         json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"
     )
+    for s, v in seen.items():
+        print(
+            s,
+            " ".join(
+                f"{k}={dt.datetime.fromtimestamp(x / 1000, dt.UTC):%m-%d %H:%M}"
+                if x
+                else f"{k}=なし"
+                for k, x in v.items()
+            ),
+        )
+    if out["入力の不足"]:
+        for line in out["入力の不足"]:
+            print("入力の不足:", line)
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
