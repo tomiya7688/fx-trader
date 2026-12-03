@@ -62,6 +62,16 @@ def main() -> None:
         "G": (mu.clip(lower=0) / tail).fillna(0.0),
         "H": (mu.clip(lower=0) / tail * np.where(mu60 < mu, 0.5, 1.0)).fillna(0.0),
     }
+    # 独立性: 20日ごとに直近250日の相関を作り、似た流れの数(正の相関の合計)で割る
+    xa = x.to_numpy()
+    red = np.zeros(xa.shape)
+    for t in range(WIN, len(m), 20):
+        c = np.nan_to_num(np.corrcoef(xa[t - WIN : t].T))
+        np.fill_diagonal(c, 0.0)
+        red[t : t + 20] = np.clip(c, 0, None).sum(axis=1)
+    indep = pd.DataFrame(1.0 / (1.0 + red), index=m.index, columns=m.columns)
+    score["I"] = score["G"] * indep
+    score["J"] = score["H"] * indep
     cut = m.index >= args.start
     res = {}
     k = act.sum(axis=1).replace(0, np.nan)
@@ -78,6 +88,8 @@ def main() -> None:
         "F": "平均の正の部分",
         "G": "平均÷大失敗",
         "H": "平均÷大失敗×劣化",
+        "I": "G×独立性",
+        "J": "H×独立性",
     }
     print(f"流れ数 {m.shape[1]}、評価日数 {len(df)}、稼働流れの中央 {int(k[cut].median())}")
     for key, label in names.items():
@@ -87,7 +99,7 @@ def main() -> None:
             f"{key} {label:14s} 日平均{s.mean():+7.2f}bp 日勝率(建てた日){(trade > 0).mean():.2f} 最悪日{s.min():+8.0f}"
             f" 総{s.sum():+9.0f} 日シャープ{s.mean() / s.std():+.3f}"
         )
-    for key in ("B", "F", "G", "H"):
+    for key in ("B", "F", "G", "H", "I", "J"):
         d = df[key] - df["A"]
         print(f"{key}-A 日差 平均{d.mean():+.3f}bp t={d.mean() / (d.std() / np.sqrt(len(d))):+.2f}")
 
