@@ -65,13 +65,36 @@ def main() -> None:
     # 独立性: 20日ごとに直近250日の相関を作り、似た流れの数(正の相関の合計)で割る
     xa = x.to_numpy()
     red = np.zeros(xa.shape)
+    lab = np.tile(np.arange(xa.shape[1]), (len(m), 1))  # 束の番号(既定は1流れ1束)
+    gsc = (mu.clip(lower=0) / tail).fillna(0.0).to_numpy()
     for t in range(WIN, len(m), 20):
         c = np.nan_to_num(np.corrcoef(xa[t - WIN : t].T))
         np.fill_diagonal(c, 0.0)
         red[t : t + 20] = np.clip(c, 0, None).sum(axis=1)
+        # 束: 直近の質(G)が高い順に、相関0.5以上の未割当の流れを束ねる
+        near = c >= 0.5
+        cl = -np.ones(xa.shape[1], dtype=int)
+        for i in np.argsort(-gsc[min(t, len(m) - 1)]):
+            if cl[i] < 0:
+                mem = np.nonzero(near[i] & (cl < 0))[0]
+                cl[mem] = i
+                cl[i] = i
+        lab[t : t + 20] = cl
     indep = pd.DataFrame(1.0 / (1.0 + red), index=m.index, columns=m.columns)
     score["I"] = score["G"] * indep
     score["J"] = score["H"] * indep
+    two = {"K": np.zeros(xa.shape), "L": np.zeros(xa.shape)}
+    g_all = (score["G"].where(act, 0.0)).to_numpy()
+    for t in range(len(m)):
+        g, lb = g_all[t], lab[t]
+        sums = np.bincount(lb, weights=g, minlength=xa.shape[1])
+        cnt = np.bincount(lb, weights=(g > 0).astype(float), minlength=xa.shape[1])
+        inside = np.divide(g, sums[lb], out=np.zeros_like(g), where=sums[lb] > 0)
+        two["K"][t] = inside * (sums[lb] > 0)  # 束ごとに予算1
+        mean_sc = np.divide(sums, cnt, out=np.zeros_like(sums), where=cnt > 0)
+        two["L"][t] = inside * mean_sc[lb]  # 束の予算は束の平均の質に比例
+    for key, w in two.items():
+        score[key] = pd.DataFrame(w, index=m.index, columns=m.columns)
     cut = m.index >= args.start
     res = {}
     k = act.sum(axis=1).replace(0, np.nan)
@@ -90,6 +113,8 @@ def main() -> None:
         "H": "平均÷大失敗×劣化",
         "I": "G×独立性",
         "J": "H×独立性",
+        "K": "束ごとに予算1・束内は質",
+        "L": "束の予算は質に比例・束内は質",
     }
     print(f"流れ数 {m.shape[1]}、評価日数 {len(df)}、稼働流れの中央 {int(k[cut].median())}")
     for key, label in names.items():
@@ -99,7 +124,7 @@ def main() -> None:
             f"{key} {label:14s} 日平均{s.mean():+7.2f}bp 日勝率(建てた日){(trade > 0).mean():.2f} 最悪日{s.min():+8.0f}"
             f" 総{s.sum():+9.0f} 日シャープ{s.mean() / s.std():+.3f}"
         )
-    for key in ("B", "F", "G", "H", "I", "J"):
+    for key in ("B", "F", "G", "H", "I", "J", "K", "L"):
         d = df[key] - df["A"]
         print(f"{key}-A 日差 平均{d.mean():+.3f}bp t={d.mean() / (d.std() / np.sqrt(len(d))):+.2f}")
 
