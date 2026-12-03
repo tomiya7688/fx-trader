@@ -62,12 +62,18 @@ def main() -> int:
     env = {**os.environ, "PYTHONIOENCODING": "utf-8"}  # 子の出力の文字化けを防ぐ
     failed = []
     for name, cmd, tail in STEPS:
-        r = subprocess.run(
-            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env
-        )
+        try:
+            r = subprocess.run(
+                cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env
+            )
+        except OSError as e:  # 起動に失敗した手順も失敗として数え、後続を続ける
+            print(f"== {name} (起動失敗: {e})")
+            failed.append(name)
+            continue
         print(f"== {name} (終了コード {r.returncode})")
         lines = (r.stdout + r.stderr).strip().splitlines()
-        print("\n".join(lines[-tail:]))
+        shown = lines[-(tail if r.returncode == 0 else tail * 3) :]  # 失敗時は多めに出す
+        print(chr(10).join(shown))
         if r.returncode != 0:
             failed.append(name)
     if failed:

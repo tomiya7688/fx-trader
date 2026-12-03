@@ -43,19 +43,24 @@ def daily(g: pd.DataFrame, lo: int, hi: int) -> tuple[np.ndarray, np.ndarray]:
 # }
 def one(s: np.ndarray, n: np.ndarray) -> dict:
     tot = n.sum()
+    if tot <= 0:  # 取引が1件もない銘柄は検定できない
+        return {"n": 0, "日数": 0, "平均bp": float("nan"), "t": float("nan"), "p": float("nan"),
+                "se": float("nan"), "ci": [float("nan"), float("nan")]}  # fmt: skip
     mean = float(s.sum() / tot)
     u = s - mean * n
     se = float(np.sqrt(len(s) * io.newey_west_variance(u)) / tot)
     t = mean / se if se > 0 else 0.0
     idx = io.stationary_bootstrap_indices(len(s), 10.0, 1000, np.random.default_rng(0))
-    bm = s[idx].sum(axis=1) / np.maximum(n[idx].sum(axis=1), 1.0)
+    cnt = n[idx].sum(axis=1)
+    ok = cnt > 0  # 取引が1件もない再標本は平均が定義できないので除く
+    bm = s[idx].sum(axis=1)[ok] / cnt[ok]
     lo, hi = np.quantile(bm, [0.025, 0.975])
     return {
         "n": int(tot),
         "日数": int((n > 0).sum()),
         "平均bp": mean,
         "t": float(t),
-        "p": float(stats.norm.sf(t)),
+        "p": float(stats.norm.sf(t)),  # 日数が数百以上ある前提の正規近似・片側(平均>0)
         "se": se,
         "ci": [float(lo), float(hi)],
     }
@@ -68,6 +73,11 @@ def one(s: np.ndarray, n: np.ndarray) -> dict:
 #   "戻り値": {"result": "Q、Qの確率、I2、tau、統合値、95%区間"}
 # }
 def random_effects(m: np.ndarray, se: np.ndarray) -> dict:
+    ok = np.isfinite(m) & np.isfinite(se) & (se > 0)  # 標準誤差が正で有限な銘柄だけで統合する
+    m, se = m[ok], se[ok]
+    if len(m) < 2:
+        nan = float("nan")
+        return {"Q": nan, "Qのp": nan, "I2": nan, "tau": nan, "統合": nan, "区間": [nan, nan]}
     w = 1 / se**2
     fixed = float((w * m).sum() / w.sum())
     q = float((w * (m - fixed) ** 2).sum())
@@ -115,6 +125,7 @@ def main() -> None:
         syms = sorted(rows, key=lambda s: (s not in DISC, s))
         oos = [s for s in syms if s not in DISC]
         p = np.array([rows[s]["p"] for s in oos])
+        p = np.where(np.isfinite(p), p, 1.0)  # 検定できない銘柄は補正で棄却されない値にする
         holm = io.holm(p)
         bh = io.benjamini_hochberg(p)
         print("銘柄  区分  件数   平均bp   HAC-t  片側p   95%区間(ブートストラップ)")
@@ -144,10 +155,12 @@ def main() -> None:
         # 銘柄間の相関(日ごとの損益の合計)と、全銘柄を1つの予算で束ねた統合検定(確認銘柄)
         gs = g[g["sym"].isin(oos)]
         wide = pd.DataFrame({s: daily(gs[gs["sym"] == s], lo, hi)[0] for s in oos})
-        cor = wide.corr().to_numpy()
+        cor = wide.corr().to_numpy()  # 日ごとの損益の合計の相関(取引のない日は0)
         k = len(oos)
-        rho = float(np.nanmean(cor[np.triu_indices(k, 1)]))
-        n_eff = k / (1 + (k - 1) * max(rho, 0.0))
+        pair = cor[np.triu_indices(k, 1)] if k >= 2 else np.array([])
+        pair = pair[np.isfinite(pair)]  # 定数の系列は相関が定義できないので除く
+        rho = float(pair.mean()) if pair.size else float("nan")
+        n_eff = k / (1 + (k - 1) * max(rho, 0.0)) if pair.size else float("nan")
         hp = one(*daily(gs, lo, hi))
         out["銘柄間の日の相関"] = rho
         out["実効銘柄数"] = n_eff

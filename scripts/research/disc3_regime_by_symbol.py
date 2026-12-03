@@ -56,7 +56,10 @@ def wald_equal(beta: np.ndarray, cov: np.ndarray) -> tuple[float, int, float]:
     d = r @ beta
     v = r @ cov @ r.T
     w = float(d @ np.linalg.pinv(v) @ d)
-    return w, k - 1, float(stats.chi2.sf(w, k - 1))
+    df = int(np.linalg.matrix_rank(v))  # 共分散がランク不足なら、実際のランクを自由度にする
+    if df == 0:
+        return float("nan"), 0, float("nan")
+    return w, df, float(stats.chi2.sf(w, df))
 
 
 # {
@@ -92,12 +95,16 @@ def main() -> None:
         print(f"\n== {rule} 遅れ{args.delay} 全{g['sym'].nunique()}銘柄 n={len(g)}")
         res[rule] = {}
         for col in COLS:
+            g = g[g[col].notna()]  # 局面が欠損の行は除く
             lv, beta, cov, n = cluster_means(
                 g["net"].to_numpy(), g[col].astype(str).to_numpy(), g["day"].to_numpy()
             )
             w, df, p = wald_equal(beta, cov)
             se = np.sqrt(np.diag(cov))
-            print(f"-- {col}: 局面の平均が全部等しい Wald={w:.1f} (自由度{df}) p={p:.3f}")
+            print(
+                f"-- {col}: 局面の平均が全部等しい Wald={w:.1f} (自由度{df}) p={p:.3f}"
+                f" 日クラスタ数 {g['day'].nunique()}"
+            )
             rows = {}
             for i, a in enumerate(lv):
                 sub = g[g[col].astype(str) == a]

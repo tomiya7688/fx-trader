@@ -82,7 +82,11 @@ def main() -> None:
         args.pool_split is not None
     ):  # プールの採否を分割日より前の成績だけで決める(事後の選択を除く)
         early = m[m.index < args.pool_split]
-        keep = (early.mean() > 0) & (early.count() >= 60)
+        if early.empty:  # 分割日が行列の日番号の範囲より前なら、プールを決められない
+            raise SystemExit(
+                f"分割日 {args.pool_split} より前の行がありません(日番号 {m.index.min()}〜)"
+            )
+        keep = (early.mean() > 0) & (early.count() >= 60)  # 稼働日が60日以上で平均が正
         m = m.loc[:, keep]
         args.start = args.pool_split
         print(f"事前プール: 分割日 {args.pool_split}、残した流れ {int(keep.sum())} / {len(keep)}")

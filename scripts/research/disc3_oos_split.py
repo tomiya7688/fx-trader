@@ -21,7 +21,10 @@ import pandas as pd
 def day_t(g: pd.DataFrame) -> tuple[int, float, float]:
     d = g.groupby("day")["net"].sum()
     se = d.std(ddof=1) / np.sqrt(len(d)) if len(d) > 2 else np.nan
-    return len(g), float(g["net"].mean()), float(d.mean() / se) if se else float("nan")
+    tv = (
+        float(d.mean() / se) if np.isfinite(se) and se > 0 else float("nan")
+    )  # 日数不足・分散0はNaN
+    return len(g), float(g["net"].mean()), tv
 
 
 # {
@@ -40,7 +43,8 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     t = pd.read_csv(args.trades)
     t = t[t["delay"] == args.delay]
-    med = t["ts"].median()
+    t = t[np.isfinite(t["ts"])]
+    med = t["ts"].median()  # 時刻の中央値で分ける(件数は均等とは限らない)
     t["半"] = np.where(t["ts"] < med, "前半", "後半")
     t["年"] = pd.to_datetime(t["ts"], unit="ms", utc=True).dt.year
     for rule, g in t.groupby("rule"):
