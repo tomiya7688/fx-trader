@@ -79,26 +79,39 @@ def main() -> None:
     t["done"] = t["ts"] + t["rule"].map(HOLD_MS)
     t["cell"] = t["rule"] + "|" + np.where(t["荒さ"] == "荒れ", "荒", "他")
     t = t.sort_values("ts").reset_index(drop=True)
+    # 信号の強さの3分位(規則ごとに、直前までの分布。最初の200件は一定)による建玉の倍率
+    t["tier"] = 1.0
+    for rule, g in t.groupby("rule"):
+        s = g["強さ"]
+        q1 = s.shift(1).expanding(200).quantile(1 / 3)
+        q2 = s.shift(1).expanding(200).quantile(2 / 3)
+        t.loc[g.index, "tier"] = np.where(
+            q1.isna(), 1.0, np.where(s <= q1, 0.5, np.where(s <= q2, 1.0, 1.5))
+        )
     cells = {c: g.sort_values("done") for c, g in t.groupby("cell")}
     cell_done = {c: (g["done"].to_numpy(), g["net"].to_numpy()) for c, g in cells.items()}
     rule_done = {
         r: (g["done"].to_numpy(), g["net"].to_numpy())
         for r, g in t.sort_values("done").groupby("rule")
     }
-    modes = ("A", "B", "C", "D", "E", "F", "G", "H")
+    modes = ("A", "B", "C", "D", "E", "F", "G", "H", "N", "M")
     rows = []
     for ts, g in t.groupby("ts"):
         k = len(g)
         for mode in modes:
             if mode == "A":
                 w = np.full(k, 1.0 / k)
+            elif mode == "N":  # 等配分×強さの倍率(強さの自信だけ)
+                w = g["tier"].to_numpy() / g["tier"].sum()
             else:
-                m = "C" if mode == "E" else mode
+                m = {"E": "C", "M": "H"}.get(mode, mode)
                 sc = []
                 for _, r in g.iterrows():
                     d, x = rule_done[r["rule"]] if mode == "E" else cell_done[r["cell"]]
                     sc.append(score(x[d <= ts], m))
                 sc = np.asarray(sc)
+                if mode == "M":
+                    sc = sc * g["tier"].to_numpy()
                 w = sc / sc.sum() if sc.sum() > 0 else np.zeros(k)
             rows.append((ts, mode, float((w * g["net"].to_numpy()).sum()), float(w.sum())))
     r = pd.DataFrame(rows, columns=["ts", "mode", "pnl", "used"])
@@ -114,6 +127,8 @@ def main() -> None:
         "F": "平均の正の部分",
         "G": "平均÷大失敗",
         "H": "平均÷大失敗×劣化",
+        "N": "等配分×強さの倍率",
+        "M": "H×強さの倍率",
     }
     for mode in modes:
         s = r[r["mode"] == mode].groupby("day")["pnl"].sum()
