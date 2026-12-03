@@ -46,6 +46,12 @@ def main() -> None:
     ap.add_argument(
         "--fast", action="store_true", help="独立性・束の方式(I,J,K,L)を作らない(帰無の反復用)"
     )
+    ap.add_argument(
+        "--pool-split",
+        type=int,
+        default=None,
+        help="日番号。この日より前の平均が正の流れだけをプールに残し、この日以降を評価する(流れの選択を事前にする)",
+    )
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     if args.cache.exists():
@@ -72,6 +78,14 @@ def main() -> None:
         for j in range(arr.shape[1]):
             arr[:, j] = np.roll(arr[:, j], int(rng.integers(0, arr.shape[0])))
         m = pd.DataFrame(arr, index=m.index, columns=m.columns)
+    if (
+        args.pool_split is not None
+    ):  # プールの採否を分割日より前の成績だけで決める(事後の選択を除く)
+        early = m[m.index < args.pool_split]
+        keep = (early.mean() > 0) & (early.count() >= 60)
+        m = m.loc[:, keep]
+        args.start = args.pool_split
+        print(f"事前プール: 分割日 {args.pool_split}、残した流れ {int(keep.sum())} / {len(keep)}")
     act = m.notna()
     x = m.fillna(0.0)
     # 稼働日だけの直近窓の統計(その日を含まないよう1日ずらす)
@@ -133,7 +147,9 @@ def main() -> None:
         res[name] = ((w * x).sum(axis=1) / tot).fillna(0.0)
         res[name + "_used"] = (tot.notna()).astype(float)
     df = pd.DataFrame(res)[cut]
-    if args.shift_null is not None:  # 帰無の出力は結果の表と別に置く(コミット対象にしない)
+    if args.pool_split is not None:
+        out_csv = Path(f"E:/program_files/soft/claude/tmp/streams_pool{args.pool_split}.csv")
+    elif args.shift_null is not None:  # 帰無の出力は結果の表と別に置く(コミット対象にしない)
         out_csv = Path(f"E:/program_files/soft/claude/tmp/streams_shift{args.shift_null}.csv")
     else:
         out_csv = Path(
