@@ -84,6 +84,7 @@ from fx_trader.predict.models import (
     MoveModel,
     NotEnoughData,
     RangeModel,
+    WithSymbol,
     combine,
     range_confidence,
 )
@@ -183,6 +184,23 @@ class ResultNotSaved(Exception):
     def __init__(self, message: str, records: list[dict[str, Any]]) -> None:
         super().__init__(message)
         self.records = records
+
+
+# {
+#   "責務": {"_Peer": "銘柄をまとめて学ぶ時の、同じ組の他の銘柄の学習の材料"},
+#   "フィールド": {
+#     "ts_ms": "予測の時刻(昇順)", "matrix": "特徴(番号の列なし)", "change": "正解の変化",
+#     "spread": "予測の時のスプレッド", "valid": "正解がある行", "symbol_id": "銘柄の番号"
+#   }
+# }
+@dataclass(frozen=True, eq=False)
+class _Peer:
+    ts_ms: np.ndarray
+    matrix: np.ndarray
+    change: np.ndarray
+    spread: np.ndarray
+    valid: np.ndarray
+    symbol_id: int
 
 
 # {
@@ -618,6 +636,12 @@ def _run_training(
     if SEQUENCE_METHOD in methods:
         # 時間のかかる読み込みと学習の前に失敗する
         require_torch()
+    # 同じ組に他の銘柄があり、tcn(まとめて学べない)を含まない時だけ、銘柄をまとめて学ぶ
+    pooled = (
+        config.pool_symbols
+        and SEQUENCE_METHOD not in methods
+        and bool(other_symbols(config.groups, symbol))
+    )
     step_min = config.step_minutes[horizon_min]
     if source == YAHOO_SOURCE and (
         horizon_min < EQUITY_MIN_HORIZON_MIN or step_min < EQUITY_MIN_STEP_MIN
@@ -678,6 +702,8 @@ def _run_training(
     del full
 
     others: dict[str, Series] = {}
+    # まとめて学ぶ時の、他の銘柄の全部の列を持つ足
+    peer_series: dict[str, Series] = {}
     excluded_others = []
     other_end_ms = min(holdout_ms, end_ms)
     for name in sorted(other_symbols(config.groups, symbol)):
@@ -699,11 +725,19 @@ def _run_training(
         if not len(loaded.ts_ms):
             excluded_others.append(name)
             continue
+        if pooled:
+            # まとめて学ぶ時は、他の銘柄の特徴の列を使わず、その銘柄の行を学習に足す
+            peer_series[name] = loaded
+            continue
         # 他の銘柄の特徴は時刻と終値だけを使うので、他の列は終値にしてメモリを空ける
         others[name] = Series(loaded.ts_ms, *(loaded.close,) * 5)
         del loaded
     record["others"] = list(others)
     record["excluded_others"] = excluded_others
+    record["pooled"] = list(peer_series)
+    # 銘柄の番号は、まとめる銘柄の名前順
+    ids = {name: number for number, name in enumerate(sorted([symbol, *peer_series]))}
+    symbol_id = ids[symbol]
 
     venue, venue_symbol, venue_others = input_for(source, symbol, others)
     record["input"] = {"source": venue, "symbol": venue_symbol, "others": venue_others}
@@ -785,6 +819,8 @@ def _run_training(
         series, features, labels, step_min, horizon_min, holdout_ms - embargo_ms, rule, market_name
     )
 
+    pool = _peers(peer_series, config, step_min, horizon_min, rule, market_name, macro, ids)
+    del peer_series
     valid = np.flatnonzero(labels.valid)
     valid_ts = features.ts_ms[valid]
     folds = walk_forward(
@@ -846,6 +882,8 @@ def _run_training(
                 profile=config.model_profile,
                 calibration=config.calibration,
                 floor_spreads=config.direction_floor_spreads,
+                pool=pool,
+                symbol_id=symbol_id,
             )
             fp32_retries += _retried_in_fp32(bundles)
             # 全部の手法の予測がそろってから加え、手法ごとに違う行を比べないようにする
@@ -958,7 +996,17 @@ def _run_training(
             evaluation,
             config,
             _ShuffleInputs(
-                features, labels, used_folds, valid, valid_ts, bars, holdout_ms, embargo_ms, test_ms
+                features,
+                labels,
+                used_folds,
+                valid,
+                valid_ts,
+                bars,
+                holdout_ms,
+                embargo_ms,
+                test_ms,
+                pool,
+                symbol_id,
             ),
             [method for method in active if method in predictions],
             step_min,
@@ -988,6 +1036,8 @@ def _run_training(
         profile=config.model_profile,
         calibration=config.calibration,
         floor_spreads=config.direction_floor_spreads,
+        pool=pool,
+        symbol_id=symbol_id,
     )
     fp32_retries += _retried_in_fp32(bundles)
     # 最終の学習で除いた手法は、検証の成績があっても版を保存しない
@@ -1690,6 +1740,95 @@ def _check_methods(methods: Sequence[str]) -> None:
 
 
 # {
+#   "責務": {"_with_symbol": "特徴の最後に、銘柄の番号の列を足す"},
+#   "引数": {"matrix": "特徴(行×列)", "symbol_id": "銘柄の番号"},
+#   "戻り値": {"wide": "列が1つ増えたfloat32の特徴"}
+# }
+def _with_symbol(matrix: np.ndarray, symbol_id: int) -> np.ndarray:
+    column = np.full((len(matrix), 1), symbol_id, dtype=np.float32)
+    return np.hstack([matrix, column])
+
+
+# {
+#   "責務": {"_pooled": "対象の銘柄の行に、同じ期間の他の銘柄の行を足す"},
+#   "処理": [
+#     "対象の行の時刻の最初から最後までに入る、正解のある他の銘柄の行を選ぶ",
+#     "対象の行と他の銘柄の行を並べ、特徴の最後に銘柄の番号の列を足す"
+#   ],
+#   "引数": {
+#     "pool": "他の銘柄の材料", "symbol_id": "対象の銘柄の番号", "x": "対象の特徴",
+#     "change": "対象の正解の変化", "ts_ms": "対象の予測の時刻", "spread": "対象のスプレッド"
+#   },
+#   "戻り値": ["特徴(番号の列つき)", "正解の変化", "予測の時刻", "スプレッド"],
+#   "補足": ["期間は対象の行で決めるので、学習の期間の外の他の銘柄の行は使いません"]
+# }
+def _pooled(
+    pool: Sequence[_Peer],
+    symbol_id: int,
+    x: np.ndarray,
+    change: np.ndarray,
+    ts_ms: np.ndarray,
+    spread: np.ndarray,
+):
+    xs, changes, stamps, spreads = [_with_symbol(x, symbol_id)], [change], [ts_ms], [spread]
+    first, last = int(ts_ms[0]), int(ts_ms[-1])
+    for peer in pool:
+        low, high = np.searchsorted(peer.ts_ms, (first, last + 1))
+        rows = low + np.flatnonzero(peer.valid[low:high])
+        xs.append(_with_symbol(peer.matrix[rows], peer.symbol_id))
+        changes.append(peer.change[rows])
+        stamps.append(peer.ts_ms[rows])
+        spreads.append(peer.spread[rows])
+    return (np.vstack(xs), *(np.concatenate(part) for part in (changes, stamps, spreads)))
+
+
+# {
+#   "責務": {"_peers": "まとめて学ぶ他の銘柄の、特徴と正解を作る"},
+#   "処理": [
+#     "他の銘柄の特徴の列は使わず(others空)、対象と同じ群と規則で特徴を作る",
+#     "予測する時刻の行だけを残し、対象と同じ方法で正解を作る"
+#   ],
+#   "引数": {
+#     "series": "名前から1分足(全部の列)の表", "config": "設定", "step_min": "予測の間隔(分)",
+#     "horizon_min": "時間幅(分)", "rule": "取引日の規則", "market": "1日後の時刻の決まりの市場名",
+#     "macro": "外部市場の日足かNone", "ids": "名前から銘柄の番号の表"
+#   },
+#   "戻り値": {"peers": "行のある銘柄の材料の一覧"}
+# }
+def _peers(
+    series: Mapping[str, Series],
+    config: PredictConfig,
+    step_min: int,
+    horizon_min: int,
+    rule: SessionRule,
+    market: str | None,
+    macro: Mapping[str, Any] | None,
+    ids: Mapping[str, int],
+) -> list[_Peer]:
+    peers = []
+    for name in sorted(series):
+        built = build_features(
+            series[name],
+            step_min=step_min,
+            others={},
+            groups=config.feature_groups,
+            rule=rule,
+            macro=macro,
+        )
+        built = subset(built, rule.prediction_window(built.ts_ms, horizon_min, market))
+        if not len(built.ts_ms):
+            continue
+        found = _labels(
+            series[name], built.index, horizon_min, rule, market, config.atr_multiple,
+            config.label_barrier,
+        )  # fmt: skip
+        peers.append(
+            _Peer(built.ts_ms, built.matrix, found.change, found.spread, found.valid, ids[name])
+        )
+    return peers
+
+
+# {
 #   "責務": {
 #     "_fit": "指定の行で手法ごとの模型を学習して版の形にまとめる。手法の学習の呼び分けの場所"
 #   },
@@ -1706,7 +1845,8 @@ def _check_methods(methods: Sequence[str]) -> None:
 #     "features": "特徴", "labels": "正解", "methods": "学習する手法(検査済み)",
 #     "train_rows": "学習の行の番号", "calibrate_rows": "補正の行の番号",
 #     "bars": "足ごとの値の行列。tcnでは必要",
-#     "failed": "tcnの学習の例外を受け取る関数。Noneは例外をそのまま伝える"
+#     "failed": "tcnの学習の例外を受け取る関数。Noneは例外をそのまま伝える",
+#     "pool": "まとめて学ぶ他の銘柄の材料。空は銘柄ごとに学ぶ", "symbol_id": "対象の銘柄の番号"
 #   },
 #   "戻り値": {
 #     "bundles": "手法と、模型と補正の値の対応。値幅の模型は全部の手法で同じもの。除いた手法はない"
@@ -1717,7 +1857,9 @@ def _check_methods(methods: Sequence[str]) -> None:
 #   },
 #   "補足": [
 #     "floor_spreadsが0なら、スプレッド以下の動きも向きの学習に含めます(変化0の行だけ除く)",
-#     "正なら、大きさがスプレッドのその倍以下の行を向きの学習から除きます"
+#     "正なら、大きさがスプレッドのその倍以下の行を向きの学習から除きます",
+#     "poolがあれば、同じ期間の他の銘柄の行を足し、最後の列を銘柄の番号にして学びます。",
+#     "模型はWithSymbolで包むので、予測の側は列を変えません。補正の値は対象の銘柄の行だけで持ちます"
 #   ]
 # }
 def _fit(
@@ -1732,16 +1874,32 @@ def _fit(
     profile: str = "default",
     calibration: str = DEFAULT_KIND,
     floor_spreads: float = 0.0,
+    pool: Sequence[_Peer] = (),
+    symbol_id: int = 0,
 ) -> dict[str, ModelBundle]:
     x = features.matrix[train_rows]
     x_calibrate = features.matrix[calibrate_rows]
     change = labels.change[train_rows]
     change_calibrate = labels.change[calibrate_rows]
+    train_ts, calibrate_ts = features.ts_ms[train_rows], features.ts_ms[calibrate_rows]
+    train_spread = labels.spread[train_rows]
+    calibrate_spread = labels.spread[calibrate_rows]
+    # 補正の値(範囲の自信)は、まとめて学ぶ時も対象の銘柄の行だけで持つ
+    own_calibrate, own_change_calibrate = x_calibrate, change_calibrate
+    if pool:
+        # 銘柄をまとめて学ぶ。同じ期間の他の銘柄の行を足し、最後の列を銘柄の番号にする
+        own_calibrate = _with_symbol(x_calibrate, symbol_id)
+        x, change, train_ts, train_spread = _pooled(
+            pool, symbol_id, x, change, train_ts, train_spread
+        )
+        x_calibrate, change_calibrate, calibrate_ts, calibrate_spread = _pooled(
+            pool, symbol_id, x_calibrate, change_calibrate, calibrate_ts, calibrate_spread
+        )
     # 時間減衰の標本重み(timeweight)。既定は減衰なし(None)で従来と同じ。較正と共形化も直近を重くする
-    w, w_calibrate = split_weights(features.ts_ms[train_rows], features.ts_ms[calibrate_rows])
+    w, w_calibrate = split_weights(train_ts, calibrate_ts)
     # 向きの学習の目標。費用に満たない動きは0にして、模型の側で除かせる
-    up_down = _beyond(change, labels.spread[train_rows], floor_spreads)
-    up_down_calibrate = _beyond(change_calibrate, labels.spread[calibrate_rows], floor_spreads)
+    up_down = _beyond(change, train_spread, floor_spreads)
+    up_down_calibrate = _beyond(change_calibrate, calibrate_spread, floor_spreads)
     kinds = BASE_METHODS if "ensemble" in methods else [m for m in BASE_METHODS if m in methods]
     directions = {}
     for kind in kinds:
@@ -1764,7 +1922,13 @@ def _fit(
     values.fit(x, change, sample_weight=w)
     # 補正の期間の実績で、範囲の被覆を名目(80%)にそろえる
     values.conformalize(x_calibrate, change_calibrate, sample_weight=w_calibrate)
-    median = values.predict(x_calibrate)[1]
+    median = values.predict(own_calibrate)[1]
+    if pool:
+        # 予測の時は、特徴の列に銘柄の番号を足して渡す
+        directions = {kind: WithSymbol(model, symbol_id) for kind, model in directions.items()}
+        moves = {kind: WithSymbol(model, symbol_id) for kind, model in moves.items()}
+        values = WithSymbol(values, symbol_id)
+        change_calibrate = own_change_calibrate
     bundles = {}
     for method in methods:
         if method == "ensemble":
@@ -2163,6 +2327,8 @@ class _ShuffleInputs:
     holdout_ms: int
     embargo_ms: int
     test_ms: int
+    pool: Sequence[_Peer] = ()
+    symbol_id: int = 0
 
 
 # {
@@ -2249,8 +2415,16 @@ def _shuffled(
             inputs.labels,
             change=shuffle_change(inputs.labels.change, inputs.labels.valid, block, rng),
         )
+        # まとめて学ぶ時は、他の銘柄の正解も同じようにシャッフルし、本物の関係を残さない
+        mixed = replace(
+            inputs,
+            pool=[
+                replace(peer, change=shuffle_change(peer.change, peer.valid, block, rng))
+                for peer in inputs.pool
+            ],
+        )
         try:
-            predicted = _shuffled_predictions(labels, config, inputs, chosen)
+            predicted = _shuffled_predictions(labels, config, mixed, chosen)
         except NotEnoughData:
             continue
         # 分割の行が本物と違う回は、同じ価格で採点できないので使わない
@@ -2305,6 +2479,8 @@ def _shuffled_predictions(
             profile=config.model_profile,
             calibration=config.calibration,
             floor_spreads=config.direction_floor_spreads,
+            pool=inputs.pool,
+            symbol_id=inputs.symbol_id,
         )
         for method, bundle in bundles.items():
             device = bundle.direction.model.device if method == SEQUENCE_METHOD else "cpu"

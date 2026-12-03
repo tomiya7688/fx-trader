@@ -323,7 +323,8 @@ class CarryConfig:
 #     "event_blackout_min": "重要な指標の発表の前後で建てない分。0は使わない(既定)",
 #     "event_calendar": "指標の発表の暦のCSV(fetch-eventsで作る)",
 #     "event_kinds": "建てない対象の発表の種類",
-#     "label_barrier": "正解を損切りの幅のこの倍の上下の壁で作る(三つの壁)。0は従来の終値どうしの差"
+#     "label_barrier": "正解を損切りの幅のこの倍の上下の壁で作る(三つの壁)。0は従来の終値どうしの差",
+#     "pool_symbols": "同じ組の銘柄の行をまとめて学ぶ(予想の物差しのv3_pooled)。他の銘柄の特徴の列は使わない"
 #   }
 # }
 @dataclass(frozen=True)
@@ -364,6 +365,7 @@ class PredictConfig:
     event_calendar: str = "config/events/calendar.csv"
     event_kinds: tuple[str, ...] = ("fomc", "boj", "ecb", "nfp")
     label_barrier: float = 0.0
+    pool_symbols: bool = False
 
 
 # {
@@ -411,6 +413,7 @@ def load_predict_config(path: Path) -> PredictConfig:
     raw.setdefault("event_calendar", "config/events/calendar.csv")
     raw.setdefault("event_kinds", ["fomc", "boj", "ecb", "nfp"])
     raw.setdefault("label_barrier", 0.0)
+    raw.setdefault("pool_symbols", False)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 
@@ -501,6 +504,8 @@ def load_predict_config(path: Path) -> PredictConfig:
     if barrier < 0:
         raise ConfigError("label_barrier は0以上にします")
     raw["label_barrier"] = barrier
+    if type(raw["pool_symbols"]) is not bool:
+        raise ConfigError("pool_symbols は true か false にします")
     if raw["calibration"] not in CALIBRATIONS:
         raise ConfigError(f"calibration は {', '.join(CALIBRATIONS)} のどれかにします")
     raw["portfolio"] = _portfolio(raw["portfolio"])

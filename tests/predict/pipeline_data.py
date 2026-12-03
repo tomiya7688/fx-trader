@@ -63,6 +63,8 @@ def small_config(**changes):
         "holdout_days": HOLDOUT_DAYS,
         # 合成の価格は6日分で、長い期間の特徴に足りない。群は個別のテストで指定する
         "feature_groups": (),
+        # 既存のテストは銘柄ごとの学習を前提にする。まとめて学ぶ経路は個別のテストで指定する
+        "pool_symbols": False,
     }
     return replace(load_predict_config(REAL_CONFIG), **(values | changes))
 

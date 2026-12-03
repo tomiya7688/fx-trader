@@ -429,6 +429,60 @@ class EnsembleMove:
 
 
 # {
+#   "責務": {"WithSymbol": "銘柄をまとめて学んだ模型に、予測の時の銘柄の番号の列を足して渡す"},
+#   "フィールド": {"model": "まとめて学んだ模型(向き、値幅、大きさのどれか)", "symbol_id": "この版の銘柄の番号"},
+#   "処理": ["特徴の最後の列に銘柄の番号を足してから、元の模型で予測する", "他の属性(kind、marginなど)は元の模型へ渡す"],
+#   "補足": ["まとめて学ぶ時の列と同じ並びです。使う側(予測、最終確認)は、特徴の列を変えずに済みます"]
+# }
+class WithSymbol:
+    # {
+    #   "責務": {"__init__": "模型と銘柄の番号を持つ"},
+    #   "引数": {"model": "まとめて学んだ模型", "symbol_id": "銘柄の番号"},
+    #   "戻り値": []
+    # }
+    def __init__(self, model, symbol_id: int) -> None:
+        self.model = model
+        self.symbol_id = int(symbol_id)
+
+    # {
+    #   "責務": {"__getattr__": "持っていない属性を元の模型から返す"},
+    #   "引数": {"name": "属性の名前"},
+    #   "戻り値": {"value": "元の模型の属性"},
+    #   "エラー": {"AttributeError": "特殊な名前か、元の模型にもない"}
+    # }
+    def __getattr__(self, name: str):
+        # 復元の途中でmodelが無い時の再帰を避ける
+        if name.startswith("__") or name == "model":
+            raise AttributeError(name)
+        return getattr(self.model, name)
+
+    # {
+    #   "責務": {"_wide": "特徴の最後に銘柄の番号の列を足す"},
+    #   "引数": {"x": "特徴(行×列)"},
+    #   "戻り値": {"wide": "列が1つ増えた特徴"}
+    # }
+    def _wide(self, x: np.ndarray) -> np.ndarray:
+        x = np.asarray(x)
+        return np.column_stack([x, np.full(len(x), self.symbol_id, dtype=x.dtype)])
+
+    # {
+    #   "責務": {"probability_up": "向きの模型の確率を、番号の列を足して返す"},
+    #   "引数": {"x": "特徴"},
+    #   "戻り値": {"probability": "上がる確率"}
+    # }
+    def probability_up(self, x: np.ndarray) -> np.ndarray:
+        return self.model.probability_up(self._wide(x))
+
+    # {
+    #   "責務": {"predict": "値幅や大きさの模型の予測を、番号の列を足して返す"},
+    #   "引数": {"x": "特徴"},
+    #   "戻り値": {"values": "元の模型の予測そのまま"}
+    # }
+    def predict(self, x: np.ndarray):
+        return self.model.predict(self._wide(x))
+
+
+# {
 #   "責務": {"ModelBundle": "1つの銘柄と時間幅の版として保存する模型と補正の値を保持する"},
 #   "フィールド": {
 #     "direction": "学習済みの方向の模型", "range": "学習済みの値幅の模型",
