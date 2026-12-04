@@ -59,6 +59,8 @@ def test_needed_observations_follow_power_formula():
     assert found.needed_observations(0.25, alpha=0.05, power=0.8) == 99
     assert found.needed_observations(0.0, alpha=0.05, power=0.8) == float("inf")
     assert found.needed_observations(-0.2, alpha=0.05, power=0.8) == float("inf")
+    # 自己相関で実効の数が半分なら、元の単位で要る回数は約2倍
+    assert found.needed_observations(0.25, alpha=0.05, power=0.8, efficiency=0.5) == 198
 
 
 def test_joint_calendar_adds_both_streams_on_all_days():

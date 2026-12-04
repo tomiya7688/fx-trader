@@ -60,14 +60,16 @@ def selection_row(x, trials, level=0.95):
 
 
 # {
-#   "責務": {"needed_observations": "平均が正であることを、固定した検定で見つけるのに要る独立な観測の数"},
-#   "引数": {"sr": "1観測のシャープ", "alpha": "片側の有意水準", "power": "検出力"},
+#   "責務": {"needed_observations": "平均が正であることを、固定した検定で見つけるのに要る観測の数"},
+#   "処理": ["独立な観測の数を検出力の式で出し、実効の割合で割って元の単位の数にする"],
+#   "引数": {"sr": "1観測のシャープ", "alpha": "片側の有意水準", "power": "検出力", "efficiency": "実効の標本数/標本数"},
 #   "戻り値": {"count": "観測の数。シャープが0以下なら無限大"}
 # }
-def needed_observations(sr, alpha, power):
+def needed_observations(sr, alpha, power, efficiency=1.0):
     if not sr > 0:
         return float("inf")
-    return math.ceil(((stats.norm.ppf(1 - alpha) + stats.norm.ppf(power)) / sr) ** 2)
+    independent = ((stats.norm.ppf(1 - alpha) + stats.norm.ppf(power)) / sr) ** 2
+    return math.ceil(independent / efficiency)
 
 
 # {
@@ -183,7 +185,7 @@ def main() -> None:
             row = selection_row(carry[key][keep], cfg["trials"]["carry"], cfg["level"])
             row["obs_per_year"] = float(per_year)
             row["needed_obs"] = needed_observations(
-                row["sharpe_per_obs"], cfg["alpha"], cfg["power"]
+                row["sharpe_per_obs"], cfg["alpha"], cfg["power"], row["effective_n"] / row["n"]
             )
             row["needed_years"] = row["needed_obs"] / per_year
             out["selection"][f"carry_{period[0][:4]}_{key}"] = row
@@ -193,7 +195,9 @@ def main() -> None:
         row = selection_row(settle[key], cfg["trials"]["settlement"], cfg["level"])
         row["mean_bp"] = float(settle[key].mean())
         row["obs_per_year"] = float(per_year)
-        row["needed_obs"] = needed_observations(row["sharpe_per_obs"], cfg["alpha"], cfg["power"])
+        row["needed_obs"] = needed_observations(
+            row["sharpe_per_obs"], cfg["alpha"], cfg["power"], row["effective_n"] / row["n"]
+        )
         row["needed_years"] = row["needed_obs"] / per_year
         out["selection"][f"settlement_{key}"] = row
     # 残る幅が0になる、追加の往復の滑り

@@ -45,8 +45,8 @@
    },
    "breakeven_trials": 5,
    "obs_per_year": 250.1211091234347,
-   "needed_obs": 1280,
-   "needed_years": 5.11752088612529
+   "needed_obs": 1377,
+   "needed_years": 5.505333015776972
   },
   "carry_2019_stress": {
    "n": 1914,
@@ -64,8 +64,8 @@
    },
    "breakeven_trials": 4,
    "obs_per_year": 250.1211091234347,
-   "needed_obs": 1336,
-   "needed_years": 5.341412424893272
+   "needed_obs": 1440,
+   "needed_years": 5.757210996890952
   },
   "carry_2023_main": {
    "n": 916,
@@ -122,8 +122,8 @@
    "breakeven_trials": 128,
    "mean_bp": 2.0625161255411255,
    "obs_per_year": 74.86490683229813,
-   "needed_obs": 69,
-   "needed_years": 0.9216601331591066
+   "needed_obs": 81,
+   "needed_years": 1.0819488519693858
   },
   "settlement_stress": {
    "n": 231,
@@ -142,8 +142,8 @@
    "breakeven_trials": 0,
    "mean_bp": 0.06251612554112573,
    "obs_per_year": 74.86490683229813,
-   "needed_obs": 74756,
-   "needed_years": 998.5452886151039
+   "needed_obs": 87658,
+   "needed_years": 1170.8823761226226
   }
  },
  "money": {
