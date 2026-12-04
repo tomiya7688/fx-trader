@@ -240,7 +240,14 @@ def test_broken_slip_table_is_rejected(notional, curve):
 # }
 @pytest.mark.parametrize(
     "row",
-    [np.ones(23), np.full(24, np.nan), np.r_[-1.0, np.ones(23)], np.r_[np.inf, np.ones(23)]],
+    [
+        np.ones(23),
+        np.full(24, np.nan),
+        np.r_[-1.0, np.ones(23)],
+        np.r_[np.inf, np.ones(23)],
+        np.r_[np.nan, -1.0, np.ones(22)],
+        np.r_[np.nan, np.inf, np.ones(22)],
+    ],
 )
 def test_broken_spread_table_is_rejected(row):
     with pytest.raises(ValueError, match="価格差の表"):
