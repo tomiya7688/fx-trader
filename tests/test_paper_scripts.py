@@ -88,8 +88,9 @@ def test_stop_paper_script_matches_only_paper():
 #       "自動起動が4つのタスク(記録3つと見張り)を登録し、解除も同じ一覧を使うことを確かめる"
 #   },
 #   "処理": [
-#     "タスクの一覧の名前とコマンドを読む",
-#     "解除の部分と登録の部分が、同じ一覧を順に処理することを調べる"
+#     "タスクの一覧の名前とコマンドを読む(見張りの対象は記録の3つで、仮想取引は含まない)",
+#     "解除の部分と登録の部分が、同じ一覧を順に処理することを調べる",
+#     "見張りだけを登録する指定が、解除の後で一覧を絞ることを調べる"
 #   ],
 #   "引数": [],
 #   "戻り値": []
@@ -100,14 +101,16 @@ def test_autostart_registers_four_tasks():
         ("fx_trader-recorder", "record"),
         ("fx_trader-book", "record-book"),
         ("fx_trader-paper", "paper"),
-        ("fx_trader-watch", "services watch --loop 60"),
+        ("fx_trader-watch", "services watch price book leadlag --loop 60"),
     ]
-    assert len(re.findall(r"\$tasks\s*=", text)) == 1
+    # 一覧の定義は1つ。2つ目の代入は、同じ一覧を絞る -WatchOnly だけ
+    assert re.findall(r"\$tasks\s*=\s*(\S+)", text) == ["@(", "$tasks"]
     remove, register = text.split("if ($Remove) {")[1].split("exit 0", 1)
     for part, call in ((remove, "Unregister-ScheduledTask"), (register, "Register-ScheduledTask")):
         assert part.count("foreach ($task in $tasks) {") == 1
         assert call in part.split("foreach ($task in $tasks) {")[1]
     assert '-Argument "-m fx_trader $($task.Command)"' in register
+    assert "if ($WatchOnly) { $tasks = $tasks | Where-Object" in register
 
 
 # {
