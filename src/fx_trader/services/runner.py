@@ -2,6 +2,7 @@
 
 import time
 from pathlib import Path
+from typing import NoReturn
 
 from fx_trader import freshness
 from fx_trader.services import control
@@ -42,6 +43,9 @@ def act(
     lines = []
     if action == "watch":
         _, procs, fresh = snapshot(chosen, data)
+        # この見張り自身がpythonなので、取れた一覧は空になりません。空は取得の失敗で、起動すると記録が二重になります
+        if not procs:
+            return ["プロセスの一覧が取れないため、今回は何もしません"]
         done = control.watch_once(
             chosen,
             procs,
@@ -94,8 +98,57 @@ def run(
         chosen = [r for r in rows if not names or r.name in names]
         print("\n".join(render(chosen)))
         return int(any(r.state != "稼働" for r in chosen))
-    while True:
+    if action != "watch" or loop_s <= 0:
         print("\n".join(act(action, names, services, root, data)), flush=True)
-        if action != "watch" or loop_s <= 0:
-            return 0
+        return 0
+    watch_forever(names or [s.name for s in services], services, root, data, loop_s)
+
+
+# 起動した直後の記録は保存がまだ古く見えるため、この秒数は見張りの対象から外します
+START_GRACE_S = 300
+
+
+# {
+#   "責務": {"watch_forever": "見張りを止まらずに繰り返し、行ったことと失敗を記録する"},
+#   "処理": ["起動して間もないサービスを除く", "1回見張る", "失敗しても次の回へ進む", "全て稼働の回以外をwatch.logへ追記する", "loop_s秒待つ"],
+#   "引数": {"names": "見張るサービス名", "services": "サービスの一覧", "root": "リポジトリの根", "data": "保存先", "loop_s": "間隔(秒)"},
+#   "戻り値": [],
+#   "副作用": ["プロセスを起動・終了する", "data/logs/watch.log に追記する", "標準出力に表示する"]
+# }
+def watch_forever(
+    names: list[str], services: list[Service], root: Path, data: Path, loop_s: int
+) -> NoReturn:
+    started: dict[str, float] = {}
+    while True:
+        now = time.monotonic()
+        eligible = [n for n in names if now - started.get(n, -START_GRACE_S) >= START_GRACE_S]
+        if eligible:
+            try:
+                lines = act("watch", eligible, services, root, data)
+            except Exception as error:  # noqa: BLE001  見張りが落ちると、記録の停止を誰も直せません
+                lines = [f"見張りに失敗しました: {type(error).__name__}: {error}"]
+            for line in lines:
+                if "再起動しました" in line:
+                    started[line.split(":", 1)[0]] = now
+            if lines != ["全て稼働中です"]:
+                _append_log(data, lines)
         time.sleep(loop_s)
+
+
+# {
+#   "責務": {"_append_log": "見張りの結果を時刻つきで表示し、watch.logへ追記する"},
+#   "引数": {"data": "保存先", "lines": "結果の行"},
+#   "戻り値": [],
+#   "副作用": ["標準出力に表示する", "data/logs/watch.log に追記する"],
+#   "補足": ["保存先のドライブが切れて書けない時は、表示だけにします"]
+# }
+def _append_log(data: Path, lines: list[str]) -> None:
+    stamp = time.strftime("%Y-%m-%d %H:%M:%S")
+    text = "".join(f"{stamp} {line}\n" for line in lines)
+    print(text, end="", flush=True)
+    try:
+        (data / "logs").mkdir(parents=True, exist_ok=True)
+        with (data / "logs" / "watch.log").open("a", encoding="utf-8") as out:
+            out.write(text)
+    except OSError as error:
+        print(f"watch.log へ書けません: {error}", flush=True)
