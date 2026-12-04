@@ -8,15 +8,19 @@ import argparse
 import csv
 import gzip
 import json
+import sys
 from pathlib import Path
 
 import numpy as np
 
-from fx_trader.analysis.inference_overfit import dsr
+from fx_trader.analysis.inference_overfit import dsr, dsr_breakeven_trials, moments, sharpe_ratio
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from integration_scale_run import _EXCLUDE  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2] / "results" / "streams"
-# 流れを選び直した結果の列は、ほかの列の二重になるので入れない
-SKIP = ("combo_walkforward_all", "combo_walkforward_selected")
+# 流れを選び直した結果と統合の結果の列は、ほかの列の二重になるので入れない
+SKIP = ("combo_walkforward_all", "combo_walkforward_selected", "integration_daily")
 # 保留の期間の始まり(2026-08-29)。これ以降は読まない
 END_DAY = 20694
 EVAL_FIRST = 17897  # 2019-01-01
@@ -34,7 +38,8 @@ CURATED = ("capitulation", "disc_bounce", "disc_spike", "disc_crowd", "ev_", "do
 def load(root: Path = ROOT):
     rows = {}
     for path in sorted(root.glob("*.csv*")):
-        if path.name.startswith(SKIP):
+        # 実際には取れない仮定の流れは、統合の道具と同じ一覧で外す
+        if path.name.startswith(SKIP) or path.name.split(".")[0] in _EXCLUDE:
             continue
         opener = gzip.open if path.suffix == ".gz" else open
         with opener(path, "rt", encoding="utf-8") as handle:
@@ -123,8 +128,8 @@ def run(days, pnl, active, **rule):
 def measure(days, value, traded, trials, spread_of_sharpe):
     inside = (days >= EVAL_FIRST) & traded
     x = value[inside]
-    sharpe = x.mean() / x.std(ddof=1)
-    z = (x - x.mean()) / x.std()
+    sharpe = sharpe_ratio(x)
+    skew, kurt = moments(x)
     curve = np.cumsum(value[days >= EVAL_FIRST])
     years = days.astype("datetime64[D]").astype("datetime64[Y]").astype(int) + 1970
     yearly = {
@@ -140,9 +145,22 @@ def measure(days, value, traded, trials, spread_of_sharpe):
         "t": round(float(sharpe * np.sqrt(len(x))), 2),
         "drawdown_yen": round(float((np.maximum.accumulate(curve) - curve).max() * NOTIONAL_YEN * 1e-4)),
         "worst_day_yen": round(float(x.min() * NOTIONAL_YEN * 1e-4)),
-        "dsr": round(float(dsr(sharpe, trials, spread_of_sharpe, len(x), (z**3).mean(), (z**4).mean())), 3),
+        "dsr": round(float(dsr(sharpe, trials, spread_of_sharpe, len(x), skew, kurt)), 3),
+        "breakeven_trials": dsr_breakeven_trials(sharpe, spread_of_sharpe, len(x), skew, kurt),
         "yearly_win_yen": yearly,
     }  # fmt: skip
+
+
+# {
+#   "責務": {"stream_sharpes": "流れごとの日のシャープを、束と同じ数え方(評価の期間の建てた日だけ)で返す"},
+#   "処理": ["建てた日がMIN_ACTIVE未満の流れは除く", "建てた日の損益だけでシャープを出す"],
+#   "引数": {"days": "日", "pnl": "日×流れの損益(bp)", "active": "日×流れの建てた印"},
+#   "戻り値": ["流れの日のシャープの配列"]
+# }
+def stream_sharpes(days, pnl, active):
+    later = days >= EVAL_FIRST
+    kept = np.flatnonzero(active[later].sum(axis=0) >= MIN_ACTIVE)
+    return np.array([sharpe_ratio(pnl[later & active[:, j], j]) for j in kept])
 
 
 # {
@@ -175,11 +193,9 @@ def main():
     every = np.ones(len(names), bool)
     curated = np.array([any(word.lower() in n.lower() for word in CURATED) for n in names])
     later = days >= EVAL_FIRST
-    count = active[later].sum(axis=0)
-    sharpes = pnl[later].mean(axis=0) / np.where(
-        pnl[later].std(axis=0) > 0, pnl[later].std(axis=0), np.inf
-    )
-    spread_of_sharpe = float(np.var(sharpes[count >= MIN_ACTIVE]))
+    # 試行間のばらつきは、束のシャープと同じ単位(建てた日だけ)で測る
+    sharpes = stream_sharpes(days, pnl, active)
+    spread_of_sharpe = float(np.var(sharpes, ddof=1))
     forms = {
         "A t2以上・相関0.5まで": dict(least=2.0, alike=0.5, keep=30, allowed=every),
         "B t2以上・相関の制限なし": dict(least=2.0, alike=None, keep=30, allowed=every),
@@ -189,7 +205,13 @@ def main():
             least=-1e9, alike=None, keep=len(names), allowed=curated
         ),
     }
-    report = {"streams": len(names), "curated": int(curated.sum()), "forms": {}}
+    report = {
+        "streams": len(names),
+        "curated": int(curated.sum()),
+        "streams_in_spread": len(sharpes),
+        "spread_of_sharpe": spread_of_sharpe,
+        "forms": {},
+    }
     print(f"流れ{len(names)} 有望の名前{curated.sum()}")
     for name, rule in forms.items():
         value, traded, used = run(days, pnl, active, **rule)

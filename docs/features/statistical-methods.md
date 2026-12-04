@@ -37,6 +37,7 @@
 | Probabilistic Sharpe Ratio | Bailey & López de Prado 2012 | `psr`, `psr_from_returns` | 帰無でPSRが一様（平均0.5） |
 | 試行の最大シャープの期待値 | Bailey & López de Prado 2014（[SSRN 2460551](https://papers.ssrn.com/abstract=2460551)） | `expected_max_sharpe` | N=100でV=1のとき2.53 |
 | Deflated Sharpe Ratio | 同上 | `dsr` | 試行が増えると下がる |
+| DSRを基準以上に保てる最大の試行数 | 上の式の逆算 | `dsr_breakeven_trials` | その本数では基準以上、1本増やすと基準未満 |
 | Minimum Track Record Length | Bailey & López de Prado 2012 | `min_track_record_length` | SR=0.1で約274日 |
 | Probability of Backtest Overfitting（CSCV） | Bailey et al. 2017（[SSRN 2326253](https://papers.ssrn.com/abstract=2326253)） | `cscv_pbo` | 雑音のみで約0.5、真の優位ありで0.1未満 |
 | White's Reality Check | White 2000 | `whites_reality_check` | 雑音でp>0.05、1列に優位で p<0.01 |
@@ -61,6 +62,12 @@ SPAの上限p値は「全手法の平均が0」という最も不利な帰無で
 | 何日あれば言えるか（検出力） | `power_one_sided`, `days_for_power` |
 | 前向きの判定を毎日見ると、誤って合格する確率はいくつか | `gate_state`, `simulate_gate`, `simulate_daily_gate` |
 | 目標の日勝率・倍率に要る本数と年率シャープ | `sharpe_from_win_rate`, `streams_needed`, `required_sharpe_for_multiple` |
+
+DSRを使う時は、次の3点をそろえます（[DSRの監査](../verification/20261204-dsr-callers.md)）。
+
+- 選んだ系列のシャープと、試行間のシャープの分散は、同じ数え方（同じ日の選び方、不偏標準偏差）で出します。
+- 試した数は、呼ぶ側が数えて渡します。数え切れない時は `dsr_breakeven_trials` で、何本まで結論が保つかを併記します。
+- 性質の大きく違う試行（費用で大きく負ける流れなど）を混ぜると、試行間の分散が大きくなり、DSRは厳しい側に振れます。
 
 ### B. 予測の評価（`inference_forecast.py`）
 
