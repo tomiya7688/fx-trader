@@ -84,7 +84,7 @@ def _newest(db: sqlite3.Connection, table: str, keys: tuple[str, ...], column: s
 #   "処理": [
 #     "保存先を読み取り専用で開く", "組ごとの最後の時刻を引く",
 #     "最も新しい時刻が上限より古いか、読めない記録を、止まりとする",
-#     "期待する銘柄の行がないか古い記録も、止まりとする"
+#     "期待する銘柄の行がないか古ければ、止まりとは別に欠けとして示す"
 #   ],
 #   "引数": {"directory": "保存先のフォルダ", "now_ms": "今の時刻", "max_age_s": "上限の秒",
 #     "expected": "表示名から、保存があるはずの最初の列の値への対応"},
@@ -123,5 +123,6 @@ def check(
             )
         )
         error = f"保存がない銘柄: {' '.join(missing)}" if missing else ""
-        found.append(Status(name, age, firsts, age > max_age_s or bool(missing), error, missing))
+        # 欠けは止まりに含めません。見張り(services watch)が、起動し直しを繰り返すためです
+        found.append(Status(name, age, firsts, age > max_age_s, error, missing))
     return found
