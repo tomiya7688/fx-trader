@@ -61,10 +61,17 @@ class Fills:
 # {
 #   "責務": {"day_set": "決まりの日の種類を、日付の列にする"},
 #   "処理": ["営業日(英国・NY)、月末、曜日を、休日の表から作る"],
-#   "引数": {"kind": "business_GB、month_end_GB、business_NY、wednesday_NY、mon_tue_thu_NY、monday_JP", "start": "開始日(含む)", "end": "終了日(含まない)"},
+#   "引数": {
+#     "kind": "business_GB、month_end_GB、business_NY、wednesday_NY、mon_tue_thu_NY、monday_JP",
+#     "start": "開始日(含む)",
+#     "end": "終了日(含まない)"
+#   },
 #   "戻り値": {"days": "昇順の日付の列"},
 #   "エラー": {"ValueError": "知らない種類"},
-#   "補足": ["曜日の種類は、FXの開いている平日をそのまま使い、休日で除きません(付与と週明けは休日でも起きるため)"]
+#   "補足": [
+#     "曜日の種類は、FXの開いている平日をそのまま使い、",
+#     "休日で除きません(付与と週明けは休日でも起きるため)"
+#   ]
 # }
 def day_set(kind: str, start: dt.date, end: dt.date) -> list[dt.date]:
     last = end - dt.timedelta(days=1)
@@ -117,7 +124,10 @@ def _direction(quotes: Quotes, spec: Spec, days: list[dt.date]) -> np.ndarray:
         _, ref_tz, ref_clock = spec.ref.split("_")
         zone = {"NY": "America/New_York"}[ref_tz]
         fridays = [d - dt.timedelta(days=3) for d in days]
-        move = (_mid_at(quotes, days, spec.entry, spec.tz) / _mid_at(quotes, fridays, ref_clock, zone) - 1) * 1e4
+        move = (
+            _mid_at(quotes, days, spec.entry, spec.tz) / _mid_at(quotes, fridays, ref_clock, zone)
+            - 1
+        ) * 1e4
         move = np.where(np.abs(move) >= spec.min_gap_bp, move, 0.0)
     else:
         raise ValueError(f"向きの決め方がありません: {spec.name}")
@@ -132,9 +142,18 @@ def _direction(quotes: Quotes, spec: Spec, days: list[dt.date]) -> np.ndarray:
 #     "入りと出の分の始値の買値と売値で約定させる(買いは売値で建てて買値で閉じる)",
 #     "粗利(中値)、価格差、手数料、滑りに分けて差し引きを出す"
 #   ],
-#   "引数": {"quotes": "Quotes", "spec": "Spec", "days": "日付", "fee_bp": "片道の手数料(bp)", "slip_bp": "片道の滑り(bp)", "shift_min": "全部の時刻をずらす分(対照用、既定0)"},
+#   "引数": {
+#     "quotes": "Quotes",
+#     "spec": "Spec",
+#     "days": "日付",
+#     "fee_bp": "片道の手数料(bp)",
+#     "slip_bp": "片道の滑り(bp)",
+#     "shift_min": "全部の時刻をずらす分(対照用、既定0)"
+#   },
 #   "戻り値": {"fills": "Fills"},
-#   "補足": ["出の時刻が入りより前になる決まりは、出を翌日に置きません(この研究の決まりは同じ日の中)"]
+#   "補足": [
+#     "出の時刻が入りより前になる決まりは、出を翌日に置きません(この研究の決まりは同じ日の中)"
+#   ]
 # }
 def fills(
     quotes: Quotes,
@@ -201,12 +220,27 @@ def _shifted(spec: Spec, minutes: int) -> Spec:
 
 
 # {
-#   "責務": {"yen_per_trade": "元手と倍率から、1組あたりの建玉の数量を最小単位で切り捨て、取引ごとの円を出す"},
-#   "処理": ["建玉の上限(元手×倍率)を組の数で等分し、入りの中値で数量にして100通貨で切り捨てる", "円 = 差し引きbp × 数量 × 入りの中値"],
-#   "引数": {"fills": "Fills", "capital_jpy": "元手", "multiple": "倍率", "n_pairs": "組の数", "min_units": "最小の注文"},
+#   "責務": {
+#     "yen_per_trade": [
+#       "元手と倍率から、1組あたりの建玉の数量を最小単位で切り捨て、取引ごとの円を出す"
+#     ]
+#   },
+#   "処理": [
+#     "建玉の上限(元手×倍率)を組の数で等分し、入りの中値で数量にして100通貨で切り捨てる",
+#     "円 = 差し引きbp × 数量 × 入りの中値"
+#   ],
+#   "引数": {
+#     "fills": "Fills",
+#     "capital_jpy": "元手",
+#     "multiple": "倍率",
+#     "n_pairs": "組の数",
+#     "min_units": "最小の注文"
+#   },
 #   "戻り値": {"yen": "取引ごとの円。最小単位に届かない取引は0"}
 # }
-def yen_per_trade(fills: Fills, capital_jpy: float, multiple: float, n_pairs: int, min_units: int) -> np.ndarray:
+def yen_per_trade(
+    fills: Fills, capital_jpy: float, multiple: float, n_pairs: int, min_units: int
+) -> np.ndarray:
     each = capital_jpy * multiple / n_pairs
     units = np.floor(each / fills.mid_in / min_units) * min_units
     return fills.net * 1e-4 * units * fills.mid_in

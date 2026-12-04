@@ -113,7 +113,11 @@ def main() -> None:
     ndays = (args.last - args.first).days + 1
     eval_from = (dt.date(2026, 2, 1) - args.first).days  # xlagの評価開始と合わせる
     xd = json.loads(args.xlag.read_text(encoding="utf-8"))
-    xkeys = {k: v for k, v in xd["versions"].items() if k.startswith("条件規則2(保有30秒)") or k.startswith("条件規則2(保有300秒)")}
+    xkeys = {
+        k: v
+        for k, v in xd["versions"].items()
+        if k.startswith("条件規則2(保有30秒)") or k.startswith("条件規則2(保有300秒)")
+    }
     xl = {k: np.asarray(v["daily_lev1_bp"], dtype=float) for k, v in xkeys.items()}
     # 月ごとのBTCの買い持ち(地合いの目安)
     btc = prices["BTCUSDT"]
@@ -136,20 +140,39 @@ def main() -> None:
             net = np.array([t[2] for t in taken])
             if net.size < 30:
                 continue
-            row = {"名": name, "窓": w, "z": zk, "保有分": hold, "K": k, "採った件数": int(net.size), "1件の平均bp": float(net.mean()),
-                   "1件の勝ち割合": float((net > 0).mean()), "稼働日の割合": float((np.abs(x) > 0).mean())}
+            row = {
+                "名": name,
+                "窓": w,
+                "z": zk,
+                "保有分": hold,
+                "K": k,
+                "採った件数": int(net.size),
+                "1件の平均bp": float(net.mean()),
+                "1件の勝ち割合": float((net > 0).mean()),
+                "稼働日の割合": float((np.abs(x) > 0).mean()),
+            }
             # 月別: 1件の平均とBTCの買い持ち
             mon = {}
             for m, d0 in month_idx[1:]:
-                sel = [t[2] for t in taken if d0 * 1440 <= t[0] < (d0 + 31) * 1440 and dt.date(2026, m, 1).month == m]
+                sel = [
+                    t[2]
+                    for t in taken
+                    if d0 * 1440 <= t[0] < (d0 + 31) * 1440 and dt.date(2026, m, 1).month == m
+                ]
                 lo, hi = d0 * 1440, min((d0 + 28) * 1440, btc.size - 1)
-                bh = (btc[hi] - btc[lo]) * 1e4 if np.isfinite(btc[hi]) and np.isfinite(btc[lo]) else None
+                bh = (
+                    (btc[hi] - btc[lo]) * 1e4
+                    if np.isfinite(btc[hi]) and np.isfinite(btc[lo])
+                    else None
+                )
                 if len(sel) >= 3:
                     mon[m] = {"n": len(sel), "平均bp": float(np.mean(sel)), "BTC4週bp": bh}
             row["月別"] = mon
             h = x.size // 2
-            row["前半日平均bp"] = float(x[:h].mean()); row["後半日平均bp"] = float(x[h:].mean())
-            row["lev1"] = stats(x, 1.0, ruin); row["lev2"] = stats(x, 2.0, ruin)
+            row["前半日平均bp"] = float(x[:h].mean())
+            row["後半日平均bp"] = float(x[h:].mean())
+            row["lev1"] = stats(x, 1.0, ruin)
+            row["lev2"] = stats(x, 2.0, ruin)
             for xk, xs in xl.items():
                 n = min(xs.size, x.size)
                 row.setdefault("相関", {})[xk] = float(np.corrcoef(xs[:n], x[:n])[0, 1])
@@ -158,10 +181,14 @@ def main() -> None:
                 row.setdefault("合算50:50", {})[xk] = stats(comb, 2.0, ruin)
             out["設定"].append(row)
             r2 = row["lev2"]
-            print(f"{name:22s} K{k} 件{net.size:4d} 1件{net.mean():6.1f}bp 勝{row['1件の勝ち割合']:.2f} 前半{row['前半日平均bp']:5.1f}/後半{row['後半日平均bp']:5.1f}bp/日 "
-                  f"| 倍率2: 日{r2['日の平均円']:6.0f}円 月中央{r2['月の中央円']:7.0f} 月損{r2['月の損の確率']:.2f} 落{r2['最大の落ち込み%']:.0f}% 最悪日{r2['最悪日%']:.0f}% 破産{r2['破産(30日内)']:.3f} "
-                  f"相関{[round(v, 2) for v in row.get('相関', {}).values()]}")
-    args.out.write_text(json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+            print(
+                f"{name:22s} K{k} 件{net.size:4d} 1件{net.mean():6.1f}bp 勝{row['1件の勝ち割合']:.2f} 前半{row['前半日平均bp']:5.1f}/後半{row['後半日平均bp']:5.1f}bp/日 "
+                f"| 倍率2: 日{r2['日の平均円']:6.0f}円 月中央{r2['月の中央円']:7.0f} 月損{r2['月の損の確率']:.2f} 落{r2['最大の落ち込み%']:.0f}% 最悪日{r2['最悪日%']:.0f}% 破産{r2['破産(30日内)']:.3f} "
+                f"相関{[round(v, 2) for v in row.get('相関', {}).values()]}"
+            )
+    args.out.write_text(
+        json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":

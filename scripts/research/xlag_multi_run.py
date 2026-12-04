@@ -19,9 +19,7 @@ import numpy as np
 from fx_trader.analysis import inference_overfit as io
 from fx_trader.flows import capital, xlag
 
-_spec = importlib.util.spec_from_file_location(
-    "hist", Path(__file__).with_name("flow_xlag_run.py")
-)
+_spec = importlib.util.spec_from_file_location("hist", Path(__file__).with_name("flow_xlag_run.py"))
 _hist = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_hist)
 
@@ -76,9 +74,7 @@ def _symbol_cells(setup: dict, item: dict, data: Path, months: list, usd: tuple)
                     cells.setdefault((look, hold, delay), []).append(
                         (when[keep], pnl[keep], follow.mid[entry[keep]])
                     )
-    return {
-        k: tuple(np.concatenate([p[i] for p in v]) for i in range(3)) for k, v in cells.items()
-    }
+    return {k: tuple(np.concatenate([p[i] for p in v]) for i in range(3)) for k, v in cells.items()}
 
 
 # {
@@ -161,9 +157,7 @@ def _window(days, daily, held_day, capital_jpy: float, multiple: float, n: int) 
 #   "戻り値": {"found": "窓ごとの成績の辞書"}
 # }
 def _windows(days, daily, held_day, capital_jpy: float, multiple: float) -> dict:
-    out = {
-        str(n): _window(days, daily, held_day, capital_jpy, multiple, n) for n in WINDOWS
-    }
+    out = {str(n): _window(days, daily, held_day, capital_jpy, multiple, n) for n in WINDOWS}
     out["full"] = _window(days, daily, held_day, capital_jpy, multiple, days.size)
     return out
 
@@ -300,7 +294,9 @@ def main() -> None:
                 cell_rows[f"look{look}_hold{hold}"] = {
                     "trades": int(gross.size),
                     **{
-                        f"mean_bp_slip{s:g}": float((gross - fee - s).mean()) if gross.size else None
+                        f"mean_bp_slip{s:g}": float((gross - fee - s).mean())
+                        if gross.size
+                        else None
                         for s in slips
                     },
                 }
@@ -322,10 +318,10 @@ def main() -> None:
             row["configs"][_cfg_key(look, hold, delay, slip, mult)] = {
                 "trades": n,
                 "skipped_small": skipped,
-                "mean_bp_per_trade": float(
-                    np.mean(part(name, key)["pnl"] - fee - slip)
+                "mean_bp_per_trade": float(np.mean(part(name, key)["pnl"] - fee - slip)),
+                "windows": _windows(
+                    days, daily, (held_when + DAY_SHIFT_S) // DAY_S, capital_jpy, mult
                 ),
-                "windows": _windows(days, daily, (held_when + DAY_SHIFT_S) // DAY_S, capital_jpy, mult),
             }
             daily_store[(name, look, hold, delay, slip, mult)] = daily
         result["symbols"][name] = row
@@ -373,9 +369,7 @@ def main() -> None:
     # 試した数: 銘柄 x 条件(窓・保有・遅れ・滑り・倍率)。DSRとPBOは日ごとの損益(bp)の列で出す
     trials = result["trials"]
     result["multiplicity"] = {}
-    sym_matrix = np.stack(
-        [daily_store[(n, *c)] for n in items for c in configs], axis=1
-    )
+    sym_matrix = np.stack([daily_store[(n, *c)] for n in items for c in configs], axis=1)
     result["multiplicity"]["per_symbol"] = _trial_stats(sym_matrix, trials)
     basket_matrix = np.stack(list(basket_daily["all10"].values()), axis=1)
     result["multiplicity"]["basket_all10"] = _trial_stats(basket_matrix, trials)

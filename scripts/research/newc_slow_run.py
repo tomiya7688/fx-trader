@@ -42,7 +42,11 @@ def load_close():
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     out = {}
     for a, s in GMO.items():
-        df = pd.read_sql_query("select start_ms ts, cast(close as real) c from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' and start_ms>=?", con, params=(s, T0))
+        df = pd.read_sql_query(
+            "select start_ms ts, cast(close as real) c from bars where source='gmo_crypto' and symbol=? and timeframe='1m' and price_type='trade' and start_ms>=?",
+            con,
+            params=(s, T0),
+        )
         arr = np.full(n, np.nan)
         i = (df["ts"].to_numpy() - T0) // MIN
         ok = (i >= 0) & (i < n)
@@ -97,12 +101,31 @@ def fam_fund(close, rows):
             s = _modes(z, th)
             for hold in (60, 240, 480):
                 for mode, sg in (("contra", -1.0), ("trend", 1.0)):
-                    run_signal(rows, close[a], tau, s * sg, hold, a, f"fund_{a}_z{th:g}_{mode}_h{hold}", f"fund_{a}")
+                    run_signal(
+                        rows,
+                        close[a],
+                        tau,
+                        s * sg,
+                        hold,
+                        a,
+                        f"fund_{a}_z{th:g}_{mode}_h{hold}",
+                        f"fund_{a}",
+                    )
         # 決済の1時間前から90分(資金調達の支払いを避ける・取る動き): 直前の率の符号の逆/同じ向き
         sgn = np.sign(r)
         pos = np.abs(r) > np.nanpercentile(np.abs(r), 70)
         for mode, sg in (("contra", -1.0), ("trend", 1.0)):
-            run_signal(rows, close[a], tau - 60 * MIN, np.where(pos, sgn * sg, 0.0), 90, a, f"fundwin_{a}_{mode}", f"fund_{a}", delay=1)
+            run_signal(
+                rows,
+                close[a],
+                tau - 60 * MIN,
+                np.where(pos, sgn * sg, 0.0),
+                90,
+                a,
+                f"fundwin_{a}_{mode}",
+                f"fund_{a}",
+                delay=1,
+            )
 
 
 def fam_prem(close, rows):
@@ -117,7 +140,16 @@ def fam_prem(close, rows):
             s = _modes(z, th)
             for hold in (60, 240):
                 for mode, sg in (("contra", -1.0), ("trend", 1.0)):
-                    run_signal(rows, close[a], tau, s * sg, hold, a, f"prem_{a}_z{th:g}_{mode}_h{hold}", f"prem_{a}")
+                    run_signal(
+                        rows,
+                        close[a],
+                        tau,
+                        s * sg,
+                        hold,
+                        a,
+                        f"prem_{a}_z{th:g}_{mode}_h{hold}",
+                        f"prem_{a}",
+                    )
 
 
 def fam_dvol(close, rows):
@@ -151,23 +183,67 @@ def fam_dvol(close, rows):
                 s1 = _modes(z1, th)
                 for hold in (60, 240):
                     for mode, sg in (("contra", -1.0), ("trend", 1.0)):
-                        run_signal(rows, close[a], tau, s1 * sg, hold, a, f"dvolchg_{cur}_{a}_z{th:g}_{mode}_h{hold}", f"dvol_{a}")
+                        run_signal(
+                            rows,
+                            close[a],
+                            tau,
+                            s1 * sg,
+                            hold,
+                            a,
+                            f"dvolchg_{cur}_{a}_z{th:g}_{mode}_h{hold}",
+                            f"dvol_{a}",
+                        )
             rich = z2 > 1.0  # 暗黙が実現より高い=ボラ売りが有利な局面
             cheap = z2 < -1.0
             big = np.abs(r4) > 60
             for hold in (120, 240):
                 fade = np.where(rich & big, -np.sign(r4), 0.0)
                 follow = np.where(cheap & big, np.sign(r4), 0.0)
-                run_signal(rows, close[a], tau, fade, hold, a, f"dvolrich_fade_{cur}_{a}_h{hold}", f"dvol_{a}")
-                run_signal(rows, close[a], tau, follow, hold, a, f"dvolcheap_follow_{cur}_{a}_h{hold}", f"dvol_{a}")
-                run_signal(rows, close[a], tau, np.where(big & ~rich, -np.sign(r4), 0.0), hold, a, f"dvolnotrich_fade_{cur}_{a}_h{hold}", f"dvol_{a}")
+                run_signal(
+                    rows,
+                    close[a],
+                    tau,
+                    fade,
+                    hold,
+                    a,
+                    f"dvolrich_fade_{cur}_{a}_h{hold}",
+                    f"dvol_{a}",
+                )
+                run_signal(
+                    rows,
+                    close[a],
+                    tau,
+                    follow,
+                    hold,
+                    a,
+                    f"dvolcheap_follow_{cur}_{a}_h{hold}",
+                    f"dvol_{a}",
+                )
+                run_signal(
+                    rows,
+                    close[a],
+                    tau,
+                    np.where(big & ~rich, -np.sign(r4), 0.0),
+                    hold,
+                    a,
+                    f"dvolnotrich_fade_{cur}_{a}_h{hold}",
+                    f"dvol_{a}",
+                )
 
 
 def fam_cb(close, rows):
     """Coinbase・Bitstampと、Binance現物の価格差(米国の需要): 時間足の差の直近168時間のz。プレミアムは買い、ディスカウントは売り(順張り)と、その逆(逆張り)。"""
     con = sqlite3.connect(f"file:{ROOT / 'data' / 'binance.sqlite3'}?mode=ro", uri=True)
-    for a, venues in (("BTC", ("coinbase_BTC-USD", "bitstamp_btcusd")), ("ETH", ("coinbase_ETH-USD", "bitstamp_ethusd")), ("XRP", ("bitstamp_xrpusd",))):
-        b = pd.read_sql_query("select ts_ms, close c from spot_klines_1m where symbol=? and ts_ms>=? and ts_ms%3600000=3540000", con, params=(BIN[a], T0 - 20 * 86400000))
+    for a, venues in (
+        ("BTC", ("coinbase_BTC-USD", "bitstamp_btcusd")),
+        ("ETH", ("coinbase_ETH-USD", "bitstamp_ethusd")),
+        ("XRP", ("bitstamp_xrpusd",)),
+    ):
+        b = pd.read_sql_query(
+            "select ts_ms, close c from spot_klines_1m where symbol=? and ts_ms>=? and ts_ms%3600000=3540000",
+            con,
+            params=(BIN[a], T0 - 20 * 86400000),
+        )
         b = b.set_index((b["ts_ms"] // HOUR) * HOUR)["c"]
         for v in venues:
             p = SMALL / f"{v}_1h.csv.gz"
@@ -187,12 +263,30 @@ def fam_cb(close, rows):
                 s = _modes(z, th)
                 for hold in (60, 240):
                     for mode, sg in (("trend", 1.0), ("contra", -1.0)):
-                        run_signal(rows, close[a], tau, s * sg, hold, a, f"cbprem_{v.split('_')[0]}_{a}_z{th:g}_{mode}_h{hold}", f"cbprem_{a}")
+                        run_signal(
+                            rows,
+                            close[a],
+                            tau,
+                            s * sg,
+                            hold,
+                            a,
+                            f"cbprem_{v.split('_')[0]}_{a}_z{th:g}_{mode}_h{hold}",
+                            f"cbprem_{a}",
+                        )
             # 時間の変化(差の3時間変化)
             ch = prem.diff(3).to_numpy()
             zc = zscore(ch, 168, 48)
             for hold in (60, 240):
-                run_signal(rows, close[a], tau, _modes(zc, 2.0), hold, a, f"cbpremchg_{v.split('_')[0]}_{a}_trend_h{hold}", f"cbprem_{a}")
+                run_signal(
+                    rows,
+                    close[a],
+                    tau,
+                    _modes(zc, 2.0),
+                    hold,
+                    a,
+                    f"cbpremchg_{v.split('_')[0]}_{a}_trend_h{hold}",
+                    f"cbprem_{a}",
+                )
     con.close()
 
 
@@ -210,7 +304,16 @@ def fam_stable(close, rows):
             for th in (1.5, 2.5):
                 s = _modes(z, th)
                 for mode, sg in (("premium_buy", 1.0), ("premium_sell", -1.0)):
-                    run_signal(rows, close[a], tau, s * sg, 1440, a, f"stable_{nm}dev_{a}_z{th:g}_{mode}", f"stable_{a}")
+                    run_signal(
+                        rows,
+                        close[a],
+                        tau,
+                        s * sg,
+                        1440,
+                        a,
+                        f"stable_{nm}dev_{a}_z{th:g}_{mode}",
+                        f"stable_{a}",
+                    )
     for nm in ("USDT", "USDC"):
         p = SMALL / f"llama_supply_{nm}.csv.gz"
         if not p.exists():
@@ -224,7 +327,16 @@ def fam_stable(close, rows):
             for th in (1.0, 2.0):
                 s = _modes(z, th)
                 for mode, sg in (("grow_buy", 1.0), ("grow_sell", -1.0)):
-                    run_signal(rows, close[a], tau, s * sg, 1440, a, f"stable_{nm}supply_{a}_z{th:g}_{mode}", f"stable_{a}")
+                    run_signal(
+                        rows,
+                        close[a],
+                        tau,
+                        s * sg,
+                        1440,
+                        a,
+                        f"stable_{nm}supply_{a}_z{th:g}_{mode}",
+                        f"stable_{a}",
+                    )
 
 
 def fam_cal(close, rows):
@@ -233,23 +345,43 @@ def fam_cal(close, rows):
     ev = pd.read_sql_query("select kind, ts_ms from events where ts_ms>=?", con, params=(T0,))
     con.close()
     ev = ev[ev["ts_ms"] < 1.7918e12]  # 2026-11末まで
-    ev_sets = {k: g["ts_ms"].to_numpy(dtype=np.int64) for k, g in ev.groupby("kind") if k in ("us_cpi", "nfp", "fomc", "boj")}
+    ev_sets = {
+        k: g["ts_ms"].to_numpy(dtype=np.int64)
+        for k, g in ev.groupby("kind")
+        if k in ("us_cpi", "nfp", "fomc", "boj")
+    }
     days = pd.date_range("2021-05-07", "2026-11-27", freq="W-FRI", tz="UTC")
-    ev_sets["opt_expiry"] = np.asarray((days + pd.Timedelta(hours=8)).tz_localize(None).astype("datetime64[ms]").astype("int64"), dtype=np.int64)
+    ev_sets["opt_expiry"] = np.asarray(
+        (days + pd.Timedelta(hours=8)).tz_localize(None).astype("datetime64[ms]").astype("int64"),
+        dtype=np.int64,
+    )
     for k, t in ev_sets.items():
         for a in CRYPTO:
             c = close[a]
             for pre_h in (60, 120, 240):
                 for sg, nm in ((1.0, "long"), (-1.0, "short")):
                     # 前: 発表の120分前の1分後に入り、115分保有=発表の5分前に出る
-                    run_signal(rows, c, t - pre_h * MIN, np.full(len(t), sg), pre_h - 5, a, f"cal_{k}_{a}_pre{pre_h}_{nm}", f"cal_{k}")
+                    run_signal(
+                        rows,
+                        c,
+                        t - pre_h * MIN,
+                        np.full(len(t), sg),
+                        pre_h - 5,
+                        a,
+                        f"cal_{k}_{a}_pre{pre_h}_{nm}",
+                        f"cal_{k}",
+                    )
             # 後: 発表から5分の動きの向き
             i0 = (t - T0) // MIN
             ok = (i0 >= 0) & (i0 + 5 < len(c))
-            r5 = np.where(ok, c[np.clip(i0 + 5, 0, len(c) - 1)] / c[np.clip(i0, 0, len(c) - 1)] - 1, 0.0)
+            r5 = np.where(
+                ok, c[np.clip(i0 + 5, 0, len(c) - 1)] / c[np.clip(i0, 0, len(c) - 1)] - 1, 0.0
+            )
             sgn = np.sign(r5) * (np.abs(r5) * 1e4 > 3)
             for mode, sg in (("follow", 1.0), ("fade", -1.0)):
-                run_signal(rows, c, t + 5 * MIN, sgn * sg, 115, a, f"cal_{k}_{a}_post_{mode}", f"cal_{k}")
+                run_signal(
+                    rows, c, t + 5 * MIN, sgn * sg, 115, a, f"cal_{k}_{a}_post_{mode}", f"cal_{k}"
+                )
 
 
 # {
@@ -261,7 +393,11 @@ def load_fx(n: int):
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
     out = {}
     for sym in ("USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"):
-        q = pd.read_sql_query("select start_ms ts, price_type p, cast(close as real) c from bars where source='fxcm' and symbol=? and timeframe='1m' and start_ms>=?", con, params=(sym, T0))
+        q = pd.read_sql_query(
+            "select start_ms ts, price_type p, cast(close as real) c from bars where source='fxcm' and symbol=? and timeframe='1m' and start_ms>=?",
+            con,
+            params=(sym, T0),
+        )
         a = q[q.p == "ask"].set_index("ts")["c"]
         b = q[q.p == "bid"].set_index("ts")["c"]
         j = pd.concat([a.rename("a"), b.rename("b")], axis=1).dropna()
@@ -270,7 +406,11 @@ def load_fx(n: int):
         ok = (i >= 0) & (i < n)
         arr[i[ok]] = ((j["a"] + j["b"]) / 2).to_numpy()[ok]
         out[sym] = pd.Series(arr).ffill().to_numpy()
-        g = pd.read_sql_query("select price_type p, start_ms ts, cast(close as real) c from bars where source='gmo_fx' and symbol=? and timeframe='1m' and start_ms>=?", con, params=(sym, 1698796800000))
+        g = pd.read_sql_query(
+            "select price_type p, start_ms ts, cast(close as real) c from bars where source='gmo_fx' and symbol=? and timeframe='1m' and start_ms>=?",
+            con,
+            params=(sym, 1698796800000),
+        )
         ga = g[g.p == "ask"].set_index("ts")["c"]
         gb = g[g.p == "bid"].set_index("ts")["c"]
         jj = pd.concat([ga.rename("a"), gb.rename("b")], axis=1).dropna()
@@ -284,16 +424,35 @@ def fam_macro(close, rows):
     y = pd.read_csv(SMALL / "ust_yield_curve.csv.gz")
     y["d"] = pd.to_datetime(y["Date"], format="%m/%d/%Y")
     y = y.sort_values("d").drop_duplicates("d").reset_index(drop=True)
-    tau = y["d"].astype("datetime64[ms]").astype("int64").to_numpy(dtype=np.int64) + 86400000 + 5 * MIN
+    tau = (
+        y["d"].astype("datetime64[ms]").astype("int64").to_numpy(dtype=np.int64)
+        + 86400000
+        + 5 * MIN
+    )
     feats = {
         "y2": y["2 Yr"].diff().to_numpy(),
         "y10": y["10 Yr"].diff().to_numpy(),
         "curve": (y["10 Yr"] - y["2 Yr"]).diff().to_numpy(),
     }
     t = pd.read_csv(SMALL / "ust_tga_balance.csv.gz")
-    t = t[t["account_type"].str.contains("Opening Balance", na=False) & t["account_type"].str.contains("TGA", na=False)]
-    t = t.assign(d=pd.to_datetime(t["record_date"]), v=pd.to_numeric(t["open_today_bal"], errors="coerce")).dropna(subset=["v"]).sort_values("d").drop_duplicates("d")
-    ttau = t["d"].astype("datetime64[ms]").astype("int64").to_numpy(dtype=np.int64) + 86400000 + 5 * MIN
+    t = t[
+        t["account_type"].str.contains("Opening Balance", na=False)
+        & t["account_type"].str.contains("TGA", na=False)
+    ]
+    t = (
+        t.assign(
+            d=pd.to_datetime(t["record_date"]),
+            v=pd.to_numeric(t["open_today_bal"], errors="coerce"),
+        )
+        .dropna(subset=["v"])
+        .sort_values("d")
+        .drop_duplicates("d")
+    )
+    ttau = (
+        t["d"].astype("datetime64[ms]").astype("int64").to_numpy(dtype=np.int64)
+        + 86400000
+        + 5 * MIN
+    )
     tga5 = (t["v"].pct_change(5)).to_numpy()
     fx = load_fx(len(close["BTC"]))
     close = {**close, **fx}
@@ -304,15 +463,41 @@ def fam_macro(close, rows):
             for th in (1.0, 2.0):
                 s = _modes(z, th)
                 for mode, sg in (("follow", 1.0), ("fade", -1.0)):
-                    run_signal(rows, close[a], tau, s * sg, 1440, a, f"macro_{fn}_{a}_z{th:g}_{mode}", f"macro_{fn}")
+                    run_signal(
+                        rows,
+                        close[a],
+                        tau,
+                        s * sg,
+                        1440,
+                        a,
+                        f"macro_{fn}_{a}_z{th:g}_{mode}",
+                        f"macro_{fn}",
+                    )
         z = zscore(tga5, 120, 40)
         for th in (1.0, 2.0):
             s = _modes(z, th)
             for mode, sg in (("drain_short", -1.0), ("drain_long", 1.0)):
-                run_signal(rows, close[a], ttau, s * sg, 1440, a, f"macro_tga_{a}_z{th:g}_{mode}", "macro_tga")
+                run_signal(
+                    rows,
+                    close[a],
+                    ttau,
+                    s * sg,
+                    1440,
+                    a,
+                    f"macro_tga_{a}_z{th:g}_{mode}",
+                    "macro_tga",
+                )
 
 
-FAMS = {"fund": fam_fund, "prem": fam_prem, "dvol": fam_dvol, "cb": fam_cb, "stable": fam_stable, "cal": fam_cal, "macro": fam_macro}
+FAMS = {
+    "fund": fam_fund,
+    "prem": fam_prem,
+    "dvol": fam_dvol,
+    "cb": fam_cb,
+    "stable": fam_stable,
+    "cal": fam_cal,
+    "macro": fam_macro,
+}
 
 
 def main() -> None:
@@ -325,7 +510,9 @@ def main() -> None:
             print(nm, "流れなし(データ不足)", flush=True)
             continue
         df = pd.concat(rows, ignore_index=True)
-        df = df.groupby(["day", "stream", "group"], as_index=False).agg(pnl_bp=("pnl_bp", "sum"), trades=("trades", "sum"))
+        df = df.groupby(["day", "stream", "group"], as_index=False).agg(
+            pnl_bp=("pnl_bp", "sum"), trades=("trades", "sum")
+        )
         df["pnl_bp"] = df["pnl_bp"].round(4)
         df.to_csv(OUT / f"newC_{nm}.csv.gz", index=False)
         print("保存", nm, df["stream"].nunique(), "流れ", len(df), "行", flush=True)

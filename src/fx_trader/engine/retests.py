@@ -1173,10 +1173,25 @@ def _s12(pre, days, slast):
 def _nb1(pre, days, slast):
     p = ROOT / "results" / "new_methods" / "summary.csv"
     if not p.exists():
-        return {"data": data_state("S", days, slast), "metrics": {}, "summary": "集計なし", "extra": {}}
+        return {
+            "data": data_state("S", days, slast),
+            "metrics": {},
+            "summary": "集計なし",
+            "extra": {},
+        }
     s = pd.read_csv(p)
-    ex = {"streams": len(s), "sharpe_ge_0_1": int((s.sharpe >= 0.1).sum()), "q_lt_0_1": int((s.q_bh < 0.1).sum()), "max_sharpe": float(s.sharpe.max())}
-    return {"data": data_state("S", days, slast), "metrics": {}, "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()), "extra": ex}
+    ex = {
+        "streams": len(s),
+        "sharpe_ge_0_1": int((s.sharpe >= 0.1).sum()),
+        "q_lt_0_1": int((s.q_bh < 0.1).sum()),
+        "max_sharpe": float(s.sharpe.max()),
+    }
+    return {
+        "data": data_state("S", days, slast),
+        "metrics": {},
+        "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()),
+        "extra": ex,
+    }
 
 
 # {
@@ -1188,7 +1203,22 @@ def _nb1(pre, days, slast):
 def _nc1(pre, days, slast):
     p = ROOT / "results" / "new_methods_c" / "summary.csv"
     if not p.exists():
-        return {"data": data_state("S", days, slast), "metrics": {}, "summary": "集計なし", "extra": {}}
+        return {
+            "data": data_state("S", days, slast),
+            "metrics": {},
+            "summary": "集計なし",
+            "extra": {},
+        }
     s = pd.read_csv(p)
-    ex = {"streams": len(s), "sharpe_ge_0_1": int((s.sharpe >= 0.1).sum()), "q_lt_0_1": int((s.q_bh < 0.1).sum()), "max_sharpe": float(s.sharpe.max())}
-    return {"data": data_state("S", days, slast), "metrics": {}, "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()), "extra": ex}
+    ex = {
+        "streams": len(s),
+        "sharpe_ge_0_1": int((s.sharpe >= 0.1).sum()),
+        "q_lt_0_1": int((s.q_bh < 0.1).sum()),
+        "max_sharpe": float(s.sharpe.max()),
+    }
+    return {
+        "data": data_state("S", days, slast),
+        "metrics": {},
+        "summary": "記述: " + ", ".join(f"{k}={v:.3g}" for k, v in ex.items()),
+        "extra": ex,
+    }

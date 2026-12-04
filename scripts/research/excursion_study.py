@@ -73,7 +73,7 @@ def events_for(p: np.ndarray, w: int, zk: float) -> dict:
     trend[wk:] = (p[wk:] - p[:-wk]) * 1e4
     hit = np.isfinite(z) & (np.abs(z) >= zk)
     first = np.nonzero(hit & ~np.roll(hit, 1))[0]
-    idx, last = [], -10**9
+    idx, last = [], -(10**9)
     for i in first:
         if i - last >= w and i + max(HORIZONS) < n:
             idx.append(i)
@@ -136,12 +136,17 @@ def main() -> None:
                     continue
                 rows.append(
                     {
-                        "窓分": w, "z": zk, "群": name, "n": int(m.sum()),
+                        "窓分": w,
+                        "z": zk,
+                        "群": name,
+                        "n": int(m.sum()),
                         "離れ中央bp": float(np.median(np.asarray(meta["disp"])[m])),
                         **{f"戻り{h}分_平均bp": float(rets[h][m].mean()) for h in HORIZONS},
                         **{f"戻り{h}分_戻る割合": float((rets[h][m] > 0).mean()) for h in HORIZONS},
                         "半分戻る割合_24h内": float(np.isfinite(half[m]).mean()),
-                        "半分戻るまで中央分": float(np.nanmedian(half[m])) if np.isfinite(half[m]).any() else None,
+                        "半分戻るまで中央分": float(np.nanmedian(half[m]))
+                        if np.isfinite(half[m]).any()
+                        else None,
                         "さらに離れる最大中央bp_4h": float(np.median(ext[m])),
                     }
                 )

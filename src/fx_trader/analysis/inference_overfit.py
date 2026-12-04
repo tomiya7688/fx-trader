@@ -317,7 +317,7 @@ def hansen_spa(d, b: int = 2000, mean_block: float = 10.0, seed: int = 0) -> dic
     mu = {
         "lower": np.minimum(dbar, 0.0),
         "consistent": np.where(np.sqrt(t) * dbar / omega <= thresh, dbar, 0.0),
-        "upper": dbar,
+        "upper": np.zeros_like(dbar),  # 最も不利な帰無(全手法の平均が0)。再抽出は必ず中心化する
     }
     out = {"stat": tstat, "best": int(dbar.argmax())}
     for name, m in mu.items():
@@ -441,7 +441,7 @@ def cpcv_n_paths(n_groups: int, n_test: int) -> int:
 
 
 # {
-#   "責務": {"purged_train_mask": "検証の区間と重なるラベルを持つ学習の行(パージ)と、検証の直後の禁止期間(エンバーゴ)を除いた、学習の行の真偽を返す"},
+#   "責務": {"purged_train_mask": "検証の区間と重なるラベルを持つ学習の行(パージ。検証の前と後の両側)と、その後の禁止期間(エンバーゴ)を除いた、学習の行の真偽を返す"},
 #   "引数": {"n": "行数", "test_ranges": "検証の区間[(開始, 終了)]の一覧(終了は含まない)", "label_end": "各行のラベルが終わる行の番号", "embargo": "検証の直後に除く行数"},
 #   "戻り値": {"mask": "学習に使える行がTrueの配列"}
 # }
@@ -451,7 +451,9 @@ def purged_train_mask(n: int, test_ranges, label_end, embargo: int = 0) -> np.nd
     mask = np.ones(n, dtype=bool)
     for s, e in test_ranges:
         mask &= ~((idx < e) & (end >= s))  # 区間が検証と重なる行を除く
-        mask &= ~((idx >= e) & (idx < e + embargo))  # 検証の直後を除く
+        # 検証のラベルが届く最後の行まで(後ろ側の重なり)と、その後のエンバーゴを除く
+        last = max(e - 1, int(end[s:e].max())) if e > s else e - 1
+        mask &= ~((idx >= e) & (idx <= last + embargo))
         mask[s:e] = False
     return mask
 

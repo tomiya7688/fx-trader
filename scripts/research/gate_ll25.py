@@ -174,7 +174,11 @@ def modulate(W, E, P, sd, kappa=1.0, min_p=0.0, start=0):
     cn = np.cumsum(ok.astype(float), axis=0)
     spread = float(np.nanstd(z)) + 1e-9
     for t in range(start, t_n):
-        mj = np.where(cn[t - 1] > 0, c1[t - 1] / np.maximum(cn[t - 1], 1), 0.0) if t > 0 else np.zeros(n)
+        mj = (
+            np.where(cn[t - 1] > 0, c1[t - 1] / np.maximum(cn[t - 1], 1), 0.0)
+            if t > 0
+            else np.zeros(n)
+        )
         f = np.where(ok[t], np.exp(np.clip(kappa * (zz[t] - mj) / spread, -0.7, 0.7)), 1.0)
         row = W[t] * f
         row = np.where(ok[t] & (np.nan_to_num(P[t], nan=1.0) < min_p), 0.0, row)
@@ -251,13 +255,21 @@ def main(argv):
         arms[f"{b}_ctx"] = static_result(book, mods[f"{b}_ctx"], pol_eval)
         arms[f"{b}_ctx_p40"] = static_result(book, mods[f"{b}_ctx_p40"], pol_eval)
     W5 = trailing_topk(book, 5, pol)
-    arms["top5_ctx"] = static_result(book, modulate(W5, ex["E"], ex["P"], ex["sd"], 1.0, 0.0, first), pol_eval)
-    arms["top5_ctx_p40"] = static_result(book, modulate(W5, ex["E"], ex["P"], ex["sd"], 1.0, 0.40, first), pol_eval)
+    arms["top5_ctx"] = static_result(
+        book, modulate(W5, ex["E"], ex["P"], ex["sd"], 1.0, 0.0, first), pol_eval
+    )
+    arms["top5_ctx_p40"] = static_result(
+        book, modulate(W5, ex["E"], ex["P"], ex["sd"], 1.0, 0.40, first), pol_eval
+    )
     n = book.pnl.shape[1]
     Wq = np.where(book.active[:, :].any(1)[:, None], 1.0 / n, 0.0) * np.ones((len(days), n))
     arms["equal_all"] = static_result(book, Wq, pol)
-    arms["meta+ctxpred_eta3"] = meta_with(book, pol, ("select", "ewma", "multi"), {"ctxpred": W_ctx}, 3.0)[0]
-    arms["meta+ctxpred_eta20"] = meta_with(book, pol, ("select", "ewma", "multi"), {"ctxpred": W_ctx}, 20.0)[0]
+    arms["meta+ctxpred_eta3"] = meta_with(
+        book, pol, ("select", "ewma", "multi"), {"ctxpred": W_ctx}, 3.0
+    )[0]
+    arms["meta+ctxpred_eta20"] = meta_with(
+        book, pol, ("select", "ewma", "multi"), {"ctxpred": W_ctx}, 20.0
+    )[0]
     ext = {k: v for k, v in mods.items() if k.endswith("_ctx")}
     arms["meta_ctxarms_eta3"] = meta_with(book, pol, ("select", "ewma", "multi"), ext, 3.0)[0]
     arms["meta_ctxarms_eta20"] = meta_with(book, pol, ("select", "ewma", "multi"), ext, 20.0)[0]
@@ -276,7 +288,9 @@ def main(argv):
         }
     for k, v in res["compare_oos_days"].items():
         g = lambda x, f=".3f": "-" if x is None else format(x, f)  # noqa: E731
-        print(f"{k:20s} 稼働{v['active_days']}/{v['eval_days']} 稼働日勝率{g(v['win_active'])} 全日勝率{g(v['win_all'])} シャープ(全日){g(v['sharpe_all'])} 平均{g(v['mean_bp'], '.1f')} 最悪{g(v['worst_bp'], '.0f')} 直近90/180全日 {g(v.get('win_all_90'))} {g(v.get('win_all_180'))}")
+        print(
+            f"{k:20s} 稼働{v['active_days']}/{v['eval_days']} 稼働日勝率{g(v['win_active'])} 全日勝率{g(v['win_all'])} シャープ(全日){g(v['sharpe_all'])} 平均{g(v['mean_bp'], '.1f')} 最悪{g(v['worst_bp'], '.0f')} 直近90/180全日 {g(v.get('win_all_90'))} {g(v.get('win_all_180'))}"
+        )
     # 場面つきと場面なしの差が偶然の範囲か: 同じ日の対の差を、5日ブロックで再抽出(2000回)
     pairs = [("select_ctx", "select_base"), ("ewma_ctx", "ewma_base"), ("multi_ctx", "multi_base"),
              ("top5_ctx", "top5"), ("meta_ctxarms_eta20", "meta20_noctx"), ("meta_ctxarms_eta3", "meta3_noctx"),
@@ -288,14 +302,16 @@ def main(argv):
         n_ = len(xa)
         starts = rng.integers(0, n_ - 5, (2000, n_ // 5 + 1))
         idx = (starts[:, :, None] + np.arange(5)).reshape(2000, -1)[:, :n_]
-        dw = ((xa[idx] > 0).mean(1) - (xb[idx] > 0).mean(1))
+        dw = (xa[idx] > 0).mean(1) - (xb[idx] > 0).mean(1)
         dm = xa[idx].mean(1) - xb[idx].mean(1)
         res["paired"][f"{a_} - {b_}"] = {
             "d_win": float((xa > 0).mean() - (xb > 0).mean()), "d_win_ci": [float(np.quantile(dw, .05)), float(np.quantile(dw, .95))],
             "d_mean": float(xa.mean() - xb.mean()), "d_mean_ci": [float(np.quantile(dm, .05)), float(np.quantile(dm, .95))],
         }  # fmt: skip
         v = res["paired"][f"{a_} - {b_}"]
-        print(f"[対] {a_} - {b_}: 全日勝率差{v['d_win']:+.3f} 90%区間{v['d_win_ci'][0]:+.3f}〜{v['d_win_ci'][1]:+.3f} 平均差{v['d_mean']:+.1f}bp 区間{v['d_mean_ci'][0]:+.1f}〜{v['d_mean_ci'][1]:+.1f}")
+        print(
+            f"[対] {a_} - {b_}: 全日勝率差{v['d_win']:+.3f} 90%区間{v['d_win_ci'][0]:+.3f}〜{v['d_win_ci'][1]:+.3f} 平均差{v['d_mean']:+.1f}bp 区間{v['d_mean_ci'][0]:+.1f}〜{v['d_mean_ci'][1]:+.1f}"
+        )
     outp.parent.mkdir(parents=True, exist_ok=True)
     outp.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
 

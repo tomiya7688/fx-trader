@@ -38,7 +38,9 @@ SMALL = NEWC / "small"
 Y0 = int(pd.Timestamp("2025-01-01", tz="UTC").timestamp())
 Y1 = int(pd.Timestamp("2025-12-01", tz="UTC").timestamp())
 CHUNK = 122 * 86400
-R2 = os.environ.get("NEWC_R2") == "1"  # 第2ラウンド: 閾値と保有を大きくした追加の格子(第1ラウンドの結果を見て事後に足したもの)
+R2 = (
+    os.environ.get("NEWC_R2") == "1"
+)  # 第2ラウンド: 閾値と保有を大きくした追加の格子(第1ラウンドの結果を見て事後に足したもの)
 R2S = "r2" if R2 else ""
 XL_TH, XL_HOLD = ((12.0, 16.0), (300, 900)) if R2 else ((4.0, 8.0), (30, 120, 300))
 FL_TH, FL_HOLD = ((0.95,), (300, 900)) if R2 else ((0.85,), (60, 300))
@@ -80,7 +82,9 @@ def gmo_dense(sp, t0: int, n: int) -> dict:
     bf, bl, sf, sl = f("buy_first"), f("buy_last"), f("sell_first"), f("sell_last")
     bi, bp = next_valid(bf)
     si, spx = next_valid(sf)
-    last = np.where(np.isfinite(bl) & np.isfinite(sl), (bl + sl) / 2, np.where(np.isfinite(bl), bl, sl))
+    last = np.where(
+        np.isfinite(bl) & np.isfinite(sl), (bl + sl) / 2, np.where(np.isfinite(bl), bl, sl)
+    )
     return {
         "bi": bi,
         "bp": bp,
@@ -129,7 +133,9 @@ def usdjpy_dense(t0: int, n: int) -> np.ndarray:
         parts.append(((a + b) / 2).dropna())
     con.close()
     mid = parts[0].combine_first(parts[1]).sort_index()
-    mins = (t0 + np.arange(n)) // 60 - 1  # 1分足の終値は足が閉じた後(次の分)から使う(未来を使わない)
+    mins = (
+        t0 + np.arange(n)
+    ) // 60 - 1  # 1分足の終値は足が閉じた後(次の分)から使う(未来を使わない)
     s = mid.reindex(np.arange(mins[0] - 7 * 1440, mins[-1] + 1)).ffill()
     return s.reindex(mins).to_numpy()
 
@@ -187,8 +193,12 @@ def fam_xl(gmo, src, usd, fee_rt, tag, grp, t0, rows):
             for th in XL_TH:
                 idx, dr = _events(dev, th)
                 for hold in XL_HOLD:
-                    ent, pnl = sided_trades(idx, dr, gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 1, 10)
-                    _emit(rows, f"xl{R2S}_{tag}{vn}_L{L}_th{th:g}_h{hold}", grp, t0, ent, pnl, fee_rt)
+                    ent, pnl = sided_trades(
+                        idx, dr, gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 1, 10
+                    )
+                    _emit(
+                        rows, f"xl{R2S}_{tag}{vn}_L{L}_th{th:g}_h{hold}", grp, t0, ent, pnl, fee_rt
+                    )
 
 
 # {
@@ -197,14 +207,20 @@ def fam_xl(gmo, src, usd, fee_rt, tag, grp, t0, rows):
 # }
 def fam_flow(gmo, flow, fee_rt, tag, grp, t0, rows):
     for w in (60, 300):
-        b, s, nn = rolling_sum(flow["buy_qty"], w), rolling_sum(flow["sell_qty"], w), rolling_sum(flow["n"], w)
+        b, s, nn = (
+            rolling_sum(flow["buy_qty"], w),
+            rolling_sum(flow["sell_qty"], w),
+            rolling_sum(flow["n"], w),
+        )
         imb = np.where(b + s > 0, (b - s) / np.maximum(b + s, 1e-12), 0.0)
         imb = np.where(nn >= (40 if w == 60 else 150), imb, 0.0)
         for th in FL_TH:
             idx, dr = _events(imb, th)
             for mode, sg in (("trend", 1.0), ("contra", -1.0)):
                 for hold in FL_HOLD:
-                    ent, pnl = sided_trades(idx, dr * sg, gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 1, 10)
+                    ent, pnl = sided_trades(
+                        idx, dr * sg, gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 1, 10
+                    )
                     _emit(rows, f"flow{R2S}_{tag}_w{w}_{mode}_h{hold}", grp, t0, ent, pnl, fee_rt)
 
 
@@ -227,10 +243,34 @@ def fam_rev(gmo, quiet, fee_rt, tag, grp, t0, rows):
             o = np.argsort(idx, kind="stable")
             idx, dr = idx[o], dr[o]
             for hold in (60, 300):
-                ent, pnl = sided_trades(idx, dr, gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 1, 10)
+                ent, pnl = sided_trades(
+                    idx, dr, gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 1, 10
+                )
                 _emit(rows, f"rev_{tag}_taker_{qn}_th{th:g}_h{hold}", grp, t0, ent, pnl, fee_rt)
-                ent, pnl = maker_trades(idx, dr, gmo["bid"], gmo["ask"], gmo["sell_min"], gmo["buy_max"], gmo["bi"], gmo["bp"], gmo["si"], gmo["sp"], hold, 30, 10)
-                _emit(rows, f"rev_{tag}_maker_{qn}_th{th:g}_h{hold}", grp, t0, ent, pnl, fee_rt / 2 * 1.0)
+                ent, pnl = maker_trades(
+                    idx,
+                    dr,
+                    gmo["bid"],
+                    gmo["ask"],
+                    gmo["sell_min"],
+                    gmo["buy_max"],
+                    gmo["bi"],
+                    gmo["bp"],
+                    gmo["si"],
+                    gmo["sp"],
+                    hold,
+                    30,
+                    10,
+                )
+                _emit(
+                    rows,
+                    f"rev_{tag}_maker_{qn}_th{th:g}_h{hold}",
+                    grp,
+                    t0,
+                    ent,
+                    pnl,
+                    fee_rt / 2 * 1.0,
+                )
 
 
 def main() -> None:
@@ -246,7 +286,11 @@ def main() -> None:
             continue  # 資産ごとに保存して再開できる
         gsp = load_sparse(TICKS, f"gmo_{gs}")
         srcs = {}
-        for nm, folder in (("bybit", f"bybit_{by}"), ("okx", f"okx_{ok}" if ok else None), ("bitbank", f"bitbank_{bb}")):
+        for nm, folder in (
+            ("bybit", f"bybit_{by}"),
+            ("okx", f"okx_{ok}" if ok else None),
+            ("bitbank", f"bitbank_{bb}"),
+        ):
             if folder and (NEWC / folder).exists():
                 srcs[nm] = load_sparse(NEWC, folder)
         print(a, "出所", list(srcs), flush=True)
@@ -260,7 +304,16 @@ def main() -> None:
                 sd = src_dense(sp, t0, n)
                 fee_rt = fee * 2
                 if "xl" in fams:
-                    fam_xl(gmo, sd, usd if nm != "bitbank" else None, fee_rt, f"{a}_{nm}", f"xl_{nm}_{a}", t0, part["xl"])
+                    fam_xl(
+                        gmo,
+                        sd,
+                        usd if nm != "bitbank" else None,
+                        fee_rt,
+                        f"{a}_{nm}",
+                        f"xl_{nm}_{a}",
+                        t0,
+                        part["xl"],
+                    )
                 if "flow" in fams:
                     fam_flow(gmo, sd, fee_rt, f"{a}_{nm}", f"flow_{nm}_{a}", t0, part["flow"])
                 del sd
@@ -270,14 +323,18 @@ def main() -> None:
                 fam_rev(gmo, quiet, fee * 2, a, f"rev_{a}", t0, part["rev"])
             print(a, t0, "done", flush=True)
         for f in fams:
-            pd.concat(part[f], ignore_index=True).to_pickle(tmp / f"{f}_{a}.pkl") if part[f] else None
+            pd.concat(part[f], ignore_index=True).to_pickle(tmp / f"{f}_{a}.pkl") if part[
+                f
+            ] else None
     for f in fams:
         rows[f] = [pd.read_pickle(p) for p in sorted((tmp).glob(f"{f}_*.pkl"))]
     for f, rs in rows.items():
         if not rs:
             continue
         df = pd.concat(rs, ignore_index=True)
-        df = df.groupby(["day", "stream", "group"], as_index=False).agg(pnl_bp=("pnl_bp", "sum"), trades=("trades", "sum"))
+        df = df.groupby(["day", "stream", "group"], as_index=False).agg(
+            pnl_bp=("pnl_bp", "sum"), trades=("trades", "sum")
+        )
         df["pnl_bp"] = df["pnl_bp"].round(4)
         df.to_csv(OUT / f"newC_{f}{'2' if R2 else ''}.csv.gz", index=False)
         print("保存", f, df["stream"].nunique(), "流れ", len(df), "行", flush=True)

@@ -36,7 +36,8 @@ OUT = Path("data/relcat")
 def yahoo(sym):
     c = sqlite3.connect("file:data/yahoo_aux.sqlite3?mode=ro", uri=True)
     r = c.execute(
-        "select start_ms,open,close from bars where source='yahoo_1d' and symbol=? order by start_ms", (sym,)
+        "select start_ms,open,close from bars where source='yahoo_1d' and symbol=? order by start_ms",
+        (sym,),
     ).fetchall()
     a = np.array([(x[0] // DAY, float(x[1]), float(x[2])) for x in r])
     return a[:, 0].astype(np.int64), a[:, 1], a[:, 2]

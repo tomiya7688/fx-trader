@@ -81,7 +81,9 @@ def main() -> None:
     args.out.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"{args.version} 日数{x.size} 元手{args.capital:.0f}円 破産線{args.ruin:.0%}")
     for label in ("month", "year"):
-        print(f"[{label}] 倍率 月の下側5% 中央 上側95% 月10万以上 月の損 破産(その期間内) 日の平均円 幾何伸び%/日")
+        print(
+            f"[{label}] 倍率 月の下側5% 中央 上側95% 月10万以上 月の損 破産(その期間内) 日の平均円 幾何伸び%/日"
+        )
         for r in out[label]:
             print(
                 f"  {r['lev']:.0f}  {r['month_p05']:9.0f} {r['month_median']:9.0f} {r['month_p95']:9.0f}"

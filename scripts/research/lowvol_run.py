@@ -28,7 +28,8 @@ def load_daily(sym: str) -> pd.DataFrame:
     con = sqlite3.connect(f"file:{ROOT / 'data' / 'yahoo_aux.sqlite3'}?mode=ro", uri=True)
     df = pd.read_sql(
         "select start_ms, cast(open as real) o, cast(high as real) h, cast(low as real) l, cast(close as real) c from bars where source='yahoo_1d' and symbol=? order by start_ms",
-        con, params=(sym,),
+        con,
+        params=(sym,),
     )
     df["date"] = pd.to_datetime(df["start_ms"], unit="ms").dt.normalize()
     return df[["date", "o", "h", "l", "c"]]
@@ -46,16 +47,25 @@ def metrics(x: pd.Series, n_all: int) -> dict:
     sd = x.std(ddof=1)
     h = hac_tstat(x.to_numpy())
     out = {
-        "n": int(len(x)), "active_frac": len(x) / n_all, "mean_bp": float(x.mean()),
+        "n": int(len(x)),
+        "active_frac": len(x) / n_all,
+        "mean_bp": float(x.mean()),
         "sharpe_active": float(x.mean() / sd) if sd > 0 else 0.0,
-        "sharpe_all": float(x.sum() / n_all / np.sqrt(((x**2).sum() / n_all) - (x.sum() / n_all) ** 2)),
-        "win": float((x > 0).mean()), "t": h["t"], "p": h["p"], "worst_bp": float(x.min()),
+        "sharpe_all": float(
+            x.sum() / n_all / np.sqrt(((x**2).sum() / n_all) - (x.sum() / n_all) ** 2)
+        ),
+        "win": float((x > 0).mean()),
+        "t": h["t"],
+        "p": h["p"],
+        "worst_bp": float(x.min()),
     }
     for w in (90, 180, 365):
         y = x[x.index > LAST - pd.Timedelta(days=w)]
         out[f"mean_{w}"] = float(y.mean()) if len(y) else None
         out[f"n_{w}"] = int(len(y))
-        out[f"sh_{w}"] = float(y.mean() / y.std(ddof=1)) if len(y) > 5 and y.std(ddof=1) > 0 else None
+        out[f"sh_{w}"] = (
+            float(y.mean() / y.std(ddof=1)) if len(y) > 5 and y.std(ddof=1) > 0 else None
+        )
     yr = x.groupby(x.index.year).mean()
     out["pos_year_frac"] = float((yr > 0).mean())
     return out
@@ -68,7 +78,9 @@ def main() -> None:
     vix_prev = vix.shift(1)
     q1 = vix_prev.expanding(250).quantile(1 / 3)
     q2 = vix_prev.expanding(250).quantile(2 / 3)
-    vix_ter = pd.Series(np.where(vix_prev <= q1, 0.0, np.where(vix_prev <= q2, 1.0, 2.0)), index=vix_prev.index).where(q1.notna())
+    vix_ter = pd.Series(
+        np.where(vix_prev <= q1, 0.0, np.where(vix_prev <= q2, 1.0, 2.0)), index=vix_prev.index
+    ).where(q1.notna())
     ll = pd.read_csv(ROOT / "results" / "streams" / "ll25_lev_sp0.csv.gz")
     ll = ll.groupby("day")["pnl_bp"].mean()
     ll.index = pd.to_datetime("1970-01-01") + pd.to_timedelta(ll.index, unit="D")
@@ -115,23 +127,56 @@ def main() -> None:
     json.dump(rc, open(OUT / "reality_check.json", "w"), ensure_ascii=False, indent=1)
     print("trials", len(df), "BH reject", int(df["bh_reject"].fillna(False).astype(bool).sum()))
     print("RC", rc)
-    cols = ["key", "n", "mean_bp", "sharpe_active", "win", "t", "mean_90", "mean_180", "mean_365", "mean_c2", "corr_ll"]
+    cols = [
+        "key",
+        "n",
+        "mean_bp",
+        "sharpe_active",
+        "win",
+        "t",
+        "mean_90",
+        "mean_180",
+        "mean_365",
+        "mean_c2",
+        "corr_ll",
+    ]
     print(df.sort_values("sharpe_active", ascending=False)[cols].head(25).to_string())
     print("sharpe>=0.1 n>=150:", int(df["crit1"].sum()), " gated:", int((df["crit1"] & g).sum()))
     print("pass partial:", df.loc[df["pass_all_but_3_6"], "key"].tolist())
-    print("gate effect median LV1-ALL", piv["lv1_minus_all"].median(), "LV5-ALL", piv["lv5_minus_all"].median(),
-          "share>0", (piv["lv1_minus_all"] > 0).mean(), (piv["lv5_minus_all"] > 0).mean())
+    print(
+        "gate effect median LV1-ALL",
+        piv["lv1_minus_all"].median(),
+        "LV5-ALL",
+        piv["lv5_minus_all"].median(),
+        "share>0",
+        (piv["lv1_minus_all"] > 0).mean(),
+        (piv["lv5_minus_all"] > 0).mean(),
+    )
     # 局面別(VIX三分位・200日線)を上位候補で
     top = df.sort_values("sharpe_active", ascending=False).head(15)["key"].tolist()
     reg = []
     for k in top:
         s, _, _ = k.split("|")
         x = streams[k].dropna()
-        for name, lab in (("vix_ter", vix_ter.reindex(x.index)), ("trend200", frames[s]["trend200"].shift(1).reindex(x.index))):
+        for name, lab in (
+            ("vix_ter", vix_ter.reindex(x.index)),
+            ("trend200", frames[s]["trend200"].shift(1).reindex(x.index)),
+        ):
             for v, xx in x.groupby(lab):
-                reg.append({"key": k, "regime": name, "value": v, "n": len(xx), "mean_bp": xx.mean(), "win": (xx > 0).mean()})
+                reg.append(
+                    {
+                        "key": k,
+                        "regime": name,
+                        "value": v,
+                        "n": len(xx),
+                        "mean_bp": xx.mean(),
+                        "win": (xx > 0).mean(),
+                    }
+                )
     pd.DataFrame(reg).to_csv(OUT / "regimes_top15.csv", index=False)
-    pd.concat({k: v for k, v in streams.items() if k in top}, axis=1, sort=True).to_csv(OUT / "streams_top15.csv")
+    pd.concat({k: v for k, v in streams.items() if k in top}, axis=1, sort=True).to_csv(
+        OUT / "streams_top15.csv"
+    )
     # 円換算(元手10万円、倍率5)
     yen = {}
     for k in top[:5]:

@@ -53,7 +53,10 @@ def run(book, lab, lb, k, warm=30, cond=True):
         x, a = book.pnl[idx], book.active[idx]
         cnt = a.sum(0)
         mu = np.where(cnt > 0, (x * a).sum(0) / np.maximum(cnt, 1), 0)
-        sd = np.sqrt(np.where(cnt > 1, ((x - mu) ** 2 * a).sum(0) / np.maximum(cnt - 1, 1), 1e9)) + 1e-9
+        sd = (
+            np.sqrt(np.where(cnt > 1, ((x - mu) ** 2 * a).sum(0) / np.maximum(cnt - 1, 1), 1e9))
+            + 1e-9
+        )
         s = np.where(cnt >= 8, mu / sd, -9)
         top = np.argsort(-s)[:k]
         top = [i for i in top if s[i] > 0 and book.active[t, i]]
@@ -70,4 +73,8 @@ if __name__ == "__main__":
     lab = prev_vol_regime(book.days)
     for cond in (False, True):
         o, ok = run(book, lab, lb, k, cond=cond)
-        print("場面つき" if cond else "場面なし", "日勝率 %.1f%% 稼働%d日 平均%.1fbp" % ((o[ok] > 0).mean() * 100, ok.sum(), o[ok].mean()))
+        print(
+            "場面つき" if cond else "場面なし",
+            "日勝率 %.1f%% 稼働%d日 平均%.1fbp"
+            % ((o[ok] > 0).mean() * 100, ok.sum(), o[ok].mean()),
+        )

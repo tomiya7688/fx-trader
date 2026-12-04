@@ -16,7 +16,38 @@ from fx_trader.engine import retests as X  # noqa: E402
 
 warnings.filterwarnings("ignore")
 OUT = ROOT / "results" / "ideas"
-ORDER = ["T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12", "T13", "T14", "T15", "T16", "T17", "T18", "T19", "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9", "S11", "S12"]
+ORDER = [
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T6",
+    "T7",
+    "T8",
+    "T9",
+    "T10",
+    "T11",
+    "T12",
+    "T13",
+    "T14",
+    "T15",
+    "T16",
+    "T17",
+    "T18",
+    "T19",
+    "S1",
+    "S2",
+    "S3",
+    "S4",
+    "S5",
+    "S6",
+    "S7",
+    "S8",
+    "S9",
+    "S11",
+    "S12",
+]
 
 
 # {
@@ -37,10 +68,14 @@ def main(argv: list[str]) -> None:
         print(exp, "done", flush=True)
     df = pd.DataFrame(rows)
     old = OUT / "metrics.csv"
-    if argv and old.exists():  # 一部の試験だけ再実行した時は、他の試験の既存の指標を残して入れ替える
+    if (
+        argv and old.exists()
+    ):  # 一部の試験だけ再実行した時は、他の試験の既存の指標を残して入れ替える
         df = pd.concat([pd.read_csv(old).query("exp not in @argv"), df], ignore_index=True)
     df.to_csv(OUT / "metrics.csv", index=False)
-    a = df[(df.window == "all") & (~df.spec.str.startswith("B0:")) & (~df.spec.isin(["BASE"]))].copy()
+    a = df[
+        (df.window == "all") & (~df.spec.str.startswith("B0:")) & (~df.spec.isin(["BASE"]))
+    ].copy()
     a = a[a.exp != "S9"]
     p = a["p_vs_base"].where(a.exp.str.startswith("S"), a["p"]).fillna(1.0)
     a["p_primary"] = p
@@ -50,7 +85,26 @@ def main(argv: list[str]) -> None:
     if "p_vs_s2a" in a:
         a["p_vs_s2a"] = a["p_vs_s2a"].fillna(1.0)
         a["q_vs_s2a"] = R.fdr_bh(list(a["p_vs_s2a"]))
-    cols = [c for c in ["exp", "spec", "days", "trades", "mean_day_bp", "win", "win_lo", "sharpe", "p_primary", "q_bh", "p_own", "q_own", "p_vs_s2a", "q_vs_s2a"] if c in a]
+    cols = [
+        c
+        for c in [
+            "exp",
+            "spec",
+            "days",
+            "trades",
+            "mean_day_bp",
+            "win",
+            "win_lo",
+            "sharpe",
+            "p_primary",
+            "q_bh",
+            "p_own",
+            "q_own",
+            "p_vs_s2a",
+            "q_vs_s2a",
+        ]
+        if c in a
+    ]
     a[cols].to_csv(OUT / "fdr.csv", index=False)
     print("specs tested:", len(a), "q<0.1:", int((a.q_bh < 0.1).sum()))
 

@@ -68,7 +68,9 @@ def _basket(parts: dict) -> dict:
     count = np.bincount(place)
     out = {"day": unique}
     for key in ("net", "gross", "spread", "fee", "slip"):
-        out[key] = np.bincount(place, weights=np.concatenate([getattr(p, key) for p in items])) / count
+        out[key] = (
+            np.bincount(place, weights=np.concatenate([getattr(p, key) for p in items])) / count
+        )
     return out
 
 
@@ -125,10 +127,15 @@ def _report(b: dict, periods: dict, end: dt.date) -> dict:
 #   "引数": {"parts": "組→Fills", "money": "設定の money", "multiple": "倍率", "n_pairs": "組の数", "start": "開始日", "end": "終了日"},
 #   "戻り値": {"yen": "円の要約"}
 # }
-def _yen(parts: dict, money: dict, multiple: float, n_pairs: int, start: dt.date, end: dt.date) -> dict:
+def _yen(
+    parts: dict, money: dict, multiple: float, n_pairs: int, start: dt.date, end: dt.date
+) -> dict:
     day = np.concatenate([p.day for p in parts.values()])
     yen = np.concatenate(
-        [yen_per_trade(p, money["capital_jpy"], multiple, n_pairs, money["min_units"]) for p in parts.values()]
+        [
+            yen_per_trade(p, money["capital_jpy"], multiple, n_pairs, money["min_units"])
+            for p in parts.values()
+        ]
     )
     if day.size == 0:
         return {"days": 0}
@@ -163,13 +170,18 @@ def main() -> None:
     cfg = tomllib.loads((ROOT / "config" / "forced_flows.toml").read_text(encoding="utf-8"))
     pairs = cfg["pairs"]
     cost, money = cfg["cost"], cfg["money"]
-    periods = {k: (dt.date.fromisoformat(a), dt.date.fromisoformat(b)) for k, (a, b) in cfg["periods"].items()}
+    periods = {
+        k: (dt.date.fromisoformat(a), dt.date.fromisoformat(b))
+        for k, (a, b) in cfg["periods"].items()
+    }
     periods["confirm+recent"] = (periods["confirm"][0], periods["recent"][1])
     sources = {}
     for key in ("history", "venue"):
         src = cfg[key]
         a, z = dt.date.fromisoformat(src["start"]), dt.date.fromisoformat(src["end"])
-        quotes = {p: load_quotes(args.db, src["source"], p, _ms(a), _ms(z), args.cache) for p in pairs}
+        quotes = {
+            p: load_quotes(args.db, src["source"], p, _ms(a), _ms(z), args.cache) for p in pairs
+        }
         sources[key] = (src["source"], a, z, quotes)
     need_t = bonferroni_t(int(cfg["trials"]))
     out = {"need_t": need_t, "rules": {}}
@@ -191,7 +203,11 @@ def main() -> None:
             spans = periods if key == "history" else {"venue": (a, z)}
             block = {"source": name, "table": _report(b, spans, z)}
             block["pairs"] = {
-                p: summary(f.day, f.net) | {"gross": float(f.gross.mean()) if f.gross.size else None, "spread": float(f.spread.mean()) if f.spread.size else None}
+                p: summary(f.day, f.net)
+                | {
+                    "gross": float(f.gross.mean()) if f.gross.size else None,
+                    "spread": float(f.spread.mean()) if f.spread.size else None,
+                }
                 for p, f in parts.items()
             }
             whole = (a, z) if key == "venue" else periods["confirm+recent"]
@@ -205,26 +221,37 @@ def main() -> None:
                 control = _basket(run(cost["slip_bp"], 0, day_set(raw["control_days"], a, z)))
                 block["control"] = _cell(control, _span(control["day"], *whole))
             if key == "venue":
-                block["yen"] = {str(m): _yen(parts, money, m, len(pairs), a, z) for m in money["multiples"]}
+                block["yen"] = {
+                    str(m): _yen(parts, money, m, len(pairs), a, z) for m in money["multiples"]
+                }
             else:
                 hist_daily[spec.name] = b
                 block["yen_confirm_recent_20x"] = _yen(
                     {p: _sub(f, *periods["confirm+recent"]) for p, f in parts.items()},
-                    money, 20, len(pairs), *periods["confirm+recent"],
+                    money,
+                    20,
+                    len(pairs),
+                    *periods["confirm+recent"],
                 )
             item[key] = block
         h, v = item["history"]["table"], item["venue"]["table"]["venue"]
         item["passed"] = bool(
-            h["confirm"].get("n") and h["recent"].get("n") and v.get("n")
-            and h["confirm"]["mean"] > 0 and h["recent"]["mean"] > 0
-            and h["confirm+recent"]["t"] >= need_t and v["mean"] > 0
+            h["confirm"].get("n")
+            and h["recent"].get("n")
+            and v.get("n")
+            and h["confirm"]["mean"] > 0
+            and h["recent"]["mean"] > 0
+            and h["confirm+recent"]["t"] >= need_t
+            and v["mean"] > 0
         )
         out["rules"][spec.name] = item
     out["overfit"] = _overfit(hist_daily, periods, int(cfg["family_trials"]))
     out["any_passed"] = any(r["passed"] for r in out["rules"].values())
     target = ROOT / "results" / "forced_flows"
     target.mkdir(parents=True, exist_ok=True)
-    (target / "summary.json").write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    (target / "summary.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
     _print(out)
 
 
@@ -282,13 +309,24 @@ def _print(out: dict) -> None:
         for p in ("discovery", "confirm", "recent", "confirm+recent"):
             c = h[p]
             if c.get("n"):
-                cells.append(f"{p} n={c['n']} 粗{c['gross']:+.2f} 費{c['spread'] + c['fee'] + c['slip']:.2f} 純{c['mean']:+.2f} t={c['t']:.2f} 日勝{c['day_win']:.0%}")
+                cells.append(
+                    f"{p} n={c['n']} 粗{c['gross']:+.2f} 費{c['spread'] + c['fee'] + c['slip']:.2f} 純{c['mean']:+.2f} t={c['t']:.2f} 日勝{c['day_win']:.0%}"
+                )
         g = v["venue"]
-        cells.append(f"GMO n={g.get('n')} 粗{g.get('gross', 0):+.2f} 費{g.get('spread', 0) + g.get('fee', 0) + g.get('slip', 0):.2f} 純{g.get('mean', 0):+.2f} t={g.get('t', 0):.2f} 日勝{g.get('day_win', 0):.0%}")
+        cells.append(
+            f"GMO n={g.get('n')} 粗{g.get('gross', 0):+.2f} 費{g.get('spread', 0) + g.get('fee', 0) + g.get('slip', 0):.2f} 純{g.get('mean', 0):+.2f} t={g.get('t', 0):.2f} 日勝{g.get('day_win', 0):.0%}"
+        )
         y20 = r["venue"]["yen"]["20"]
-        cells.append(f"20倍 年{y20.get('per_year_jpy', 0):+,.0f}円 最悪日{y20.get('worst_day_jpy', 0):+,.0f} 落込{y20.get('max_drawdown_jpy', 0):,.0f}")
+        cells.append(
+            f"20倍 年{y20.get('per_year_jpy', 0):+,.0f}円 最悪日{y20.get('worst_day_jpy', 0):+,.0f} 落込{y20.get('max_drawdown_jpy', 0):,.0f}"
+        )
         print(f"{name} {'合格' if r['passed'] else '不合格'} | " + " | ".join(cells))
-    print("DSR", {k: round(v, 3) for k, v in out["overfit"]["dsr"].items()}, "PBO", out["overfit"]["pbo"])
+    print(
+        "DSR",
+        {k: round(v, 3) for k, v in out["overfit"]["dsr"].items()},
+        "PBO",
+        out["overfit"]["pbo"],
+    )
 
 
 if __name__ == "__main__":

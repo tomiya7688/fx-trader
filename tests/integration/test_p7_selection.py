@@ -23,7 +23,9 @@ def _book(pnl: np.ndarray):
 
 # {
 #   "責務": {"test_no_lookahead": "第t日の判定は、第t日より後の損益を変えても変わらない"},
-#   "処理": ["ランダムな損益を作り、ある日以降を大きく書き換えて、前の日の重みと確信が同じことを見る"],
+#   "処理": [
+#     "ランダムな損益を作り、ある日以降を大きく書き換えて、前の日の重みと確信が同じことを見る"
+#   ],
 #   "引数": {},
 #   "戻り値": "なし(assertで検査)"
 # }
@@ -43,7 +45,9 @@ def test_no_lookahead():
 
 # {
 #   "責務": {"test_confident_uses_top1": "1位が2位より0.5bp以上高く正なら、その流れに重み1を置く"},
-#   "処理": ["流れ0だけ毎日+10bp、他は毎日0にして、90日を過ぎた日は流れ0が確信で選ばれることを見る"],
+#   "処理": [
+#     "流れ0だけ毎日+10bp、他は毎日0にして、90日を過ぎた日は流れ0が確信で選ばれることを見る"
+#   ],
 #   "引数": {},
 #   "戻り値": "なし(assertで検査)"
 # }
@@ -52,7 +56,7 @@ def test_confident_uses_top1():
     pnl[:, 0] = 10.0
     w_ebt = np.full((120, 3), 1.0 / 3)
     W, conf, top1 = P7.selector_weights(_book(pnl), w_ebt)
-    assert not conf[:P7.TRAIL].any()
+    assert not conf[: P7.TRAIL].any()
     assert conf[P7.TRAIL :].all()
     assert (top1[P7.TRAIL :] == 0).all()
     assert np.allclose(W[P7.TRAIL :], np.array([1.0, 0.0, 0.0]))

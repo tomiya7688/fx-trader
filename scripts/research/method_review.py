@@ -185,7 +185,8 @@ def mac_feats(T, S, kind):
     tables = []
     for nm, sym in _MAC_SERIES.items():
         r = cx.execute(
-            "select start_ms, close from bars where source='yahoo_1d' and symbol=? order by start_ms", (sym,)
+            "select start_ms, close from bars where source='yahoo_1d' and symbol=? order by start_ms",
+            (sym,),
         ).fetchall()
         a = np.array([(x, float(y)) for x, y in r])
         kinds = ("1d", "z20") if nm == "vix" else ("d1", "z20") if nm == "tnx" else ("1d", "5d")

@@ -27,7 +27,9 @@ M = ROOT / "results" / "new_methods_c"
 #   "引数": {"wide": "日×流れの損益表(稼働しない日はNaN)", "name": "出力の名前", "group": "仲間"},
 #   "戻り値": {"df": "day, stream, group, pnl_bp, trades の表"}
 # }
-def forward_select(wide: pd.DataFrame, name: str, group: str, lb: int = 180, step: int = 91, hl: float = 60.0) -> pd.DataFrame:
+def forward_select(
+    wide: pd.DataFrame, name: str, group: str, lb: int = 180, step: int = 91, hl: float = 60.0
+) -> pd.DataFrame:
     out = []
     for start in range(int(wide.index.min()) + lb, int(wide.index.max()) + 1, step):
         sub = wide[(wide.index >= start - lb) & (wide.index < start)]
@@ -40,8 +42,22 @@ def forward_select(wide: pd.DataFrame, name: str, group: str, lb: int = 180, ste
         if sh.empty or sh.max() <= 0:
             continue
         te = wide.loc[(wide.index >= start) & (wide.index < start + step), sh.idxmax()].dropna()
-        out.append(pd.DataFrame({"day": te.index, "stream": name, "group": group, "pnl_bp": te.to_numpy(), "trades": 1}))
-    return pd.concat(out, ignore_index=True) if out else pd.DataFrame(columns=["day", "stream", "group", "pnl_bp", "trades"])
+        out.append(
+            pd.DataFrame(
+                {
+                    "day": te.index,
+                    "stream": name,
+                    "group": group,
+                    "pnl_bp": te.to_numpy(),
+                    "trades": 1,
+                }
+            )
+        )
+    return (
+        pd.concat(out, ignore_index=True)
+        if out
+        else pd.DataFrame(columns=["day", "stream", "group", "pnl_bp", "trades"])
+    )
 
 
 ASSET_RE = re.compile(r"(BTC|ETH|XRP|SOL|DOGE|USD_JPY|EUR_JPY|GBP_JPY|AUD_JPY)(?=_|$)")
@@ -68,7 +84,9 @@ def make_pools(df: pd.DataFrame) -> pd.DataFrame:
     ok = {n for n, kk in mapping.items() if kk != n and cnt[kk] >= 3}
     d = df[df["stream"].isin(ok)].copy()
     d["pool"] = d["stream"].map(mapping)
-    g = d.groupby(["day", "pool"], as_index=False).agg(pnl_bp=("pnl_bp", "mean"), trades=("trades", "sum"), group=("fam", "first"))
+    g = d.groupby(["day", "pool"], as_index=False).agg(
+        pnl_bp=("pnl_bp", "mean"), trades=("trades", "sum"), group=("fam", "first")
+    )
     g = g.rename(columns={"pool": "stream"})
     g["group"] = "pool_" + g["group"].astype(str)
     g["fam"] = "pool"
@@ -77,8 +95,15 @@ def make_pools(df: pd.DataFrame) -> pd.DataFrame:
 
 def main() -> None:
     M.mkdir(parents=True, exist_ok=True)
-    fams = sorted(p for p in S.glob("newC_*.csv.gz") if "fwd" not in p.name and "ref" not in p.name and "pool" not in p.name)
-    df = pd.concat([pd.read_csv(p).assign(fam=p.name.split("_")[1].split(".")[0]) for p in fams], ignore_index=True)
+    fams = sorted(
+        p
+        for p in S.glob("newC_*.csv.gz")
+        if "fwd" not in p.name and "ref" not in p.name and "pool" not in p.name
+    )
+    df = pd.concat(
+        [pd.read_csv(p).assign(fam=p.name.split("_")[1].split(".")[0]) for p in fams],
+        ignore_index=True,
+    )
     pool = make_pools(df)
     pool.drop(columns="fam").to_csv(S / "newC_pool.csv.gz", index=False)
     df = pd.concat([df, pool], ignore_index=True)
@@ -96,7 +121,9 @@ def main() -> None:
         full = np.zeros(span)
         full[g["day"].to_numpy() - d0] = g["pnl_bp"].to_numpy()
         m["act"] = len(g) / span  # 稼働率(期間の中で取引のあった日の割合)
-        m["sharpe_cal"] = float(full.mean() / full.std(ddof=1)) if full.std(ddof=1) > 0 else 0.0  # 取引の無い日を0として数えた日シャープ
+        m["sharpe_cal"] = (
+            float(full.mean() / full.std(ddof=1)) if full.std(ddof=1) > 0 else 0.0
+        )  # 取引の無い日を0として数えた日シャープ
         m["p_one"] = 0.5 * math.erfc(m["t"] / math.sqrt(2))
         c = compare_with(g.set_index("day")["pnl_bp"], llm)
         m.update({f"ll_{k}": v for k, v in c.items()})
@@ -107,20 +134,67 @@ def main() -> None:
     res["q_pool"] = np.nan
     res.loc[pm, "q_pool"] = bh_fdr(res.loc[pm, "p_one"].to_numpy())
     var = float(res["sharpe"].var())
-    res["dsr"] = [deflated_sharpe(df.loc[df["stream"] == s, "pnl_bp"].to_numpy(), len(res), var) for s in res["stream"]]
+    res["dsr"] = [
+        deflated_sharpe(df.loc[df["stream"] == s, "pnl_bp"].to_numpy(), len(res), var)
+        for s in res["stream"]
+    ]
     res = res.sort_values("sharpe", ascending=False)
     res.to_csv(M / "summary.csv", index=False)
-    print("試した流れ数", len(res), "(うちプール", int(pm.sum()), ")", " q<0.1:", int((res.q_bh < 0.1).sum()), " 日シャープ>=0.1:", int((res.sharpe >= 0.1).sum()), " DSR>0.95:", int((res.dsr > 0.95).sum()))
-    print(res.groupby("fam").agg(流れ=("stream", "count"), 中央シャープ=("sharpe", "median"), 最大=("sharpe", "max"), 正の数=("sharpe", lambda x: int((x > 0).sum())), q01=("q_bh", lambda x: int((x < 0.1).sum()))).round(3).to_string())
+    print(
+        "試した流れ数",
+        len(res),
+        "(うちプール",
+        int(pm.sum()),
+        ")",
+        " q<0.1:",
+        int((res.q_bh < 0.1).sum()),
+        " 日シャープ>=0.1:",
+        int((res.sharpe >= 0.1).sum()),
+        " DSR>0.95:",
+        int((res.dsr > 0.95).sum()),
+    )
+    print(
+        res.groupby("fam")
+        .agg(
+            流れ=("stream", "count"),
+            中央シャープ=("sharpe", "median"),
+            最大=("sharpe", "max"),
+            正の数=("sharpe", lambda x: int((x > 0).sum())),
+            q01=("q_bh", lambda x: int((x < 0.1).sum())),
+        )
+        .round(3)
+        .to_string()
+    )
     pd.set_option("display.width", 250, "display.max_columns", 30, "display.max_rows", 100)
-    cols = ["stream", "n", "mean_bp", "sharpe", "win", "wilson_lo", "sh90", "sh180", "sh365", "act", "sharpe_cal", "q_bh", "q_pool", "dsr", "ll_common", "ll_corr", "ll_win_when_base_loses", "ll_win_small_days"]
+    cols = [
+        "stream",
+        "n",
+        "mean_bp",
+        "sharpe",
+        "win",
+        "wilson_lo",
+        "sh90",
+        "sh180",
+        "sh365",
+        "act",
+        "sharpe_cal",
+        "q_bh",
+        "q_pool",
+        "dsr",
+        "ll_common",
+        "ll_corr",
+        "ll_win_when_base_loses",
+        "ll_win_small_days",
+    ]
     print(res.head(25)[cols].round(3).to_string(index=False))
     cand = res[(res.sharpe >= 0.05) & (res.n >= 150) & (res.sh90 > 0) & (res.sh365 > 0)]
     print("候補(日シャープ0.05以上・150日以上・直近90/365日が正):", len(cand))
     print(cand[cols].round(3).to_string(index=False))
     fw = []
     for fam, g in df[df["fam"] != "pool"].groupby("fam"):
-        for grp, gg in g.groupby(g["group"].str.replace(r"_(BTC|ETH|XRP|SOL|DOGE)$", "", regex=True)):
+        for grp, gg in g.groupby(
+            g["group"].str.replace(r"_(BTC|ETH|XRP|SOL|DOGE)$", "", regex=True)
+        ):
             if gg["stream"].nunique() < 4:
                 continue
             wide = gg.pivot_table(index="day", columns="stream", values="pnl_bp", aggfunc="sum")
@@ -138,7 +212,27 @@ def main() -> None:
     fr = pd.DataFrame(rows).sort_values("sharpe", ascending=False)
     fr.to_csv(M / "forward_select.csv", index=False)
     print("前向き選択", len(fr), "本、日シャープ>0:", int((fr.sharpe > 0).sum()))
-    print(fr[["stream", "n", "mean_bp", "sharpe", "win", "wilson_lo", "sh90", "sh180", "sh365", "ll_common", "ll_corr", "ll_win_when_base_loses"]].round(3).head(20).to_string(index=False))
+    print(
+        fr[
+            [
+                "stream",
+                "n",
+                "mean_bp",
+                "sharpe",
+                "win",
+                "wilson_lo",
+                "sh90",
+                "sh180",
+                "sh365",
+                "ll_common",
+                "ll_corr",
+                "ll_win_when_base_loses",
+            ]
+        ]
+        .round(3)
+        .head(20)
+        .to_string(index=False)
+    )
 
 
 if __name__ == "__main__":

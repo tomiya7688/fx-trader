@@ -386,7 +386,15 @@ def test_ebtopkは流れが多くても偶然の高成績に釣られず_本物�
         days=np.arange(t_n), names=[f"s{i}" for i in range(n)], groups=["real"] + ["noise"] * (n - 1),
         pnl=pnl, active=np.ones((t_n, n), dtype=bool),
     )  # fmt: skip
-    pol = Policy(warmup_days=30, min_active=10, lookback_days=120, halflife_days=45, group_cap=1.0, max_weight=1.0, top_k=5)
+    pol = Policy(
+        warmup_days=30,
+        min_active=10,
+        lookback_days=120,
+        halflife_days=45,
+        group_cap=1.0,
+        max_weight=1.0,
+        top_k=5,
+    )
     tk = run_combiner(book, Policy(**{**pol.__dict__, "method": "topk"}))
     eb = run_combiner(book, Policy(**{**pol.__dict__, "method": "ebtopk"}))
     # 偶然の高成績を拾わないので、建てた日の平均損益は、上位だけの追従より大きい

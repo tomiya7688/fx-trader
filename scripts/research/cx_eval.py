@@ -204,14 +204,19 @@ def cmd_wf(paths, fee):
                     out.setdefault(g, []).append(m[key])
         ss = []
         for g, v in out.items():
-            tt = np.concatenate([a for a, _ in v]); pp = np.concatenate([b for _, b in v])
+            tt = np.concatenate([a for a, _ in v])
+            pp = np.concatenate([b for _, b in v])
             st = stream_of(tt, pp, fee, "_".join(map(str, g)), g[0])
             if st is not None:
                 ss.append(st)
         book = build_book(ss)
         keys = [n for n in book.names]
         res = {}
-        for lab, sel in (("全部", lambda n: True), ("flowだけ", lambda n: "_flow_" in n), ("jump_multiだけ", lambda n: "_jump_multi" in n)):
+        for lab, sel in (
+            ("全部", lambda n: True),
+            ("flowだけ", lambda n: "_flow_" in n),
+            ("jump_multiだけ", lambda n: "_jump_multi" in n),
+        ):
             idx = [i for i, n in enumerate(keys) if sel(n)]
             if not idx:
                 continue
@@ -219,10 +224,14 @@ def cmd_wf(paths, fee):
             port = book.pnl[:, idx].mean(1)
             m = daily_metrics(port[act], act[act])
             res[lab] = m
-            print(f"[{label}][等配分 {lab} {len(idx)}本] 稼働{m['days']}日 日勝率{m['win_rate']*100:.0f}% シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f}")
+            print(
+                f"[{label}][等配分 {lab} {len(idx)}本] 稼働{m['days']}日 日勝率{m['win_rate'] * 100:.0f}% シャープ{m['sharpe']:+.2f} 最悪{m['worst_bp']:+.0f}"
+            )
         # 単独の流れの日勝率の中央値
         w = [daily_metrics(book.pnl[:, j], book.active[:, j]) for j in range(len(keys))]
-        print(f"  [{label}] 単独の流れ{len(keys)}本 日勝率の中央値{np.median([x['win_rate'] for x in w])*100:.0f}% 日シャープの中央値{np.median([x['sharpe'] for x in w]):+.2f}")
+        print(
+            f"  [{label}] 単独の流れ{len(keys)}本 日勝率の中央値{np.median([x['win_rate'] for x in w]) * 100:.0f}% 日シャープの中央値{np.median([x['sharpe'] for x in w]):+.2f}"
+        )
 
     allbest = best_by_group(months)
     run("全期間の当てはめ", lambda i: allbest)
@@ -234,7 +243,10 @@ def load_merge(trs):
     for t in trs:
         for k, v in t.items():
             d.setdefault(k, []).append(v)
-    return {k: (np.concatenate([a for a, _ in v]), np.concatenate([b for _, b in v])) for k, v in d.items()}
+    return {
+        k: (np.concatenate([a for a, _ in v]), np.concatenate([b for _, b in v]))
+        for k, v in d.items()
+    }
 
 
 if __name__ == "__main__":

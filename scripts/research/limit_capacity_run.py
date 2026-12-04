@@ -319,7 +319,11 @@ def main() -> None:
                     v = 0.0
                 else:
                     ef = effective_bp(tab, ks, gross, "mean")
-                    v = ef["market"][n_idx] if strat == "market" else ef["limit_all"][int(strat)][n_idx]
+                    v = (
+                        ef["market"][n_idx]
+                        if strat == "market"
+                        else ef["limit_all"][int(strat)][n_idx]
+                    )
                     v = 0.0 if np.isnan(v) else v
                 tot += frame["trades_per_day"] / 6 * scale[di] * v * grid[n_idx] / 1e4
             ys.append(tot)

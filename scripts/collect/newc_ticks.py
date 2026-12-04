@@ -37,7 +37,12 @@ SYMS = {
 def agg_sec(t_ms, price, qty, is_buy) -> dict[str, np.ndarray]:
     t_ms = np.asarray(t_ms, dtype=np.int64)
     o = np.argsort(t_ms, kind="stable")
-    t_ms, price, qty, is_buy = t_ms[o], np.asarray(price)[o], np.asarray(qty)[o], np.asarray(is_buy)[o]
+    t_ms, price, qty, is_buy = (
+        t_ms[o],
+        np.asarray(price)[o],
+        np.asarray(qty)[o],
+        np.asarray(is_buy)[o],
+    )
     s = t_ms // 1000
     u, st, cnt = np.unique(s, return_index=True, return_counts=True)
     last_i = st + cnt - 1
@@ -73,17 +78,25 @@ def day_bybit(sym: str, day: str):
     raw = get(f"https://public.bybit.com/trading/{sym}/{sym}{day}.csv.gz")
     if raw is None:
         return None
-    df = pd.read_csv(io.BytesIO(gzip.decompress(raw)), usecols=["timestamp", "side", "size", "price"])
-    return agg_sec(df["timestamp"].to_numpy() * 1000, df["price"], df["size"], (df["side"] == "Buy").to_numpy())
+    df = pd.read_csv(
+        io.BytesIO(gzip.decompress(raw)), usecols=["timestamp", "side", "size", "price"]
+    )
+    return agg_sec(
+        df["timestamp"].to_numpy() * 1000, df["price"], df["size"], (df["side"] == "Buy").to_numpy()
+    )
 
 
 def day_okx(sym: str, day: str):
-    raw = get(f"https://www.okx.com/cdn/okex/traderecords/trades/daily/{day.replace('-', '')}/{sym}-trades-{day}.zip")
+    raw = get(
+        f"https://www.okx.com/cdn/okex/traderecords/trades/daily/{day.replace('-', '')}/{sym}-trades-{day}.zip"
+    )
     if raw is None:
         return None
     z = zipfile.ZipFile(io.BytesIO(raw))
     df = pd.read_csv(z.open(z.namelist()[0]), usecols=["side", "price", "size", "created_time"])
-    return agg_sec(df["created_time"].to_numpy(), df["price"], df["size"], (df["side"] == "buy").to_numpy())
+    return agg_sec(
+        df["created_time"].to_numpy(), df["price"], df["size"], (df["side"] == "buy").to_numpy()
+    )
 
 
 def day_bitbank(sym: str, day: str):
@@ -131,7 +144,9 @@ def main() -> None:
                 print(src, sym, mo, "no data", flush=True)
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
-            np.savez_compressed(path, **{k: np.concatenate([p[k] for p in parts]) for k in parts[0]})
+            np.savez_compressed(
+                path, **{k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+            )
             print(src, sym, mo, f"{len(parts)}/{len(ds)}days", flush=True)
 
 

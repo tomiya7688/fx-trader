@@ -32,8 +32,10 @@ def row(i: dict, after: dict) -> str:
     stcell = st + (f"<br>試験 {', '.join(i.get('exp', []))}" if i.get("exp") else "")
     if res:
         stcell += f"<br>結果: {res}"
-    return (f"| **{i['id']}** {esc(i['name'])}<br>{esc(i['src'])} | {esc(i['tried'])} | {esc(i['result'])} | {esc(i['why'])}（{'・'.join(i['cat'])}） | "
-            f"{untried} | {esc(i['revisit'])} | {stcell} |")
+    return (
+        f"| **{i['id']}** {esc(i['name'])}<br>{esc(i['src'])} | {esc(i['tried'])} | {esc(i['result'])} | {esc(i['why'])}（{'・'.join(i['cat'])}） | "
+        f"{untried} | {esc(i['revisit'])} | {stcell} |"
+    )
 
 
 # {
@@ -47,24 +49,68 @@ def main() -> None:
     byfile: dict[str, list] = {}
     for i in doc["ideas"]:
         byfile.setdefault(i["file"], []).append(i)
-    titles = {"core_leadlag.toml": "A. 先行遅行・執行・費用", "core_regime_groups.toml": "B. 場面・グループ・相対値・関係・エンジン発見", "survey_discovery.toml": "C. 世の中の手法・データ探索・組み合わせ",
-              "spot_cost_misc.toml": "D. 費用・金額・遅延・走査の家族", "granular.toml": "E. 個別の手法と関係"}
+    titles = {
+        "core_leadlag.toml": "A. 先行遅行・執行・費用",
+        "core_regime_groups.toml": "B. 場面・グループ・相対値・関係・エンジン発見",
+        "survey_discovery.toml": "C. 世の中の手法・データ探索・組み合わせ",
+        "spot_cost_misc.toml": "D. 費用・金額・遅延・走査の家族",
+        "granular.toml": "E. 個別の手法と関係",
+    }
     cats = Counter(c for i in doc["ideas"] for c in i["cat"])
     st = Counter(i["status"] for i in doc["ideas"])
-    out = [HEAD.read_text().rstrip(), "", "## 原因の分類の集計", "", "| 原因 | 案の数 |", "| --- | --- |"]
+    out = [
+        HEAD.read_text().rstrip(),
+        "",
+        "## 原因の分類の集計",
+        "",
+        "| 原因 | 案の数 |",
+        "| --- | --- |",
+    ]
     out += [f"| {k} | {v} |" for k, v in cats.most_common()]
-    out += ["", f"状態の内訳: {', '.join(f'{k} {v}件' for k, v in st.items())}（登録 {len(doc['ideas'])} 件、試験 {len(pre)} 件、実行記録 {len(runs)} 件）。", ""]
-    out += ["## 優先度（期待される上積み×試しやすさ）の上位", "", "| 順位 | 案 | 上積み | 試しやすさ | 積 | 試験 |", "| --- | --- | --- | --- | --- | --- |"]
+    out += [
+        "",
+        f"状態の内訳: {', '.join(f'{k} {v}件' for k, v in st.items())}（登録 {len(doc['ideas'])} 件、試験 {len(pre)} 件、実行記録 {len(runs)} 件）。",
+        "",
+    ]
+    out += [
+        "## 優先度（期待される上積み×試しやすさ）の上位",
+        "",
+        "| 順位 | 案 | 上積み | 試しやすさ | 積 | 試験 |",
+        "| --- | --- | --- | --- | --- | --- |",
+    ]
     top = sorted(doc["ideas"], key=lambda i: -i["ua"] * i["ez"])[:40]
-    out += [f"| {n} | {i['id']} {esc(i['name'])} | {i['ua']} | {i['ez']} | {i['ua'] * i['ez']} | {', '.join(i.get('exp', [])) or '-'} |" for n, i in enumerate(top, 1)]
-    out += ["", "## 再検討の結果（before→after）", "", "before は登録簿に書いていた従来の結果、after は今回の新しい仕様・期間での結果。数値の全指標は `results/ideas/metrics.csv`、補正（FDR）は `results/ideas/fdr.csv`、実行記録は `results/ideas_runs.jsonl`。", "",
-            "| 試験 | 対象の案 | before | after | 結論は変わったか |", "| --- | --- | --- | --- | --- |"]
+    out += [
+        f"| {n} | {i['id']} {esc(i['name'])} | {i['ua']} | {i['ez']} | {i['ua'] * i['ez']} | {', '.join(i.get('exp', [])) or '-'} |"
+        for n, i in enumerate(top, 1)
+    ]
+    out += [
+        "",
+        "## 再検討の結果（before→after）",
+        "",
+        "before は登録簿に書いていた従来の結果、after は今回の新しい仕様・期間での結果。数値の全指標は `results/ideas/metrics.csv`、補正（FDR）は `results/ideas/fdr.csv`、実行記録は `results/ideas_runs.jsonl`。",
+        "",
+        "| 試験 | 対象の案 | before | after | 結論は変わったか |",
+        "| --- | --- | --- | --- | --- |",
+    ]
     for e in sorted(concl, key=lambda x: (x[0], int(x[1:]))):
         c = concl[e]
-        out.append(f"| {e} | {', '.join(pre[e]['ideas']) if e in pre else ''} | {esc(c['before'])} | {esc(c['after'])} | {esc(c['changed'])} |")
-    out += ["", "## 登録簿（全件）", "", "列: 案と出典／試した内容／結果／なぜ勝てなかったか（原因の分類）／まだ試していないやり方／再検討の条件／状態（試験の結果）。"]
+        out.append(
+            f"| {e} | {', '.join(pre[e]['ideas']) if e in pre else ''} | {esc(c['before'])} | {esc(c['after'])} | {esc(c['changed'])} |"
+        )
+    out += [
+        "",
+        "## 登録簿（全件）",
+        "",
+        "列: 案と出典／試した内容／結果／なぜ勝てなかったか（原因の分類）／まだ試していないやり方／再検討の条件／状態（試験の結果）。",
+    ]
     for f, items in byfile.items():
-        out += ["", f"### {titles.get(f, f)}", "", "| 案と出典 | 試した内容 | 結果 | なぜ勝てなかったか | まだ試していないやり方 | 再検討の条件 | 状態 |", "| --- | --- | --- | --- | --- | --- | --- |"]
+        out += [
+            "",
+            f"### {titles.get(f, f)}",
+            "",
+            "| 案と出典 | 試した内容 | 結果 | なぜ勝てなかったか | まだ試していないやり方 | 再検討の条件 | 状態 |",
+            "| --- | --- | --- | --- | --- | --- | --- |",
+        ]
         out += [row(i, after) for i in items]
     OUT.write_text("\n".join(out) + "\n")
     print("wrote", OUT, len(doc["ideas"]))

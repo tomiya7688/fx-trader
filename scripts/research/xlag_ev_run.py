@@ -526,7 +526,10 @@ def main() -> None:
         lm = t["lead_move60"] * way
         lq = np.quantile(lm[before & rule], 2 / 3)
         cond2 = rule & (t["vol1h"] <= vq) & (lm >= lq)
-        run("条件規則2:静か×先行の直近60秒が向きに大(閾値は検証前だけ)", np.where(cond2, 10.0, -10.0))
+        run(
+            "条件規則2:静か×先行の直近60秒が向きに大(閾値は検証前だけ)",
+            np.where(cond2, 10.0, -10.0),
+        )
         run("条件規則3:規則1または規則2", np.where(cond | cond2, 10.0, -10.0))
         # 保有時間ごとの条件規則2(追試12の曲線: 短い保有ほど取引が増える)
         for hold_s in sorted(set(t["hold"].tolist())):

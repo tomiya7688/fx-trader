@@ -56,10 +56,16 @@ def main() -> None:
         out[item["name"]] = {"fee_side": item["fee_bp_side"], "by_thr": rows, "by_z": bands}
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    print("銘柄 手数料片道 | 閾値ごと(件数:費用後の平均bp) | 強さz(偏差/1時間変動)の帯(件数:平均bp)")
+    print(
+        "銘柄 手数料片道 | 閾値ごと(件数:費用後の平均bp) | 強さz(偏差/1時間変動)の帯(件数:平均bp)"
+    )
     for name, v in out.items():
-        a = " ".join(f"{k}:{r['n']}:{r['mean_net_bp']:+.1f}" for k, r in v["by_thr"].items() if r["n"])
-        b = " ".join(f"{k}:{r['n']}:{r['mean_net_bp']:+.1f}" for k, r in v["by_z"].items() if r["n"])
+        a = " ".join(
+            f"{k}:{r['n']}:{r['mean_net_bp']:+.1f}" for k, r in v["by_thr"].items() if r["n"]
+        )
+        b = " ".join(
+            f"{k}:{r['n']}:{r['mean_net_bp']:+.1f}" for k, r in v["by_z"].items() if r["n"]
+        )
         print(f"{name} {v['fee_side']} | {a} | {b}")
 
 

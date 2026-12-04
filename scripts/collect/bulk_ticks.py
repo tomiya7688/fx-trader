@@ -54,7 +54,7 @@ def agg_gmo(path: Path) -> dict[str, np.ndarray]:
     sec = (ts // 1000).values
     price = df["price"].astype(float).values
     size = df["size"].astype(float).values
-    buy = (df["side"].values == "BUY")
+    buy = df["side"].values == "BUY"
     u, inv = np.unique(sec, return_inverse=True)
     out = {"t": u.astype(np.int64)}
     for nm, m in (("buy", buy), ("sell", ~buy)):
@@ -96,7 +96,11 @@ def save_month(src: str, sym: str, month: str, days: dict[str, dict]) -> None:
 
 
 def main() -> None:
-    start, end, src = dt.date.fromisoformat(sys.argv[1]), dt.date.fromisoformat(sys.argv[2]), sys.argv[3]
+    start, end, src = (
+        dt.date.fromisoformat(sys.argv[1]),
+        dt.date.fromisoformat(sys.argv[2]),
+        sys.argv[3],
+    )
     syms = sys.argv[4:]
     work = Path(os.environ.get("TICKS_WORK", "/tmp/bulk_ticks_work"))
     work.mkdir(parents=True, exist_ok=True)
@@ -122,7 +126,10 @@ def main() -> None:
                 try:
                     if src == "gmo":
                         p = work / f"g_{sym}_{d}.csv.gz"
-                        ok = fetch(f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz", p)
+                        ok = fetch(
+                            f"https://api.coin.z.com/data/trades/{sym}/{d:%Y/%m}/{d:%Y%m%d}_{sym}.csv.gz",
+                            p,
+                        )
                         res = agg_gmo(p) if ok else None
                         if p.exists():
                             p.unlink()
@@ -130,14 +137,20 @@ def main() -> None:
                         base = "spot" if src == "bn" else "futures/um"
                         s = sym
                         p = work / f"b_{src}_{sym}_{d}.zip"
-                        ok = fetch(f"https://data.binance.vision/data/{base}/daily/aggTrades/{s}/{s}-aggTrades-{d}.zip", p)
+                        ok = fetch(
+                            f"https://data.binance.vision/data/{base}/daily/aggTrades/{s}/{s}-aggTrades-{d}.zip",
+                            p,
+                        )
                         res = agg_binance(p.read_bytes(), f"{s}-aggTrades-{d}.csv") if ok else None
                         if p.exists():
                             p.unlink()
                     if res is not None and len(res["t"]):
                         month_days[str(d)] = res
                         with manifest.open("a") as f:
-                            f.write(json.dumps({"sym": sym, "day": str(d), "n": int(len(res["t"]))}) + "\n")
+                            f.write(
+                                json.dumps({"sym": sym, "day": str(d), "n": int(len(res["t"]))})
+                                + "\n"
+                            )
                         print(src, sym, d, len(res["t"]), flush=True)
                     else:
                         print(src, sym, d, "データなし", flush=True)

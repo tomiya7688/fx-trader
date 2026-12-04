@@ -19,8 +19,14 @@ import numpy as np
 
 SLIP_BP = 1.0
 FEATURES = [
-    "vol10m", "vol1h", "spread60", "intensity60", "lead_move60", "follow_move60",
-    "usd_move1h", "abs_dev",
+    "vol10m",
+    "vol1h",
+    "spread60",
+    "intensity60",
+    "lead_move60",
+    "follow_move60",
+    "usd_move1h",
+    "abs_dev",
 ]
 
 
@@ -111,7 +117,9 @@ def main() -> None:
     ev = _load("evrun", Path(__file__).with_name("xlag_ev_run.py"))
     cfg = tomllib.loads(args.config.read_text(encoding="utf-8"))
     settings = {}
-    for k, item in enumerate(s for s in cfg["symbols"] if (args.trades / f"{s['name']}.npz").exists()):
+    for k, item in enumerate(
+        s for s in cfg["symbols"] if (args.trades / f"{s['name']}.npz").exists()
+    ):
         z = np.load(args.trades / f"{item['name']}.npz")
         way = z["way"]
         ext = ev.external_matrix(args.metrics, item["lead"], z["signal_s"], way, 0)
@@ -177,7 +185,10 @@ def main() -> None:
             te = mask & test
             outs.append(
                 {
-                    "条件": n, "前半n": ntr, "前半平均": mtr, "前半t": t,
+                    "条件": n,
+                    "前半n": ntr,
+                    "前半平均": mtr,
+                    "前半t": t,
                     "後半n": int(te.sum()),
                     "後半平均": float(net[te].mean()) if te.sum() >= 20 else None,
                 }
@@ -187,10 +198,15 @@ def main() -> None:
         base_test = float(net[test].mean())
         report["settings"].append(
             {
-                "look": key[0], "hold": key[1], "thr": key[2],
-                "試した条件数": len(rows), "FDR通過": len(chosen),
+                "look": key[0],
+                "hold": key[1],
+                "thr": key[2],
+                "試した条件数": len(rows),
+                "FDR通過": len(chosen),
                 "後半の全部の平均": base_test,
-                "通過の後半平均の中央": float(np.median([r["後半平均"] for r in valid])) if valid else None,
+                "通過の後半平均の中央": float(np.median([r["後半平均"] for r in valid]))
+                if valid
+                else None,
                 "通過のうち後半が基準超": int(sum(r["後半平均"] > base_test for r in valid)),
                 "通過のうち後半が正": int(sum(r["後半平均"] > 0 for r in valid)),
                 "上位": outs[:12],

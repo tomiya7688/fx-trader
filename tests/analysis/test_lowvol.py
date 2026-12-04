@@ -11,7 +11,9 @@ def _daily(n=400, seed=0):
     o = np.r_[c[0], c[:-1]] * (1 + rng.normal(0, 0.002, n))
     h = np.maximum(o, c) * 1.003
     low = np.minimum(o, c) * 0.997
-    return pd.DataFrame({"date": pd.date_range("2020-01-01", periods=n), "o": o, "h": h, "l": low, "c": c})
+    return pd.DataFrame(
+        {"date": pd.date_range("2020-01-01", periods=n), "o": o, "h": h, "l": low, "c": c}
+    )
 
 
 def test_parkinson_ignores_broken_bars():

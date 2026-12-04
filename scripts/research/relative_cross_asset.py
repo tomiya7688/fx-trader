@@ -35,7 +35,8 @@ def daily_close(sym):
     con = sqlite3.connect(f"file:{REPO / 'data/yahoo_aux.sqlite3'}?mode=ro", uri=True)
     a = np.array(
         con.execute(
-            "select start_ms, close from bars where source='yahoo_1d' and symbol=? order by start_ms", (sym,)
+            "select start_ms, close from bars where source='yahoo_1d' and symbol=? order by start_ms",
+            (sym,),
         ).fetchall(),
         dtype=np.float64,
     )

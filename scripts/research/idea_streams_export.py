@@ -22,15 +22,27 @@ warnings.filterwarnings("ignore")
 def main() -> None:
     T, _ = X.tick_all()
     rows = []
-    sel = {"T15meta:BTC": X.meta_label(T["B0:BTC"]), "T15meta:DOGE": X.meta_label(T["B0:DOGE"]), "T15meta:ETH": X.meta_label(T["B0:ETH"]),
-           "T3agree:BTC": T["T3:BTC"], "T6revert:BTC": T["T6:BTC"], "T13b:DOGE": T["T13b:DOGE"], "B0:BTC": T["B0:BTC"]}
+    sel = {
+        "T15meta:BTC": X.meta_label(T["B0:BTC"]),
+        "T15meta:DOGE": X.meta_label(T["B0:DOGE"]),
+        "T15meta:ETH": X.meta_label(T["B0:ETH"]),
+        "T3agree:BTC": T["T3:BTC"],
+        "T6revert:BTC": T["T6:BTC"],
+        "T13b:DOGE": T["T13b:DOGE"],
+        "B0:BTC": T["B0:BTC"],
+    }
     daily = {}
     for k, df in sel.items():
         d = X.daily(df)
         n = pd.Series(1, index=X._day(df["t_in"].to_numpy())).groupby(level=0).sum()
         daily[k] = d
-        rows += [("ideas_tick:" + k, "ideas", int(day), float(v), int(n.get(day, 0))) for day, v in d.items()]
-    pd.DataFrame(rows, columns=["stream", "group", "day", "pnl_bp", "trades"]).to_csv(ROOT / "results" / "streams" / "ideas_tick_streams.csv", index=False)
+        rows += [
+            ("ideas_tick:" + k, "ideas", int(day), float(v), int(n.get(day, 0)))
+            for day, v in d.items()
+        ]
+    pd.DataFrame(rows, columns=["stream", "group", "day", "pnl_bp", "trades"]).to_csv(
+        ROOT / "results" / "streams" / "ideas_tick_streams.csv", index=False
+    )
     res = X.stream_all(*X.load_streams(exclude=X.ACAUSAL))
     s2a, act = res["S2a"]
     lo, hi = 20089, 20239
@@ -41,13 +53,32 @@ def main() -> None:
     def add(name, s, mask):
         w = X.windows(s[mask], 0)
         a = w["all"]
-        out.append({"config": name, "days": a["days"], "mean_day_bp": a["mean_day_bp"], "win": a["win"], "win_lo": a["win_lo"], "sharpe": a["sharpe"], "worst": a["worst"],
-                    "half1_win": w["half1"].get("win"), "half2_win": w["half2"].get("win"), "last90_win": w.get("last90", {}).get("win")})
+        out.append(
+            {
+                "config": name,
+                "days": a["days"],
+                "mean_day_bp": a["mean_day_bp"],
+                "win": a["win"],
+                "win_lo": a["win_lo"],
+                "sharpe": a["sharpe"],
+                "worst": a["worst"],
+                "half1_win": w["half1"].get("win"),
+                "half2_win": w["half2"].get("win"),
+                "last90_win": w.get("last90", {}).get("win"),
+            }
+        )
 
     ab = act.reindex(idx).fillna(False)
     add("S2a alone", base, ab)
-    for name, keys in (("meta BTC+DOGE", ["T15meta:BTC", "T15meta:DOGE"]), ("meta BTC+DOGE+ETH", ["T15meta:BTC", "T15meta:DOGE", "T15meta:ETH"]), ("meta BTC", ["T15meta:BTC"]),
-                       ("meta+T3+T6+T13b", ["T15meta:BTC", "T15meta:DOGE", "T3agree:BTC", "T6revert:BTC", "T13b:DOGE"])):
+    for name, keys in (
+        ("meta BTC+DOGE", ["T15meta:BTC", "T15meta:DOGE"]),
+        ("meta BTC+DOGE+ETH", ["T15meta:BTC", "T15meta:DOGE", "T15meta:ETH"]),
+        ("meta BTC", ["T15meta:BTC"]),
+        (
+            "meta+T3+T6+T13b",
+            ["T15meta:BTC", "T15meta:DOGE", "T3agree:BTC", "T6revert:BTC", "T13b:DOGE"],
+        ),
+    ):
         t = pd.concat([daily[k].reindex(idx) for k in keys], axis=1)
         tm = t.fillna(0).mean(axis=1)  # 流れを等配分(取引の無い日は0)
         tact = t.notna().any(axis=1)

@@ -31,7 +31,9 @@ def test_sided_trades_pays_spread_and_no_overlap():
     sell[:] = 99.98  # 売り手主導の価格(買値)
     bi, bp = next_valid(buy)
     si, sp = next_valid(sell)
-    ent, pnl = sided_trades(np.array([1, 2, 20]), np.array([1.0, 1.0, -1.0]), bi, bp, si, sp, 5, 1, 3)
+    ent, pnl = sided_trades(
+        np.array([1, 2, 20]), np.array([1.0, 1.0, -1.0]), bi, bp, si, sp, 5, 1, 3
+    )
     # 買い: 売値100.02で入り、買値99.98で出る = スプレッド分だけ負(約-4bp)。位置2は建玉中で捨てる
     assert list(ent) == [2, 21]
     assert abs(pnl[0] - (99.98 / 100.02 - 1) * 1e4) < 1e-9
@@ -60,12 +62,16 @@ def test_maker_fills_only_when_price_trades_through():
     si, sp = next_valid(sell)
     # 指値100.0を割る約定(99.9)が3秒後に出る → 約定。出は売り手主導の99.9付近(指値より安い)
     sell_min[4] = 99.9
-    ent, pnl = maker_trades(np.array([1]), np.array([1.0]), bid, ask, sell_min, buy_max, bi, bp, si, sp, 10, 10, 5)
+    ent, pnl = maker_trades(
+        np.array([1]), np.array([1.0]), bid, ask, sell_min, buy_max, bi, bp, si, sp, 10, 10, 5
+    )
     assert list(ent) == [4] and abs(pnl[0] - (99.9 / 100.0 - 1) * 1e4) < 1e-9
     # 指値ちょうどの約定(100.0)は、列の先頭でないので約定扱いにしない
     sell_min[:] = np.nan
     sell_min[4] = 100.0
-    ent2, _ = maker_trades(np.array([1]), np.array([1.0]), bid, ask, sell_min, buy_max, bi, bp, si, sp, 10, 10, 5)
+    ent2, _ = maker_trades(
+        np.array([1]), np.array([1.0]), bid, ask, sell_min, buy_max, bi, bp, si, sp, 10, 10, 5
+    )
     assert len(ent2) == 0
 
 
@@ -85,4 +91,6 @@ def test_deflated_sharpe_decreases_with_trials():
     a = deflated_sharpe(x, 2, 0.001)
     b = deflated_sharpe(x, 1000, 0.001)
     assert b < a
-    assert deflated_sharpe(np.zeros(3), 10, 0.01) != deflated_sharpe(np.zeros(3), 10, 0.01)  # 標本不足はNaN
+    assert deflated_sharpe(np.zeros(3), 10, 0.01) != deflated_sharpe(
+        np.zeros(3), 10, 0.01
+    )  # 標本不足はNaN

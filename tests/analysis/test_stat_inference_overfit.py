@@ -104,3 +104,39 @@ def test_cpcv_and_purge():
             assert not any(i <= j <= end[i] for j in te)
     folds = list(io.purged_kfold(n, 4, end, 2))
     assert len(folds) == 4 and 20 not in folds[0][0]
+
+
+def test_spa_p_values_are_ordered_and_upper_has_power():
+    """Hansen(2005): μ̂l=min(d̄,0)、μ̂c、μ̂u=0。p値は下限≦一貫≦上限で、上限にも検出力がある。"""
+    rng = np.random.default_rng(6)
+    for mu in (0.0, 0.3):
+        d = rng.normal(0, 1, (500, 10))
+        d[:, 0] += mu
+        d[:, 5:] -= 0.5  # 明らかに劣る手法
+        r = io.hansen_spa(d, 1000)
+        assert r["p_lower"] <= r["p_consistent"] <= r["p_upper"]
+        if mu:
+            assert r["p_upper"] < 0.01
+        else:
+            assert r["p_upper"] > 0.05
+
+
+def test_spa_matches_arch_reference():
+    arch_boot = pytest.importorskip("arch.bootstrap")
+    rng = np.random.default_rng(7)
+    d = rng.normal(0, 1, (400, 8))
+    d[:, 2] += 0.12
+    ours = io.hansen_spa(d, 4000, mean_block=5.0)
+    ref = arch_boot.SPA(np.zeros(400), -d, block_size=5, reps=4000, seed=7)
+    ref.compute()
+    assert ours["p_upper"] == pytest.approx(ref.pvalues["upper"], abs=0.04)
+
+
+def test_purged_train_mask_excludes_rows_inside_test_label_span():
+    n, h = 100, 5
+    end = np.minimum(np.arange(n) + h, n - 1)
+    mask = io.purged_train_mask(n, [(20, 30)], end)
+    test_last = end[20:30].max()  # 検証のラベルが届く最後の行(34)
+    for i in np.where(mask)[0]:
+        assert end[i] < 20 or i > test_last, i
+    assert mask[35] and mask[14]

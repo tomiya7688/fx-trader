@@ -49,7 +49,15 @@ def _load_streams(folder: Path, first: int, last: int) -> list[Stream]:
         for s in load_streams(path):
             inside = (s.days >= first) & (s.days <= last)
             if inside.any():
-                out.append(Stream(f"{tag}|{s.name}", s.group, s.days[inside], s.pnl_bp[inside], s.trades[inside]))
+                out.append(
+                    Stream(
+                        f"{tag}|{s.name}",
+                        s.group,
+                        s.days[inside],
+                        s.pnl_bp[inside],
+                        s.trades[inside],
+                    )
+                )
     return out
 
 
@@ -216,10 +224,14 @@ def main() -> None:
             "vs_equal": s > out["成績"]["equal"][key]["total_jpy"],
         }
     out["判定"] = verdict
-    out["合否"] = "合格" if all(
-        verdict[k]["vs_top1_always"] and verdict[k]["vs_equal"]
-        for k in ("full", "last90", "last180")
-    ) else "不合格"
+    out["合否"] = (
+        "合格"
+        if all(
+            verdict[k]["vs_top1_always"] and verdict[k]["vs_equal"]
+            for k in ("full", "last90", "last180")
+        )
+        else "不合格"
+    )
 
     # 多重性: 規則P7は1件の新しい試行。確認できた試行は integration_scale の18本を加えて数える
     sr = out["成績"]["selector_P7"]["full"]["sharpe_day"]
@@ -240,12 +252,18 @@ def main() -> None:
     out["多重性"] = {
         "新しい試行": 1,
         "前の試行(integration_scale)": PRIOR_TRIALS,
-        "DSR(試行=前の試行+1)": round(float(dsr(sharpe_ratio(p), PRIOR_TRIALS + 1, var_sr, p.size, skew, kurt)), 4),
+        "DSR(試行=前の試行+1)": round(
+            float(dsr(sharpe_ratio(p), PRIOR_TRIALS + 1, var_sr, p.size, skew, kurt)), 4
+        ),
         "注": "variant は作っていません。top1常時と等配分は比較の基準です",
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps({k: out[k] for k in ("合否", "確信の日の割合", "判定")}, ensure_ascii=False, indent=1))
+    print(
+        json.dumps(
+            {k: out[k] for k in ("合否", "確信の日の割合", "判定")}, ensure_ascii=False, indent=1
+        )
+    )
 
 
 if __name__ == "__main__":
