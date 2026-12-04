@@ -215,6 +215,13 @@ def brief_section(root: Path, now: dt.datetime) -> list[str]:
     return lines
 
 
+# {
+#   "責務": {"main": "作業記録と宣言の指定を受け取り、指定の処理を実行する"},
+#   "処理": ["指定を読み、処理ごとに必須の指定が欠けていれば使い方を表示して終える", "処理を実行して結果を表示する"],
+#   "引数": [],
+#   "戻り値": [],
+#   "エラー": ["必須の指定の欠けは終了コード2"]
+# }
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     ap = argparse.ArgumentParser()
