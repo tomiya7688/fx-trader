@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 研究・仮想取引・配分が、同じ式で往復の費用を引けるようにします。研究ごとの決め打ちをなくします。
-- 状態: 部品と静的検査は実装済みです。全候補の再採点は途中です（3規則は済み、先行遅行は未実施。Issue #66）。
+- 状態: 部品と静的検査は実装済みです。全候補の再採点は途中です（3規則と先行遅行は済み。持ち越しの決済日の流れと3規則の前向きの日次の表は未実施。Issue #66）。
 - 最終確認日: 2026-12-04
 - 親ページ: [円の天井の統合設計](yen-ceiling-architecture.md)
 - 関連: [判断記録 ADR-0008](../decisions/0008-canonical-cost-and-risk-budget.md)、[容量と建玉](sizing-and-capacity.md)、[検証記録](../verification/20261204-disc3-canonical-cost.md)
@@ -56,6 +56,8 @@ net = canonical_net_bp(net_bp, 2.0, table["total_bp"])  # 表の仮の2bpを足�
 
 先行遅行の合否は `config/xlag_canonical.toml` に、結果を見る前に固定しています。中値や足の終値から作った値には、`spread_in_price` を渡しません。
 
+結果は[R26](../reports/r26-xlag-canonical.md)です。建玉20万円では、固定した7つの口座がすべて対象外でした。全額の版は滑りを0にしても負なので、価格差が約定価格に入っているかで符号が変わります。
+
 ## 決め打ちの検査
 
 - `scripts/ops/check_research_rules.py` の `hardcoded-cost` が、名前に COST・SPREAD・FEE・SLIP を含み `_BP` で終わる大文字の定数へ数値を書くと指摘します。
@@ -83,4 +85,6 @@ python scripts/research/spread_profile_gmo_leverage.py --after 2026-11-28 --befo
 
 ## テスト
 
-`tests/costs/test_canonical.py` が次を確かめます。手数料の表との一致、日本時間の時の選び方、未知の銘柄と欠けた時の保守側の値、建玉に対する単調さ、壊れた表と負の遅れの拒否、持ち越しの回数、表と1件ずつの計算の一致、後の行が前の行を変えないこと、不正な入力の拒否。
+`tests/costs/test_canonical.py` が次を確かめます。手数料の表との一致、日本時間の時の選び方、未知の銘柄と欠けた時の保守側の値、建玉に対する単調さ、壊れた表と負の遅れの拒否、持ち越しの回数、表と1件ずつの計算の一致、後の行が前の行を変えないこと、不正な入力の拒否です。`spread_in_price` が価格差の項だけを0にすることも確かめます。
+
+`tests/analysis/test_xlag_canonical.py` は、先行遅行の再採点の口座の取り方、2つの版の費用、円の数え方、固定した合否、建玉の探索、複利で元手に合わせて滑りが変わることを確かめます。
