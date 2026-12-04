@@ -1,4 +1,4 @@
-"""リスク予算の配分器(Issue #67)が、上限・最小数量・日の止め・未来を使わないことを守るかを確かめます。"""
+"""リスク予算の配分器(Issue #67)の上限・最小数量・日の止め・先読みを確かめます。"""
 
 import numpy as np
 import pytest
@@ -11,7 +11,11 @@ GRID = np.array([1000.0, 10000.0, 100000.0])
 
 # {
 #   "責務": {"make": "検査用の取引の列を作る。費用は格子の建玉ごとの列"},
-#   "引数": {"n": "件数", "edge": "縮めた費用の前の値幅bp", "cost": "格子ごとの費用bp", "gross": "実現の費用の前bp", "gap": "取引の間隔(ms)", "hold": "保有(ms)", "price": "価格", "unit": "最小の数量", "adverse": "不利な動き(割合)", "conc": "見込みの同時件数"},
+#   "引数": {
+#     "n": "件数", "edge": "縮めた費用の前の値幅bp", "cost": "格子ごとの費用bp",
+#     "gross": "実現の費用の前bp", "gap": "取引の間隔(ms)", "hold": "保有(ms)", "price": "価格",
+#     "unit": "最小の数量", "adverse": "不利な動き(割合)", "conc": "見込みの同時件数"
+#   },
 #   "戻り値": ["配分器の入力"]
 # }
 def make(
@@ -44,7 +48,8 @@ LIMITS = bg.Limits(capital_jpy=100_000, leverage=2.0, day_budget_jpy=5000, grid_
 
 
 # {
-#   "責務": {"test_floor_quantity_floors_and_skips": "数量は刻みへ切り下げ、最小に届かないか価格がなければ0"},
+#   "責務": {"test_floor_quantity_floors_and_skips":
+#     "数量は刻みへ切り下げ、最小に届かないか価格がなければ0"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -58,7 +63,8 @@ def test_floor_quantity_floors_and_skips():
 
 
 # {
-#   "責務": {"test_capacity_takes_best_total_not_best_edge": "容量の最適点は、建玉×費用後の値幅が最大の格子で、正がなければ配らない"},
+#   "責務": {"test_capacity_takes_best_total_not_best_edge":
+#     "容量の最適点は、建玉×費用後の値幅が最大の格子で、正がなければ配らない"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -72,7 +78,8 @@ def test_capacity_takes_best_total_not_best_edge():
 
 
 # {
-#   "責務": {"test_never_exceeds_margin_or_stress_budget": "どの時点でも、証拠金の上限と日の予算のストレス損失を超えない"},
+#   "責務": {"test_never_exceeds_margin_or_stress_budget":
+#     "どの時点でも、証拠金の上限と日の予算のストレス損失を超えない"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -89,7 +96,8 @@ def test_never_exceeds_margin_or_stress_budget():
 
 
 # {
-#   "責務": {"test_expected_concurrency_splits_budget": "見込みの同時件数が多いほど、1件の建玉を小さくする"},
+#   "責務": {"test_expected_concurrency_splits_budget":
+#     "見込みの同時件数が多いほど、1件の建玉を小さくする"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -101,7 +109,8 @@ def test_expected_concurrency_splits_budget():
 
 
 # {
-#   "責務": {"test_no_allocation_when_edge_not_above_cost": "縮めた値幅が費用以下の流れには配らない"},
+#   "責務": {"test_no_allocation_when_edge_not_above_cost":
+#     "縮めた値幅が費用以下の流れには配らない"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -111,7 +120,8 @@ def test_no_allocation_when_edge_not_above_cost():
 
 
 # {
-#   "責務": {"test_day_stop_blocks_new_entries_after_loss": "日の損失が予算に達したら、その取引日は新しく建てない"},
+#   "責務": {"test_day_stop_blocks_new_entries_after_loss":
+#     "日の損失が予算に達したら、その取引日は新しく建てない"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -128,7 +138,8 @@ def test_day_stop_blocks_new_entries_after_loss():
 
 
 # {
-#   "責務": {"test_below_minimum_quantity_is_skipped_not_rounded_up": "最小の数量に届かなければ、切り上げずに見送る"},
+#   "責務": {"test_below_minimum_quantity_is_skipped_not_rounded_up":
+#     "最小の数量に届かなければ、切り上げずに見送る"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -138,7 +149,8 @@ def test_below_minimum_quantity_is_skipped_not_rounded_up():
 
 
 # {
-#   "責務": {"test_future_rows_do_not_change_past_decisions": "未来の入力と未決済の結果を変えても、過去の判断は同じ"},
+#   "責務": {"test_future_rows_do_not_change_past_decisions":
+#     "未来の入力と未決済の結果を変えても、過去の判断は同じ"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -159,7 +171,8 @@ def test_future_rows_do_not_change_past_decisions():
 
 
 # {
-#   "責務": {"test_pnl_uses_realized_gross_and_cost_at_notional": "損益は、実現の値幅からその建玉の費用を引いた値"},
+#   "責務": {"test_pnl_uses_realized_gross_and_cost_at_notional":
+#     "損益は、実現の値幅からその建玉の費用を引いた値"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -171,7 +184,8 @@ def test_pnl_uses_realized_gross_and_cost_at_notional():
 
 
 # {
-#   "責務": {"test_fixed_baseline_respects_minimum_quantity": "固定の建て方は、指定した時だけ最小の数量を守る"},
+#   "責務": {"test_fixed_baseline_respects_minimum_quantity":
+#     "固定の建て方は、指定した時だけ最小の数量を守る"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -181,3 +195,54 @@ def test_fixed_baseline_respects_minimum_quantity():
     floored = bg.fixed(t, 4167.0, LIMITS, min_quantity=True)
     assert (kept.notional == 4167.0).all()
     assert floored.notional.sum() == 0
+
+
+# {
+#   "責務": {"test_reprice_keeps_sizes_and_changes_cost":
+#     "建玉を変えずに、別の費用で損益を出し直す"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_reprice_keeps_sizes_and_changes_cost():
+    t = make(2)
+    r = bg.run(t, LIMITS)
+    dear = bg.reprice(t, r.notional, GRID, t.cost_bp + 10.0)
+    assert dear == pytest.approx(r.pnl - r.notional * 10.0 / 1e4)
+
+
+# {
+#   "責務": {"test_past_adverse_uses_only_earlier_rows":
+#     "不利な動きは前の行だけから出し、行が足りない間はNaN"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_past_adverse_uses_only_earlier_rows():
+    x = np.array([-0.01] * 10 + [-0.5] + [0.0] * 3)
+    got = bg.past_adverse(x, quantile=0.99, min_rows=5, floor=0.001)
+    assert np.isnan(got[:5]).all()
+    assert got[5:11] == pytest.approx(0.01)
+    assert got[11] > 0.1
+
+
+# {
+#   "責務": {"test_verdict_is_undecided_when_it_barely_trades":
+#     "ほとんど取引しない版は合格にしない。3条件がそろえば合格"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_verdict_is_undecided_when_it_barely_trades():
+    rules = {
+        "min_trades_second_half": 100,
+        "min_turnover_share": 0.01,
+        "max_half_probability": 0.01,
+        "worst_day_floor_jpy": -5000,
+    }
+    good = {"年の円": 100.0, "最悪日の円": -100.0, "半分を割る確率": 0.0}
+    assert bg.verdict(good, 10.0, trades=50, turnover=1.0, rules=rules) == "判定不能"
+    assert bg.verdict(good, 10.0, trades=500, turnover=0.001, rules=rules) == "判定不能"
+    assert bg.verdict(good, 10.0, trades=500, turnover=1.0, rules=rules) == "合格"
+    assert bg.verdict(good, 200.0, trades=500, turnover=1.0, rules=rules) == "不合格"
+    worst = good | {"最悪日の円": -6000.0}
+    assert bg.verdict(worst, 10.0, trades=500, turnover=1.0, rules=rules) == "不合格"
+    ruin = good | {"半分を割る確率": 0.02}
+    assert bg.verdict(ruin, 10.0, trades=500, turnover=1.0, rules=rules) == "不合格"

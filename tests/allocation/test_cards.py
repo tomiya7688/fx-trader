@@ -1,4 +1,4 @@
-"""流れのカード(Issue #67)が、過去の取引だけから値幅・縮め・不利な動き・同時件数を作るかを確かめます。"""
+"""流れのカード(Issue #67)が、過去の取引だけから値を作るかを確かめます。"""
 
 import numpy as np
 import pandas as pd
@@ -46,7 +46,8 @@ CFG = {
 
 
 # {
-#   "責務": {"test_cluster_se_is_larger_when_days_move_together": "同じ日の取引がそろって動くと、日でまとめた標準誤差は大きくなる"},
+#   "責務": {"test_cluster_se_is_larger_when_days_move_together":
+#     "同じ日の取引がそろって動くと、日でまとめた標準誤差は大きくなる"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -59,7 +60,8 @@ def test_cluster_se_is_larger_when_days_move_together():
 
 
 # {
-#   "責務": {"test_shrink_goes_to_zero_for_noise_and_negative_mean": "誤差より小さい平均と負の平均は0へ縮め、前半後半の不一致はさらに縮める"},
+#   "責務": {"test_shrink_goes_to_zero_for_noise_and_negative_mean":
+#     "誤差より小さい平均と負の平均は0へ縮め、前半後半の不一致はさらに縮める"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -71,7 +73,8 @@ def test_shrink_goes_to_zero_for_noise_and_negative_mean():
 
 
 # {
-#   "責務": {"test_card_uses_only_trades_closed_before_cutoff": "区切りより後に決済する取引を変えても、カードは同じ"},
+#   "責務": {"test_card_uses_only_trades_closed_before_cutoff":
+#     "区切りより後に決済する取引を変えても、カードは同じ"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -90,7 +93,8 @@ def test_card_uses_only_trades_closed_before_cutoff():
 
 
 # {
-#   "責務": {"test_card_shrinks_toward_zero_and_keeps_reference_cost": "カードは値幅を0の側へ縮め、費用を戻した値幅も持つ"},
+#   "責務": {"test_card_shrinks_toward_zero_and_keeps_reference_cost":
+#     "カードは値幅を0の側へ縮め、費用を戻した値幅も持つ"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -113,7 +117,8 @@ def test_few_trades_card_gets_nothing():
 
 
 # {
-#   "責務": {"test_expected_concurrency_counts_overlap_by_regime": "見込みの同時件数は局面ごとの平均で、未知の局面は全体の平均"},
+#   "責務": {"test_expected_concurrency_counts_overlap_by_regime":
+#     "見込みの同時件数は局面ごとの平均で、未知の局面は全体の平均"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -128,3 +133,22 @@ def test_expected_concurrency_counts_overlap_by_regime():
     assert cd.expected_concurrency(unseen, built, CFG) == pytest.approx(
         np.full(len(t), built["同時件数の全体の平均"])
     )
+
+
+# {
+#   "責務": {"test_card_inputs_gives_nothing_without_weight":
+#     "重み0の流れとカードのない流れは値幅0、不利な動きはカードの値"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_card_inputs_gives_nothing_without_weight():
+    good, noise = table(mean=15.0), table(mean=-15.0, sym="ETH")
+    built = cd.build_cards(pd.concat([good, noise], ignore_index=True), 10**15, CFG)
+    unknown = table(n=3, sym="XRP")
+    t = pd.concat([good.head(2), noise.head(2), unknown], ignore_index=True)
+    edge, adverse = cd.card_inputs(t, built, CFG)
+    card = built["cards"]["disc_a|BTC"]
+    assert edge[:2] == pytest.approx(card["縮めた費用の前の値幅bp"])
+    assert (edge[2:] == 0.0).all()
+    assert adverse[0] == pytest.approx(card["不利な動き99%bp"] / 1e4)
+    assert (adverse >= CFG["adverse_floor_bp"] / 1e4).all()
