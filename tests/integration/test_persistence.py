@@ -1,6 +1,13 @@
+from types import SimpleNamespace
+
 import numpy as np
 
-from fx_trader.integration.persistence import CRITERIA, rank_persistence, shift_within_span
+from fx_trader.integration.persistence import (
+    CRITERIA,
+    drop_broken_streams,
+    rank_persistence,
+    shift_within_span,
+)
 
 
 def _noise(t=400, n=60, seed=1):
@@ -69,3 +76,9 @@ def test_gap_removes_persistence_made_by_overlapping_pnl():
     assert np.nanmean(near[("mean", 10)]["z_excess"]) > 0.2
     assert abs(np.nanmean(far[("mean", 10)]["z_excess"])) < 0.05
     assert np.isnan(far[("mean", 10)]["z_excess"][:8]).all()
+
+
+def test_streams_of_broken_instruments_are_dropped_by_name():
+    names = ["lit:trend:1306.T", "lit:trend:1306.T_vt", "lit:trend:7203.T"]
+    streams = [SimpleNamespace(name=n) for n in names]
+    assert [s.name for s in drop_broken_streams(streams)] == ["lit:trend:7203.T"]

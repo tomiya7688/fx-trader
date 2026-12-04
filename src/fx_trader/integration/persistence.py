@@ -4,6 +4,9 @@ import numpy as np
 
 CRITERIA = ("mean", "t", "shrunk")
 
+# 保存済みの流れのうち、元の価格データに欠陥がある銘柄(1306.Tは分割が未調整の足から作られている)
+BROKEN_INSTRUMENTS = ("1306.T",)
+
 
 # {
 #   "責務": {"_cum": "先頭に0の行を足した累積和を作る(区間の和を引き算で出すため)"},
@@ -108,3 +111,13 @@ def shift_within_span(
         moved[idx, j] = np.roll(pnl[idx, j], step)
         moved_active[idx, j] = np.roll(active[idx, j], step)
     return moved, moved_active
+
+
+# {
+#   "責務": {"drop_broken_streams": "元の価格データに欠陥がある銘柄の流れを外す"},
+#   "処理": ["名前に欠陥のある銘柄を含む流れを、成績を見ずに丸ごと外す"],
+#   "引数": {"streams": "name属性を持つ流れの列", "words": "欠陥のある銘柄の名前の組"},
+#   "戻り値": {"kept": "残した流れの一覧"}
+# }
+def drop_broken_streams(streams, words: tuple[str, ...] = BROKEN_INSTRUMENTS) -> list:
+    return [s for s in streams if not any(w in s.name for w in words)]

@@ -14,7 +14,11 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.analysis.inference_overfit import benjamini_hochberg, hac_tstat
-from fx_trader.integration.persistence import rank_persistence, shift_within_span
+from fx_trader.integration.persistence import (
+    drop_broken_streams,
+    rank_persistence,
+    shift_within_span,
+)
 from fx_trader.integration.streams import build_book
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -130,7 +134,9 @@ def main() -> None:
     )
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
-    streams = _load_streams(args.streams_dir, _number(START), _number(END))
+    loaded = _load_streams(args.streams_dir, _number(START), _number(END))
+    streams = drop_broken_streams(loaded)
+    print(f"流れ {len(streams)} 本(価格の欠陥で除外 {len(loaded) - len(streams)} 本)", flush=True)
     book = build_book(streams)
     alive = np.zeros(book.pnl.shape, dtype=bool)
     for j, s in enumerate(streams):
