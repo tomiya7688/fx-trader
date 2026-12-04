@@ -24,9 +24,25 @@ MIN_HALF = 30  # 半分ごとの日数の下限
 
 
 # {
+#   "責務": {"contrast_t": "局面の日の平均と、それ以外の日の平均の差のt値を、日の順を保ったHACで返す"},
+#   "処理": ["両方の平均の差の影響関数を日ごとに作る", "差を足した系列にHACのt値を当てる"],
+#   "引数": {"x": "日ごとの値(欠けなし、日の順)", "inside": "局面の日の真偽"},
+#   "戻り値": {"t": "t値。上乗せ(局面の日平均−全体の日平均)は差の定数倍なので同じ値"},
+#   "補足": ["全体の平均を定数とみなすと、日数の多い局面でt値が小さく出ます"]
+# }
+def contrast_t(x: np.ndarray, inside: np.ndarray) -> float:
+    share = inside.mean()
+    gap = x[inside].mean() - x[~inside].mean()
+    pull = np.where(
+        inside, (x - x[inside].mean()) / share, -(x - x[~inside].mean()) / (1.0 - share)
+    )
+    return float(hac_tstat(gap + pull)["t"])
+
+
+# {
 #   "責務": {"cells": "束×局面の、上乗せの円(局面の日平均−束の日平均)とt値と、半分ごとの上乗せを返す"},
 #   "処理": ["毎日ほぼ同じ値の束は、費用だけで揺れがないので除く",
-#            "局面の日の損益から束の全期間の日平均を引き、HACのt値を出す", "前半と後半は、それぞれの束の日平均を引く"],
+#            "局面の内と外の差のt値を出す(全部の日が同じ局面なら除く)", "前半と後半は、それぞれの束の日平均を引く"],
 #   "引数": {"daily": "日×束の損益(円)", "labels": "局面名から日ごとの局面への辞書"},
 #   "戻り値": {"table": "束、局面の種類、局面、日数、上乗せ、t値、水準、半分ごとの上乗せと水準"}
 # }
@@ -43,8 +59,11 @@ def cells(daily: pd.DataFrame, labels: dict) -> pd.DataFrame:
                 at = have & (label == g)
                 if at.sum() < MIN_CELL or x[at].std() <= 1e-9 * max(abs(x[at].mean()), 1.0):
                     continue
+                if at.sum() == have.sum():
+                    continue
                 excess = x[at] - x[have].mean()
-                row = [bundle, kind, int(g), int(at.sum()), excess.mean(), hac_tstat(excess)["t"]]
+                t = contrast_t(x[have], at[have])
+                row = [bundle, kind, int(g), int(at.sum()), excess.mean(), t]
                 row.append(x[at].mean())
                 up, level = [], []
                 for part in (half, ~half):
