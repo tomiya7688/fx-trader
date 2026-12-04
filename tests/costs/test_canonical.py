@@ -198,3 +198,70 @@ def test_falling_slip_curve_is_rejected():
 def test_canonical_net_replaces_table_cost():
     out = canonical_net_bp(np.array([10.0, -1.0]), 2.0, np.array([5.0, 3.0]))
     np.testing.assert_allclose(out, [7.0, -2.0])
+
+
+# {
+#   "責務": {"_rebuild": "試験用の表の一部を差し替えて作り直す"},
+#   "引数": {"changes": "差し替える欄"},
+#   "戻り値": ["費用の模型"]
+# }
+def _rebuild(**changes) -> CostModel:
+    base = _model()
+    fields = {name: getattr(base, name) for name in base.__dataclass_fields__}
+    return CostModel(**{**fields, **changes})
+
+
+# {
+#   "責務": {"test_broken_slip_table_is_rejected":
+#     "欠けた値、負の値、1点だけ、空の滑りの表は読み込みで止める"},
+#   "引数": {"notional": "建玉の列", "curve": "滑りの列"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("notional", "curve"),
+    [
+        ([1e4, 1e5], [1.0, np.nan]),
+        ([1e4, np.nan], [1.0, 2.0]),
+        ([1e4, 1e5], [-1.0, 2.0]),
+        ([1e4], [1.0]),
+        ([], []),
+    ],
+)
+def test_broken_slip_table_is_rejected(notional, curve):
+    with pytest.raises(ValueError, match="滑りの曲線"):
+        _rebuild(slip_notional=np.array(notional), slip_curves={"BBB": np.array(curve)})
+
+
+# {
+#   "責務": {"test_broken_spread_table_is_rejected":
+#     "24個でない、全部欠け、負や無限の価格差の表は読み込みで止める"},
+#   "引数": {"row": "1銘柄の価格差の列"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    "row",
+    [np.ones(23), np.full(24, np.nan), np.r_[-1.0, np.ones(23)], np.r_[np.inf, np.ones(23)]],
+)
+def test_broken_spread_table_is_rejected(row):
+    with pytest.raises(ValueError, match="価格差の表"):
+        _rebuild(spread_bp={"median": {"BBB": row}, "p75": {"BBB": np.ones(24)}})
+
+
+# {
+#   "責務": {"test_invalid_delay_is_rejected": "負や有限でない遅れの費用は止める"},
+#   "引数": {"delay": "遅れの値"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("delay", [-1.0, np.nan, np.inf])
+def test_invalid_delay_is_rejected(delay):
+    with pytest.raises(ValueError, match="遅れ"):
+        roundtrip_cost_bp("AAA", "gmo_leverage", _jst(1), 1e4, delay_bp=delay, model=_model())
+
+
+# {
+#   "責務": {"test_empty_table": "取引が0件の時は、空の表を返す"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_empty_table():
+    assert len(_model().table([], [], [], [])) == 0

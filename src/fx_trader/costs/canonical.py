@@ -73,19 +73,42 @@ class CostModel:
     carry_hour_jst: int
 
     # {
-    #   "責務": {"__post_init__": "建玉が大きいほど費用が下がる曲線を受け付けない"},
+    #   "責務": {"__post_init__": "欠けた値や、建玉が大きいほど費用が下がる表を受け付けない"},
+    #   "処理": [
+    #     "滑りの建玉は2点以上の正の有限の昇順にする",
+    #     "滑りの曲線は同じ長さで、0以上の有限の値が下がらないようにする",
+    #     "価格差の表は24個で、欠け(nan)でない値が1つ以上あり、0以上の有限の値にする"
+    #   ],
     #   "引数": {},
     #   "戻り値": [],
-    #   "エラー": ["建玉か滑りの曲線が昇順でない時(ValueError)"]
+    #   "エラー": ["表が上の条件に合わない時(ValueError)"]
     # }
     def __post_init__(self) -> None:
-        if np.any(np.diff(self.slip_notional) <= 0) or self.slip_notional[0] <= 0:
-            raise ValueError("滑りの曲線の建玉は正の昇順にします")
+        grid = self.slip_notional
+        if (
+            len(grid) < 2
+            or not np.all(np.isfinite(grid) & (grid > 0))
+            or np.any(np.diff(grid) <= 0)
+        ):
+            raise ValueError("滑りの曲線の建玉は、2点以上の正の昇順にします")
         for symbol, curve in self.slip_curves.items():
-            if len(curve) != len(self.slip_notional) or np.any(np.diff(curve) < 0):
-                raise ValueError(f"滑りの曲線は建玉に対して下がらない値にします: {symbol}")
+            if (
+                len(curve) != len(grid)
+                or not np.all(np.isfinite(curve) & (curve >= 0))
+                or np.any(np.diff(curve) < 0)
+            ):
+                raise ValueError(f"滑りの曲線は、0以上で建玉に対して下がらない値にします: {symbol}")
         if self.slip_fallback not in self.slip_curves:
             raise ValueError(f"滑りの曲線の代わりの銘柄がありません: {self.slip_fallback}")
+        for quantile, profiles in self.spread_bp.items():
+            for symbol, row in profiles.items():
+                found = row[~np.isnan(row)]
+                if (
+                    len(row) != 24
+                    or not len(found)
+                    or not np.all(np.isfinite(found) & (found >= 0))
+                ):
+                    raise ValueError(f"価格差の表は、24個の0以上の値にします: {quantile} {symbol}")
 
     # {
     #   "責務": {"_spread": "1銘柄の価格差を、日本時間の時で引く"},
@@ -137,7 +160,7 @@ class CostModel:
     #     "delay_bp": "表に遅れが入っていない研究が渡す、遅れの分"
     #   },
     #   "戻り値": ["Costと同じ名前の列を持つ表(行の順は入力の順)"],
-    #   "エラー": ["未知の取引所か分位、正でない建玉、負の保有、長さの食い違い(ValueError)"]
+    #   "エラー": ["未知の取引所か分位、正でない建玉、負の保有か遅れ、長さの食い違い(ValueError)"]
     # }
     def table(
         self,
@@ -163,6 +186,8 @@ class CostModel:
             raise ValueError("建玉は正の有限の値にします")
         if np.any(hold < 0):
             raise ValueError("保有は0以上にします")
+        if not np.all(np.isfinite(delay) & (delay >= 0)):
+            raise ValueError("遅れの費用は0以上の有限の値にします")
         hours = (ts // _HOUR_MS + _JST_HOURS) % 24
         fee = np.empty(n)
         spread = np.empty(n)
