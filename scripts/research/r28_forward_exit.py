@@ -136,10 +136,10 @@ def main() -> None:
                 alive = (at >= 0) & (opens - times[np.maximum(at, 0)] <= wait * 1000)
                 for item in setup["symbols"]:
                     symbol = item["follow"]
-                    follow = forward._follow(link, symbol, start, count, setup)
-                    if follow is None:
+                    books = forward._follow(link, symbol, start, count, setup)
+                    if books is None:
                         continue
-                    top = forward._follow(link, symbol, start, count, setup | {"notional_jpy": 0})
+                    follow, top = books
                     keep_s = int(np.clip(until // 1000 - start, 0, count))
                     follow, top = _cut(follow, keep_s), _cut(top, keep_s)
                     lead = forward._lead(link, item["lead"], start, count, setup["max_age_s"]) * usd

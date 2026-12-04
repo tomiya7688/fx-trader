@@ -1,7 +1,7 @@
 # {
 #   "責務": {"flow_xlag_forward_run": "固定した条件を、受け取った時刻つきの気配の記録で前向きに測る"},
 #   "補足": [
-#     "条件は config/flow_xlag_forward*.toml、返しと費用の扱いは config/flow_xlag_forward_addendum.toml です",
+#     "条件は config/flow_xlag_forward*.toml、返しと費用の扱いは config/xlag_forward_addendum.toml です",
 #     "記録のある日が増えるだけで、何度実行しても同じです",
 #     "発注はしません"
 #   ]
@@ -27,7 +27,7 @@ _hist = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_hist)
 
 DAY_S = 86_400
-ADDENDUM = Path(__file__).resolve().parents[2] / "config/flow_xlag_forward_addendum.toml"
+ADDENDUM = Path(__file__).resolve().parents[2] / "config/xlag_forward_addendum.toml"
 # 判定の値のほかに併せて出す、日ごとの値の名前
 SIDE = ("legacy_mean_bp", "top_mean_bp", "slip_mean_bp")
 
@@ -57,12 +57,13 @@ def _lead(link, symbol: str, start: int, count: int, max_age: int) -> np.ndarray
 
 
 # {
-#   "責務": {"_follow": "追随側の最良の気配の記録から、秒の格子を作る"},
+#   "責務": {"_follow": "追随側の最良の気配の記録を1回読み、建玉の数量を満たす板と、数量を問わない板を作る"},
 #   "引数": {
 #     "link": "記録の接続", "symbol": "銘柄", "start": "最初の秒", "count": "秒数",
 #     "setup": "条件"
 #   },
-#   "戻り値": {"found": "Book。記録が無ければNone"}
+#   "戻り値": {"found": "(建玉の数量を満たすBook, 数量を問わないBook)。記録が無ければNone"},
+#   "補足": "前向きの時間の大半は記録の読み取りです。2つの板のために2回読みません"
 # }
 def _follow(link, symbol: str, start: int, count: int, setup: dict):
     rows = link.execute(
@@ -75,16 +76,19 @@ def _follow(link, symbol: str, start: int, count: int, setup: dict):
     found = np.fromiter(rows, dtype=dtype)
     if found.size == 0:
         return None
-    return xlag.standing_book(
-        found["t"],
-        found["bid"],
-        found["bs"],
-        found["ask"],
-        found["as"],
-        start,
-        count,
-        setup["max_age_s"],
-        setup["notional_jpy"],
+    return tuple(
+        xlag.standing_book(
+            found["t"],
+            found["bid"],
+            found["bs"],
+            found["ask"],
+            found["as"],
+            start,
+            count,
+            setup["max_age_s"],
+            notional,
+        )
+        for notional in (setup["notional_jpy"], 0)
     )
 
 
@@ -237,10 +241,10 @@ def main() -> None:
             totals: dict = {}
             seconds = 0
             for item in setup["symbols"]:
-                follow = _follow(link, item["follow"], start, count, setup)
-                if follow is None:
+                books = _follow(link, item["follow"], start, count, setup)
+                if books is None:
                     continue
-                top = _follow(link, item["follow"], start, count, setup | {"notional_jpy": 0})
+                follow, top = books
                 lead = _lead(link, item["lead"], start, count, setup["max_age_s"]) * usd
                 inside = slice(_hist.WARM_S, _hist.WARM_S + DAY_S)
                 seconds += int((np.isfinite(lead[inside]) & np.isfinite(follow.mid[inside])).sum())

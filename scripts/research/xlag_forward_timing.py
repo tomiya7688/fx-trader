@@ -93,7 +93,7 @@ def main() -> None:
     forward._lead = _timed(table, "lead_read", forward._lead)
     forward._follow = _timed(table, "follow_read_and_book", forward._follow)
     forward.xlag.standing_book = _timed(table, "book_grid", forward.xlag.standing_book)
-    forward.xlag.run = _timed(table, "simulate", forward.xlag.run)
+    forward.xlag.trades_exit_wait = _timed(table, "simulate", forward.xlag.trades_exit_wait)
     sys.argv = [
         "forward",
         "--records",
