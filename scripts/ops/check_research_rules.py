@@ -2,6 +2,8 @@
 
 - bars-price-type: 足の表(bars)を読むSQLに price_type の指定がない(気配の足と約定の足が混ざる)。
 - multiple-testing-key: 多重検定の戻り値(辞書)を、鍵("reject" など)を取らずに使う。
+- hardcoded-cost: 費用の定数(名前が _BP で終わり COST・SPREAD・FEE・SLIP を含む大文字の名前)に数を直接書く。
+  費用は正本の fx_trader.costs から引きます(その部品の中は対象外)。
 - 依存の向き: src/fx_trader は scripts/ のモジュールを読み込まない。
 既存の指摘は config/research_rules_baseline.txt に数で残し、増えた分だけを失敗にします。
 理由がある行は `# rules: ...` の印を書きます。設計は docs/ENGINEERING.md。
@@ -20,6 +22,8 @@ ROOT = Path(__file__).resolve().parents[2]
 BASELINE = ROOT / "config" / "research_rules_baseline.txt"
 BARS = re.compile(r"\bfrom\s+bars\b", re.IGNORECASE)
 MULTI = {"benjamini_hochberg", "benjamini_yekutieli", "holm"}
+COST_NAME = re.compile(r"^(?=[A-Z0-9_]*(?:COST|SPREAD|FEE|SLIP))[A-Z0-9_]+_BP$")
+COST_HOME = "src/fx_trader/costs/"
 
 
 # {
@@ -65,6 +69,25 @@ def _target(node: ast.AST, parents: dict) -> ast.AST | None:
 
 
 # {
+#   "責務": {"_hardcoded_cost": "費用の定数へ数を直接書いた代入かを返す"},
+#   "引数": {"node": "構文の節"},
+#   "戻り値": ["費用の名前の定数で、値の中に数の定数があれば真"]
+# }
+def _hardcoded_cost(node: ast.AST) -> bool:
+    if isinstance(node, ast.Assign):
+        targets = node.targets
+    elif isinstance(node, ast.AnnAssign) and node.value is not None:
+        targets = [node.target]
+    else:
+        return False
+    if not any(isinstance(t, ast.Name) and COST_NAME.match(t.id) for t in targets):
+        return False
+    return any(
+        isinstance(v, ast.Constant) and type(v.value) in (int, float) for v in ast.walk(node.value)
+    )
+
+
+# {
 #   "責務": {"check_source": "1ファイル分の本文を検査する"},
 #   "引数": {"source": "本文", "path": "表示する名前"},
 #   "戻り値": ["指摘の一覧(行の順)"]
@@ -98,6 +121,8 @@ def check_source(source: str, path: str) -> list[Finding]:
                 assigned = isinstance(target, ast.Name) and target.id in keyed
                 if not (isinstance(up, ast.Subscript | ast.Return) or assigned):
                     rule = "multiple-testing-key"
+        elif not path.startswith(COST_HOME) and _hardcoded_cost(node):
+            rule = "hardcoded-cost"
         if rule is None:
             continue
         span = lines[node.lineno - 1 : (node.end_lineno or node.lineno)]

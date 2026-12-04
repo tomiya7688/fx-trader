@@ -81,3 +81,21 @@ def test_baseline_allows_existing_only():
 # }
 def test_src_does_not_import_scripts():
     assert _mod().reverse_imports(ROOT) == []
+
+
+# {
+#   "責務": {"test_hardcoded_cost_constant":
+#     "費用の定数の数の決め打ちを指摘し、正本の部品と印のある行は許す"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_hardcoded_cost_constant():
+    assert _rules("COST_BP = 2.0\n") == ["hardcoded-cost"]
+    assert _rules('SPREAD_BP = {"BTC": 2.7}\n') == ["hardcoded-cost"]
+    assert _rules("CRYPTO_COST_BP: float = 12\n") == ["hardcoded-cost"]
+    assert _rules('COST_BP = {"cr": -2.0}\n') == ["hardcoded-cost"]
+    assert _rules("SLIP_BP = load_slip()\n") == []
+    assert _rules("THRESHOLD_BP = 24.0\n") == []
+    assert _rules("COST_BP = 2.0  # rules: 固定した前向きの条件\n") == []
+    inside = _mod().check_source("COST_BP = 2.0\n", "src/fx_trader/costs/x.py")
+    assert inside == []
