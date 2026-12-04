@@ -89,4 +89,4 @@ python scripts/research/stream_money_table.py --oos <追加の期間の取引表
 python scripts/research/flow_forward_run.py --db data/fx_trader.sqlite3
 ```
 
-テストは `tests/costs`、`tests/analysis/test_stream_money_table.py`、`tests/analysis/test_xlag_canonical.py` の48件で、2026-12-05に48件通過、終了コード0です。R16の年+13,115円の回帰テストは、非公開の取引表のある環境で**飛ばさずに通りました**（`-rs` の飛ばしの記載なし）。公開の環境では飛ばします。
+テストは `tests/costs`、`tests/analysis/test_stream_money_table.py`、`tests/analysis/test_xlag_canonical.py` の48件です。2026-12-05に48件が通過し、終了コード0です。R16の年+13,115円の回帰テストは、非公開の取引表のある環境で**飛ばさずに通りました**（`-rs` の飛ばしの記載なし）。公開の環境では飛ばします。
