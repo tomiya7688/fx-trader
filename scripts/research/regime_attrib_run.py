@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from fx_trader.integration import regime_alloc as ra
-from fx_trader.integration.admissibility import keep_columns
+from fx_trader.integration.admissibility import apply_pool
 from fx_trader.integration.market_context import align
 from fx_trader.integration.regime_attrib import difference_table
 
@@ -39,7 +39,7 @@ def main() -> None:
     if not cache.exists():
         raise SystemExit("行列の控えがありません。先に regime_alloc_run.py を実行します")
     full = pd.read_pickle(cache).sort_index()
-    full = full[keep_columns(full.columns, args.pool)]
+    full = apply_pool(full, args.pool)
     full = full[full.index <= base_run.CUT]
     mean = ra.overall_mean(full.to_numpy())
     at = full.index >= base_run.FIRST

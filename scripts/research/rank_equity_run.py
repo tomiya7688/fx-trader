@@ -14,7 +14,7 @@ from pathlib import Path
 
 import numpy as np
 
-from fx_trader.integration.admissibility import POOLS, refusal
+from fx_trader.integration.admissibility import POOLS, apply_pool_streams
 from fx_trader.integration.allocation_growth import growth_at
 from fx_trader.integration.persistence import drop_broken_streams, rank_persistence
 from fx_trader.integration.streams import build_book
@@ -45,7 +45,7 @@ def main() -> None:
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     loaded = _load_streams(args.streams_dir, _number(START), _number(END))
-    streams = drop_broken_streams([s for s in loaded if refusal(s.name, args.pool) is None])
+    streams = drop_broken_streams(apply_pool_streams(loaded, args.pool))
     if args.drop:
         streams = drop_broken_streams(streams, tuple(args.drop))
     print(f"流れ {len(streams)} 本(除外 {len(loaded) - len(streams)} 本)", flush=True)

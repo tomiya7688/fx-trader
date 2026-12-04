@@ -11,6 +11,7 @@ all 以外の版では誤りになります。理由は docs/features/stream-adm
 """
 
 import re
+from dataclasses import replace
 
 POOLS = ("all", "known", "clean", "strict")
 
@@ -76,8 +77,15 @@ _SPOT_SHORT = tuple(
         (r"newC_pool", r"^cal_.+_ALL_(post_(fade|follow)|pre\d+_short)$"),
         (r"newC_fwd", r"^fwd_(cal_opt_expiry|cbprem|dvol|fund|macro_.+|prem|stable)$"),
         (r"ll25_spot_fee5", r"^(BTC|ETH|XRP)_spot_(flow|jump)_(both|dn)_"),
+        # base_cr_fx_20 と同じ名前の作り(method_streams)で、暗号資産の価格の格子も同じと判定する
+        (r"flow_pm_models", r"^pm[01]:cr(60|240)m:.+:(BTC|ETH|XRP|SOL)$"),
     )
 )
+
+# 模型の予測の流れ(method_streams と impA_improve)。30分ごとの行で全額を建て、持つ時間ぶん重なる
+_OVERLAP = re.compile(r"^(?:pm[01]:)?(?:cr|fx)(60|240)m(?:_imp)?:")
+_STEP_MIN = 30  # 行の間隔(分)
+_EXECUTABLE = ("clean", "strict")  # 建玉の大きさをそろえる版
 
 # 全期間の結果を見て選んだ束と、約定の仮定が未確認の束(strict でだけ外す)
 _HINDSIGHT = {
@@ -127,3 +135,40 @@ def refusal(name: str, pool: str) -> str | None:
 # }
 def keep_columns(names, pool: str) -> list:
     return [n for n in names if refusal(n, pool) is None]
+
+
+# {
+#   "責務": {"size_factor": "流れ1本の建玉が固定の建玉を超えないための、1取引の大きさの係数を返す"},
+#   "処理": ["重なる作りの名前なら、行の間隔÷持つ時間", "ほかは1"],
+#   "引数": {"name": "束|流れ の名前"},
+#   "戻り値": {"factor": "0より大きく1以下"}
+# }
+def size_factor(name: str) -> float:
+    found = _OVERLAP.match(name.partition("|")[2])
+    return _STEP_MIN / int(found.group(1)) if found else 1.0
+
+
+# {
+#   "責務": {"apply_pool": "日×流れの表に版を当てる"},
+#   "処理": ["版に入らない列を外す", "clean と strict は建玉の大きさの係数を掛ける"],
+#   "引数": {"frame": "日×流れの損益の表(列名は 束|流れ)", "pool": "版"},
+#   "戻り値": {"frame": "版を当てた新しい表(元の表は変えない)"}
+# }
+def apply_pool(frame, pool: str):
+    out = frame[keep_columns(frame.columns, pool)]
+    if pool in _EXECUTABLE:
+        out = out * [size_factor(name) for name in out.columns]
+    return out
+
+
+# {
+#   "責務": {"apply_pool_streams": "流れ(Stream)の一覧に版を当てる"},
+#   "処理": ["版に入らない流れを外す", "clean と strict は損益に建玉の大きさの係数を掛ける(取引数は変えない)"],
+#   "引数": {"streams": "名前が 束|流れ の流れの一覧", "pool": "版"},
+#   "戻り値": {"streams": "版を当てた新しい一覧(元の流れは変えない)"}
+# }
+def apply_pool_streams(streams, pool: str) -> list:
+    kept = [s for s in streams if refusal(s.name, pool) is None]
+    if pool not in _EXECUTABLE:
+        return kept
+    return [replace(s, pnl_bp=s.pnl_bp * size_factor(s.name)) for s in kept]

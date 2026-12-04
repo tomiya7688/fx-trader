@@ -17,7 +17,7 @@ import pandas as pd
 from fx_trader.analysis.capital_metrics import capital_metrics
 from fx_trader.analysis.inference_overfit import hac_tstat
 from fx_trader.integration import regime_alloc as ra
-from fx_trader.integration.admissibility import keep_columns
+from fx_trader.integration.admissibility import apply_pool
 from fx_trader.integration.market_context import align, rough_context
 from fx_trader.integration.streams import trading_day
 
@@ -160,7 +160,7 @@ def main() -> None:
         cache.parent.mkdir(parents=True, exist_ok=True)
         full.to_pickle(cache)
     full = full.sort_index()
-    full = full[keep_columns(full.columns, args.pool)]
+    full = apply_pool(full, args.pool)
     full = full[full.index <= CUT]
     gaps = int((np.diff(full.index.to_numpy()) != 1).sum())
     print(f"版 {args.pool}: {full.shape[1]}本、行 {len(full)}、日の飛び {gaps}")
