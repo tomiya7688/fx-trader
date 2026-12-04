@@ -4,6 +4,7 @@
 - 歩進: 第t日の重みは、第t-1日までの直近250稼働日だけから作る(行をずらして未来を使わない)。
 - 方式: A等配分 / B下限(平均-標準誤差)が正の流れだけ等配分 / F平均の正の部分 / G平均÷大失敗(下位5%) / H=G×劣化(直近60日が窓の平均より悪ければ半減)。
 - 予算: その日に稼働している流れに合計1を配る。見送り(全部0)の日は0。
+- 版: 既定は clean。流れの台帳(fx_trader.integration.admissibility)で外す。過去の記録の再現は --pool all。
 - 注意: results/streams の流れは、過去に有望として作られた選択の偏りがある。等配分との差を見る比較としてのみ読む。
 """
 
@@ -15,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+from fx_trader.integration.admissibility import POOLS, keep_columns
 
 WIN = 250
 MINP = 60
@@ -47,12 +50,14 @@ def matrix_cache(folder: Path, min_days: int) -> Path:
 
 # {
 #   "責務": {"output_csv": "日の損益表の出力先を、入力の流れのフォルダの中に決める"},
-#   "引数": {"folder": "流れのフォルダ", "extra_cost": "追加の費用(bp)"},
+#   "処理": ["all 以外の版は pool_版 の下に置く(流れを読む道具に出力を流れと取り違えさせない)"],
+#   "引数": {"folder": "流れのフォルダ", "extra_cost": "追加の費用(bp)", "pool": "流れの版"},
 #   "戻り値": {"path": "出力のファイル"}
 # }
-def output_csv(folder: Path, extra_cost: float) -> Path:
+def output_csv(folder: Path, extra_cost: float, pool: str = "all") -> Path:
     suffix = "" if extra_cost == 0 else f"_cost{extra_cost:g}"
-    return folder / f"integration_daily{suffix}.csv"
+    base = folder if pool == "all" else folder / f"pool_{pool}"
+    return base / f"integration_daily{suffix}.csv"
 
 
 def main() -> None:
@@ -79,6 +84,12 @@ def main() -> None:
         default=None,
         help="日番号。この日より前の平均が正の流れだけをプールに残し、この日以降を評価する(流れの選択を事前にする)",
     )
+    ap.add_argument(
+        "--pool",
+        choices=POOLS,
+        default="clean",
+        help="流れの版(fx_trader.integration.admissibility)",
+    )
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     args.cache = args.cache or matrix_cache(args.folder, args.min_days)
@@ -89,6 +100,9 @@ def main() -> None:
         args.cache.parent.mkdir(parents=True, exist_ok=True)
         m.to_pickle(args.cache)
     m = m.sort_index()
+    total = m.shape[1]
+    m = m[keep_columns(m.columns, args.pool)]
+    print(f"流れの版 {args.pool}: {m.shape[1]} / {total} 本")
     if args.extra_cost > 0:  # 取引1回あたりの追加費用(bp)を、取引数に掛けて引く
         tc = args.cache.with_name(f"{args.cache.stem}_trades.pkl")
         if tc.exists():
@@ -180,11 +194,16 @@ def main() -> None:
         res[name + "_used"] = (tot.notna()).astype(float)
     df = pd.DataFrame(res)[cut]
     if args.pool_split is not None:
-        out_csv = Path(f"E:/program_files/soft/claude/tmp/streams_pool{args.pool_split}.csv")
+        out_csv = Path(
+            f"E:/program_files/soft/claude/tmp/streams_pool{args.pool_split}_{args.pool}.csv"
+        )
     elif args.shift_null is not None:  # 帰無の出力は結果の表と別に置く(コミット対象にしない)
-        out_csv = Path(f"E:/program_files/soft/claude/tmp/streams_shift{args.shift_null}.csv")
+        out_csv = Path(
+            f"E:/program_files/soft/claude/tmp/streams_shift{args.shift_null}_{args.pool}.csv"
+        )
     else:
-        out_csv = output_csv(args.folder, args.extra_cost)
+        out_csv = output_csv(args.folder, args.extra_cost, args.pool)
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
     df[[c for c in df.columns if not c.endswith("_used")]].to_csv(out_csv)  # 検定・資本曲線の入力
     names = {
         "A": "等配分",

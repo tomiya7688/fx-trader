@@ -2,7 +2,8 @@
 
 ## 要約
 
-- 結論: 弱い手法が多く混ざる集合では、軸による配分が等配分より明らかに良くなります。ただし、等配分は弱い比較対象です。「直近の平均が正の流れだけ等配分」という素朴な基準と比べると、有意に勝つのは平均に比例して配る方式だけです。大失敗で割る方式は、平均とリスクのどちらも、素朴な基準に勝つと言えません。成績の絶対の水準（年率シャープ4〜5）は非現実的で、流れの選択に未来の偏りがある証拠です。
+- 結論: 軸による配分は、弱い手法が混ざる集合で等配分より良くなります。ただし等配分は弱い比較対象で、素朴な基準（B）にリスクあたりで勝つとは言えません。
+- この記録の値は、無効な束と現物の価格の売りを含む版（all）の値で、実行できる稼ぎではありません。実行できる版の値は[台帳の版の測定](20261204-stream-admissibility.md)にあり、どの配分にも直近を当てる力は見えません。
 - 実施日: 2026-12-03（値は分割の欠陥を直した流れで2026-12-04に更新）
 - 状態: 完了（前向き確認待ち。流れの選択の偏りは未除去）
 - 対象の設計書: [手法の信頼の軸](../features/method-reliability-axes.md)
@@ -117,7 +118,7 @@
 
 ## 再現手順
 
-1. `scripts/research/streams_integrate.py --folder results/streams` を実行します。日の損益表が `results/streams/integration_daily.csv` に出ます。
+1. `scripts/research/streams_integrate.py --folder results/streams --pool all` を実行します。日の損益表が `results/streams/integration_daily.csv` に出ます。
    - 行列の控えは、入力のフォルダと中身ごとに別の名前で一時フォルダに出ます。
 2. `scripts/research/robust_tests.py` を実行します。
    - 引数は `--daily results/streams/integration_daily.csv --out results/streams/integration_robust.json` です。

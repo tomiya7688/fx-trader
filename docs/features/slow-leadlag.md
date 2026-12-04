@@ -12,7 +12,7 @@
 - 新しい改善案: P50〜P54（第11節）。部品: `strategies/slow_leadlag_engine.py`（実データで一括計算と取引が一致）。
 
 - 状態: 測定済み。判断部品 `strategies/slow_leadlag_engine.py`（新規）を実装し、テスト済み。運用には未結線。
-- 最終確認日: 2026-12-01
+- 最終確認日: 2026-12-04
 - 親ページ: [設計書の目次](../README.md)
 - 関連: [先行遅行の改善](leadlag-refinement.md)（節8の追試）、[流れの統合](stream-integration.md)、[提案書](proposals.md)、[分析結果の採用記録](adoption-log.md)、[目標と恒常の指示](../requirements.md)、[資産のグループ分け](asset-groups.md)
 - 対象外: 運用（実注文）への結線、板（気配）の記録を使う測定、1秒未満の先行遅行（[先行遅行の改善](leadlag-refinement.md)）。

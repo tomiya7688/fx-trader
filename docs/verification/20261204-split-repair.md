@@ -3,6 +3,7 @@
 ## 要約
 
 - 結論: 日本のETFの分割の欠陥を直しても、**配分に円の優位を認めないという結論は変わりません**。一方で、「大失敗で割る形（G）はリスクで勝つ」という以前の結論は取り下げます。大きく下がる日と最大の下げは、直近の平均に寄せる形（BとF）で小さくなり、Gより小さくなりました。
+- この記録の値は、無効な束と現物の価格の売りを含む版（all）の値で、実行できる稼ぎではありません。実行できる版の値は[台帳の版の測定](20261204-stream-admissibility.md)にあり、どの配分にも直近を当てる力は見えません。
 - 大失敗で割る形（G）の利益は、45%が2023年8月末から11月の4か月に出ています。2024年以後に限ると、素朴な基準（B）と年の稼ぎがほぼ同じです。
 - 日をずらした対照（帰無）をGが超える根拠は、全期間で11回中10回、2024年以後では11回中8回です。有意とは言えません。
 - 状態: 完了
@@ -129,9 +130,9 @@ Gの日シャープは、追加0bpで0.233、1bpで0.217、2bpで0.205です。�
 
 1. `python -m fx_trader backfill-yahoo --interval 1d` で日足を取り直します（保存先は `data/yahoo_aux.sqlite3`）。
 2. `python scripts/research/repair_split_streams.py` で流れを差し替えます。
-3. `python scripts/research/streams_integrate.py --folder results/streams` を実行します。
-4. 対照は `--fast --shift-null 種`（種1〜11）、費用は `--fast --extra-cost 1` と `2` を足します。
+3. `python scripts/research/streams_integrate.py --folder results/streams --pool all` を実行します。
+4. 対照は `--pool all --fast --shift-null 種`（種1〜11）、費用は `--pool all --fast --extra-cost 1` と `2` を足します。
 5. 検定は次の命令です。`python scripts/research/robust_tests.py --daily results/streams/integration_daily.csv --out results/streams/integration_robust.json`
    - 素朴な基準は `--base B` を付けます。出力は `integration_robust_vsB.json` です。
    - 平均比例は `--base F` を付けます。出力は `integration_robust_vsF.json` です。
-6. 事前プールは `--pool-split 19600 --fast` と `--pool-split 20190 --fast` です。
+6. 事前プールは `--pool all --pool-split 19600 --fast` と `--pool all --pool-split 20190 --fast` です。
