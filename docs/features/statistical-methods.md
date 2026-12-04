@@ -4,7 +4,7 @@
 
 - 目的: 過学習の判定、予測の評価、時系列の構造、特徴の重要度、ポートフォリオ、非同期データの先行遅行を、自作の簡易指標でなく、有名な手法・論文・公開ライブラリの手法で測ります。
 - 状態: 実装済み（手法は下の一覧。各関数に既知の答えか合成データのテストあり）。実データへの適用結果は「実測」の節に書きます。
-- 最終確認日: 2026-12-01
+- 最終確認日: 2026-12-04
 - 親ページ: [設計書の目次](../README.md)
 - 関連: [要求の正本](../requirements.md)、[過学習の防止](overfitting-guard.md)、[流れの統合](stream-integration.md)、[構造の走査と仮説の検証](research-structure-scan.md)、[結果の分析ツール](analysis-toolkit.md)
 
@@ -40,13 +40,27 @@
 | Minimum Track Record Length | Bailey & López de Prado 2012 | `min_track_record_length` | SR=0.1で約274日 |
 | Probability of Backtest Overfitting（CSCV） | Bailey et al. 2017（[SSRN 2326253](https://papers.ssrn.com/abstract=2326253)） | `cscv_pbo` | 雑音のみで約0.5、真の優位ありで0.1未満 |
 | White's Reality Check | White 2000 | `whites_reality_check` | 雑音でp>0.05、1列に優位で p<0.01 |
-| Hansen SPA | Hansen 2005 | `hansen_spa` | 同上（下限・一貫・上限の3種のp値） |
+| Hansen SPA | Hansen 2005 | `hansen_spa` | 同上（下限・一貫・上限の3種のp値）。3つの順序と、`arch` の実装との一致 |
 | Romano-Wolf stepdown | Romano & Wolf 2005 | `romano_wolf` | 優位な1列だけが残る |
 | Benjamini-Hochberg / Yekutieli（FDR）、Holm、Bonferroni | Benjamini & Hochberg 1995、Benjamini & Yekutieli 2001、Holm 1979 | `benjamini_hochberg` ほか | statsmodels `multipletests` と完全一致 |
 | Harvey-Liu-Zhu のシャープのhaircut | Harvey, Liu & Zhu 2016 | `hlz_haircut` | Bonferroni調整p=0.02を確認 |
 | Purged K-Fold、Combinatorial Purged CV | López de Prado 2018 | `purged_kfold`, `combinatorial_purged_cv`, `cpcv_n_paths` | パージ後に学習と検証のラベルが重ならない。経路数5（N=6,k=2） |
 | Stationary bootstrap | Politis & Romano 1994 | `stationary_bootstrap_indices`, `_ci` | AR(1)の平均の区間が0を含む |
 | Newey-West（HAC） | Newey & West 1987 | `newey_west_variance`, `hac_tstat` | AR(1)（φ=0.7）の長期分散 1/(1-φ)² ≈ 11.1 |
+
+SPAの上限p値は「全手法の平均が0」という最も不利な帰無で、再抽出を必ず中心化します。2026-12-04より前に保存した上限p値は中心化が欠けていて大きすぎます（下限と一貫のp値は変わりません）。`results/analysis/stat_methods/` に残る上限p値は古い値なので使いません。Purged K-Foldは、検証の区間の前だけでなく、検証のラベルが届く後ろの行も学習から除きます。
+
+### 結論の監査（`audit.py`）
+
+選んだ後の結論がどこまで言えるかを測る計算です。結果は[統計の監査](../verification/20261204-statistics-audit.md)にあります。
+
+| 問い | 関数 |
+| --- | --- |
+| 観測した検定値は、何本の独立な試行の偶然の最大で説明できるか | `effective_trials_for_z` |
+| 別の日の損益で説明できない部分があるか | `alpha_over_factor` |
+| 何日あれば言えるか（検出力） | `power_one_sided`, `days_for_power` |
+| 前向きの判定を毎日見ると、誤って合格する確率はいくつか | `gate_state`, `simulate_gate`, `simulate_daily_gate` |
+| 目標の日勝率・倍率に要る本数と年率シャープ | `sharpe_from_win_rate`, `streams_needed`, `required_sharpe_for_multiple` |
 
 ### B. 予測の評価（`inference_forecast.py`）
 

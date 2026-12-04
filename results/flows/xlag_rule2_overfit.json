@@ -28,6 +28,6 @@
   "best": 101,
   "p_lower": 0.0,
   "p_consistent": 0.0,
-  "p_upper": 0.6875
+  "p_upper": 0.0
  }
 }
