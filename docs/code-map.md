@@ -94,3 +94,5 @@
 | `scripts/ops/gmo_order_latency.py` | 約定しない指値の発注と取消の往復時間の測定（実行は利用者） | [注文往復の測定](features/order-latency.md) | [道具のレビュー](verification/20261203-latency-tool-review.md) | `tests/ops/test_gmo_order_latency.py` |
 | `scripts/ops/check_code_doc_map.py` | このコード対応表の生成と検査 | [コード対応表](code-map.md) | | `tests/ops/test_check_code_doc_map.py` |
 | `scripts/research/r17_growth_frontier.py` | 日次損益から、推定誤差・建玉の滑り・倍率を入れた1年後の分布を測る | [R17](reports/r17-growth-frontier.md) | [記録](verification/20261204-r17-growth-frontier.md) | |
+| `scripts/research/r18_concentration.py` | 先行遅行の稼ぎの、BCH・大きい日・遅れ・返しの待ちへの依存を測る | [R18](reports/r18-lag-concentration.md) | [記録](verification/20261204-r18-lag-concentration.md) | `tests/analysis/test_r18_concentration.py` |
+| `scripts/research/r18_exit_split.py` | 取引表との行の照合と、返しの待ち別・捨てた合図の分解 | [R18](reports/r18-lag-concentration.md) | [記録](verification/20261204-r18-lag-concentration.md) | |

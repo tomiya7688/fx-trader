@@ -462,6 +462,20 @@ def judge(out: dict, cfg: dict) -> dict:
     }
 
 
+# {"責務": "JSONに書けない非数をnullに置き換える",
+#  "処理": ["辞書と列を再帰してたどる"],
+#  "引数": {"v": "値"},
+#  "戻り値": "置き換えた値"}
+def finite(v):
+    if isinstance(v, dict):
+        return {k: finite(x) for k, x in v.items()}
+    if isinstance(v, (list, tuple)):
+        return [finite(x) for x in v]
+    if isinstance(v, float) and not np.isfinite(v):
+        return None
+    return v
+
+
 # {"責務": "全部の測定を実行して集計を保存する",
 #  "処理": ["取引表で口座を作る", "銘柄を1つずつ外す", "DSRを測る", "生の約定で遅れと往復の代金を測り、500ミリ秒が取引表と一致するか確かめる", "合否を判定して保存する"],
 #  "引数": [],
@@ -587,7 +601,7 @@ def main() -> None:
             out.setdefault("返しの直し", {})[f"{lat}|{kind}"] = rows
     out["合否"] = judge(out, cfg)
     args.out.write_text(
-        json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"
+        json.dumps(finite(out), ensure_ascii=False, indent=1, default=float), encoding="utf-8"
     )
     print(json.dumps(out["合否"], ensure_ascii=False, indent=1))
 
