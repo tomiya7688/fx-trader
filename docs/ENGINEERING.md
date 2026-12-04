@@ -4,7 +4,7 @@
 
 - 目的: AIエージェントと定期実行が安全に作業を繰り返し、結果を機械が確かめる仕組みを決めます。
 - 状態: 運用中（定期実行は2026-12-04に登録。このPCで毎日18時）
-- 最終確認日: 2026-12-04
+- 最終確認日: 2026-12-05
 - 親ページ: [設計書の目次](README.md)
 - 関連: [判断記録 ADR-0007](decisions/0007-daily-graph.md)、[3規則の仮想取引](features/discovery-forward.md)、[前向きの入力の不具合](verification/20261204-forward-inputs.md)、[実装者間の作業共有](workflow/worklog.md)
 
@@ -67,6 +67,7 @@
 ```mermaid
 flowchart LR
   rec[記録の稼働] --> bars[約定の足の取り込み]
+  bak[記録の控えの確認]
   bars --> d3[3規則の前向き]
   ratio[比率の取り込み] --> d3
   d3 --> judge[局面仮説の判定]
@@ -77,6 +78,7 @@ flowchart LR
 - 実装は `src/fx_trader/runtime/dag.py` と `scripts/ops/daily_forward.py` です。標準ライブラリの `graphlib` を使います。理由は [ADR-0007](decisions/0007-daily-graph.md) です。
 - 上流が失敗した節は実行せず、「飛ばし」と記録します。全体の終了コードは1です。
 - 記録の稼働の失敗は、取り込みを止めません（点検の節は辺にしません）。
+- 記録の控えの確認も点検の節です。最後の控えがない、失敗した、36時間より古い場合に失敗にします。控えそのものは[別のタスク](features/data-collection.md#記録の控え)で取ります。
 - 3規則の節は、入力が古い時に本体の結果と取引表を上書きせず、別名の `.stale.json` だけを残します。
 
 ### コードの依存方向
