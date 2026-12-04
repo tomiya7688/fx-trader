@@ -1,9 +1,12 @@
 # 条件規則4(先行側の直近60秒が、合図の向きに約25bp以上動いた時だけ。静かさの条件なし)の前向きの確認。
-# 2026-12-03に固定し、後は変えません(docs/features/cross-venue-lag.md)。閾値は2026-02-01より前の取引だけで、
+# 2026-12-03に固定しました(docs/features/cross-venue-lag.md)。閾値は2026-02-01より前の取引だけで、
 # 向きを掛けたlead_move60の中央値として決めました(scripts/research/xlag_rule2_thresholds.py --qv 1 --qm 0.5)。
 # 研究(選択2〜6月、確認7〜11月、216設定から選択): 保有60秒・倍率2で日+1,270円(確認)。規則2の約2.7倍。
-registered = "2026-12-03"
-first_day = "2026-12-03"        # UTCの日。記録が止まった間は欠けです
+# 2026-12-04に固定し直しました(利用者の承認)。理由: 判定の束のSOLが[[symbols]]に無く、測られていませんでした。
+# BCH・LTC・DOGE・ADAも12月4日19時(日本時間)ごろまで記録がありません。全銘柄がそろう12月5日(UTC)から数え直します。
+# 条件(束・閾値・保有・遅れ・判定の日数)は変えていません。SOLは全銘柄の束rule4にも入ります。
+registered = "2026-12-04"
+first_day = "2026-12-05"        # UTCの日。記録が止まった間は欠けです
 delay_s = [1, 2, 5]
 max_age_s = 10
 notional_jpy = 100000
@@ -53,6 +56,10 @@ follow = "BTC_JPY"
 [[symbols]]
 lead = "ETHUSDT"
 follow = "ETH_JPY"
+
+[[symbols]]
+lead = "SOLUSDT"
+follow = "SOL_JPY"
 
 [[symbols]]
 lead = "XRPUSDT"
