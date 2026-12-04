@@ -113,8 +113,10 @@
 
 | 資料 | SHA256（先頭16文字） | 完了 | 省略（今回の検出） |
 | --- | --- | --- | --- |
-| packet-01（このスクリプト、2026-12-04 17:10） | `4F1651E76C49233D` | Luna（gpt-6-luna low、12件） | Continue（HTTP 404）、Qwen（無料の経路が未設定）、Antigravity（state failed）、Grok（policy_violation）、Ori（111秒で無応答）、Jules（リポジトリ未指定） |
-| packet-02（円の天井の統合設計の設計書、2026-12-04 17:27） | `6505B4DD3CBF967C` | Ori（nemotron :free、確定した不具合なし） | Luna（時間切れ）、Continue（HTTP 404）、Qwen・Antigravity・Grok・Jules（packet-01と同じ理由） |
+| packet-01（このスクリプト、2026-12-04 17:10） | `4F1651E76C49233D` | Luna（gpt-6-luna low、12件） | Continue（HTTP 404）、Qwen（無料の経路が未設定）、Antigravity（state failed）、Grok（policy_violation）、Ori（111秒で無応答）、Jules（17:43に `-Repo` を付けて送信。「リポジトリがJulesに接続されていない」で省略） |
+| packet-02（円の天井の統合設計の設計書、2026-12-04 17:27） | `6505B4DD3CBF967C` | Ori（nemotron :free、確定した不具合なし） | Luna（時間切れ）、Continue（HTTP 404）、Qwen・Antigravity・Grok（packet-01と同じ理由）、Jules（17:45、リポジトリがJulesに未接続で省略） |
+
+packet-02 は修正前の文面（元手半分以下61%）を送りました。Ori の返事は一般論だけで、Luna は時間切れでした。このため設計書は、実質的にはまだレビューされていません。
 
 packet-01 の指摘への対応:
 
