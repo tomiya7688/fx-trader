@@ -1,0 +1,55 @@
+# R29: ペソ円キャリーは、元手10万円で倍率何倍まで耐えるか。2026-12-05、倍率ごとの結果を見る前に固定。
+# 設計: docs/verification/20261205-carry-leverage.md
+version = 1
+fixed_on = "2026-12-05"
+# 試した数: 倍率8本(主の列は見送りあり)。常に持つ列は比較で、選ぶのに使わない
+trials = 8
+capital_jpy = 100000
+
+[series]
+# results/fx_em_carry/daily.csv。R27と同じ方法で持った日を戻し、固定4bpを外して正本(FX)の費用に替える
+symbol = "MXN_JPY"
+old_roundtrip_bp = 4.0
+execution_hour_utc = 16
+main_quantile = "median"
+main_slip_roundtrip_bp = 0.0
+stress_quantile = "p75"
+stress_slip_roundtrip_bp = 2.0
+
+[periods]
+discovery = ["2007-01-01", "2019-01-01"]
+confirm = ["2019-01-01", "2023-01-01"]
+recent = ["2023-01-01", "2026-08-29"]
+all = ["2007-01-01", "2026-08-29"]
+
+[position]
+# 毎日の始めに、建玉を「その時の元手×倍率」へそろえる(複利)。そろえるための小さな売買の費用は入れない(仮定)
+leverages = [1.0, 2.0, 3.0, 5.0, 7.0, 10.0, 15.0, 20.0]
+
+[loss_cut]
+# GMOコインのFX: 必要証拠金率4%、証拠金維持率100%未満でロスカット(docs/features/flow-windows.md)
+margin_rate = 0.04
+# ロスカットの約定は、しきい値からさらに不利な滑り(割合)。仮定
+extra_slip = 0.002
+# ロスカットした日はそれ以上持たず、翌日から残った元手で建て直す
+
+[intraday]
+# 日の途中の逆行は、GMOの1分足(買値の安値)がある期間で測る。前の日の終値の時刻から当日の終値の時刻まで
+measured = ["2023-10-30", "2026-08-29"]
+# 終値の下げを超える逆行を、前の20日の日の変化の標準偏差で割った値の分位。全期間へ当てる(仮定)
+vol_days = 20
+quantiles = [0.5, 0.95]
+# 版: close=終値だけ、mid=中央の分位、tail=上の分位を毎日
+versions = ["close", "mid", "tail"]
+
+[bootstrap]
+# 1年の再標本。定常ブロック
+paths = 4000
+mean_block = 20
+seed = 29
+ruin_floor = 0.5
+target_jpy = 1000000
+
+[edge]
+# 持った日の平均を、期間の平均のこの割合だけ引く。0=そのまま、0.5=半分、1=平均0
+haircuts = [0.0, 0.5, 1.0]
