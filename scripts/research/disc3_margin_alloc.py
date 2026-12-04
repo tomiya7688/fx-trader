@@ -61,13 +61,18 @@ def slip_bp(sym: str, notional: float) -> float:
 #   "戻り値": {"result": "正本の費用後のbp(Series)"}
 # }
 def canonical_net(t: pd.DataFrame, fee_oneway: dict) -> pd.Series:
+    # 手数料は正本(config/gmo_symbols.toml)だけを使い、未登録の銘柄は推定で埋めずに止める
+    missing = sorted(set(t["sym"]) - set(fee_oneway))
+    if missing:
+        raise KeyError(f"fee_oneway_bp に無い銘柄: {missing}")
     spread = t["sym"].map(SPREAD_BP).fillna(SPREAD_UNKNOWN_BP)
-    fee = t["sym"].map(fee_oneway).fillna(3.0) * 2
+    fee = t["sym"].map(fee_oneway) * 2
     return t["net"] + TABLE_COST_BP - spread - fee
 
 
 # {
 #   "責務": {"allocate": "取引を時刻順に、空き証拠金の範囲で建て、取引ごとの円の損益を返す"},
+#   "エラー": ["k<1(動的)", "固定の建玉が上限を超えた時(前提の誤り)"],
 #   "処理": ["決済済みの建玉を外す", "1取引 = min(上限×元手/k, 空き) で建てる", "滑りを引いた円を積む"],
 #   "引数": {"t": "時刻順の取引表(net列は使う費用後のbp)", "lev": "レバレッジ上限", "k": "1取引の上限の分母", "fixed": "固定の建玉(円)。指定時はkと空きを使わない", "slip": "滑りを引くか"},
 #   "戻り値": {"result": "(取引ごとの円の配列, 建てた印の配列)"}
@@ -77,6 +82,8 @@ def allocate(t: pd.DataFrame, lev: float, k: float, fixed: float | None, slip: b
     ts = t["ts"].to_numpy()
     net = t["net"].to_numpy()
     sym = t["sym"].to_numpy()
+    if fixed is None and k < 1:
+        raise ValueError("k は1以上(1取引が上限を超えないため)")
     budget = lev * CAPITAL
     open_end: list[float] = []
     open_n: list[float] = []
@@ -89,6 +96,9 @@ def allocate(t: pd.DataFrame, lev: float, k: float, fixed: float | None, slip: b
         open_n = [open_n[j] for j in keep]
         if fixed is not None:
             n = fixed
+            # 固定は最大同時数で割った額なので上限を超えないはず。超えたら前提の誤り
+            if sum(open_n) + n > budget * (1 + 1e-9):
+                raise AssertionError("固定の建玉が上限を超えた")
         else:
             n = min(budget / k, budget - sum(open_n))
             # 1,000円未満は最小数量に届かない前提で見送る
@@ -104,11 +114,15 @@ def allocate(t: pd.DataFrame, lev: float, k: float, fixed: float | None, slip: b
 
 # {
 #   "責務": {"metrics": "日の円の損益から、年あたりの円・最悪日・最大の落ち込み・破産確率を返す"},
-#   "処理": ["日へ集計し全日で0埋め", "落ち込みを測る", "定常ブートストラップで1年の道を作る"],
+#   "処理": ["日へ集計し全暦日で0埋め", "落ち込みを測る(期間の初めを元手とする日末の基準)", "定常ブートストラップで1年の道を作る"],
+#   "補足": "年換算円は全暦日の日平均×365。後半は前半の損益を持ち越さない単独の評価",
 #   "引数": {"pnl": "取引ごとの円", "day": "取引の日の番号", "days": "全日の配列"},
 #   "戻り値": {"result": "指標の辞書"}
 # }
 def metrics(pnl: np.ndarray, day: np.ndarray, days: np.ndarray) -> dict:
+    if len(pnl) != len(day):
+        raise ValueError("pnl と day の長さが違う")
+    # 日末の損益の列(暦日、取引の無い日は0)。落ち込みと破産確率は日末の基準
     x = pd.Series(pnl).groupby(day).sum().reindex(days, fill_value=0.0).to_numpy()
     eq = CAPITAL + np.cumsum(x)
     paths = stationary_paths(x, 2000, 10, seed=7)
@@ -119,6 +133,7 @@ def metrics(pnl: np.ndarray, day: np.ndarray, days: np.ndarray) -> dict:
         "最大の落ち込み円": round(float(np.max(np.maximum.accumulate(eq) - eq))),
         "1年の損益5%点円": round(float(np.percentile(paths[:, -1], 5))),
         "元手半分以下の確率": float((path_min <= CAPITAL / 2).mean()),
+        "日数": len(days),
     }
 
 
@@ -145,14 +160,28 @@ def main() -> None:
     ]
     cut = pd.Timestamp(args.before, tz="UTC").value // 10**6
     t = pd.concat([pd.read_csv(args.disc), pd.read_csv(args.oos)], ignore_index=True)
-    t = t[(t["delay"] == args.delay) & (t["ts"] < cut)].sort_values("ts").reset_index(drop=True)
+    t = t[(t["delay"] == args.delay) & (t["ts"] < cut)].sort_values(
+        ["ts", "rule", "sym"], kind="stable"
+    )
+    t = t.reset_index(drop=True)
+    # day は (ts+2時間) の暦日の番号(disc3_forward_run.py)。連番なので arange が全暦日になる
+    if not (t["day"] == (t["ts"] + 2 * 3600 * 1000) // 86_400_000).all():
+        raise ValueError("day が暦日の番号でない")
     days = np.arange(t["day"].min(), t["day"].max() + 1)
     mid = days[len(days) // 2]
     first, second = days[days < mid], days[days >= mid]
     hold = t["rule"].map(HOLD_MIN).to_numpy() * 60_000
     conc_mean = float(hold.sum() / (len(days) * 86_400_000))
     print(f"取引{len(t)}件、{len(days)}日、平均の同時数{conc_mean:.2f}、前半/後半の境 日{mid}")
-    res: dict = {"取引数": len(t), "日数": len(days), "平均の同時数": conc_mean}
+    to_date = lambda d: str(pd.Timestamp(int(d) * 86_400_000, unit="ms").date())  # noqa: E731
+    res: dict = {
+        "取引数": len(t),
+        "日数": len(days),
+        "平均の同時数": conc_mean,
+        "前半": f"{to_date(first[0])}〜{to_date(first[-1])}({len(first)}日)",
+        "後半": f"{to_date(second[0])}〜{to_date(second[-1])}({len(second)}日)",
+        "同じ時刻の取引の順": "ts, rule, sym の順(安定)。先の取引が空き証拠金を先に使う",
+    }
 
     nets = {"表の仮定(往復2bp)": t["net"], "正本(スプレッド+手数料)": canonical_net(t, fee)}
     for cname, net in nets.items():
@@ -176,6 +205,7 @@ def main() -> None:
             d = tc["day"].to_numpy()
             grid[k] = {
                 "建てた件数": int(taken.sum()),
+                "見送った件数(1,000円未満)": int((~taken).sum()),
                 "全期間": metrics(p, d, days),
                 "前半": metrics(p[d < mid], d[d < mid], first),
                 "後半": metrics(p[d >= mid], d[d >= mid], second),
