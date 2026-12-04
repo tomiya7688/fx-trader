@@ -24,6 +24,7 @@ from fx_trader.flows import xlag  # noqa: E402
 
 READ = ("signal_s", "entry_s", "way", "hold", "pnl_bp", "vol1h", "lead_move60")
 COLS = (*READ, "close_s")
+MIN_PRE_SIGNALS = 300
 
 
 # {"責務": "同じ場所の研究スクリプトを部品として読み込む",
@@ -154,7 +155,7 @@ def describe(a: dict, cfg: dict, slip) -> dict:
 
 
 # {"責務": "216設定の中で、指定の規則の過学習の割引(DSR)を測る",
-#  "処理": ["閾値・保有・見る長さ・分位の全設定の日次を作る", "指定の設定のシャープを試行数と設定間の散らばりで割り引く"],
+#  "処理": ["閾値・保有・見る長さ・分位の全設定の日次を作る(検証前の合図が300件未満の升は外す)", "指定の設定のシャープを試行数と設定間の散らばりで割り引く"],
 #  "引数": {"folder": "取引表の場所", "symbols": "銘柄名の列", "fees": "手数料", "targets": "名前から(vol分位, move分位, 保有)への対応", "cfg": "固定値"},
 #  "戻り値": "設定数と、名前ごとのDSRと日シャープ"}
 def deflated(folder: Path, symbols, fees: dict, targets: dict, cfg: dict) -> dict:
@@ -163,6 +164,13 @@ def deflated(folder: Path, symbols, fees: dict, targets: dict, cfg: dict) -> dic
         for thr in (8.0, 12.0, 16.0, 24.0, 32.0):
             tables = load_tables(folder, symbols, look, thr)
             for hold in (30, 60, 120, 180, 300):
+                # 検証前の合図が足りない升は分位を決められないので外す(xlag_rule2_overfitと同じ基準)
+                pre = sum(
+                    int(np.sum((t["hold"] == hold) & (t["signal_s"] < epoch(cfg["test_start"]))))
+                    for t in tables.values()
+                )
+                if pre < MIN_PRE_SIGNALS:
+                    continue
                 for qv, qm in sweep.QUANTILES:
                     rule = {"vol_quantile": qv, "move_quantile": qm}
                     series.append(account(tables, fees, rule, hold, cfg)["daily_bp"])
@@ -172,7 +180,11 @@ def deflated(folder: Path, symbols, fees: dict, targets: dict, cfg: dict) -> dic
     var = float(np.var(sr, ddof=1))
     out = {"設定数": m.shape[1], "PBO": io.cscv_pbo(m, 16)["pbo"]}
     for name, (qv, qm, hold) in targets.items():
-        i = keys.index((cfg["look_s"], cfg["threshold_bp"], hold, round(qv, 2), round(qm, 2)))
+        key = (cfg["look_s"], cfg["threshold_bp"], hold, round(qv, 2), round(qm, 2))
+        if key not in keys:
+            out[name] = None
+            continue
+        i = keys.index(key)
         sk, ku = io.moments(m[:, i])
         out[name] = {
             "日シャープ": float(sr[i]),
@@ -427,9 +439,9 @@ def judge(out: dict, cfg: dict) -> dict:
         for k in cases
     }
     bch = [
-        out["往復の代金"][f"条件規則2_全銘柄_{h}秒"]["BCH"].get(
-            "採った取引の往復の代金bp_平均", float("nan")
-        )
+        out["往復の代金"][f"条件規則2_全銘柄_{h}秒"]
+        .get("BCH", {})
+        .get("採った取引の往復の代金bp_平均", float("nan"))
         for h in cfg["rule2"]["holds_s"]
     ]
     fixed = out["返しの直し"][f"{cfg['stress']['latency_ms'][0]}|exit_any"]

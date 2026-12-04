@@ -96,3 +96,34 @@ def test_round_trip_cost_recovers_spread_under_drift():
     sec, cost = r18.round_trip_cost(np.arange(10, 1500, 50), sides, 0, count, 60, 500, 10)
     assert sec.size > 0
     assert np.allclose(cost, 16.0, atol=0.05)
+
+
+def test_deflated_skips_cells_without_enough_pre_signals(tmp_path):
+    start = r18.epoch("2026-02-01")
+    rng = np.random.default_rng(1)
+    n = 800
+    base = np.concatenate([start - 40000 + np.arange(400) * 90, start + np.arange(400) * 7000])
+    cols = {
+        "signal_s": base,
+        "entry_s": base + 2,
+        "way": np.ones(n),
+        "pnl_bp": rng.normal(0, 5, n),
+        "vol1h": rng.random(n),
+        "lead_move60": rng.random(n),
+    }
+    # (look=3600, thr=24) の保有60秒と180秒だけに行がある。他の升は検証前の合図が0件
+    full = {k: np.concatenate([v, v]) for k, v in cols.items()}
+    full["hold"] = np.repeat([60, 180], n)
+    full["look"] = np.full(2 * n, 3600)
+    full["thr"] = np.full(2 * n, 24.0)
+    np.savez(tmp_path / "X.npz", **full)
+    cfg = {
+        "slip_bp": 1.0,
+        "test_start": "2026-02-01",
+        "test_end": "2026-03-13",
+        "look_s": 3600,
+        "threshold_bp": 24.0,
+    }
+    out = r18.deflated(tmp_path, ["X"], {"X": 0.0}, {"a": (1.0, 0.5, 60)}, cfg)
+    assert out["設定数"] == 2 * len(r18.sweep.QUANTILES)
+    assert 0.0 <= out["a"]["DSR"] <= 1.0
