@@ -28,8 +28,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# テストは作業フォルダを消すため、保存データ(data)の外に置く
-addopts = "--basetemp=.pytest-tmp"
+# 作業フォルダは tests/conftest.py が実行ごとに .pytest-tmp の下へ分けます(保存データの外)
 
 [tool.ruff]
 line-length = 100
