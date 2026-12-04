@@ -91,6 +91,8 @@
 | `scripts/research/streams_integrate.py` | 多数の流れの軸による配分の歩進測定 | [手法の信頼の軸](features/method-reliability-axes.md) | [3,724流れの配分](verification/20261203-streams-integration.md) | `tests/integration/test_reliability_axes.py`、`tests/integration/test_streams_integrate_paths.py` |
 | `src/fx_trader/integration/admissibility.py` | 統合と順位の入力にしてよい流れの台帳 | [流れの台帳](features/stream-admissibility.md) | [台帳の版の測定](verification/20261204-stream-admissibility.md) | `tests/integration/test_admissibility.py` |
 | `scripts/research/pool_yen_summary.py` | 版ごとの固定の建玉の円と帰無の要約 | [流れの台帳](features/stream-admissibility.md) | [台帳の版の測定](verification/20261204-stream-admissibility.md) | （なし） |
+| `src/fx_trader/integration/regime_alloc.py` | 局面別の配分の重みと帰無 | [局面別の配分](features/regime-allocation.md) | [局面別の配分の測定](verification/20261204-regime-allocation.md) | `tests/integration/test_regime_alloc.py` |
+| `scripts/research/regime_alloc_run.py` | 局面別の配分の測定 | [局面別の配分](features/regime-allocation.md) | [局面別の配分の測定](verification/20261204-regime-allocation.md) | `tests/integration/test_regime_alloc.py` |
 | `scripts/research/repair_split_streams.py` | 分割の欠陥がある保存済みの流れの差し替え（取り込みは `src/fx_trader/sources/yahoo.py`） | [株式とETF](features/equities.md) | [分割の修正](verification/20261204-split-repair.md) | `tests/integration/test_stream_data.py`、`tests/test_yahoo.py` |
 | `scripts/research/macro_axes.py` | 外部要因が向き・荒さ・値幅・連動に効くかの多軸の測定 | [継続的な調整](features/continuous-adjustment.md) | [外部要因の多軸](verification/20261203-macro-axes.md) | |
 | `scripts/research/macro_factory.py` | 外部要因と価格の状態の661指標を8軸で測る（帰無の循環ずらしつき） | [継続的な調整](features/continuous-adjustment.md) | [661指標の多軸](verification/20261203-macro-factory.md) | |
