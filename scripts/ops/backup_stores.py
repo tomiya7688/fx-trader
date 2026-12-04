@@ -27,6 +27,7 @@ DEST_FILE = "backup_dest.txt"
 KEEP = 2
 REPORT = "last_backup.json"
 MAX_AGE_H = 36  # 毎日の控えが1回抜けたら気づける長さ
+STALE_WORK_S = 12 * 3600  # これより古い作業用のファイルは、強制終了で残ったものとみなす
 
 
 # {
@@ -148,6 +149,25 @@ def prune(dest: Path, source: Path, keep: int = KEEP) -> list[str]:
 
 
 # {
+#   "責務": {"prune_work": "強制終了で残った、この道具の古い作業用のファイルを消す"},
+#   "引数": {"dest": "写し先", "source": "元の保存先", "now": "現在の時刻(秒)"},
+#   "戻り値": ["消したファイルの名前"],
+#   "副作用": {"ファイル": "この道具の作業用の名前の型で、12時間より古いものだけを消す"}
+# }
+def prune_work(dest: Path, source: Path, now: float) -> list[str]:
+    name = re.escape(source.stem) + r"-\d{8}" + re.escape(source.suffix)
+    pattern = re.compile(name + r"\.\d+\.tmp(-wal|-shm)?")
+    old = [
+        p
+        for p in dest.iterdir()
+        if pattern.fullmatch(p.name) and now - p.stat().st_mtime > STALE_WORK_S
+    ]
+    for p in old:
+        p.unlink()
+    return sorted(p.name for p in old)
+
+
+# {
 #   "責務": {"run": "全ての保存先を写し、確かめ、古い世代を消す"},
 #   "処理": [
 #     "写し先が元と同じ物理ディスクなら何もしない",
@@ -177,6 +197,7 @@ def run(
         wal = Path(f"{source}-wal")
         item["wal_before"] = wal.stat().st_size if wal.exists() else 0
         try:
+            item["removed_work"] = prune_work(dest, source, time.time())
             free = shutil.disk_usage(dest).free
             if free < item["bytes"] * 1.1:
                 raise OSError(f"空きが足りません: {free} バイト")

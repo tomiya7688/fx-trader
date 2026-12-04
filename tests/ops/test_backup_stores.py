@@ -2,7 +2,9 @@
 
 import datetime as dt
 import importlib.util
+import os
 import sqlite3
+import time
 from pathlib import Path
 
 import pytest
@@ -194,3 +196,25 @@ def test_freshness(tmp_path):
     assert "37時間" in tool.problem(tmp_path, now)
     report.write_text('{"ok": true, "started": "2026-12-04T18:00:00+00:00"}', "utf-8")
     assert tool.problem(tmp_path, now) is None
+
+
+# {
+#   "責務": {
+#     "test_stale_work_files_removed":
+#     "強制終了で残った古い作業用のファイルだけを消す"
+#   },
+#   "引数": {"tmp_path": "一時の置き場"},
+#   "戻り値": []
+# }
+def test_stale_work_files_removed(tmp_path):
+    tool = _tool()
+    old = tmp_path / "book-20261201.sqlite3.123.tmp"
+    new = tmp_path / "book-20261202.sqlite3.456.tmp"
+    other = tmp_path / "memo.tmp"
+    for p in (old, new, other):
+        p.write_bytes(b"x")
+    past = time.time() - 24 * 3600
+    for p in (old, other):
+        os.utime(p, (past, past))
+    assert tool.prune_work(tmp_path, Path("book.sqlite3"), time.time()) == [old.name]
+    assert sorted(p.name for p in tmp_path.iterdir()) == [new.name, other.name]
