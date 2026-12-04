@@ -1,5 +1,5 @@
 # {
-#   "責務": {"r28_forward_exit": "記録した気配で、返しがすぐできた取引と遅れた取引を分けて、件数、理由、1件の損益を出す"},
+#   "責務": {"r31_forward_exit": "記録した気配で、返しがすぐできた取引と遅れた取引を分けて、件数、理由、1件の損益を出す"},
 #   "補足": [
 #     "記述の集計です。合否には使いません。判定は scripts/research/flow_xlag_forward_run.py です",
 #     "固定の日(--first)より前の日も数えます。発注はしません"
@@ -94,7 +94,7 @@ def main() -> None:
     parser.add_argument("--last", type=dt.date.fromisoformat, required=True)
     parser.add_argument("--delay", type=int, default=2)
     parser.add_argument("--until-ms", type=int, help="この時刻より後の記録を使いません")
-    parser.add_argument("--out", type=Path, default=Path("results/analysis/r28_forward_exit.json"))
+    parser.add_argument("--out", type=Path, default=Path("results/analysis/r31_forward_exit.json"))
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     hist = forward._hist

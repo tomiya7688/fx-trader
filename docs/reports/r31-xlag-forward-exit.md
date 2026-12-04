@@ -1,4 +1,4 @@
-# R28 先行遅行の前向きは、返しを捨てて手数料を引いていませんでした（直した測り方）
+# R31 先行遅行の前向きは、返しを捨てて手数料を引いていませんでした（直した測り方）
 
 ## 要約
 
@@ -10,7 +10,7 @@
 - 最終確認日: 2026-12-05
 - 状態: 完了（測り方の直し）。投資の助言ではありません。過去の記録の計算で、将来の利益を保証しません。実注文と送金はしていません。
 - 親ページ: [調査報告の一覧](README.md)
-- 関連: [検証記録](../verification/20261205-r28-forward-exit.md)、[取引所間の追試](../features/cross-venue-lag.md#前向きの測り方)、[R26](r26-xlag-canonical.md)、[R18](r18-lag-concentration.md)
+- 関連: [検証記録](../verification/20261205-r31-forward-exit.md)、[取引所間の追試](../features/cross-venue-lag.md#前向きの測り方)、[R26](r26-xlag-canonical.md)、[R18](r18-lag-concentration.md)
 
 ## 直した点
 
@@ -96,7 +96,7 @@
 分解の表は次の1行で作り直します。記録のあるフォルダのパスを渡します。
 
 ```powershell
-.venv/Scripts/python.exe scripts/research/r28_forward_exit.py --records data/leadlag.sqlite3 --db data/fx_trader.sqlite3 --configs config/flow_xlag_forward_rule2.toml config/flow_xlag_forward_rule4.toml --first 2026-12-01 --last 2026-12-04 --until-ms 1796406567063
+.venv/Scripts/python.exe scripts/research/r31_forward_exit.py --records data/leadlag.sqlite3 --db data/fx_trader.sqlite3 --configs config/flow_xlag_forward_rule2.toml config/flow_xlag_forward_rule4.toml --first 2026-12-01 --last 2026-12-04 --until-ms 1796406567063
 ```
 
 前向きの判定の値は、次の1行です。規則4は `rule2` を `rule4` に替えます。
