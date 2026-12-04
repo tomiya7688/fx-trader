@@ -68,6 +68,18 @@ def _summary(rows: list[dict], notional: float) -> dict:
 
 
 # {
+#   "責務": {"_cut": "読んだ範囲より後の秒の気配を消したBookを返す"},
+#   "引数": {"book": "Book", "keep": "残す秒の数"},
+#   "戻り値": ["Book"],
+#   "補足": ["記録は動き続けます。消さないと、同じ指定でも実行した時刻で結果が変わります"]
+# }
+def _cut(book: xlag.Book, keep: int) -> xlag.Book:
+    buy, sell, mid = book.buy_first.copy(), book.sell_first.copy(), book.mid.copy()
+    buy[keep:] = sell[keep:] = mid[keep:] = np.nan
+    return xlag.Book(buy, sell, mid, xlag.next_valid(buy), xlag.next_valid(sell))
+
+
+# {
 #   "責務": {"main": "条件ごとに、日の範囲の取引を作り、返しの早い遅いで分けて書く"},
 #   "引数": {},
 #   "戻り値": [],
@@ -81,6 +93,7 @@ def main() -> None:
     parser.add_argument("--first", type=dt.date.fromisoformat, required=True)
     parser.add_argument("--last", type=dt.date.fromisoformat, required=True)
     parser.add_argument("--delay", type=int, default=2)
+    parser.add_argument("--until-ms", type=int, help="この時刻より後の記録を使いません")
     parser.add_argument("--out", type=Path, default=Path("results/analysis/r28_forward_exit.json"))
     args = parser.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -91,12 +104,15 @@ def main() -> None:
     result["groups"] = {}
     with closing(sqlite3.connect(f"file:{args.records.as_posix()}?mode=ro", uri=True)) as link:
         # 読んだ範囲を後から分かるようにします
-        result["records_until_ms"] = link.execute("SELECT MAX(recv_ms) FROM tops").fetchone()[0]
+        until = args.until_ms or link.execute("SELECT MAX(recv_ms) FROM tops").fetchone()[0]
+        result["records_until_ms"] = until
         for path in args.configs:
             setup = tomllib.loads(path.read_text(encoding="utf-8"))
             wait, notional = setup["max_age_s"], setup["notional_jpy"]
             found: dict[str, list[dict]] = {}
             open_left: dict[str, int] = {}
+            # 元の形(返しの上限あり)で作った取引。待つ版とは、次の合図の取り方も違います
+            before: dict[str, list[dict]] = {}
             for k in range((args.last - args.first).days + 1):
                 day = args.first + dt.timedelta(days=k)
                 low = hist._epoch(day)
@@ -124,7 +140,10 @@ def main() -> None:
                     if follow is None:
                         continue
                     top = forward._follow(link, symbol, start, count, setup | {"notional_jpy": 0})
+                    keep_s = int(np.clip(until // 1000 - start, 0, count))
+                    follow, top = _cut(follow, keep_s), _cut(top, keep_s)
                     lead = forward._lead(link, item["lead"], start, count, setup["max_age_s"]) * usd
+                    lead[keep_s:] = np.nan
                     for group, grid in setup["groups"].items():
                         if grid.get("symbols") and symbol not in grid["symbols"]:
                             continue
@@ -143,6 +162,30 @@ def main() -> None:
                                         model, got, symbol, start, notional, addendum
                                     )
                                     open_left[group] = open_left.get(group, 0) + got.unresolved
+                                    old = xlag.trades_exit_wait(
+                                        index,
+                                        side,
+                                        follow,
+                                        follow,
+                                        hold,
+                                        args.delay,
+                                        wait,
+                                        exit_wait=wait,
+                                    )
+                                    old_net, old_slip = forward._net(
+                                        model, old, symbol, start, notional, addendum
+                                    )
+                                    for n in range(old.entry.size):
+                                        if low <= old.entry[n] + start < low + DAY_S:
+                                            before.setdefault(group, []).append(
+                                                {
+                                                    "hold": hold,
+                                                    "lag_s": int(old.exit[n] - old.entry[n]) - hold,
+                                                    "gross_bp": float(old.pnl[n]),
+                                                    "net_bp": float(old_net[n]),
+                                                    "slip_bp": float(old_slip[n]),
+                                                }
+                                            )
                                     for n in range(got.entry.size):
                                         if not low <= got.entry[n] + start < low + DAY_S:
                                             continue
@@ -180,6 +223,21 @@ def main() -> None:
                     },
                     "unresolved": open_left.get(group, 0),
                     "days": sorted({r["day"] for r in rows}),
+                    "legacy": _summary(before.get(group, []), notional),
+                    # 保有の違う版は同じ場面の別の取り方なので、円は保有ごとに見ます
+                    "by_hold": {
+                        str(h): {
+                            "wait": _summary([r for r in rows if r["hold"] == h], notional),
+                            "legacy": _summary(
+                                [r for r in before.get(group, []) if r["hold"] == h], notional
+                            ),
+                        }
+                        for h in sorted({r["hold"] for r in rows})
+                    },
+                    "by_day": {
+                        d: _summary([r for r in rows if r["day"] == d], notional)
+                        for d in sorted({r["day"] for r in rows})
+                    },
                 }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
