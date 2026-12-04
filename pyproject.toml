@@ -28,8 +28,7 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# テストは作業フォルダを消すため、保存データ(data)の外に置く
-addopts = "--basetemp=.pytest-tmp"
+# 作業フォルダは tests/conftest.py が実行ごとに .pytest-tmp の下へ分けます(保存データの外)
 
 [tool.ruff]
 line-length = 100
@@ -41,6 +40,7 @@ select = ["E", "F", "I", "UP", "B"]
 
 # 取り込みの新しい部品は、JSON風コメントの行が長いので、行の長さの検査から外す(整理は別の作業で行う)
 [tool.ruff.lint.per-file-ignores]
+"src/fx_trader/analysis/audit.py" = ["E501"]
 "src/fx_trader/flows/event_calendar.py" = ["E501"]
 "src/fx_trader/flows/fx_clock.py" = ["E501"]
 "src/fx_trader/services/*.py" = ["E501"]

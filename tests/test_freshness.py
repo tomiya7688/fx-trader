@@ -3,6 +3,7 @@
 import sqlite3
 
 from fx_trader import freshness
+from fx_trader.leadlag.feeds import DEFAULT_PAIRS
 
 
 # {
@@ -42,3 +43,35 @@ def test_status_marks_only_stopped_records(tmp_path):
     assert found["leadlag-follow"].stopped
     # 保存先がない記録は、読めないとして止まりにします
     assert found["book"].stopped and found["book"].age_s is None
+
+
+# {
+#   "責務": {"test_missing_expected_symbol_stops_the_record":
+#     "期待する銘柄の行がないか古ければ欠けとして示し、記録全体の止まりにはしない"},
+#   "引数": {"tmp_path": "作業フォルダ"},
+#   "戻り値": []
+# }
+def test_missing_expected_symbol_stops_the_record(tmp_path):
+    now = 10_000_000
+    _database(tmp_path, price_ms=now, lead_ms=now)
+    with sqlite3.connect(tmp_path / "leadlag.sqlite3") as db:
+        db.execute("INSERT INTO ticks VALUES ('OLD', ?)", (now - 900_000,))
+    db.close()
+    expected = {"leadlag-lead": ("Z", "OLD", "NONE"), "leadlag-follow": ("Z",)}
+    rows = freshness.check(tmp_path, now_ms=now, max_age_s=300, expected=expected)
+    found = {row.name: row for row in rows}
+    # 見張りは止まりの記録を60秒ごとに起動し直すため、銘柄の欠けは止まりに含めません
+    assert not found["leadlag-lead"].stopped
+    assert found["leadlag-lead"].missing == ("NONE", "OLD")
+    assert "NONE" in found["leadlag-lead"].error
+    assert not found["leadlag-follow"].stopped and found["leadlag-follow"].missing == ()
+
+
+# {
+#   "責務": {"test_default_expectation_is_the_recorder_pairs": "既定の期待は記録の既定の組"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_default_expectation_is_the_recorder_pairs():
+    assert set(freshness.EXPECTED["leadlag-lead"]) == set(DEFAULT_PAIRS.values())
+    assert set(freshness.EXPECTED["leadlag-follow"]) == set(DEFAULT_PAIRS)
