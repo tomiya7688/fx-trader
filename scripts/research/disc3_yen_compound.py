@@ -2,6 +2,7 @@
 
 較正: 最初の365日の同時数の99%点だけで建玉の割合を決め、残りの期間だけを評価する。
 費用: 取引表の往復2bpに加える案を3つ(なし、GMOの手数料、手数料+実測の価格差の超過分)。
+手数料を入れる案は、日本時間6時をまたぐ建玉の持ち越し費用(1日0.04%、仮置き)も足す。
 最小注文: config/gmo_symbols.toml の数量×直近の価格(--prices、概算)。
 注意: 局面で絞る案は、同じ期間で局面を見つけているので楽観的。含み損は資本に入れない。
 出力: 標準出力と results/discovery/disc3_yen_compound.json。
@@ -20,11 +21,13 @@ import pandas as pd
 from fx_trader.discovery.yen_sim import DAY_MS, calibrate_fraction, simulate
 
 from fx_trader.integration.expected_profit import SPREAD_BP
+from fx_trader.predict.adaptive import margin_carry_bp
 
 HOLD_MS = {"disc_spike60": 3_600_000, "disc_bounce60": 3_600_000, "disc_crowd240": 14_400_000}
 CAPITAL = 100_000.0
 CALIB_DAYS = 365
 BASE_COST_BP = 2.0  # 取引表の損益に既に入っている往復費用
+CARRY_RATE = 0.0004  # 証拠金の持ち越し費用(1日)。docs/features/adaptive-weighting.md の仮置き
 UNKNOWN_SPREAD_BP = 5.7  # 実測のない銘柄は、実測の中の最大を仮定する
 
 
@@ -60,6 +63,19 @@ def extra_cost(sym: str, fee: dict, case: str) -> float:
     if case == "fee_spread":
         cost += max(SPREAD_BP.get(sym, UNKNOWN_SPREAD_BP) - BASE_COST_BP, 0.0)
     return cost
+
+
+# {
+#   "責務": {"add_costs": "取引表の往復2bpに加える費用(bp)を、取引ごとに返す。複利の模擬と分解のスクリプトが使う(固定の建玉のdisc3_yen.pyは使わず、持ち越しを含まない)"},
+#   "処理": ["銘柄ごとの手数料(と価格差の超過分)を足す", "手数料を入れる案は、日本時間6時をまたぐ建玉の持ち越し費用も足す"],
+#   "引数": {"t": "取引表(ts,hold_ms,sym)", "fee": "片道手数料(bp)の表", "case": "none/fee/fee_spread"},
+#   "戻り値": {"result": "行ごとの追加の往復費用(bp)"}
+# }
+def add_costs(t: pd.DataFrame, fee: dict, case: str) -> pd.Series:
+    base = t["sym"].map(lambda s: extra_cost(s, fee, case))
+    if case == "none":
+        return base
+    return base + margin_carry_bp(t["ts"], t["ts"] + t["hold_ms"], rate=CARRY_RATE)
 
 
 # {
@@ -158,7 +174,7 @@ def main() -> None:
     print(f"建玉の割合 {f:.4f}(較正 {len(calib)}件)、評価 {len(test)}件、上限{args.lev}倍")
     for name, g in (("全取引", test), ("局面で絞る(楽観的)", test[gate])):
         for case in ("none", "fee", "fee_spread"):
-            g2 = g.assign(cost_bp=g["sym"].map(lambda s: extra_cost(s, gmo["fee_oneway_bp"], case)))
+            g2 = g.assign(cost_bp=add_costs(g, gmo["fee_oneway_bp"], case))
             m = metrics(simulate(g2, f, args.lev, CAPITAL), first, last)
             res[f"{name}|{case}"] = m
             print(f"\n== {name} 費用={case} 追加平均{g2['cost_bp'].mean():.2f}bp")
@@ -168,7 +184,7 @@ def main() -> None:
     print("\n== 感度(全取引・局面で絞る、割合ごと。年率/最大の落ち込み率/半分以下の確率)")
     for name, g in (("全取引", test), ("局面で絞る(楽観的)", test[gate])):
         for case in ("fee", "fee_spread"):
-            g2 = g.assign(cost_bp=g["sym"].map(lambda s: extra_cost(s, gmo["fee_oneway_bp"], case)))
+            g2 = g.assign(cost_bp=add_costs(g, gmo["fee_oneway_bp"], case))
             for frac in (0.05, 0.1, 0.2, f):
                 r = simulate(g2, frac, args.lev, CAPITAL)
                 m = metrics(r, first, last)
