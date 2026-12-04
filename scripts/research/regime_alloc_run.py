@@ -91,7 +91,8 @@ def fx_context(db: Path):
 
 # {
 #   "責務": {"bundle_table": "束と局面ごとの、固定の建玉の円の日平均と日数とHACのt値の表を作る"},
-#   "処理": ["束は稼働する流れの等配分", "評価の期間の全部を使う記述で、配分の根拠ではない"],
+#   "処理": ["束は稼働する流れの等配分", "評価の期間の全部を使う記述で、配分の根拠ではない",
+#            "毎日同じ値の束はt値を非数にする"],
 #   "引数": {"m": "日×流れの表(評価の期間)", "labels": "局面名から日ごとの局面への辞書"},
 #   "戻り値": {"table": "束、局面の種類、局面、日数、円の日平均、t値の表"}
 # }
@@ -106,7 +107,9 @@ def bundle_table(m: pd.DataFrame, labels: dict) -> pd.DataFrame:
                 if len(x) < 60:
                     continue
                 h = hac_tstat(x)
-                out.append((bundle, kind, int(g), len(x), h["mean"], h["t"]))
+                # 毎日ほぼ同じ値の束は、揺れがないのでt値を出さない
+                flat = np.std(x) <= 1e-9 * max(abs(h["mean"]), 1.0)
+                out.append((bundle, kind, int(g), len(x), h["mean"], np.nan if flat else h["t"]))
     return pd.DataFrame(out, columns=["bundle", "kind", "regime", "days", "yen_per_day", "t"])
 
 
