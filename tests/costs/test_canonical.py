@@ -201,6 +201,28 @@ def test_canonical_net_replaces_table_cost():
 
 
 # {
+#   "責務": {"test_spread_already_in_price":
+#     "約定価格に価格差が入っている値には、価格差の項だけを0にして、ほかは変えない"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_spread_already_in_price():
+    model = _model()
+    args = ("ZZZ", "gmo_leverage", _jst(5), 1e4)
+    full = roundtrip_cost_bp(*args, hold_ms=2 * HOUR, delay_bp=1.0, model=model)
+    inside = roundtrip_cost_bp(
+        *args, hold_ms=2 * HOUR, delay_bp=1.0, spread_in_price=True, model=model
+    )
+    assert inside.spread_bp == 0.0 and not inside.spread_assumed
+    assert inside.total_bp == pytest.approx(full.total_bp - full.spread_bp)
+    assert (inside.fee_bp, inside.slip_bp, inside.carry_bp) == (
+        full.fee_bp,
+        full.slip_bp,
+        full.carry_bp,
+    )
+
+
+# {
 #   "責務": {"_rebuild": "試験用の表の一部を差し替えて作り直す"},
 #   "引数": {"changes": "差し替える欄"},
 #   "戻り値": ["費用の模型"]

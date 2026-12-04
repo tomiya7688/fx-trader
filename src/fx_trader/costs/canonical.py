@@ -151,13 +151,15 @@ class CostModel:
     #   "責務": {"table": "取引の列から、費用の内訳の表を返す"},
     #   "処理": [
     #     "入力の長さと値を確かめる",
-    #     "手数料の往復、日本時間の時の価格差、建玉の滑り、区切りをまたぐ持ち越しを足す"
+    #     "手数料の往復、日本時間の時の価格差、建玉の滑り、区切りをまたぐ持ち越しを足す",
+    #     "約定価格に価格差が入っている値は、価格差の項と仮定の印を0にする"
     #   ],
     #   "引数": {
     #     "symbols": "銘柄の列", "ts_ms": "建てた時刻(ms)", "hold_ms": "保有(ms)",
     #     "notional": "建玉(円)。1つの値か列", "venue": "取引所の区分(今はgmo_leverageだけ)",
     #     "quantile": "価格差の分位(medianかp75)",
-    #     "delay_bp": "表に遅れが入っていない研究が渡す、遅れの分"
+    #     "delay_bp": "表に遅れが入っていない研究が渡す、遅れの分",
+    #     "spread_in_price": "建てと返しが約定価格で、価格差が値幅に入っている時はTrue"
     #   },
     #   "戻り値": ["Costと同じ名前の列を持つ表(行の順は入力の順)"],
     #   "エラー": ["未知の取引所か分位、正でない建玉、負の保有か遅れ、長さの食い違い(ValueError)"]
@@ -171,6 +173,7 @@ class CostModel:
         venue: str = VENUE,
         quantile: str = "median",
         delay_bp=0.0,
+        spread_in_price: bool = False,
     ) -> pd.DataFrame:
         if venue != VENUE:
             raise ValueError(f"費用の表がない取引所です: {venue}")
@@ -202,6 +205,9 @@ class CostModel:
             fee_assumed[at] = symbol not in self.fee_oneway_bp
             spread[at], spread_assumed[at] = self._spread(symbol, hours[at], quantile)
             slip[at], slip_assumed[at] = self._slip(symbol, size[at])
+        if spread_in_price:
+            spread[:] = 0.0
+            spread_assumed[:] = False
         carry = margin_carry_bp(ts, ts + hold, rate=self.carry_rate, hour_jst=self.carry_hour_jst)
         return pd.DataFrame(
             {
@@ -263,7 +269,8 @@ def _default_model() -> CostModel:
 #     "symbol": "銘柄(例 BTC)", "venue": "取引所の区分", "ts_ms": "建てた時刻(ms)",
 #     "notional": "建玉(円)",
 #     "hold_ms": "保有(ms)", "quantile": "価格差の分位", "delay_bp": "遅れの分",
-#     "model": "費用の模型。Noneは設定から読む"
+#     "model": "費用の模型。Noneは設定から読む",
+#     "spread_in_price": "価格差が値幅に入っている時はTrue"
 #   },
 #   "戻り値": ["Cost"]
 # }
@@ -276,9 +283,12 @@ def roundtrip_cost_bp(
     quantile: str = "median",
     delay_bp: float = 0.0,
     model: CostModel | None = None,
+    spread_in_price: bool = False,
 ) -> Cost:
     model = model or _default_model()
-    row = model.table([symbol], [ts_ms], [hold_ms], [notional], venue, quantile, delay_bp).iloc[0]
+    row = model.table(
+        [symbol], [ts_ms], [hold_ms], [notional], venue, quantile, delay_bp, spread_in_price
+    ).iloc[0]
     return Cost(
         **{k: bool(v) if k.endswith("_assumed") else float(v) for k, v in row.to_dict().items()}
     )

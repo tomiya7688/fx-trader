@@ -1,0 +1,71 @@
+# 先行遅行を費用の正本で測り直す固定値(R23、Issue #66の残り)。結果を見る前に固定してコミットします。
+# 設計: docs/features/canonical-cost.md の「約定価格から作った値」
+version = 1
+registered = "2026-12-04"
+r18_config = "config/r18_concentration.toml"   # 期間・見る長さ・閾値・分位・倍率はR18のまま
+notional_jpy = 200000            # 元手10万円×倍率2の1件の建玉
+small_notional_jpy = 30000       # 滑りの感度(合否に使わない)
+min_t = 1.65                     # 日の円のHACのt値の下限
+fill_primary = "exit_any"        # 返しの上限なし(R18で偏りを直した版)。主の版
+fill_reference = "original"      # 元の版(返しが10秒以内に無い合図を捨てる)。偏りがあるので参考のみ
+
+# 費用の版
+#  primary: 正本の手数料+滑り(建玉)+持ち越し。価格差は足さない(建ての値は買い手主導、返しは売り手主導の
+#           約定価格で、価格差が値に入っている扱い)。入りきっていないなら甘い側です
+#  full:    正本の全額(価格差を足す)。価格差がすでに入っているなら二重に引くので、辛い側です
+quantiles = ["median", "p75"]    # fullの価格差の分位
+
+# 合否(主の版で判定します)
+#  対象外: primaryの1件の費用後が0以下(Issue #66の合否)。配分の対象から外し、研究の段へ戻します
+#  保留:   primaryは正だが、primaryかfull(中央値)のどちらかで、1件の費用後が0以下か、t値がmin_t未満。
+#          配分に使わず、受け取った気配の前向きの判定を待ちます
+#  候補:   primaryとfull(中央値)の両方で、1件の費用後が正、かつt値がmin_t以上。前向きの判定を待ちます
+
+# 測る口座(新しい規則の探索はしません。R18と固定済みの前向き設定にある規則だけです)
+[[accounts]]
+name = "条件規則2_全銘柄_60秒"
+rule = "rule2"
+hold_s = 60
+symbols = "all"
+
+[[accounts]]
+name = "条件規則2_全銘柄_180秒"
+rule = "rule2"
+hold_s = 180
+symbols = "all"
+
+[[accounts]]
+name = "条件規則2_BCH除外_60秒"
+rule = "rule2"
+hold_s = 60
+symbols = "ex_bch"
+
+[[accounts]]
+name = "条件規則2_BCH除外_180秒"
+rule = "rule2"
+hold_s = 180
+symbols = "ex_bch"
+
+[[accounts]]
+name = "規則4_全銘柄_60秒"
+rule = "rule4"
+hold_s = 60
+symbols = "all"
+
+[[accounts]]
+name = "規則4_全銘柄_180秒"
+rule = "rule4"
+hold_s = 180
+symbols = "all"
+
+[[accounts]]
+name = "規則4_狭い6銘柄_180秒"
+rule = "rule4"
+hold_s = 180
+symbols = "narrow"
+# 取引表は12銘柄(BNBを除く)です。狭い6銘柄はR18の設定の一覧です
+
+# 照合: R18の表1(手数料+固定の滑り1bp、返しの上限なし)を先に再現し、合わなければ止めます
+[reproduce]
+"条件規則2_全銘柄_60秒" = { trades = 1699, net_bp = 5.7 }
+"規則4_狭い6銘柄_180秒" = { trades = 5842, net_bp = 2.5 }

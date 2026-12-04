@@ -129,7 +129,7 @@ def close_at_hold(tables: dict) -> dict:
 # {"責務": "指定のしきい値(検証前の分位の値)を固定して口座を作る",
 #  "処理": ["別の表の検証前の合図からしきい値の値を取る", "対象の表をそのしきい値で絞り、1つの口座にする"],
 #  "引数": {"tables": "採点する表", "ref": "しきい値を決める表", "fees": "手数料", "rule": "分位", "hold": "保有秒", "cfg": "固定値"},
-#  "戻り値": "取った取引の費用後bpと待ち秒の辞書"}
+#  "戻り値": "取った取引の銘柄・合図と建てと返しの秒・費用前と費用後bp・待ち秒の辞書"}
 def account_fixed(tables: dict, ref: dict, fees: dict, rule: dict, hold: int, cfg: dict) -> dict:
     start, end = r18.epoch(cfg["test_start"]), r18.epoch(cfg["test_end"])
     vol, move = [], []
@@ -147,6 +147,9 @@ def account_fixed(tables: dict, ref: dict, fees: dict, rule: dict, hold: int, cf
         m &= (t["vol1h"] <= vmax) & (t["lead_move60"] * t["way"] >= mmin)
         parts.append(
             {
+                "symbol": np.full(int(m.sum()), name),
+                "entry_s": t["entry_s"][m],
+                "pnl_bp": t["pnl_bp"][m],
                 "signal_s": t["signal_s"][m],
                 "close_s": t["close_s"][m],
                 "net": t["pnl_bp"][m] - 2.0 * fees[name] - cfg["slip_bp"],
@@ -157,7 +160,7 @@ def account_fixed(tables: dict, ref: dict, fees: dict, rule: dict, hold: int, cf
     order = np.argsort(t["signal_s"], kind="stable")
     t = {k: v[order] for k, v in t.items()}
     keep = r18.sweep.take_first(t["signal_s"], t["close_s"])
-    return {"net": t["net"][keep], "delay": t["delay"][keep]}
+    return {k: v[keep] for k, v in t.items()}
 
 
 # {"責務": "取った取引を返しの待ちの長さで分けて集計する",
