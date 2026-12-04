@@ -97,3 +97,14 @@ def test_list_processes_reads_japanese_command_line():
     finally:
         child.kill()
         child.wait()
+
+
+# {
+#   "責務": {"test_list_processes_returns_empty_on_broken_output": "壊れた出力は空にする"},
+#   "引数": {"monkeypatch": "pytestの差し替え"},
+#   "戻り値": []
+# }
+def test_list_processes_returns_empty_on_broken_output(monkeypatch):
+    broken = control.subprocess.CompletedProcess([], 1, stdout="警告: 取得に失敗", stderr="")
+    monkeypatch.setattr(control.subprocess, "run", lambda *a, **k: broken)
+    assert control.list_processes() == []

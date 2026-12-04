@@ -11,6 +11,7 @@
 
 import argparse
 import datetime as dt
+import importlib.util
 import re
 import subprocess
 import sys
@@ -180,6 +181,20 @@ def _branches(root: Path) -> list[str]:
 
 
 # {
+#   "責務": {"_main_warning": "手元のmainが origin/main とずれていれば警告の行を返す"},
+#   "引数": {"root": "プロジェクト"},
+#   "戻り値": ["行の一覧"]
+# }
+def _main_warning(root: Path) -> list[str]:
+    spec = importlib.util.spec_from_file_location(
+        "sync_main", Path(__file__).with_name("sync_main.py")
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module.warning(root)
+
+
+# {
 #   "責務": {"brief_section": "knowledge.py brief に出す、宣言中の領域・直近の記録・未反映の枝"},
 #   "引数": {"root": "プロジェクト", "now": "時刻"},
 #   "戻り値": ["行の一覧"]
@@ -196,6 +211,7 @@ def brief_section(root: Path, now: dt.datetime) -> list[str]:
     log = recent(root, 8)
     lines += ["  直近の記録:"] + [f"    {x}" for x in log] if log else ["  直近の記録: なし"]
     lines += [f"  未反映: {x}" for x in _branches(root)]
+    lines += [f"  警告: {x}" for x in _main_warning(root)]
     return lines
 
 

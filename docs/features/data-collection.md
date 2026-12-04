@@ -360,7 +360,7 @@
 
 ### 操作
 
-```
+```bash
 .venv/bin/python -m fx_trader.sources.external_data --help
 .venv/bin/python -m fx_trader.sources.external_data --source fred --source cot
 .venv/bin/python -m fx_trader.sources.external_data --source fred --series DGS10,VIXCLS

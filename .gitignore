@@ -31,3 +31,6 @@ secrets/
 
 # このPCの定期実行の状態(他の環境の開始時の要約を汚さない)
 results/ops/
+
+# 非公開の取引表(公開リポジトリへ入れない)
+results/discovery/disc3_trades*.csv

@@ -1,0 +1,14 @@
+{
+ "status": {
+  "days": 0,
+  "total_bp": 0.0,
+  "t_hac": 0.0,
+  "legacy_total_bp": 0.0,
+  "top_total_bp": 0.0,
+  "slip_total_bp": 0.0,
+  "unresolved": 0,
+  "stop": false,
+  "pass": false
+ },
+ "rows": []
+}

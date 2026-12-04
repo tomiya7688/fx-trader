@@ -218,6 +218,96 @@ def run(
 
 
 # {
+#   "責務": {"ExitTrades": "返しの待ち方を指定して作った取引の列と、返せなかった件数"},
+#   "フィールド": {
+#     "entry": "建てた秒の番号", "exit": "返した秒の番号", "pnl": "費用の前の損益(bp)", "way": "向き(+1買い)",
+#     "late": "建ての待ちの上限より遅く返した取引の数",
+#     "dropped": "返しの上限を超えたため捨てた合図の数(上限がある時だけ)",
+#     "unresolved": "格子の終わりまで返せない建玉の数(上限が無い時だけ)"
+#   }
+# }
+@dataclass(frozen=True)
+class ExitTrades:
+    entry: np.ndarray
+    exit: np.ndarray
+    pnl: np.ndarray
+    way: np.ndarray
+    late: int
+    dropped: int
+    unresolved: int
+
+
+# {
+#   "責務": {"trades_exit_wait": "合図の列を建て、返しの待ち方を指定して返し、捨てた件数も返す"},
+#   "処理": [
+#     "合図の秒に遅れを足した後、max_wait秒以内の最初の約定できる秒で建てる。無ければ取引しない",
+#     "建てた秒から保有の後の、最初の約定できる秒で返す",
+#     "exit_waitがあれば、それより遅い返しは取引ごと捨てて数える(sided_tradesと同じ結果)",
+#     "exit_waitが無ければ上限なしで待ち、待つ間の合図は取らない。返せないままなら未決と数えて終える"
+#   ],
+#   "引数": {
+#     "index": "合図の秒の番号(昇順)", "side": "向き(+1買い)", "entry_book": "建てに使うBook",
+#     "exit_book": "返しに使うBook", "hold": "保有の秒", "delay": "合図から建てまでの秒",
+#     "max_wait": "建てを待つ上限の秒", "exit_wait": "返しを待つ上限の秒。Noneは上限なし"
+#   },
+#   "戻り値": ["ExitTrades"],
+#   "補足": ["返しの上限を置くと、建てる時には分からない条件で取引を選ぶことになります。上限は元の形との比較にだけ使います"]
+# }
+def trades_exit_wait(
+    index: np.ndarray,
+    side: np.ndarray,
+    entry_book: Book,
+    exit_book: Book,
+    hold: int,
+    delay: int,
+    max_wait: int,
+    exit_wait: int | None = None,
+) -> ExitTrades:
+    count = entry_book.mid.size
+    entries, exits, results, ways = [], [], [], []
+    late = dropped = unresolved = 0
+    free = -1
+    for second, way in zip(index.tolist(), side.tolist(), strict=True):
+        if second < free:
+            continue
+        target = second + delay
+        if target >= count:
+            break
+        buying = way > 0
+        at, price = entry_book.next_buy if buying else entry_book.next_sell
+        opened = int(at[target])
+        if opened >= count or opened - target > max_wait or not price[target] > 0:
+            continue
+        leave = opened + hold
+        if leave >= count:
+            break
+        at, back = exit_book.next_sell if buying else exit_book.next_buy
+        closed = int(at[leave])
+        found = closed < count and back[leave] > 0
+        if exit_wait is not None and (not found or closed - leave > exit_wait):
+            dropped += 1
+            continue
+        if not found:
+            unresolved += 1
+            break
+        late += closed - leave > max_wait
+        entries.append(opened)
+        exits.append(closed)
+        results.append(way * (back[leave] / price[target] - 1.0) * 1e4)
+        ways.append(way)
+        free = closed
+    return ExitTrades(
+        entry=np.array(entries, dtype=np.int64),
+        exit=np.array(exits, dtype=np.int64),
+        pnl=np.array(results, dtype=np.float64),
+        way=np.array(ways, dtype=np.float64),
+        late=int(late),
+        dropped=dropped,
+        unresolved=unresolved,
+    )
+
+
+# {
 #   "責務": {"by_side": "約定を、格子の範囲に絞って向きごとの(時刻, 価格)に分ける"},
 #   "引数": {"trades": "(時刻ミリ秒の昇順, 価格, 向き)", "start_s": "最初の秒", "count": "秒数"},
 #   "戻り値": {"found": "向きから(時刻, 価格)への対応"}

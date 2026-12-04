@@ -4,7 +4,7 @@
 
 - 目的: どのコードが、どの設計書・検証記録・テストに対応するかを1か所で引けるようにします。コードから設計を、設計からコードを、たどれます。
 - 状態: 運用開始（2026-12-03）。`src/fx_trader` の最上位は、設計書で言及されたパスから自動で推定した行です（設計書が無い行は空欄で、触る作業のたびに埋めます）。`scripts` は今回の作業の分だけを載せています。
-- 最終確認日: 2026-12-03
+- 最終確認日: 2026-12-05
 - 親ページ: [設計書の目次](README.md)
 - 関連: [検証のポータル](verification/README.md)、[手法の信頼の軸](features/method-reliability-axes.md)
 
@@ -68,6 +68,7 @@
 | `src/fx_trader/streams.py` | 起動の方法に関係なく、出力を日本語で残せるようにする |  | | |
 | `src/fx_trader/trading/` |  | [fx-pro-review](features/fx-pro-review.md)、[2026-11-29-accounts-and-risk](plans/2026-11-29-accounts-and-risk.md) | | |
 | `scripts/ops/backup_stores.py` | 記録の保存先を別の物理ディスクへ写して確かめる。最後の控えの検査 | [データ収集の記録の控え](features/data-collection.md#記録の控え) | [初回の実測](verification/20261205-store-backup.md) | `tests/ops/test_backup_stores.py` |
+| `scripts/sync_main.py` | 手元のmainを origin/main へ早送りし、ずれを警告する | [実装者間の作業共有](workflow/worklog.md) | なし（運用の道具） | `tests/test_sync_main_script.py` |
 | `scripts/ops/daily_forward.py` | 前向きの確認の毎日の入口(依存のグラフ、状態の保存) | [ハーネス・ループ・グラフ](ENGINEERING.md)、[3規則の仮想取引](features/discovery-forward.md) | [前向きの入力の不具合](verification/20261204-forward-inputs.md) | `tests/ops/test_daily_forward.py` |
 | `src/fx_trader/runtime/dag.py` | 手順の依存の実行と引き継ぎの行 | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/runtime/test_dag.py` |
 | `scripts/ops/check_research_rules.py` | 調査の決まりの静的検査と依存の向き | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/ops/test_check_research_rules.py` |
@@ -80,17 +81,23 @@
 | `scripts/research/limit_capacity_run.py` | 規則4の指値版の容量曲線と厚い日ゲートの測定（コアは `src/fx_trader/integration/limit_fill.py`） | [容量と建玉](features/sizing-and-capacity.md#実測3b-指値版の容量曲線と厚い日ゲート2026-12-03事前に固定p1p2) | [指値版とゲート](verification/20261203-limit-capacity.md) | `tests/integration/test_limit_fill.py` |
 | `scripts/research/disc3_forward_judge.py`、`src/fx_trader/discovery/forward_judge.py` | 局面の仮説を前向きの取引だけで判定（事前固定の基準） | [3規則の仮想取引](features/discovery-forward.md) | [局面別](verification/20261203-disc3-regime-by-symbol.md) | `tests/discovery/test_forward_judge.py` |
 | `scripts/research/disc3_yen.py` | 3規則を元手10万円の円で評価（建玉の上限、破産確率） | [3規則の仮想取引](features/discovery-forward.md) | [円](verification/20261204-disc3-yen.md) | なし（分析スクリプト。レビューで検査） |
+| `scripts/research/disc3_yen_sensitivity.py` | 3規則の費用の感度（往復1〜4bp）と、資産に対して建玉を割合固定した複利の版 | [3規則の仮想取引](features/discovery-forward.md) | [費用と複利](verification/20261204-yen-cost-and-compounding.md) | なし（分析スクリプト） |
 | `scripts/research/disc3_margin_alloc.py` | 3規則を正本の費用（手数料+スプレッド）で測り直し、固定と空き証拠金の建て方を前半・後半で比べる | [円の天井の統合設計](features/yen-ceiling-architecture.md) | [正本の費用と証拠金](verification/20261204-disc3-margin-alloc.md) | なし（分析スクリプト。R16の再現で検査） |
 | `src/fx_trader/costs/canonical.py`、`config/cost_model.toml` | 往復の費用(手数料・価格差・滑り・持ち越し)の正本 | [費用の正本](features/canonical-cost.md) | [3規則の再採点](verification/20261204-disc3-canonical-cost.md) | `tests/costs/test_canonical.py` |
 | `scripts/research/spread_profile_gmo_leverage.py`、`config/spread_profile_gmo_leverage.toml` | 気配の記録から銘柄×日本時間の時の価格差の表を作る | [費用の正本](features/canonical-cost.md) | [3規則の再採点](verification/20261204-disc3-canonical-cost.md) | `tests/costs/test_canonical.py` |
 | `scripts/research/disc3_canonical_rescore.py` | 3規則を費用の正本で測り直し、負けを分解する | [費用の正本](features/canonical-cost.md) | [3規則の再採点](verification/20261204-disc3-canonical-cost.md) | なし(分析スクリプト。前の2つの値の再現で検査) |
 | `scripts/research/xlag_canonical_rescore.py`、`config/xlag_canonical.toml` | 先行遅行を費用の正本で測り直し、建玉の探索をする | [費用の正本](features/canonical-cost.md) | [先行遅行の再採点](verification/20261204-xlag-canonical.md) | `tests/analysis/test_xlag_canonical.py` |
+| `scripts/research/xlag_forward_timing.py` | 先行遅行の前向き確認の所要時間を区分ごとに測る | [取引所間の価格差](features/cross-venue-lag.md) | [所要時間の内訳](verification/20261205-xlag-forward-runtime.md) | |
+| `scripts/research/flow_xlag_forward_run.py`、`scripts/research/r31_forward_exit.py`、`config/xlag_forward_addendum.toml`、`src/fx_trader/flows/xlag.py` の `trades_exit_wait` | 先行遅行を記録した気配で前向きに確かめる。返しを捨てず、費用の正本の手数料を引く | [取引所間の価格差](features/cross-venue-lag.md#前向きの測り方) | [前向きの測り方の偏り](verification/20261205-r31-forward-exit.md) |
 | `scripts/research/stream_money_table.py`、`config/stream_money_table.toml` | 全部の流れを費用の正本と元手10万円の1表にする | [費用の正本](features/canonical-cost.md) | [流れの円の1表](verification/20261205-stream-money-table.md) | `tests/analysis/test_stream_money_table.py` |
+| `src/fx_trader/predict/carry_leverage.py`、`scripts/research/r29_carry_leverage.py`、`scripts/research/r29_sensitivity.py`、`config/r29_carry_leverage.toml` | 倍率をかけたキャリーの複利、ロスカット、1年の分布を測る | [スワップとキャリー](features/fx-swaps.md) | [キャリーの倍率](verification/20261205-carry-leverage.md) | `tests/predict/test_carry_leverage.py` |
+| `scripts/research/r30_one_account.py`、`config/r30_one_account.toml` | キャリーと決済日の流れを外国為替FXの1口座で同時に持った円を測る | [円の天井の統合設計](features/yen-ceiling-architecture.md) | [1口座の記録](verification/20261205-one-account.md) | なし（研究の測定。R27の関数を使う） |
 | `scripts/research/spread_profile_gmo_fx_bars.py`、`config/spread_profile_gmo_fx_jst.toml` | GMOの1分足の買値と売値から、外国為替FXの日本時間の時ごとの価格差の表を作る | [費用の正本](features/canonical-cost.md) | [流れの円の1表](verification/20261205-stream-money-table.md) | `tests/costs/test_canonical.py` |
 | `src/fx_trader/discovery/yen_sim.py`、`scripts/research/disc3_yen_compound.py` | 資本に応じて建てる円の模擬（上限、手数料、最小注文） | [3規則の仮想取引](features/discovery-forward.md) | [複利](verification/20261204-disc3-yen-compound.md) | `tests/discovery/test_yen_sim.py` |
 | `src/fx_trader/discovery/breakdown.py`、`scripts/research/disc3_yen_decompose.py` | 円の模擬の年ごとの成績を規則・費用・建て方に分解し、直前の同時数で割合を決める版を測る | [3規則の仮想取引](features/discovery-forward.md) | [分解](verification/20261204-disc3-yen-2026.md) | `tests/discovery/test_breakdown.py`、`tests/discovery/test_yen_sim.py` |
 | `scripts/research/audit_stats_run.py`、`src/fx_trader/analysis/audit.py` | 主要な結論の統計監査（試した数、必要な日数、費用の置き換え、毎日見る判定の動作特性） | [統計・数値分析の手法](features/statistical-methods.md) | [統計の監査](verification/20261204-statistics-audit.md) | `tests/analysis/test_audit.py` |
 | `scripts/research/dsr_breakeven_run.py`、`scripts/research/combine_all.py` | DSRの呼び出し元の監査(試行数の分岐点、束の数え方) | [統計・数値分析の手法](features/statistical-methods.md) | [DSRの監査](verification/20261204-dsr-callers.md) |
+| `scripts/research/candidate_robustness_run.py`、`config/candidate_robustness.toml` | 残った2候補の選びの割引、要る観測の数、元手10万円の円 | [統計・数値分析の手法](features/statistical-methods.md) | [2候補の選びの割引](verification/20261205-candidate-robustness.md) | `tests/analysis/test_candidate_robustness.py` |
 | `scripts/research/combine_earnings_run.py` | 流れの束の円と、日をずらした対照 | [多数の手法の束ね直し](features/multi-method-portfolio.md) | [R23](reports/r23-bundle-assumption-dependence.md) |
 | `scripts/research/disc3_integrate.py` | 3規則の軸による配分の歩進測定 | [手法の信頼の軸](features/method-reliability-axes.md) | [3規則の配分](verification/20261203-disc3-integration.md) | `tests/integration/test_reliability_axes.py` |
 | `scripts/research/rank_persist_run.py` | 流れの直近の順位が翌日に残るかの測定（コアは `src/fx_trader/integration/persistence.py`） | [手法の信頼の軸](features/method-reliability-axes.md) | [順位の持続](verification/20261204-rank-persistence.md) | `tests/integration/test_persistence.py` |
