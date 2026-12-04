@@ -91,3 +91,4 @@
 | `scripts/research/stream_cluster.py` | 流れの日損益の表と、相関による束ね | [手法の信頼の軸](features/method-reliability-axes.md) | [3,724流れの配分](verification/20261203-streams-integration.md) | |
 | `scripts/ops/gmo_order_latency.py` | 約定しない指値の発注と取消の往復時間の測定（実行は利用者） | [注文往復の測定](features/order-latency.md) | [道具のレビュー](verification/20261203-latency-tool-review.md) | `tests/ops/test_gmo_order_latency.py` |
 | `scripts/ops/check_code_doc_map.py` | このコード対応表の生成と検査 | [コード対応表](code-map.md) | | `tests/ops/test_check_code_doc_map.py` |
+| `scripts/research/r17_growth_frontier.py` | 日次損益から、推定誤差・建玉の滑り・倍率を入れた1年後の分布を測る | [R17](reports/r17-growth-frontier.md) | [記録](verification/20261204-r17-growth-frontier.md) | |
