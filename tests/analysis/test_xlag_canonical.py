@@ -160,3 +160,40 @@ def test_choose_uses_selection_period_only():
     ]
     assert xc.choose(rows) == {"建玉円": 1, "日平均円_選択": 5.0, "日平均円_確認": -1.0}
     assert xc.choose([{"建玉円": 1, "日平均円_選択": 0.0, "日平均円_確認": 9.0}]) is None
+
+
+# {
+#   "責務": {"test_compound_shrinks_slip_with_equity": "負けて元手が減ると建玉も減り、滑りも減る"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_compound_shrinks_slip_with_equity():
+    base = _model()
+    cfg = {"test_start": "2026-02-01", "test_end": "2026-02-11"}
+    n = 40
+    taken = {
+        "symbol": np.full(n, "AAA"),
+        "entry_s": START + np.arange(n) * 20_000,
+        "close_s": START + np.arange(n) * 20_000 + 60,
+        "pnl_bp": np.full(n, 11.0),
+    }
+
+    def with_curve(curve):
+        return CostModel(
+            fee_oneway_bp=base.fee_oneway_bp,
+            spread_bp=base.spread_bp,
+            slip_notional=base.slip_notional,
+            slip_curves={"AAA": np.array(curve)},
+            slip_fallback="AAA",
+            carry_rate=0.0,
+            carry_hour_jst=6,
+        )
+
+    # 建玉20万円の滑りが同じ2つの曲線。片方は建玉が小さいと滑りが減る
+    grow = with_curve([1.0, 60.0])
+    at_size = float(xc.canonical_net(taken, grow, 200_000.0, True)[1]["slip_bp"].iloc[0])
+    flat = with_curve([at_size, at_size])
+    a = xc.compound(taken, grow, cfg, 200_000.0)
+    b = xc.compound(taken, flat, cfg, 200_000.0)
+    assert b["1年後の円_中央"] < 100_000
+    assert a["1年後の円_中央"] > b["1年後の円_中央"]

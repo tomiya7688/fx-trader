@@ -117,18 +117,35 @@ def decide(primary: dict, full: dict, min_t: float) -> str:
     return "候補" if passes(primary) and passes(full) else "保留"
 
 
-# {"責務": "元手に対する1年後の分布を、日次の費用後から出す",
-#  "処理": ["暦日の日次bpと件数を作り、R17の定常ブートストラップで複利にする"],
-#  "引数": {"net": "費用後bpの列", "close_s": "返しの秒の列", "cfg": "R18の固定値", "notional": "1件の建玉(円)"},
+# {"責務": "元手に対する1年後の分布を、元手が増減すると建玉と滑りも変わる形で出す",
+#  "処理": ["滑りを除いた費用を引いた暦日の日次bpと件数を作る", "取った取引の銘柄の構成で平均した滑りの曲線を作る",
+#           "R17の定常ブートストラップで、毎日の建玉の滑りを引いて複利にする"],
+#  "引数": {"taken": "takeの結果", "model": "費用の模型", "cfg": "R18の固定値", "notional": "元手10万円の時の1件の建玉(円)",
+#           "spread_in_price": "価格差を足さない版はTrue", "quantile": "価格差の分位"},
 #  "戻り値": "分布の辞書"}
-def compound(net: np.ndarray, close_s: np.ndarray, cfg: dict, notional: float) -> dict:
+def compound(
+    taken: dict,
+    model,
+    cfg: dict,
+    notional: float,
+    spread_in_price: bool = True,
+    quantile: str = "median",
+) -> dict:
     start, end = r18.epoch(cfg["test_start"]), r18.epoch(cfg["test_end"])
     days = (end - start) // DAY_S
-    day = np.minimum((close_s - start) // DAY_S, days - 1)
+    day = np.minimum((taken["close_s"] - start) // DAY_S, days - 1)
+    net, parts = canonical_net(taken, model, notional, spread_in_price, quantile)
+    # R17は固定の滑り1bpを超える分を建玉ごとに引くので、日次には1bpだけを残す
+    base = net + parts["slip_bp"].to_numpy() - r17.BASE_SLIP_BP
     daily, count = np.zeros(days), np.zeros(days)
-    np.add.at(daily, day, net * 1e-4)
+    np.add.at(daily, day, base * 1e-4)
     np.add.at(count, day, 1.0)
-    return r17.year_distribution(daily, count, 365.0, notional / r17.CAPITAL_JPY, None)
+    grid = np.asarray(model.slip_notional, dtype=float)
+    curve = [
+        canonical_net(taken, model, size, spread_in_price, quantile)[1]["slip_bp"].mean()
+        for size in grid
+    ]
+    return r17.year_distribution(daily, count, 365.0, notional / r17.CAPITAL_JPY, (grid, curve))
 
 
 # {"責務": "探索(合否に使わない): 主の版の費用で、1件の建玉を変えた時の円を並べる",
@@ -189,8 +206,8 @@ def score(fixed: dict, original: dict, fees: dict, rule: dict, hold: int, model,
         if k in parts["全額_中央値"]
     }
     out["分布"] = {
-        label: compound(nets[label], taken["close_s"], cfg, size)
-        for label in ("主の版", "全額_中央値")
+        "主の版": compound(taken, model, cfg, size),
+        "全額_中央値": compound(taken, model, cfg, size, False, median),
     }
     out["銘柄"] = {
         str(s): {
@@ -210,6 +227,9 @@ def score(fixed: dict, original: dict, fees: dict, rule: dict, hold: int, model,
         "選択の期間で選んだ建玉": choose(curve),
         "損益分岐の滑りbp": out["内訳bp"]["費用前"] - cost["fee_bp"] - cost["carry_bp"],
     }
+    picked = out["探索"]["選択の期間で選んだ建玉"]
+    if picked:
+        out["探索"]["選んだ建玉の分布"] = compound(taken, model, cfg, float(picked["建玉円"]))
     out["区分"] = decide(out["版"]["主の版"], out["版"]["全額_中央値"], plan["min_t"])
     return out
 
