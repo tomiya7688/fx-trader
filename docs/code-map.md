@@ -4,7 +4,7 @@
 
 - 目的: どのコードが、どの設計書・検証記録・テストに対応するかを1か所で引けるようにします。コードから設計を、設計からコードを、たどれます。
 - 状態: 運用開始（2026-12-03）。`src/fx_trader` の最上位は、設計書で言及されたパスから自動で推定した行です（設計書が無い行は空欄で、触る作業のたびに埋めます）。`scripts` は今回の作業の分だけを載せています。
-- 最終確認日: 2026-12-03
+- 最終確認日: 2026-12-05
 - 親ページ: [設計書の目次](README.md)
 - 関連: [検証のポータル](verification/README.md)、[手法の信頼の軸](features/method-reliability-axes.md)
 
@@ -88,6 +88,7 @@
 | `scripts/research/xlag_forward_timing.py` | 先行遅行の前向き確認の所要時間を区分ごとに測る | [取引所間の価格差](features/cross-venue-lag.md) | [所要時間の内訳](verification/20261205-xlag-forward-runtime.md) | |
 | `scripts/research/flow_xlag_forward_run.py`、`scripts/research/r31_forward_exit.py`、`config/xlag_forward_addendum.toml`、`src/fx_trader/flows/xlag.py` の `trades_exit_wait` | 先行遅行を記録した気配で前向きに確かめる。返しを捨てず、費用の正本の手数料を引く | [取引所間の価格差](features/cross-venue-lag.md#前向きの測り方) | [前向きの測り方の偏り](verification/20261205-r31-forward-exit.md) |
 | `scripts/research/stream_money_table.py`、`config/stream_money_table.toml` | 全部の流れを費用の正本と元手10万円の1表にする | [費用の正本](features/canonical-cost.md) | [流れの円の1表](verification/20261205-stream-money-table.md) | `tests/analysis/test_stream_money_table.py` |
+| `src/fx_trader/predict/carry_leverage.py`、`scripts/research/r29_carry_leverage.py`、`config/r29_carry_leverage.toml` | 倍率をかけたキャリーの複利、ロスカット、1年の分布を測る | [スワップとキャリー](features/fx-swaps.md) | [キャリーの倍率](verification/20261205-carry-leverage.md) | `tests/predict/test_carry_leverage.py` |
 | `scripts/research/r30_one_account.py`、`config/r30_one_account.toml` | キャリーと決済日の流れを外国為替FXの1口座で同時に持った円を測る | [円の天井の統合設計](features/yen-ceiling-architecture.md) | [1口座の記録](verification/20261205-one-account.md) | なし（研究の測定。R27の関数を使う） |
 | `scripts/research/spread_profile_gmo_fx_bars.py`、`config/spread_profile_gmo_fx_jst.toml` | GMOの1分足の買値と売値から、外国為替FXの日本時間の時ごとの価格差の表を作る | [費用の正本](features/canonical-cost.md) | [流れの円の1表](verification/20261205-stream-money-table.md) | `tests/costs/test_canonical.py` |
 | `src/fx_trader/discovery/yen_sim.py`、`scripts/research/disc3_yen_compound.py` | 資本に応じて建てる円の模擬（上限、手数料、最小注文） | [3規則の仮想取引](features/discovery-forward.md) | [複利](verification/20261204-disc3-yen-compound.md) | `tests/discovery/test_yen_sim.py` |
