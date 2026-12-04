@@ -65,6 +65,49 @@ def _null_mean(runs: list, kind: str, split: str) -> float | None:
 
 
 # {
+#   "責務": {"_top_report": "帰無なしで、上位の翌日の損益そのものの区分ごとの値と、出所ごとの隣の日の自己相関を出す"},
+#   "処理": [
+#     "区分ごとに平均・HAC t値・中央値・標準偏差・良い上位10日を除く平均を出す",
+#     "出所(ファイル名)ごとに、取引日が100日以上ある流れの隣の日の自己相関の中央値を出す"
+#   ],
+#   "引数": {"book": "流れの表", "alive": "期間内かどうか", "masks": "区分名から日の真偽値", "lookback": "窓の日数", "ks": "本数の組"},
+#   "戻り値": {"found": "上位の損益と自己相関の辞書"}
+# }
+def _top_report(book, alive: np.ndarray, masks: dict, lookback: int, ks: tuple) -> dict:
+    cells = rank_persistence(
+        book.pnl, book.active, alive, lookback=lookback, ks=ks, min_active=LOOKBACKS[lookback]
+    )
+    found = {"上位の翌日bp": {}, "出所ごとの隣の日の自己相関": {}}
+    for k in ks:
+        x = cells[("mean", k)]["bp_top"]
+        for split, mask in masks.items():
+            part = x[mask & ~np.isnan(x)]
+            if part.size < 30:
+                continue
+            found["上位の翌日bp"][f"L{lookback}|K{k}|{split}"] = {
+                "日数": int(part.size),
+                "平均": round(float(part.mean()), 3),
+                "t_hac": round(float(hac_tstat(part)["t"]), 3),
+                "中央値": round(float(np.median(part)), 3),
+                "標準偏差": round(float(part.std()), 1),
+                "良い10日を除く平均": round(float(np.sort(part)[:-10].mean()), 3),
+            }
+    sources: dict = {}
+    for j, name in enumerate(book.names):
+        days = np.flatnonzero(book.active[:, j])
+        if days.size < 100:
+            continue
+        x = book.pnl[days.min() : days.max() + 1, j]
+        if x.std() > 0:
+            sources.setdefault(name.split("|")[0], []).append(np.corrcoef(x[1:], x[:-1])[0, 1])
+    found["出所ごとの隣の日の自己相関"] = {
+        k: {"中央値": round(float(np.median(v)), 4), "本数": len(v)}
+        for k, v in sorted(sources.items())
+    }
+    return found
+
+
+# {
 #   "責務": {"main": "実データと帰無を測り、判定を付けて結果のJSONを書く"},
 #   "処理": [
 #     "流れを表にし、流れの期間内の印を作る",
@@ -78,6 +121,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="流れの順位の持続を測ります")
     parser.add_argument("--streams-dir", type=Path, default=Path("results/streams"))
     parser.add_argument("--nulls", type=int, default=20)
+    parser.add_argument("--top-only", action="store_true", help="帰無なしで上位の損益だけを出す")
     parser.add_argument("--gap", type=int, default=0, help="窓と採点日の間に空ける日数")
     parser.add_argument("--lookbacks", type=int, nargs="+", default=sorted(LOOKBACKS))
     parser.add_argument("--ks", type=int, nargs="+", default=list(KS))
@@ -95,6 +139,16 @@ def main() -> None:
     masks = {"全期間": np.ones(year.size, dtype=bool)}
     masks.update({k: (year >= a) & (year <= b) for k, (a, b) in SPLITS.items()})
 
+    if args.top_only:
+        found = _top_report(book, alive, masks, 30, (1, 10))
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8")
+        for name, cell in found["上位の翌日bp"].items():
+            print(name, cell)
+        for name, cell in found["出所ごとの隣の日の自己相関"].items():
+            if name.startswith(("impA", "literature", "discovery", "newC", "flow_pm", "flow_grp")):
+                print(name, cell)
+        return
     cells = {}
     ks = tuple(args.ks)
     for lookback in args.lookbacks:

@@ -49,7 +49,7 @@
 | 流れ | `results/streams` の4,071本（P7の除外を適用） |
 | 期間 | 2021-01-01〜2026-08-28。2026-08-29以降は読みません |
 | 評価日数 | L=30は2,036日、L=90は1,976日（K=400は692日と889日） |
-| 結果ファイル | `results/integration/rank_persistence.json`、`rank_persistence_gap1.json`、`rank_persistence_gap5.json`、`rank_persistence_gap10.json` |
+| 結果ファイル | `results/integration/rank_persistence.json`、`rank_persistence_gap1.json`、`rank_persistence_gap5.json`、`rank_persistence_gap10.json`、`rank_persistence_top.json` |
 
 ## 結果
 
@@ -121,12 +121,15 @@ HAC t値は24通りすべてで5を超えます。これは超過が0でない�
 
 ## 限界
 
-- 流れの期間内の印には、流れのファイルの最初と最後の日を使います。流れの終わりを先に知る形になります。
+- 流れの期間内の印は、流れのファイルの最初と最後の日から作ります。流れの終わりを先に知ってしまいます。
 - 候補の流れは、時期で数と種類が大きく変わります（2021年は約200本、2025年は約3,000本）。
 - 帰無は20回で、経験的な確率の分解能は約0.05です。
+- 帰無は流れごとに別の量をずらすので、同じ日の流れどうしの相関が壊れます。このため、帰無の回ごとの広がりは実際より狭くなり、通過の判定は甘くなりえます。本数が多いほど影響は大きい見込みです。結論（稼ぐ手段にならない）を覆す向きではありません。
+- 取引のない日の損益は0として、窓の平均と標準偏差に入れます。
 
 ## 再現手順
 
 1. `python scripts/research/rank_persist_run.py` を実行します。
 2. 間を空ける版は `--gap 5 --lookbacks 30 --ks 1 10 --out results/integration/rank_persistence_gap5.json` を足します。
-3. テストは `tests/integration/test_persistence.py` です。
+3. 上位の翌日の損益と、出所ごとの自己相関は `--top-only --out results/integration/rank_persistence_top.json` で出します。
+4. テストは `tests/integration/test_persistence.py` です。
