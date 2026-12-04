@@ -15,6 +15,9 @@ from pathlib import Path
 from fx_trader.freshness import Status as Freshness
 from fx_trader.services.registry import Service
 
+# 画面の無い見張り(pythonw)から呼んでも、黒い窓を出さないための指定です
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
 
 # {
 #   "責務": {"ServiceStatus": "サービス1つの今の状態"},
@@ -48,6 +51,7 @@ def list_processes() -> list[dict]:
             encoding="utf-8",
             timeout=30,
             check=False,
+            creationflags=NO_WINDOW,
         ).stdout.strip()
     except OSError, subprocess.SubprocessError:
         return []
@@ -143,7 +147,12 @@ def start_service(service: Service, root: Path, data: Path) -> int:
 # }
 def kill_pid(pid: int) -> None:
     if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(pid), "/T", "/F"], capture_output=True, check=False)
+        subprocess.run(
+            ["taskkill", "/PID", str(pid), "/T", "/F"],
+            capture_output=True,
+            check=False,
+            creationflags=NO_WINDOW,
+        )
     else:
         os.kill(pid, 9)
 
