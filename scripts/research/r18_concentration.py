@@ -22,7 +22,8 @@ sys.path.insert(0, str(ROOT / "src"))
 from fx_trader.analysis import inference_overfit as io  # noqa: E402
 from fx_trader.flows import xlag  # noqa: E402
 
-COLS = ("signal_s", "entry_s", "way", "hold", "pnl_bp", "vol1h", "lead_move60")
+READ = ("signal_s", "entry_s", "way", "hold", "pnl_bp", "vol1h", "lead_move60")
+COLS = (*READ, "close_s")
 
 
 # {"責務": "同じ場所の研究スクリプトを部品として読み込む",
@@ -57,7 +58,9 @@ def load_tables(folder: Path, symbols, look: int, thr: float) -> dict:
     for name in symbols:
         with np.load(folder / f"{name}.npz") as z:
             keep = (z["look"] == look) & (z["thr"] == thr)
-            out[name] = {k: z[k][keep] for k in COLS}
+            out[name] = {k: z[k][keep] for k in READ}
+        # 取引表は返しが保有の後すぐの約定なので、決済の秒は建て+保有とする
+        out[name]["close_s"] = out[name]["entry_s"] + out[name]["hold"]
     return out
 
 
@@ -83,7 +86,7 @@ def account(tables: dict, fees: dict, rule: dict, hold: int, cfg: dict) -> dict:
     mmin = np.quantile(move[pre], rule["move_quantile"])
     m = (t["signal_s"] >= start) & (t["signal_s"] < end) & (t["vol1h"] <= vmax) & (move >= mmin)
     idx = np.nonzero(m)[0]
-    close = t["entry_s"] + t["hold"]
+    close = t["close_s"]
     keep = idx[sweep.take_first(t["signal_s"][idx], close[idx])]
     d0, n = start // 86400, (end - start) // 86400
     daily, _ = sweep.evaluate(t["net"][keep], close[keep], d0, n)
@@ -178,6 +181,42 @@ def deflated(folder: Path, symbols, fees: dict, targets: dict, cfg: dict) -> dic
     return out
 
 
+# {"責務": "建ての待ちと返しの待ちの上限を別にして、合図ごとの約定を模擬する",
+#  "処理": ["合図の次の秒に遅れを足した後の、同じ向きの最初の約定で建てる", "建ての秒から保有の後に遅れを足した後の、反対の向きの最初の約定で返す", "待ちが上限を超える合図は捨てる。返しの上限が0なら捨てない"],
+#  "引数": {"index": "合図の秒の番号", "way": "向き", "sides": "向きごとの(時刻ミリ秒, 価格)", "start": "格子の最初の秒", "count": "秒数", "hold": "保有秒", "latency": "遅れミリ秒", "entry_wait": "建ての待ち上限秒", "exit_wait": "返しの待ち上限秒(0は上限なし)"},
+#  "戻り値": "(合図の秒の番号, 向き, 建ての秒の番号, 返しの秒の番号, 費用前の損益bp, 返しが無くて測れない件数)"}
+def fills_split(index, way, sides, start, count, hold, latency, entry_wait, exit_wait):
+    index, way = np.asarray(index, np.int64), np.asarray(way, float)
+    n = index.size
+    entry, leave = np.full(n, -1, np.int64), np.full(n, -1, np.int64)
+    pnl = np.zeros(n)
+    unknown = 0
+    for sign in (1, -1):
+        mine = np.nonzero((way == sign) & (index + 1 < count))[0]
+        (et, ep), (xt, xp) = sides[sign], sides[-sign]
+        if mine.size == 0 or et.size == 0 or xt.size == 0:
+            continue
+        target = (start + index[mine] + 1) * 1000 + latency
+        i = np.minimum(np.searchsorted(et, target), et.size - 1)
+        sec = et[i] // 1000 - start
+        ok = (et[i] >= target) & (sec - (target // 1000 - start) <= entry_wait)
+        ok &= (ep[i] > 0) & (sec + hold < count)
+        mine, i, sec = mine[ok], i[ok], sec[ok]
+        target = (start + sec + hold) * 1000 + latency
+        j = np.minimum(np.searchsorted(xt, target), xt.size - 1)
+        out_sec = xt[j] // 1000 - start
+        found = (xt[j] >= target) & (xp[j] > 0)
+        if exit_wait:
+            found &= out_sec - (target // 1000 - start) <= exit_wait
+        else:
+            unknown += int(np.sum(~found))
+        mine, i, j, sec, out_sec = mine[found], i[found], j[found], sec[found], out_sec[found]
+        entry[mine], leave[mine] = sec, out_sec
+        pnl[mine] = sign * (xp[j] / ep[i] - 1.0) * 1e4
+    done = np.nonzero(entry >= 0)[0]
+    return index[done], way[done], entry[done], leave[done], pnl[done], unknown
+
+
 # {"責務": "同じ時刻に買いと売りの両方を模擬し、向きの値動きを打ち消して往復の代金を出す",
 #  "処理": ["全部の合図を買いで建てる版と売りで建てる版を作る", "両方が約定した合図だけで、損益の平均の符号を反転する"],
 #  "引数": {"index": "合図の秒の番号(昇順)", "sides": "向きごとの約定", "start": "格子の最初の秒", "count": "秒数", "hold": "保有秒", "latency": "遅れミリ秒", "wait": "待つ上限秒"},
@@ -201,6 +240,22 @@ def round_trip_cost(index, sides, start, count, hold, latency, wait):
     return both, -(got[0][1][i] + got[1][1][j]) / 2.0
 
 
+# {"責務": "近い時刻の買い手主導と売り手主導の約定の差から、約定に現れた価格差を出す(追記の別の測り方)",
+#  "処理": ["売りの約定ごとに、時刻が最も近い買いの約定を取る", "差が上限の秒以内の組だけで、差をbpにする"],
+#  "引数": {"sides": "向きごとの(時刻ミリ秒, 価格)", "window_ms": "組にする時刻の差の上限"},
+#  "戻り値": "(売りの約定の秒, 価格差bp)"}
+def pair_spread(sides: dict, window_ms: int = 1000):
+    (bt, bp), (st_, sp) = sides[1], sides[-1]
+    if bt.size == 0 or st_.size == 0:
+        return np.zeros(0, np.int64), np.zeros(0)
+    right = np.clip(np.searchsorted(bt, st_), 0, bt.size - 1)
+    left = np.clip(right - 1, 0, bt.size - 1)
+    near = np.where(np.abs(bt[right] - st_) < np.abs(bt[left] - st_), right, left)
+    ok = np.abs(bt[near] - st_) <= window_ms
+    diff = (bp[near][ok] / sp[ok] - 1.0) * 1e4
+    return st_[ok] // 1000, diff
+
+
 # {"責務": "生の約定から、遅れごとの取引表と、合図の時刻と無作為の時刻の往復の代金を作る",
 #  "処理": ["月ごとに先行と追随を読む", "固定の閾値の合図を作り、遅れと保有ごとに約定を模擬する", "最短の保有以外も同じ形で往復の代金を測る", "銘柄ごとに結合する"],
 #  "引数": {"data": "生データの場所", "db": "米ドル円の保存先", "trade_cfg": "取引表の固定値", "cfg": "固定値"},
@@ -217,12 +272,16 @@ def rebuild(data: Path, db: Path, trade_cfg: dict, cfg: dict):
     holds = sorted(set(cfg["rule2"]["holds_s"]) | set(cfg["rule4"]["holds_s"]))
     test0 = epoch(cfg["test_start"])
     rng = np.random.default_rng(st["seed"])
-    tables = {lat: {} for lat in st["latency_ms"]}
-    costs = {}
+    fills = cfg["fills"]
+    variants = [(lat, kind) for lat in st["latency_ms"] for kind in ("original", "exit_any")]
+    variants.append((st["latency_ms"][0], "entry60_exit_any"))
+    tables = {v: {} for v in variants}
+    costs, extra, unknown = {}, {}, {v: 0 for v in variants}
     for item in trade_cfg["symbols"]:
         name = item["name"]
-        rows = {lat: {k: [] for k in COLS} for lat in st["latency_ms"]}
+        rows = {v: {k: [] for k in COLS} for v in variants}
         cost = {}
+        pairs, signals_seen, filled = [], [], {h: [] for h in holds}
         for low, high in months:
             start = low - hist.WARM_S
             count = high - low + hist.WARM_S + hist.TAIL_S
@@ -239,24 +298,35 @@ def rebuild(data: Path, db: Path, trade_cfg: dict, cfg: dict):
             dev = xlag.deviation(lead, book.mid, cfg["look_s"])
             feats = run.features(lead, book, dev, usd, start)
             index, way = xlag.signals(lead, book.mid, cfg["look_s"], cfg["threshold_bp"])
-            for lat in st["latency_ms"]:
+            for lat, kind in variants:
                 for hold in holds:
-                    entry, pnl, sig = xlag.fills_ms_detail(
-                        index, way, sides, start, count, hold, lat, wait, exclusive=False
+                    sig, side, entry, leave, pnl, missing = fills_split(
+                        index, way, sides, start, count, hold, lat, *fills[kind]
                     )
                     when = entry + start
                     keep = (when >= low) & (when < high)
-                    e, s = entry[keep], sig[keep]
-                    r = rows[lat]
+                    s = sig[keep]
+                    unknown[(lat, kind)] += missing
+                    r = rows[(lat, kind)]
                     r["entry_s"].append(when[keep])
+                    r["close_s"].append(leave[keep] + start)
                     r["signal_s"].append(s + start)
-                    r["way"].append(way[np.searchsorted(index, s)])
-                    r["hold"].append(np.full(e.size, hold))
+                    r["way"].append(side[keep])
+                    r["hold"].append(np.full(s.size, hold))
                     r["pnl_bp"].append(pnl[keep])
                     r["vol1h"].append(feats["vol1h"][s])
                     r["lead_move60"].append(feats["lead_move60"][s])
             if low < test0:
                 continue
+            sec, diff = pair_spread(sides)
+            inside = (sec >= low) & (sec < high)
+            pairs.append((sec[inside], diff[inside]))
+            seen = np.unique(index) + start
+            signals_seen.append(seen[(seen >= low) & (seen < high)])
+            for hold in holds:
+                first_rows = rows[(st["latency_ms"][0], "original")]["signal_s"]
+                sig = first_rows[-len(holds) + holds.index(hold)]
+                filled[hold].append(np.unique(sig))
             random = np.sort(
                 rng.choice(np.arange(low - start, high - start), st["placebo_per_month"], False)
             )
@@ -270,13 +340,45 @@ def rebuild(data: Path, db: Path, trade_cfg: dict, cfg: dict):
             print(
                 f"done {name} {dt.date(1970, 1, 1) + dt.timedelta(days=low // 86400)}", flush=True
             )
-        for lat in st["latency_ms"]:
-            tables[lat][name] = {k: np.concatenate(v) for k, v in rows[lat].items()}
+        for v in variants:
+            tables[v][name] = {k: np.concatenate(x) for k, x in rows[v].items()}
+        extra[name] = {
+            "pair_s": np.concatenate([a for a, _ in pairs]),
+            "pair_bp": np.concatenate([b for _, b in pairs]),
+            "合図": int(sum(v.size for v in signals_seen)),
+            **{f"約定できた_{h}": int(sum(v.size for v in filled[h])) for h in holds},
+        }
         costs[name] = {
             key: (np.concatenate([a for a, _ in v]), np.concatenate([b for _, b in v]))
             for key, v in cost.items()
         }
-    return tables, costs
+    return tables, costs, extra, {f"{lat}|{kind}": n for (lat, kind), n in unknown.items()}
+
+
+# {"責務": "採った取引の直後の約定に現れた価格差と、合図のうち約定できた割合を銘柄ごとに返す(追記)",
+#  "処理": ["合図から60秒の組の価格差を集める", "期間全部の価格差と並べる", "約定できた合図の割合を出す"],
+#  "引数": {"a": "accountの結果", "extra": "銘柄ごとの価格差の組と合図の数", "hold": "保有秒"},
+#  "戻り値": "銘柄ごとの辞書"}
+def pair_at_trades(a: dict, extra: dict, hold: int) -> dict:
+    out = {}
+    for name in np.unique(a["symbol"]):
+        e = extra[str(name)]
+        t, v = e["pair_s"], e["pair_bp"]
+        near = [
+            v[np.searchsorted(t, s) : np.searchsorted(t, s + 60, "right")]
+            for s in a["signal_s"][a["symbol"] == name]
+        ]
+        near = np.concatenate(near)
+        out[str(name)] = {
+            "全期間の組の価格差bp_中央": float(np.median(v)),
+            "全期間の組の価格差bp_平均": float(v.mean()),
+            "全期間の組の数": int(v.size),
+            "採った取引の60秒の価格差bp_中央": float(np.median(near)) if near.size else None,
+            "採った取引の60秒の価格差bp_平均": float(near.mean()) if near.size else None,
+            "採った取引の60秒の組の数": int(near.size),
+            "合図のうち10秒以内に約定できた割合": e[f"約定できた_{hold}"] / max(e["合図"], 1),
+        }
+    return out
 
 
 # {"責務": "採った取引の時刻の往復の代金と、約定までの待ちを銘柄ごとにまとめる",
@@ -300,6 +402,7 @@ def cost_at_trades(a: dict, costs: dict, hold: int) -> dict:
             row["代金を測れた件数"] = int(i.size)
         for label in ("合図", "無作為"):
             v = costs[str(name)][(hold, label)][1]
+            row[f"全部の{label}の測れた件数"] = int(v.size)
             row[f"全部の{label}の往復の代金bp_平均"] = float(v.mean())
             row[f"全部の{label}の往復の代金bp_中央"] = float(np.median(v))
         out[str(name)] = row
@@ -324,10 +427,20 @@ def judge(out: dict, cfg: dict) -> dict:
         for k in cases
     }
     bch = [
-        out["往復の代金"][f"条件規則2_全銘柄_{h}秒"]["BCH"]["採った取引の往復の代金bp_平均"]
+        out["往復の代金"][f"条件規則2_全銘柄_{h}秒"]["BCH"].get(
+            "採った取引の往復の代金bp_平均", float("nan")
+        )
         for h in cfg["rule2"]["holds_s"]
     ]
+    fixed = out["返しの直し"][f"{cfg['stress']['latency_ms'][0]}|exit_any"]
+    c6 = {
+        k: fixed[k]["1件の費用後bp"] >= c["c6_per_trade_bp"]
+        and fixed[k]["1年後の円_中央_優位半分"] >= c["c6_median_jpy"]
+        for k in fixed
+        if k.startswith("条件規則2_全銘柄") or k.startswith("規則4_狭い")
+    }
     return {
+        "C6_返しを直した版": c6,
         "C1_規則4_優位半分の中央": r4["分布_滑りあり_優位半分"]["1年後の円_中央"]
         >= c["c1_median_jpy"],
         "C2_BCH除外の1件": all(x["1件の費用後bp"] >= c["c2_per_trade_bp"] for x in nobch),
@@ -403,13 +516,14 @@ def main() -> None:
     }
     print("rebuild start", flush=True)
 
-    tables, costs = rebuild(args.data, args.db, trade_cfg, cfg)
-    out["遅れ"], out["往復の代金"] = {}, {}
-    for lat, tabs in tables.items():
+    tables, costs, extra, unknown = rebuild(args.data, args.db, trade_cfg, cfg)
+    out["遅れ"], out["往復の代金"], out["追記_約定の価格差"] = {}, {}, {}
+    out["返しの約定が見つからない件数"] = unknown
+    for (lat, kind), tabs in tables.items():
         rows = {}
         for key in plan:
             a = run_case(tabs, key)
-            if lat == cfg["stress"]["latency_ms"][0]:
+            if lat == cfg["stress"]["latency_ms"][0] and kind == "original":
                 # 作り直した表が取引表と同じ口座になるかを確かめて記録する
                 ref = accounts[key]
                 same = a["net"].size == ref["net"].size and np.allclose(
@@ -422,20 +536,43 @@ def main() -> None:
                     "日次の差の最大bp": float(np.max(np.abs(a["daily_bp"] - ref["daily_bp"]))),
                 }
                 out["往復の代金"][key] = cost_at_trades(a, costs, plan[key][1])
+                out["追記_約定の価格差"][key] = pair_at_trades(a, extra, plan[key][1])
             dist = r17.year_distribution(
                 a["daily_bp"] * 1e-4, a["trades"], 365.0, cfg["leverage"], slip
             )
             half = r17.year_distribution(
                 a["daily_bp"] * 1e-4, a["trades"], 365.0, cfg["leverage"], slip, mean_scale=0.5
             )
+            dropped = a["net"].size - accounts[key]["net"].size
             rows[key] = {
+                "取引表との件数の差": int(dropped),
+                "元本割れの確率_優位半分": half["元本割れの確率"],
+                "最大の落ち込みの中央": dist["最大の落ち込みの中央"],
+                "日平均円_確認": float(
+                    r17.CAPITAL_JPY
+                    * cfg["leverage"]
+                    * a["daily_bp"][
+                        (epoch(cfg["select_end"]) - epoch(cfg["test_start"])) // 86400 :
+                    ].mean()
+                    * 1e-4
+                ),
+                "銘柄": {
+                    str(s): {
+                        "件数": int(np.sum(a["symbol"] == s)),
+                        "1件bp": float(a["net"][a["symbol"] == s].mean()),
+                    }
+                    for s in np.unique(a["symbol"])
+                },
                 "件数": int(a["net"].size),
                 "1件の費用後bp": float(a["net"].mean()),
                 "1年後の円_中央": dist["1年後の円_中央"],
                 "1年後の円_中央_優位半分": half["1年後の円_中央"],
                 "元本割れの確率": dist["元本割れの確率"],
             }
-        out["遅れ"][str(lat)] = rows
+        if kind == "original":
+            out["遅れ"][str(lat)] = rows
+        else:
+            out.setdefault("返しの直し", {})[f"{lat}|{kind}"] = rows
     out["合否"] = judge(out, cfg)
     args.out.write_text(
         json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"

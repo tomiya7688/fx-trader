@@ -32,6 +32,7 @@ def _table(times, pnl, move):
     return {
         "signal_s": t,
         "entry_s": t + 2,
+        "close_s": t + 62,
         "way": np.ones(n),
         "hold": np.full(n, 60),
         "pnl_bp": np.asarray(pnl, float),
@@ -59,6 +60,27 @@ def test_drop_top_days():
     daily, trades = r18.drop_top_days(np.array([1.0, 5.0, -2.0, 3.0]), np.ones(4), 2)
     assert daily.tolist() == [1.0, 0.0, -2.0, 0.0]
     assert trades.tolist() == [1.0, 0.0, 1.0, 0.0]
+
+
+def test_fills_split_matches_original_and_keeps_late_exit():
+    rng = np.random.default_rng(0)
+    count = 5000
+    t_ms = np.sort(rng.choice(count * 1000, 900, False))
+    price = 100.0 + np.cumsum(rng.normal(0, 0.05, t_ms.size))
+    side = rng.choice([1.0, -1.0], t_ms.size)
+    sides = xlag.by_side((t_ms, price, side), 0, count)
+    index = np.arange(5, 4500, 7)
+    way = rng.choice([1.0, -1.0], index.size)
+    entry, pnl, sig = xlag.fills_ms_detail(
+        index, way, sides, 0, count, 60, 500, 10, exclusive=False
+    )
+    s, _, e, leave, p, _ = r18.fills_split(index, way, sides, 0, count, 60, 500, 10, 10)
+    assert s.tolist() == sig.tolist() and e.tolist() == entry.tolist()
+    assert np.allclose(p, pnl)
+    assert np.all(leave >= e + 60)
+    # 返しの上限を外すと、遅い返しの取引が残る(捨てない)
+    s2, *_ = r18.fills_split(index, way, sides, 0, count, 60, 500, 10, 0)
+    assert set(s.tolist()) < set(s2.tolist())
 
 
 def test_round_trip_cost_recovers_spread_under_drift():
