@@ -44,11 +44,9 @@ versions = ["close", "mid", "tail"]
 
 [bootstrap]
 # 1年の再標本。定常ブロック
-paths = 4000
-mean_block = 20
+paths = 10000
+mean_block = 10  # R17の分布の関数をそのまま使うための値(倍率ごとの結果を見る前に変更)
 seed = 29
-ruin_floor = 0.5
-target_jpy = 1000000
 
 [edge]
 # 持った日の平均を、期間の平均のこの割合だけ引く。0=そのまま、0.5=半分、1=平均0
