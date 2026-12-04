@@ -318,7 +318,8 @@ def test_fx_venue_uses_fx_fees_and_no_holding_cost():
 
 
 # {
-#   "責務": {"test_fx_venue_in_price_and_p75": "約定価格の版は価格差を足さず、75%点の版は中央値以上になる"},
+#   "責務": {"test_fx_venue_in_price_and_p75":
+#     "約定価格の版は価格差を足さず、75%点の版は中央値以上になる"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -326,9 +327,7 @@ def test_fx_venue_in_price_and_p75():
     model = load_fx_cost_model(ROOT / "config")
     mid = roundtrip_cost_bp("MXN_JPY", "gmo_fx", _jst(1), 1e5, model=model)
     high = roundtrip_cost_bp("MXN_JPY", "gmo_fx", _jst(1), 1e5, quantile="p75", model=model)
-    inside = roundtrip_cost_bp(
-        "MXN_JPY", "gmo_fx", _jst(1), 1e5, model=model, spread_in_price=True
-    )
+    inside = roundtrip_cost_bp("MXN_JPY", "gmo_fx", _jst(1), 1e5, model=model, spread_in_price=True)
     assert high.spread_bp >= mid.spread_bp
     assert inside.spread_bp == 0.0 and inside.total_bp == pytest.approx(inside.fee_bp)
 

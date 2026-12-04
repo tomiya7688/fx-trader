@@ -19,7 +19,8 @@ OOS = Path(os.environ.get("FX_DISC3_OOS", ROOT / "results" / "discovery" / "disc
 
 
 # {
-#   "責務": {"test_recover_held_from_filtered_pnl": "常時の列と見送りありの列から、持った日を戻せる"},
+#   "責務": {"test_recover_held_from_filtered_pnl":
+#     "常時の列と見送りありの列から、持った日を戻せる"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -35,7 +36,8 @@ def test_recover_held_from_filtered_pnl():
 
 
 # {
-#   "責務": {"test_recover_held_rejects_other_series": "持つか持たないかで説明できない日があれば止める"},
+#   "責務": {"test_recover_held_rejects_other_series":
+#     "持つか持たないかで説明できない日があれば止める"},
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -58,7 +60,8 @@ def test_carry_pnl_charges_each_switch():
 
 
 # {
-#   "責務": {"test_calendar_series_pads_empty_days": "取引のない暦日は0にし、期間の外の日は入れない"},
+#   "責務": {"test_calendar_series_pads_empty_days":
+#     "取引のない暦日は0にし、期間の外の日は入れない"},
 #   "引数": {},
 #   "戻り値": []
 # }
