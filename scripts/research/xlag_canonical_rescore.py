@@ -131,6 +131,27 @@ def compound(net: np.ndarray, close_s: np.ndarray, cfg: dict, notional: float) -
     return r17.year_distribution(daily, count, 365.0, notional / r17.CAPITAL_JPY, None)
 
 
+# {"責務": "探索(合否に使わない): 主の版の費用で、1件の建玉を変えた時の円を並べる",
+#  "処理": ["建玉ごとに滑りを引き直して円にする"],
+#  "引数": {"taken": "takeの結果", "model": "費用の模型", "cfg": "R18の固定値", "grid": "建玉(円)の列"},
+#  "戻り値": "建玉ごとの行の列"}
+def notional_curve(taken: dict, model, cfg: dict, grid) -> list:
+    rows = []
+    for size in grid:
+        net, _ = canonical_net(taken, model, float(size), True)
+        rows.append({"建玉円": size} | money(net, taken["close_s"], cfg, float(size)))
+    return rows
+
+
+# {"責務": "選択の期間の円が最も大きい建玉を選ぶ",
+#  "処理": ["選択の期間の日の平均が最大の行を取り、正でなければ建てない"],
+#  "引数": {"rows": "notional_curveの結果"},
+#  "戻り値": "選んだ行、建てない時はNone"}
+def choose(rows: list) -> dict | None:
+    best = max(rows, key=lambda r: r["日平均円_選択"])
+    return best if best["日平均円_選択"] > 0 else None
+
+
 # {"責務": "1つの口座を、固定した費用の版の全部で採点する",
 #  "処理": ["返しの上限なしの版を主にし、元の版は参考にする", "費用の内訳と、仮定の値を使った割合を出す",
 #           "銘柄ごとの費用前と費用後を出し、合否を付ける"],
@@ -180,6 +201,14 @@ def score(fixed: dict, original: dict, fees: dict, rule: dict, hold: int, model,
         }
         for s in np.unique(taken["symbol"])
         for m in [taken["symbol"] == s]
+    }
+    # 合否の後に足した探索: 建玉を小さくすると正になるかと、損益分岐の滑り
+    curve = notional_curve(taken, model, cfg, plan["explore"]["grid_jpy"])
+    cost = out["内訳bp"]["主の版"]
+    out["探索"] = {
+        "建玉の曲線": curve,
+        "選択の期間で選んだ建玉": choose(curve),
+        "損益分岐の滑りbp": out["内訳bp"]["費用前"] - cost["fee_bp"] - cost["carry_bp"],
     }
     out["区分"] = decide(out["版"]["主の版"], out["版"]["全額_中央値"], plan["min_t"])
     return out

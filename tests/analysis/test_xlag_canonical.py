@@ -123,3 +123,40 @@ def test_decision(primary, full, expected):
         return {"1件の費用後bp": pair[0], "日の円のHACのt値": pair[1]}
 
     assert xc.decide(row(primary), row(full), 1.65) == expected
+
+
+# {
+#   "責務": {"test_notional_curve_adds_larger_slip": "建玉が大きいほど滑りが増えて1件が下がる"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_notional_curve_adds_larger_slip():
+    taken = xc.take({"AAA": _table([5.0, 10.0, 20.0, -4.0])}, RULE, 60, CFG)
+    base = _model()
+    model = CostModel(
+        fee_oneway_bp=base.fee_oneway_bp,
+        spread_bp=base.spread_bp,
+        slip_notional=base.slip_notional,
+        slip_curves={"AAA": np.array([0.0, 10.0])},
+        slip_fallback="AAA",
+        carry_rate=0.0,
+        carry_hour_jst=6,
+    )
+    rows = xc.notional_curve(taken, model, CFG, [10_000, 1_000_000])
+    assert [r["建玉円"] for r in rows] == [10_000, 1_000_000]
+    assert [r["1件の費用後bp"] for r in rows] == pytest.approx([-3.0, -13.0])
+    assert rows[0]["期間の円"] == pytest.approx(-6.0)
+
+
+# {
+#   "責務": {"test_choose_uses_selection_period_only": "建玉は選択の期間の円だけで選ぶ"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_choose_uses_selection_period_only():
+    rows = [
+        {"建玉円": 1, "日平均円_選択": 5.0, "日平均円_確認": -1.0},
+        {"建玉円": 2, "日平均円_選択": 3.0, "日平均円_確認": 9.0},
+    ]
+    assert xc.choose(rows) == {"建玉円": 1, "日平均円_選択": 5.0, "日平均円_確認": -1.0}
+    assert xc.choose([{"建玉円": 1, "日平均円_選択": 0.0, "日平均円_確認": 9.0}]) is None
