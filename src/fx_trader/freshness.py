@@ -10,6 +10,8 @@ from contextlib import closing
 from dataclasses import dataclass
 from pathlib import Path
 
+from fx_trader.leadlag.feeds import DEFAULT_PAIRS
+
 # (表示名, ファイル, 表, 組を分ける列, 時刻の列)
 TARGETS = (
     ("price", "fx_trader.sqlite3", "quotes", ("source", "symbol"), "ts_ms"),
@@ -18,13 +20,20 @@ TARGETS = (
     ("leadlag-follow", "leadlag.sqlite3", "tops", ("symbol",), "recv_ms"),
 )
 
+# 保存があるはずの銘柄。記録の既定の組から作ります。週末も配信がある暗号資産の記録だけに指定します
+EXPECTED: dict[str, tuple[str, ...]] = {
+    "leadlag-lead": tuple(DEFAULT_PAIRS.values()),
+    "leadlag-follow": tuple(DEFAULT_PAIRS),
+}
+
 
 # {
 #   "責務": {"Status": "1つの記録の、最後の保存からの経過を表す"},
 #   "フィールド": {
 #     "name": "表示名", "age_s": "最も新しい行の経過秒。読めないか行がなければNone",
 #     "groups": "最初の列の値ごとの経過秒", "stopped": "止まっていると見るか",
-#     "error": "読めない理由"
+#     "error": "読めない理由、または保存がない銘柄の説明",
+#     "missing": "期待する銘柄のうち、行がないか経過が上限を超えるもの"
 #   }
 # }
 @dataclass(frozen=True)
@@ -34,6 +43,7 @@ class Status:
     groups: dict[tuple[str, ...], int]
     stopped: bool
     error: str = ""
+    missing: tuple[str, ...] = ()
 
 
 # {
@@ -73,13 +83,20 @@ def _newest(db: sqlite3.Connection, table: str, keys: tuple[str, ...], column: s
 #   "責務": {"check": "記録ごとの最後の保存からの経過を調べる"},
 #   "処理": [
 #     "保存先を読み取り専用で開く", "組ごとの最後の時刻を引く",
-#     "最も新しい時刻が上限より古いか、読めない記録を、止まりとする"
+#     "最も新しい時刻が上限より古いか、読めない記録を、止まりとする",
+#     "期待する銘柄の行がないか古い記録も、止まりとする"
 #   ],
-#   "引数": {"directory": "保存先のフォルダ", "now_ms": "今の時刻", "max_age_s": "上限の秒"},
+#   "引数": {"directory": "保存先のフォルダ", "now_ms": "今の時刻", "max_age_s": "上限の秒",
+#     "expected": "表示名から、保存があるはずの最初の列の値への対応"},
 #   "戻り値": {"rows": "記録ごとのStatus"},
-#   "補足": ["FXは週末に配信が止まるので、組ごとの経過は表示にだけ使います"]
+#   "補足": ["FXは週末に配信が止まるので、期待の指定がない記録の組ごとの経過は表示にだけ使います"]
 # }
-def check(directory: Path, now_ms: int, max_age_s: int) -> list[Status]:
+def check(
+    directory: Path,
+    now_ms: int,
+    max_age_s: int,
+    expected: dict[str, tuple[str, ...]] = EXPECTED,
+) -> list[Status]:
     found = []
     for name, file, table, keys, column in TARGETS:
         path = Path(directory).resolve() / file
@@ -98,5 +115,13 @@ def check(directory: Path, now_ms: int, max_age_s: int) -> list[Status]:
             age = (now_ms - value) // 1000
             firsts[group[:1]] = min(age, firsts.get(group[:1], age))
         age = min(firsts.values())
-        found.append(Status(name, age, firsts, age > max_age_s))
+        missing = tuple(
+            sorted(
+                symbol
+                for symbol in expected.get(name, ())
+                if firsts.get((symbol,), max_age_s + 1) > max_age_s
+            )
+        )
+        error = f"保存がない銘柄: {' '.join(missing)}" if missing else ""
+        found.append(Status(name, age, firsts, age > max_age_s or bool(missing), error, missing))
     return found
