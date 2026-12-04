@@ -27,6 +27,8 @@ XLAG = {r: Path(f"results/flows/xlag_forward_{r}.json") for r in ("rule2", "rule
 # 比率の日次ファイルは遅れて公開されるので、直近の数日を毎回見直す(保存済みは飛ばす)。
 # 足の取り込みも直近だけにする(全期間を調べると、上場前の日まで1日ずつ問い合わせてしまう)
 LOOKBACK_DAYS = 7
+# 1つの手順の上限。タスク全体の上限(1時間)で切られる前に、失敗として記録する
+NODE_TIMEOUT_S = 1500
 BARS = "約定の足の取り込み"
 RATIO = "ロング/ショート比の取り込み"
 RULES = "3規則の前向き"
@@ -130,9 +132,17 @@ def run_node(node: dag.Node, record: dict) -> int:
     start = time.monotonic()
     try:
         r = subprocess.run(
-            node.cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", env=env
+            node.cmd,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            env=env,
+            timeout=NODE_TIMEOUT_S,
         )
         code, text = r.returncode, r.stdout + r.stderr
+    except subprocess.TimeoutExpired:
+        code, text = 1, f"時間切れ: {NODE_TIMEOUT_S}秒を超えました"
     except OSError as e:  # 起動に失敗した節も失敗として数える
         code, text = 1, f"起動失敗: {e}"
     lines = text.strip().splitlines()

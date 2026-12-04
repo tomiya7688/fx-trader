@@ -1,4 +1,4 @@
-# 毎日の前向きの確認(scripts/ops/daily_forward.py)を、1日1回動かすタスク fx_trader-daily-forward を登録する。
+﻿# 毎日の前向きの確認(scripts/ops/daily_forward.py)を、1日1回動かすタスク fx_trader-daily-forward を登録する。
 # 例: pwsh -File scripts/register-daily-forward.ps1            (登録。時刻は -At で変える)
 #     pwsh -File scripts/register-daily-forward.ps1 -DryRun    (登録せず、内容だけを表示)
 #     pwsh -File scripts/register-daily-forward.ps1 -Remove    (登録を解除)
@@ -36,10 +36,11 @@ if ($DryRun) {
 $user = "$env:USERDOMAIN\$env:USERNAME"
 $trigger = New-ScheduledTaskTrigger -Daily -At $At
 $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
+# 既定の優先度は通常以下で、CPUが混むと止まったままになるので、通常(5)にする
 # 逃した回は次のサインインで1回だけ動かす。二重には起動しない。長引けば1時間で打ち切る
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Hours 1) `
     -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable `
-    -MultipleInstances IgnoreNew
+    -MultipleInstances IgnoreNew -Priority 5
 $action = New-ScheduledTaskAction -Execute $python -Argument $argument -WorkingDirectory $root
 Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Principal $principal `
     -Settings $settings -Description 'fx_trader の毎日の前向きの確認' -Force | Out-Null

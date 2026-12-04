@@ -78,3 +78,17 @@ def test_interrupted_run_is_not_reported_ok(tmp_path, monkeypatch):
         run.main()
     body = json.loads(run.STATUS.read_text(encoding="utf-8"))
     assert body["alerts"] == ["実行が終わっていません(途中で停止した可能性があります)"]
+
+
+# {
+#   "責務": {"test_slow_node_is_failed": "時間切れの手順は失敗にして、先へ進む"},
+#   "引数": {"monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_slow_node_is_failed(monkeypatch):
+    run = _daily()
+    monkeypatch.setattr(run, "NODE_TIMEOUT_S", 1)
+    record: dict = {}
+    node = run.dag.Node("遅い", (), (run.PY, "-c", "import time; time.sleep(30)"), 3)
+    assert run.run_node(node, record) != 0
+    assert "時間切れ" in record["遅い"]["tail"][-1]
