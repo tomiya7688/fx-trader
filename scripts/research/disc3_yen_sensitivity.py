@@ -83,13 +83,13 @@ def compound(t: pd.DataFrame, days: np.ndarray, lev: float, n_paths: int = 2000)
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--disc", type=Path, default=Path("results/discovery/disc3_trades_all.csv"))
-    ap.add_argument(
-        "--oos", type=Path, default=Path("E:/program_files/soft/claude/tmp/disc3_oos_trades.csv")
-    )
+    ap.add_argument("--oos", type=Path, required=True, help="追加の期間の取引表(非公開)")
     ap.add_argument("--delay", default="5分")
     ap.add_argument("--before", default="2026-11-01")
     ap.add_argument("--lev", type=float, default=2.0)
-    ap.add_argument("--out", type=Path, default=Path("results/discovery/disc3_yen_sensitivity.json"))
+    ap.add_argument(
+        "--out", type=Path, default=Path("results/discovery/disc3_yen_sensitivity.json")
+    )
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
     cut = pd.Timestamp(args.before, tz="UTC").value // 10**6
@@ -144,7 +144,9 @@ def main() -> None:
     )
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(res, ensure_ascii=False, indent=1, default=float), encoding="utf-8")
+    args.out.write_text(
+        json.dumps(res, ensure_ascii=False, indent=1, default=float), encoding="utf-8"
+    )
 
 
 if __name__ == "__main__":
