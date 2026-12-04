@@ -31,6 +31,8 @@ DAY_MS = 86_400_000
 DELAY_MS = 300_000
 # 半年ごとの選び方に必要な、過去の件数
 MIN_PAST = 200
+# 呼値が1円で価格が約100円台のため、今の価格差の割合が大きい銘柄
+COARSE_TICK = ("DOT", "ATOM")
 
 
 # {
@@ -256,6 +258,34 @@ def main() -> None:
         print(f"\n== {label}")
         for k, v in res[label].items():
             print(" ", k, v)
+
+    # 呼値の粗い2銘柄(今の価格差を過去へ当てると重い)を除いた規則ごとの内訳
+    fine = ~d["sym"].isin(COARSE_TICK)
+    res["規則ごと(DOTとATOMを除く)"] = breakdown(d[fine], "rule", notional, len(days))
+    res["合計の年換算円(DOTとATOMを除く)"] = round(
+        float(((d["gross"] - d["cost"])[fine]).sum() * notional / 1e4 / len(days) * 365)
+    )
+    print("== DOTとATOMを除く", res["合計の年換算円(DOTとATOMを除く)"])
+    for k, v in res["規則ごと(DOTとATOMを除く)"].items():
+        print(" ", k, v)
+    res["除いた版の採点"] = score(
+        t[fine.to_numpy()], net[fine.to_numpy()], notional, args.lev, days
+    )
+    print(" ", res["除いた版の採点"])
+
+    # 除いた版の規則ごとの検定値と、価格差が75%点の版(中央値の版が甘い分の確認)
+    high = canonical_net_bp(t["net"], TABLE_COST_BP, parts["正本(75%点)"]["total_bp"])
+    res["規則ごとの採点(DOTとATOMを除く)"] = {}
+    for rule in sorted(t["rule"].unique()):
+        m = (fine & (d["rule"] == rule)).to_numpy()
+        mid = score(t[m], net[m], notional, args.lev, days)
+        worse = score(t[m], high[m], notional, args.lev, days)
+        row = {
+            "中央値の版": {k: mid[k] for k in ("1取引の平均bp", "年換算円", "日の円のHACのt値")},
+            "75%点の版": {k: worse[k] for k in ("1取引の平均bp", "年換算円", "日の円のHACのt値")},
+        }
+        res["規則ごとの採点(DOTとATOMを除く)"][rule] = row
+        print(" ", rule, row)
 
     # 次の手1(未来を使わない): 半年ごとに、過去が正の組だけ
     use, first = walk_forward_mask(t, net)
