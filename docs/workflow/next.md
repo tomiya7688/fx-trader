@@ -11,6 +11,8 @@
 
 元手は10万円です。金額は[恒常の指示22](../requirements.md)の形で出します。
 
+00a. **価格の欠陥を除いた流れの作り直し（[R19](../reports/r19-rank-allocation-growth.md)）**。`results/streams` の1306.Tの10本は、分割が未調整の日足で作られています。分割を直した日足から作り直し、[P7](../verification/20261203-p7-selection.md)と[統合](../verification/20261203-streams-integration.md)を測り直します。その後、流れの読み込みに1日の損失の上限の検査を入れます。今の除外（`drop_broken_streams`）は、順位の持続と順位の資金配分の実行だけに入っています。
+
 00. **全体の設計は [円の天井の統合設計](../features/yen-ceiling-architecture.md)（Issue #64）を正本にします。**最初に #66（費用の正本と全候補の再採点。3規則は正本の費用で年+13,115円→+551円）、並べて #49（前向きの記録）、次に #67（流れのカードとリスク予算の配分器。空き証拠金で建てない）、#68（別取引所の池。年100万円・月10万円に届く可能性が残る唯一の道）。円の数字は、正本の費用を通したものだけを報告に使います。
 
 0a. **先行遅行の前向きの確認（10版の平均が主、動8が比較。[R10追試4](../reports/r10-model-zoo.md)）**。12月1日までの日ごとのデータを取得済み（`scripts/collect/xlag_ticks.py --cap-gb 5.3`、毎日1日分、約15MB）。**12月15日ごろ**に、`config/xlag_trades.toml` の終了日を延ばして取引表を作り直し（`xlag_trades_run.py`）、`xlag_ev_run.py --min-thr 24 --zoo --zoo3 --zoo4` で12月分を未使用の月として測り、基準1との差の区間の下限が0を超えるかで判定する。記録（価格・板・先行遅行）は `python -m fx_trader services status` で確認し、固まりは `services watch` が直す。登録（`register-autostart.ps1`）はユーザーが実行する。
