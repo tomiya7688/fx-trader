@@ -6,7 +6,7 @@
 - 状態: 提案
 - 最終確認日: 2026-12-04
 - 親ページ: [判断記録の一覧](README.md)
-- 関連: [円の天井の統合設計](../features/yen-ceiling-architecture.md)、[検証記録](../verification/20261204-disc3-margin-alloc.md)
+- 関連: [費用の正本](../features/canonical-cost.md)、[円の天井の統合設計](../features/yen-ceiling-architecture.md)、[検証記録](../verification/20261204-disc3-margin-alloc.md)
 
 ## 背景
 
