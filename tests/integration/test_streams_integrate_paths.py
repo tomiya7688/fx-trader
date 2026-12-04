@@ -38,3 +38,5 @@ def test_matrix_cache_follows_inputs(tmp_path):
 def test_output_stays_with_input_folder(tmp_path):
     assert script.output_csv(tmp_path, 0.0) == tmp_path / "integration_daily.csv"
     assert script.output_csv(tmp_path, 2.0) == tmp_path / "integration_daily_cost2.csv"
+    clean = script.output_csv(tmp_path, 0.0, "clean")
+    assert clean == tmp_path / "pool_clean" / "integration_daily.csv"

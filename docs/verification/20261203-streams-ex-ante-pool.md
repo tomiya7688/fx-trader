@@ -74,5 +74,5 @@
 
 ## 再現手順
 
-1. `scripts/research/streams_integrate.py --folder results/streams --pool-split 19600 --fast`（20190でも実行）。出力は `E:/program_files/soft/claude/tmp/streams_pool<日>.csv` です。
+1. `scripts/research/streams_integrate.py --folder results/streams --pool all --pool-split 19600 --fast`（20190でも実行）。出力は `E:/program_files/soft/claude/tmp/streams_pool<日>_all.csv` です。値は版 all のもので、実行できる版は[台帳の版の測定](20261204-stream-admissibility.md)にあります。
 2. `scripts/research/robust_tests.py --daily <その出力> --out <出力先> --base B`。

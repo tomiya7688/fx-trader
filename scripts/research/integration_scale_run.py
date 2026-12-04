@@ -16,21 +16,14 @@ import numpy as np
 from fx_trader.analysis.inference_overfit import dsr, hac_tstat
 from fx_trader.engine.retests import wilson_lower
 from fx_trader.flows import capital
+from fx_trader.integration.admissibility import EXCLUDED_FILES
 from fx_trader.integration.combiner import Policy, run_combiner, run_meta
 from fx_trader.integration.metrics import daily_metrics
 from fx_trader.integration.risk_scale import scale_book
 from fx_trader.integration.streams import Stream, build_book, load_streams
 
-# 実際には取れない仮定の流れ。理由は docs/features/crypto-streams.md と new-methods.md
-_EXCLUDE = {
-    "ll25_lev_sp0": "レバレッジで売買差0の仮定",
-    "ll25_lev_sp50": "売買差を半分だけ払う仮定",
-    "ll25_lev_sp0_ext": "レバレッジで売買差0の仮定(SOL・DOGEを足した版)",
-    "ll25_lev_sp50_ext": "売買差を半分だけ払う仮定(SOL・DOGEを足した版)",
-    "ll25_spot_fee0": "現物で手数料0の仮定",
-    "crypto_leadlag_multi_fee0": "現物の価格にレバレッジの手数料0を当てた無効な組み合わせ",
-    "newB_basis": "最後の約定の価格の跳ね返りによる見かけ",
-}
+# 実際には取れない仮定の流れ。正本は流れの台帳
+_EXCLUDE = EXCLUDED_FILES
 # 板貼りは約定の仮定が未確認なので、外した版も測ります
 _MAKER = ("mm_streams", "mm_hedged_streams", "impA_mm_vt")
 _METHODS = ("equal", "topk", "ebtopk", "select", "ewma", "hedge")

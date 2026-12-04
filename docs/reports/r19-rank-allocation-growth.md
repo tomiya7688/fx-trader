@@ -2,6 +2,7 @@
 
 ## 要約
 
+- この報告の値は版 known（現物の価格の売りを含む）です。実行できる版では、上位1本の建玉0.25倍の最後は元手10万円が約34万円（clean）と約11万円（strict）で、clean の増えはほぼ2024年の1年です（[R23](r23-stream-pool-earnings.md)）。
 - 結論: **直近の1位へ資金を寄せる配分は、まだ使いません**。全期間では増えますが、直近の年の増減は、同じ期間の中で見つけた規則に頼ります。
 - 建玉0.25倍の全期間は、元手10万円が約63万円です（5.6年、上限の値）。最大ドローダウンは43%です。
 - 見つけた規則を外すと、同じ0.25倍で2025年は約9.2万円、2026年（8月28日まで）は約8.1万円です。
@@ -80,7 +81,7 @@
 
 ## 再現手順
 
-1. `python scripts/research/rank_equity_run.py`
-2. `python scripts/research/rank_equity_run.py --drop discovery_rules --out results/integration/rank_equity_nodisc.json`
+1. `python scripts/research/rank_equity_run.py --pool known`
+2. 発見した規則を外す版は、1の命令に `--drop discovery_rules` を足します。出力先は `--out` で変えます。
 3. 欠陥を直した流れの作り方は[分割の修正の検証](../verification/20261204-split-repair.md)です。
 4. テストは `tests/integration/test_allocation_growth.py` と `tests/integration/test_persistence.py` です。

@@ -510,7 +510,8 @@ def test_weekly_check_runs_check_db_below_normal_priority(tmp_path, monkeypatch,
     logger = logging.getLogger("fx_trader.reconcile")
     monkeypatch.setenv("PYTHONPATH", str(Path(cli.__file__).parents[1]))
     with caplog.at_level(logging.INFO):
-        asyncio.run(asyncio.wait_for(cli._weekly_check(context, logger, asyncio.Event()), 60))
+        # 確認は通常以下の優先度なので、計算機が混むと数分掛かる。時間切れは固まりの検出だけに使う
+        asyncio.run(asyncio.wait_for(cli._weekly_check(context, logger, asyncio.Event()), 600))
     (done,) = messages(caplog, logging.INFO)
     assert done.count("正常です") == 3 and "秒" in done
     if sys.platform == "win32":
