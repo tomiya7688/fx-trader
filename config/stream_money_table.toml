@@ -1,0 +1,61 @@
+# 流れの円の1表(R27、Issue #66)。測る前に固定する。読み手: scripts/research/stream_money_table.py
+# 設計: docs/features/canonical-cost.md、報告: docs/reports/r27-stream-money-table.md
+version = 1
+registered = "2026-12-04"
+capital_jpy = 100000
+# 合否: 主の版の日の平均が0以下なら「対象外」。主と辛い版がともに正で、日の平均のHACのt値が min_t 以上なら「候補」。他は「保留」
+min_t = 1.65
+
+[distribution]
+# 全部の流れで同じ関数(r17_growth_frontier.year_distribution)と同じ乱数。1年の損益の分布は複利で、推定誤差を足す
+paths = 10000
+seed = 1
+
+[three_rules]
+# R16の固定版の取引表。費用は正本(暗号資産レバレッジ)。建玉は倍率2で同時の最大数に収める固定の円
+leverage = 2.0
+delay = "5分"
+before = "2026-11-01"
+main_quantile = "median"
+stress_quantile = "p75"
+# 回帰テストで再現する値: 表の仮定(往復2bp)の年の円
+table_year_jpy = 13115
+
+[lead_lag]
+# R26の結果(results/flows/xlag_canonical.json)をそのまま使う。同じ分布の関数・乱数・本数。建玉は20万円(倍率2)
+main_version = "主の版"
+stress_version = "全額_中央値"
+
+[carry]
+# MXN円の見送りあり。日の損益は results/fx_em_carry/daily.csv(往復4bpの固定費、金利差から業者の取り分を引いた後)。
+# 固定の4bpを外して、正本(FX)の費用に替える。業者の取り分(スワップ)は日の損益に入っているので引かない
+symbol = "MXN_JPY"
+old_roundtrip_bp = 4.0
+leverages = [1.0, 2.0]
+periods = [["2019-01-01", "2026-08-29"], ["2023-01-01", "2026-08-29"]]
+# 建て替えの時刻: 米国東部の正午(為替の元の系列の時刻)にあたるUTC16時(日本時間1時)
+execution_hour_utc = 16
+main_quantile = "median"
+stress_quantile = "p75"
+main_slip_roundtrip_bp = 0.0
+stress_slip_roundtrip_bp = 2.0
+# 再現の確認: 固定4bpのまま、2019年〜・1倍の複利の年率の円(docs/features/fx-swaps.md)
+reproduce_period = ["2019-01-01", "2026-08-29"]
+reproduce_year_jpy = 12409
+reproduce_tolerance_jpy = 15
+
+[carry_spread]
+# MXN円を含むFXの価格差の表の期間(GMOの1分足の買値と売値)。2019年以降の全期間へ当てるのは仮定
+after = "2023-10-28"
+before = "2026-08-29"
+
+[settlement]
+# 決済日(五十日と月末)の仲値の直後の円クロス4通貨の売り。results/streams/flow_settlement.csv のうちGMOの期間だけ。
+# 日の値は買値・売値で作った後で手数料0.4bpを引いた値なので、主の版は価格差を足さない。辛い版は片道1bpの滑り
+after = "2023-10-28"
+before = "2026-12-01"
+leverages = [10.0, 20.0]
+main_slip_roundtrip_bp = 0.0
+stress_slip_roundtrip_bp = 2.0
+reproduce_events = 231
+reproduce_mean_bp = 2.06

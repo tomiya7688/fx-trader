@@ -11,6 +11,7 @@ from fx_trader.costs import (
     CostModel,
     canonical_net_bp,
     load_cost_model,
+    load_fx_cost_model,
     roundtrip_cost_bp,
 )
 
@@ -294,3 +295,54 @@ def test_invalid_delay_is_rejected(delay):
 # }
 def test_empty_table():
     assert len(_model().table([], [], [], [])) == 0
+
+
+# {
+#   "責務": {"test_fx_venue_uses_fx_fees_and_no_holding_cost":
+#     "FXの区分は、FXの手数料表を使い、持ち越しを足さず、渡した滑りに仮定の印を付ける"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_fx_venue_uses_fx_fees_and_no_holding_cost():
+    table = tomllib.loads((ROOT / "config" / "gmo_symbols.toml").read_text(encoding="utf-8"))
+    model = load_fx_cost_model(ROOT / "config", slip_roundtrip_bp=2.0)
+    cost = roundtrip_cost_bp(
+        "MXN_JPY", "gmo_fx", _jst(1), 100_000.0, hold_ms=30 * 24 * HOUR, model=model
+    )
+    assert cost.fee_bp == pytest.approx(2 * table["fx_fee_oneway_bp"]["MXN_JPY"])
+    assert not cost.fee_assumed
+    assert cost.spread_bp > 0 and not cost.spread_assumed
+    assert cost.slip_bp == pytest.approx(2.0) and cost.slip_assumed
+    assert cost.carry_bp == 0.0 and not cost.carry_assumed
+    assert cost.total_bp == pytest.approx(cost.fee_bp + cost.spread_bp + 2.0)
+
+
+# {
+#   "責務": {"test_fx_venue_in_price_and_p75": "約定価格の版は価格差を足さず、75%点の版は中央値以上になる"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_fx_venue_in_price_and_p75():
+    model = load_fx_cost_model(ROOT / "config")
+    mid = roundtrip_cost_bp("MXN_JPY", "gmo_fx", _jst(1), 1e5, model=model)
+    high = roundtrip_cost_bp("MXN_JPY", "gmo_fx", _jst(1), 1e5, quantile="p75", model=model)
+    inside = roundtrip_cost_bp(
+        "MXN_JPY", "gmo_fx", _jst(1), 1e5, model=model, spread_in_price=True
+    )
+    assert high.spread_bp >= mid.spread_bp
+    assert inside.spread_bp == 0.0 and inside.total_bp == pytest.approx(inside.fee_bp)
+
+
+# {
+#   "責務": {"test_venues_do_not_mix": "FXの模型へ暗号資産の区分を渡すと止める。逆も同じ"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_venues_do_not_mix():
+    fx = load_fx_cost_model(ROOT / "config")
+    with pytest.raises(ValueError):
+        roundtrip_cost_bp("MXN_JPY", "gmo_leverage", _jst(1), 1e5, model=fx)
+    with pytest.raises(ValueError):
+        roundtrip_cost_bp("BTC", "gmo_fx", _jst(1), 1e5, model=load_cost_model(ROOT / "config"))
+    with pytest.raises(ValueError):
+        load_fx_cost_model(ROOT / "config", slip_roundtrip_bp=-1.0)
