@@ -227,6 +227,11 @@ def main() -> None:
     ap.add_argument("--purpose", default="")
     ap.add_argument("--files", nargs="*", default=[])
     a = ap.parse_args()
+    # 欠けた指定は、途中の例外でなく使い方の表示で止める
+    required = {"add": ("area", "did"), "claim": ("name",), "release": ("name",)}
+    missing = [f"--{k}" for k in required.get(a.cmd, ()) if not getattr(a, k)]
+    if missing:
+        ap.error(f"{a.cmd} には {' '.join(missing)} が要ります")
     now = dt.datetime.now(dt.UTC)
     if a.cmd == "recent":
         print("\n".join(recent(ROOT, 15)) or "記録なし")
