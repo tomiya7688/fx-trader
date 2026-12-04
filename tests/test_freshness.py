@@ -47,7 +47,7 @@ def test_status_marks_only_stopped_records(tmp_path):
 
 # {
 #   "責務": {"test_missing_expected_symbol_stops_the_record":
-#     "他の銘柄が新しくても、期待する銘柄の行がないか古ければ止まりとする"},
+#     "期待する銘柄の行がないか古ければ欠けとして示し、記録全体の止まりにはしない"},
 #   "引数": {"tmp_path": "作業フォルダ"},
 #   "戻り値": []
 # }
@@ -60,7 +60,8 @@ def test_missing_expected_symbol_stops_the_record(tmp_path):
     expected = {"leadlag-lead": ("Z", "OLD", "NONE"), "leadlag-follow": ("Z",)}
     rows = freshness.check(tmp_path, now_ms=now, max_age_s=300, expected=expected)
     found = {row.name: row for row in rows}
-    assert found["leadlag-lead"].stopped
+    # 見張りは止まりの記録を60秒ごとに起動し直すため、銘柄の欠けは止まりに含めません
+    assert not found["leadlag-lead"].stopped
     assert found["leadlag-lead"].missing == ("NONE", "OLD")
     assert "NONE" in found["leadlag-lead"].error
     assert not found["leadlag-follow"].stopped and found["leadlag-follow"].missing == ()
