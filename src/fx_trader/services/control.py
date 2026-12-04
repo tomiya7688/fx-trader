@@ -61,7 +61,10 @@ def list_processes() -> list[dict]:
     out = (result.stdout or "").strip()
     if not out:
         return []
-    data = json.loads(out)
+    try:
+        data = json.loads(out)
+    except json.JSONDecodeError:
+        return []
     return [data] if isinstance(data, dict) else data
 
 

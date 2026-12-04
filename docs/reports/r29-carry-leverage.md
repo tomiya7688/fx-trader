@@ -8,7 +8,7 @@
 - 目標との差: 1年で110万円（+100万円）以上になる確率は、全期間では7倍以下で0.6%未満です。キャリーの倍率では目標に届きません。
 - 実施日: 2026-12-05
 - 最終確認日: 2026-12-05
-- 状態: 完了（事前に固定した測定と、見た後の追記1件）。投資の助言ではありません。過去の記録の計算で、将来の利益を保証しません。実注文と送金はしていません。外部レビューは未実施です。
+- 状態: 完了（事前に固定した測定と、見た後の追記1件）。投資の助言ではありません。過去の記録の計算で、将来の利益を保証しません。実注文と送金はしていません。外部レビュー2者の返答を反映しました。再標本の設定を変えた時の幅は[検証記録](../verification/20261205-carry-leverage.md#再標本の感度結果を見た後の診断)にあります。
 - 親ページ: [調査報告の一覧](README.md)
 - 関連: [検証記録](../verification/20261205-carry-leverage.md)、[スワップとキャリー](../features/fx-swaps.md)、[R28](r28-candidate-robustness.md)、[R30](r30-one-account.md)
 
@@ -86,6 +86,7 @@
 
 ```powershell
 python scripts/research/r29_carry_leverage.py --data data
+python scripts/research/r29_sensitivity.py --data data
 ```
 
-出力は `results/analysis/r29_carry_leverage.json` です（集計の値だけ）。
+出力は `results/analysis/r29_carry_leverage.json` と `results/analysis/r29_sensitivity.json` です（集計の値だけ）。
