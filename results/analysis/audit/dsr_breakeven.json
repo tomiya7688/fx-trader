@@ -1,0 +1,157 @@
+{
+ "xlag_ev_overfit.json": {
+  "提案3q:GBDT下方25%分位>0[較正した基準]": {
+   "sharpe_daily": 0.13233214159673645,
+   "dsr_grid": 0.22192420515465722,
+   "grid_trials": 51,
+   "dsr_listed": 0.14632299823792377,
+   "listed_trials": 90,
+   "var_sr": 0.005889169717507156,
+   "breakeven_trials": 2
+  },
+  "提案3q:GBDT下方25%分位>0+日ゲート": {
+   "sharpe_daily": 0.11853023866407902,
+   "dsr_grid": 0.09337665283602947,
+   "grid_trials": 51,
+   "dsr_listed": 0.04511130835844526,
+   "listed_trials": 90,
+   "var_sr": 0.005889169717507156,
+   "breakeven_trials": 2
+  },
+  "提案5x:曲線+GBDT 成績+値動き(外部要因なし)": {
+   "sharpe_daily": 0.10319093961753421,
+   "dsr_grid": 0.12459802631256978,
+   "grid_trials": 51,
+   "dsr_listed": 0.0793812146223083,
+   "listed_trials": 90,
+   "var_sr": 0.005889169717507156,
+   "breakeven_trials": 1
+  }
+ },
+ "xlag_ev_overfit_zoo.json": {
+  "動2:ヒストグラムGBDT(全銘柄)": {
+   "sharpe_daily": 0.2292228892195306,
+   "dsr_grid": 0.5466109840486961,
+   "grid_trials": 75,
+   "dsr_listed": 0.36756320571780854,
+   "listed_trials": 165,
+   "var_sr": 0.008418879653044466,
+   "breakeven_trials": 8
+  },
+  "動2:ヒストグラムGBDT(全銘柄)+日ゲート": {
+   "sharpe_daily": 0.21383930435843784,
+   "dsr_grid": 0.4355095743290397,
+   "grid_trials": 75,
+   "dsr_listed": 0.26728208341140713,
+   "listed_trials": 165,
+   "var_sr": 0.008418879653044466,
+   "breakeven_trials": 6
+  },
+  "動6:動1〜5の平均+日ゲート": {
+   "sharpe_daily": 0.2127800070945905,
+   "dsr_grid": 0.4208182488284071,
+   "grid_trials": 75,
+   "dsr_listed": 0.24062948529444284,
+   "listed_trials": 165,
+   "var_sr": 0.008418879653044466,
+   "breakeven_trials": 7
+  }
+ },
+ "xlag_ev_overfit_zoo2.json": {
+  "動2:ヒストグラムGBDT(全銘柄)": {
+   "sharpe_daily": 0.2292228892195306,
+   "dsr_grid": 0.548487168585489,
+   "grid_trials": 87,
+   "dsr_listed": 0.3943122852751103,
+   "listed_trials": 175,
+   "var_sr": 0.008040560567777645,
+   "breakeven_trials": 9
+  },
+  "動2:ヒストグラムGBDT(全銘柄)+日ゲート": {
+   "sharpe_daily": 0.21383930435843784,
+   "dsr_grid": 0.43738857383638213,
+   "grid_trials": 87,
+   "dsr_listed": 0.2910457412311884,
+   "listed_trials": 175,
+   "var_sr": 0.008040560567777645,
+   "breakeven_trials": 6
+  },
+  "動6:動1〜5の平均+日ゲート": {
+   "sharpe_daily": 0.2127800070945905,
+   "dsr_grid": 0.4228711365638984,
+   "grid_trials": 87,
+   "dsr_listed": 0.2654942611876888,
+   "listed_trials": 175,
+   "var_sr": 0.008040560567777645,
+   "breakeven_trials": 7
+  }
+ },
+ "xlag_ev_overfit_zoo3.json": {
+  "動8:中央値の目的(絶対誤差)": {
+   "sharpe_daily": 0.28976506794425566,
+   "dsr_grid": 0.9201587383952161,
+   "grid_trials": 63,
+   "dsr_listed": 0.7884630322444599,
+   "listed_trials": 150,
+   "var_sr": 0.008873903308636997,
+   "breakeven_trials": 45
+  },
+  "動8:中央値の目的(絶対誤差)+日ゲート": {
+   "sharpe_daily": 0.2647740720460366,
+   "dsr_grid": 0.8135502670632335,
+   "grid_trials": 63,
+   "dsr_listed": 0.6103346431427625,
+   "listed_trials": 150,
+   "var_sr": 0.008873903308636997,
+   "breakeven_trials": 24
+  },
+  "動7:2段(確率×値幅)": {
+   "sharpe_daily": 0.19892472703970246,
+   "dsr_grid": 0.3367790014237395,
+   "grid_trials": 63,
+   "dsr_listed": 0.17512987467529528,
+   "listed_trials": 150,
+   "var_sr": 0.008873903308636997,
+   "breakeven_trials": 4
+  }
+ },
+ "xlag_ev_overfit_zoo4.json": {
+  "動10:分位0.4": {
+   "sharpe_daily": 0.2181046030489722,
+   "dsr_grid": 0.6158796889856222,
+   "grid_trials": 67,
+   "dsr_listed": 0.4190659429828155,
+   "listed_trials": 154,
+   "var_sr": 0.007263359048312585,
+   "breakeven_trials": 10
+  },
+  "動10:分位0.4+日ゲート": {
+   "sharpe_daily": 0.2154799223000804,
+   "dsr_grid": 0.6004647955669702,
+   "grid_trials": 67,
+   "dsr_listed": 0.39360501426569877,
+   "listed_trials": 154,
+   "var_sr": 0.007263359048312585,
+   "breakeven_trials": 10
+  },
+  "動12:中央値(大きい木)": {
+   "sharpe_daily": 0.1941715429180094,
+   "dsr_grid": 0.43094987585666666,
+   "grid_trials": 67,
+   "dsr_listed": 0.25939016591872893,
+   "listed_trials": 154,
+   "var_sr": 0.007263359048312585,
+   "breakeven_trials": 5
+  }
+ },
+ "xlag_rule2_overfit.json": {},
+ "xlag_rule4_liquid_overfit.json": {
+  "規則4": {
+   "sharpe_daily": 0.344930162311049,
+   "dsr_grid": 0.7357598473372278,
+   "grid_trials": 216,
+   "var_sr": 0.0128190942031426,
+   "breakeven_trials": 65
+  }
+ }
+}

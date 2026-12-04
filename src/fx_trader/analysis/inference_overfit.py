@@ -85,6 +85,27 @@ def dsr(sr_hat: float, n_trials: int, var_sr: float, n: int, skew=0.0, kurt=3.0)
 
 
 # {
+#   "責務": {"dsr_breakeven_trials": "DSRが基準以上に残る最大の試行数を返す。試した数が確定できない時に、どこまでなら結論が保つかを示す"},
+#   "処理": ["試行1つで基準に届かなければ0", "上限の本数でも残れば無限大", "試行数が増えるとDSRが下がることを使い、二分探索する"],
+#   "引数": {"sr_hat": "選んだ試行のシャープ", "var_sr": "試行間のシャープの分散", "n": "標本数", "skew": "歪度", "kurt": "尖度(正規で3)", "level": "DSRの基準"},
+#   "戻り値": {"count": "最大の試行数(整数)。届かなければ0、1兆でも残れば無限大"}
+# }
+def dsr_breakeven_trials(sr_hat, var_sr, n, skew=0.0, kurt=3.0, level=0.95) -> float:
+    def passes(count: int) -> bool:
+        return dsr(sr_hat, count, var_sr, n, skew, kurt) >= level  # NaNは不合格
+
+    if not passes(1):
+        return 0
+    low, high = 1, 10**12
+    if passes(high):
+        return math.inf
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (middle, high) if passes(middle) else (low, middle)
+    return low
+
+
+# {
 #   "責務": {"min_track_record_length": "Minimum Track Record Length。シャープがsr_starを信頼度1-alphaで超えたと言うのに要る標本数(Bailey-LdP 2012)"},
 #   "引数": {"sr_hat": "推定シャープ", "sr_star": "基準", "skew": "歪度", "kurt": "尖度(正規で3)", "alpha": "有意水準(片側)"},
 #   "戻り値": {"n_min": "必要な標本数。sr_hatがsr_star以下なら無限大"}
