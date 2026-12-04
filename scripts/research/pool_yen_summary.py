@@ -49,6 +49,24 @@ def yen_row(bp: pd.Series) -> dict:
 
 
 # {
+#   "責務": {"load_nulls": "対照の表を読み、欠けた種を返す"},
+#   "処理": ["種1から順に表を探す", "打ち切りの日より後の行を外す"],
+#   "引数": {"folder": "対照の出力のフォルダ", "pool": "版の名前", "seeds": "要求する対照の回数"},
+#   "戻り値": {"nulls": "読めた対照の表の一覧", "missing": "表がない種の一覧"}
+# }
+def load_nulls(folder: Path, pool: str, seeds: int) -> tuple[list, list]:
+    nulls, missing = [], []
+    for s in range(1, seeds + 1):
+        path = folder / f"streams_shift{s}_{pool}.csv"
+        if not path.exists():
+            missing.append(s)
+            continue
+        table = pd.read_csv(path, index_col=0)
+        nulls.append(table[table.index <= CUT])
+    return nulls, missing
+
+
+# {
 #   "責務": {"main": "版ごとの円の表と、対照の回数を表示する"},
 #   "引数": [],
 #   "戻り値": [],
@@ -78,11 +96,11 @@ def main() -> None:
             )
         if args.nulls is None:
             continue
-        found = [args.nulls / f"streams_shift{s}_{pool}.csv" for s in range(1, args.seeds + 1)]
-        nulls = [pd.read_csv(p, index_col=0) for p in found if p.exists()]
+        nulls, missing = load_nulls(args.nulls, pool, args.seeds)
+        if missing:
+            print(f"対照が不完全です: {len(nulls)}/{args.seeds}回(欠けた種 {missing})")
         if not nulls:
             continue
-        nulls = [n[n.index <= CUT] for n in nulls]
         for k in (c for c in nulls[0].columns if c != "A"):
             totals = np.array([yen_row(n[k])["total"] for n in nulls])
             real_total = yen_row(d[k])["total"]
