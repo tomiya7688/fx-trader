@@ -70,3 +70,19 @@ def test_watch_loop_survives_error_and_gives_started_service_grace(monkeypatch, 
     log = (tmp_path / "logs" / "watch.log").read_text(encoding="utf-8")
     assert "drive gone" in log and "再起動しました" in log
     assert "全て稼働中" not in log
+
+
+# {
+#   "責務": {"test_nothing_is_started_when_process_list_is_empty": "一覧が空なら何もしない"},
+#   "引数": {"monkeypatch": "pytestの差し替え", "action": "操作"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("action", ["start", "stop", "restart"])
+def test_nothing_is_started_when_process_list_is_empty(monkeypatch, action):
+    called = []
+    monkeypatch.setattr(control, "list_processes", lambda: [])
+    monkeypatch.setattr(control, "kill_pid", called.append)
+    monkeypatch.setattr(control, "start_service", lambda s, r, d: called.append(s.name))
+    out = runner.act(action, ["price"], SVC, Path("."), Path("."))
+    assert called == []
+    assert out == ["price: プロセスの一覧が取れないため、何もしません"]

@@ -34,30 +34,37 @@ class ServiceStatus:
 
 # {
 #   "責務": {"list_processes": "実行中のpythonプロセスの番号とコマンド行を返す"},
-#   "処理": ["PowerShellのGet-CimInstanceでJSONを得る(Windows)", "1件でも辞書にそろえる"],
+#   "処理": ["PowerShellの出力をUTF-8にしてGet-CimInstanceでJSONを得る(Windows)", "読めない文字は置き換えて続ける", "1件でも辞書にそろえる"],
 #   "引数": [],
 #   "戻り値": ["{'ProcessId', 'CommandLine'} の辞書のリスト。取得できなければ空"]
 # }
 def list_processes() -> list[dict]:
+    # 出力の文字コードを指定しないと、日本語を含むコマンド行がCP932で返り、読み取りが失敗します
     command = (
+        "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
         "Get-CimInstance Win32_Process -Filter \"Name like 'python%'\" | "
         "Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress"
     )
     try:
-        out = subprocess.run(
+        result = subprocess.run(
             ["powershell", "-NoProfile", "-Command", command],
             capture_output=True,
             text=True,
             encoding="utf-8",
+            errors="replace",
             timeout=30,
             check=False,
             creationflags=NO_WINDOW,
-        ).stdout.strip()
+        )
     except OSError, subprocess.SubprocessError:
         return []
+    out = (result.stdout or "").strip()
     if not out:
         return []
-    data = json.loads(out)
+    try:
+        data = json.loads(out)
+    except json.JSONDecodeError:
+        return []
     return [data] if isinstance(data, dict) else data
 
 

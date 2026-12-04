@@ -1,4 +1,9 @@
+import os
+import subprocess
+import sys
 from pathlib import Path
+
+import pytest
 
 from fx_trader.freshness import Status as Freshness
 from fx_trader.services import control
@@ -75,3 +80,31 @@ def test_restart_stops_then_starts_and_watch_acts_only_on_bad_services():
     assert sorted(a[0] for a in acts) == ["leadlag", "price"]
     assert killed == [2]  # 固まりだけ止める。停止中は止める相手がいない
     assert sorted(started) == ["leadlag", "price"]
+
+
+# {
+#   "責務": {"test_list_processes_reads_japanese_command_line": "日本語の引数でも一覧が取れる"},
+#   "処理": ["日本語の引数の子プロセスを起動する", "一覧に子の引数があることを確かめて終了する"],
+#   "引数": {},
+#   "戻り値": []
+# }
+@pytest.mark.skipif(os.name != "nt", reason="PowerShellの出力の文字コードはWindowsだけの問題")
+def test_list_processes_reads_japanese_command_line():
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", "記録の見張り"])
+    try:
+        got = {int(p["ProcessId"]): p["CommandLine"] for p in control.list_processes()}
+        assert "記録の見張り" in got[child.pid]
+    finally:
+        child.kill()
+        child.wait()
+
+
+# {
+#   "責務": {"test_list_processes_returns_empty_on_broken_output": "壊れた出力は空にする"},
+#   "引数": {"monkeypatch": "pytestの差し替え"},
+#   "戻り値": []
+# }
+def test_list_processes_returns_empty_on_broken_output(monkeypatch):
+    broken = control.subprocess.CompletedProcess([], 1, stdout="警告: 取得に失敗", stderr="")
+    monkeypatch.setattr(control.subprocess, "run", lambda *a, **k: broken)
+    assert control.list_processes() == []
