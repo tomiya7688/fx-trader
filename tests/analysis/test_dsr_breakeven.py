@@ -108,3 +108,19 @@ def test_yen_summary_uses_fixed_notional_over_all_days():
     assert found["max_drawdown_yen"] == pytest.approx(500.0)
     assert found["worst_day_yen"] == pytest.approx(-500.0)
     assert found["half_loss_probability"] == 0.0
+
+
+def test_combine_all_stream_sharpes_need_two_streams():
+    combine = _script("combine_all")
+    days = np.arange(combine.EVAL_FIRST, combine.EVAL_FIRST + 200)
+    pnl = np.random.default_rng(2).normal(1.0, 10.0, (200, 1))
+    # 1本では試行間の分散が決まらないので、黙ってNaNにしない
+    with pytest.raises(ValueError):
+        combine.stream_sharpes(days, pnl, np.ones((200, 1), bool))
+
+
+def test_earnings_run_rejects_zero_draws(monkeypatch):
+    earn = _script("combine_earnings_run")
+    monkeypatch.setattr("sys.argv", ["combine_earnings_run.py", "--draws", "0"])
+    with pytest.raises(SystemExit):
+        earn.main()

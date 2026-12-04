@@ -53,6 +53,8 @@ def main() -> None:
         "--out", type=Path, default=ROOT / "results/analysis/audit/combine_earnings.json"
     )
     args = ap.parse_args()
+    if args.draws < 1:
+        ap.error("--draws は1以上にします")
     names, days, pnl, active = c.load()
     later = days >= c.EVAL_FIRST
     recent = days[later] >= int(np.datetime64("2024-01-01").astype(int))
@@ -66,6 +68,9 @@ def main() -> None:
     until = np.maximum.accumulate(active[::-1], axis=0)[::-1]
     alive = seen & until
     report = {"streams": len(names), "capital_yen": CAPITAL, "draws": args.draws, "forms": {}}
+    report["cost_basis"] = (
+        "流れごとの費用の仮定のまま。費用の正本は未適用(上限の側)で、判断には使わない"
+    )
     for label in FORMS:
         value = c.run(days, pnl, active, **rules[label])[0][later]
         found = {"all": yen_summary(value), "since_2024": yen_summary(value[recent])}

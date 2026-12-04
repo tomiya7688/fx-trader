@@ -153,13 +153,15 @@ def measure(days, value, traded, trials, spread_of_sharpe):
 
 # {
 #   "責務": {"stream_sharpes": "流れごとの日のシャープを、束と同じ数え方(評価の期間の建てた日だけ)で返す"},
-#   "処理": ["建てた日がMIN_ACTIVE未満の流れは除く", "建てた日の損益だけでシャープを出す"],
+#   "処理": ["建てた日がMIN_ACTIVE未満の流れは除く", "建てた日の損益だけでシャープを出す", "残りが2本未満ならValueError"],
 #   "引数": {"days": "日", "pnl": "日×流れの損益(bp)", "active": "日×流れの建てた印"},
 #   "戻り値": ["流れの日のシャープの配列"]
 # }
 def stream_sharpes(days, pnl, active):
     later = days >= EVAL_FIRST
     kept = np.flatnonzero(active[later].sum(axis=0) >= MIN_ACTIVE)
+    if len(kept) < 2:
+        raise ValueError("試行間の分散には、評価の期間に建てた日の足りる流れが2本以上要ります")
     return np.array([sharpe_ratio(pnl[later & active[:, j], j]) for j in kept])
 
 
