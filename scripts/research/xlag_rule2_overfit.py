@@ -89,6 +89,11 @@ def main() -> None:
         sk, ku = io.moments(x)
         out[f"DSR_{label}"] = io.dsr(float(sr[i]), k, var_sr, n_days, sk, ku)
         out[f"PSR_{label}"] = io.psr(float(sr[i]), 0.0, n_days, sk, ku)
+        out[f"歪度_{label}"], out[f"尖度_{label}"] = sk, ku
+        out[f"DSR0.95を保つ試行数_{label}"] = io.dsr_breakeven_trials(
+            float(sr[i]), var_sr, n_days, sk, ku
+        )
+    out["設定間のシャープの分散"] = var_sr
     out["PBO"] = io.cscv_pbo(m, 16)["pbo"]
     out["RealityCheck_p"] = io.whites_reality_check(m)["p"]
     diff = m - m[:, [base]]

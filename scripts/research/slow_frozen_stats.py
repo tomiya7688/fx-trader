@@ -18,7 +18,9 @@ from fx_trader.analysis.inference_overfit import (
     benjamini_yekutieli,
     dsr,
     hac_tstat,
+    moments,
     psr,
+    sharpe_ratio,
 )  # noqa: E402
 
 SPECS = [
@@ -67,10 +69,8 @@ if __name__ == "__main__":
         rows = []
         for s in SPECS:
             x = np.concatenate([daily(folder, s, p)[0] for p in pers])
-            sd = x.std(ddof=1)
-            sr = x.mean() / sd if sd > 0 else 0.0
-            z = (x - x.mean()) / sd if sd > 0 else x
-            sk, ku = float((z**3).mean()), float((z**4).mean())
+            sr = sharpe_ratio(x)
+            sk, ku = moments(x) if x.std() > 0 else (0.0, 3.0)
             h = hac_tstat(x)
             ps.append(h["p_one_sided"])
             rows.append(

@@ -1,4 +1,4 @@
-# R23: 実行できない流れを外すと、統合はいくら稼ぐか
+# R24: 実行できない流れを外すと、統合はいくら稼ぐか
 
 ## 要約
 
@@ -11,7 +11,7 @@
 - これは過去の模擬です。投資の助言ではありません。実注文と送金はしていません。
 - 状態: 完了
 - 実施日: 2026-12-04
-- 関連: [台帳の版の測定](../verification/20261204-stream-admissibility.md)、[秋の利益の分解](../verification/20261204-autumn-profit-decomposition.md)、[流れの台帳](../features/stream-admissibility.md)
+- 関連: [R23](r23-bundle-assumption-dependence.md)（束ね直し。外した範囲は版 known に当たります）、[台帳の版の測定](../verification/20261204-stream-admissibility.md)、[秋の利益の分解](../verification/20261204-autumn-profit-decomposition.md)、[流れの台帳](../features/stream-admissibility.md)
 
 ## 何を直したか
 

@@ -23,7 +23,8 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--in", dest="src", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--honest-trials", type=int, default=90, help="前の測定を含めた試した版の数")
+    # 試した数は測定のたびに増えるので、既定値を置かず呼ぶ側が数える
+    ap.add_argument("--honest-trials", type=int, required=True, help="前の測定を含めた試した版の数")
     args = ap.parse_args()
     data = json.loads(args.src.read_text(encoding="utf-8"))
     series = {
@@ -50,6 +51,7 @@ def main() -> None:
             "dsr_versions": io.dsr(sr[j], len(names), var_sr, n_days, sk, ku),
             "dsr_honest": io.dsr(sr[j], args.honest_trials, var_sr, n_days, sk, ku),
             "min_track_days": io.min_track_record_length(sr[j], 0.0, sk, ku),
+            "breakeven_trials": io.dsr_breakeven_trials(sr[j], var_sr, n_days, sk, ku),
         }
     pbo = io.cscv_pbo(m, n_splits=16, metric="sharpe")
     out = {
@@ -69,8 +71,8 @@ def main() -> None:
     for k, r in sorted(rows.items(), key=lambda kv: -kv[1]["sharpe_daily"])[:8]:
         print(
             f"{k[:40]:40s} SR{r['sharpe_daily']:.3f} PSR{r['psr_vs_zero']:.2f} "
-            f"DSR(51){r['dsr_versions']:.2f} DSR({args.honest_trials}){r['dsr_honest']:.2f} "
-            f"必要日数{r['min_track_days']:.0f}"
+            f"DSR({len(names)}){r['dsr_versions']:.2f} DSR({args.honest_trials}){r['dsr_honest']:.2f} "
+            f"必要日数{r['min_track_days']:.0f} 基準0.95を保つ試行数{r['breakeven_trials']:.0f}"
         )
 
 

@@ -7,7 +7,7 @@
 - 状態: 実装済み（流れごとの詳しい札は未実装）
 - 最終確認日: 2026-12-04
 - 親ページ: [手法の信頼の軸](method-reliability-axes.md)
-- 関連: [台帳の版の測定](../verification/20261204-stream-admissibility.md)、[R23](../reports/r23-stream-pool-earnings.md)、[円の天井の統合設計](yen-ceiling-architecture.md)（Issue #67 の流れの札の始まりです）
+- 関連: [台帳の版の測定](../verification/20261204-stream-admissibility.md)、[R24](../reports/r24-stream-pool-earnings.md)、[円の天井の統合設計](yen-ceiling-architecture.md)（Issue #67 の流れの札の始まりです）
 
 ## 問題
 

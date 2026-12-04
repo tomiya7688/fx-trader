@@ -1,0 +1,56 @@
+{
+ "streams": 4031,
+ "capital_yen": 100000,
+ "draws": 40,
+ "forms": {
+  "B": {
+   "all": {
+    "yen_per_year": 6150.936326728704,
+    "max_drawdown_yen": 6722.489335755821,
+    "worst_day_yen": -5262.547091613777,
+    "sharpe_annual": 1.5947205806951554,
+    "compound_max_drawdown": 0.06644797184750051,
+    "half_loss_probability": 0.0,
+    "null_median_yen": 10020.508844364062,
+    "null_95_yen": 21444.4356577009,
+    "null_p": 0.9512195121951219
+   },
+   "since_2024": {
+    "yen_per_year": 12255.929024971849,
+    "max_drawdown_yen": 6722.489335755818,
+    "worst_day_yen": -5262.547091613777,
+    "sharpe_annual": 2.061002994503048,
+    "compound_max_drawdown": 0.0664479718475004,
+    "half_loss_probability": 0.0,
+    "null_median_yen": 15151.076632977507,
+    "null_95_yen": 23480.563842942498,
+    "null_p": 0.7560975609756098
+   }
+  },
+  "C": {
+   "all": {
+    "yen_per_year": 3356.538601313947,
+    "max_drawdown_yen": 2865.508461583777,
+    "worst_day_yen": -1002.7895738570497,
+    "sharpe_annual": 2.1138429310208044,
+    "compound_max_drawdown": 0.02835894666253358,
+    "half_loss_probability": 0.0,
+    "null_median_yen": 8070.810147753315,
+    "null_95_yen": 10971.830848603522,
+    "null_p": 1.0
+   },
+   "since_2024": {
+    "yen_per_year": 5715.717528034746,
+    "max_drawdown_yen": 2865.508461583774,
+    "worst_day_yen": -1002.7895738570497,
+    "sharpe_annual": 2.416718718077226,
+    "compound_max_drawdown": 0.028358946662534024,
+    "half_loss_probability": 0.0,
+    "null_median_yen": 14640.087454880213,
+    "null_95_yen": 21989.816581116902,
+    "null_p": 1.0
+   }
+  }
+ },
+ "cost_basis": "流れごとの費用の仮定のまま。費用の正本は未適用(上限の側)で、判断には使わない"
+}

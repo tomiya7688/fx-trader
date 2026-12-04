@@ -3,11 +3,11 @@
 ## 要約
 
 - 結論: **日本のETFの分割の欠陥を直しても、稼ぎの見立ては強くなりません**。変わったのは主に2026年の値と下げの大きさです。
-- この報告の円は、無効な流れと現物の価格の売りを含む版（all）の値で、**実行できる稼ぎではありません**。今の円は[R23](r23-stream-pool-earnings.md)です（固定の建玉10万円の3年で、F が+95,552円、B が+23,347円、G が-831円。帰無と同じ程度）。
+- この報告の円は、無効な流れと現物の価格の売りを含む版（all）の値で、**実行できる稼ぎではありません**。今の円は[R24](r24-stream-pool-earnings.md)です（固定の建玉10万円の3年で、F が+95,552円、B が+23,347円、G が-831円。帰無と同じ程度）。
 - これは過去の模擬です。投資の助言ではありません。実注文と送金はしていません。
-- 状態: 完了（円は R23 で置き換え）
+- 状態: 完了（円は R24 で置き換え）
 - 実施日: 2026-12-04
-- 関連: [分割の修正の検証](../verification/20261204-split-repair.md)、[R23](r23-stream-pool-earnings.md)、[順位の持続](../verification/20261204-rank-persistence.md)、[R19](r19-rank-allocation-growth.md)
+- 関連: [分割の修正の検証](../verification/20261204-split-repair.md)、[R24](r24-stream-pool-earnings.md)、[順位の持続](../verification/20261204-rank-persistence.md)、[R19](r19-rank-allocation-growth.md)
 
 ## 目的
 
