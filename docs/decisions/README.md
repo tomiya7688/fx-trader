@@ -17,3 +17,4 @@
 | [ADR-0005](0005-two-implementations.md) | 2つの実装はmainを正本にして機能ごとに移す | 取り下げ |
 | [ADR-0006](0006-research-bots.md) | Grok botの3案は、定期の担当としては今は作らない | 採用 |
 | [ADR-0007](0007-daily-graph.md) | 手順のグラフは標準ライブラリで作る | 承認 |
+| [ADR-0008](0008-canonical-cost-and-risk-budget.md) | 費用は1つの正本から引き、建玉はリスク予算で決める | 提案 |
