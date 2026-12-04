@@ -81,6 +81,7 @@
 | `scripts/research/disc3_margin_alloc.py` | 3規則を正本の費用（手数料+スプレッド）で測り直し、固定と空き証拠金の建て方を前半・後半で比べる | [円の天井の統合設計](features/yen-ceiling-architecture.md) | [正本の費用と証拠金](verification/20261204-disc3-margin-alloc.md) | なし（分析スクリプト。R16の再現で検査） |
 | `src/fx_trader/discovery/yen_sim.py`、`scripts/research/disc3_yen_compound.py` | 資本に応じて建てる円の模擬（上限、手数料、最小注文） | [3規則の仮想取引](features/discovery-forward.md) | [複利](verification/20261204-disc3-yen-compound.md) | `tests/discovery/test_yen_sim.py` |
 | `scripts/research/disc3_integrate.py` | 3規則の軸による配分の歩進測定 | [手法の信頼の軸](features/method-reliability-axes.md) | [3規則の配分](verification/20261203-disc3-integration.md) | `tests/integration/test_reliability_axes.py` |
+| `scripts/research/rank_persist_run.py` | 流れの直近の順位が翌日に残るかの測定（コアは `src/fx_trader/integration/persistence.py`） | [手法の信頼の軸](features/method-reliability-axes.md) | [順位の持続](verification/20261204-rank-persistence.md) | `tests/integration/test_persistence.py` |
 | `scripts/research/streams_integrate.py` | 多数の流れの軸による配分の歩進測定 | [手法の信頼の軸](features/method-reliability-axes.md) | [3,724流れの配分](verification/20261203-streams-integration.md) | `tests/integration/test_reliability_axes.py` |
 | `scripts/research/macro_axes.py` | 外部要因が向き・荒さ・値幅・連動に効くかの多軸の測定 | [継続的な調整](features/continuous-adjustment.md) | [外部要因の多軸](verification/20261203-macro-axes.md) | |
 | `scripts/research/macro_factory.py` | 外部要因と価格の状態の661指標を8軸で測る（帰無の循環ずらしつき） | [継続的な調整](features/continuous-adjustment.md) | [661指標の多軸](verification/20261203-macro-factory.md) | |
