@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: AIエージェントと定期実行が安全に作業を繰り返し、結果を機械が確かめる仕組みを決めます。
-- 状態: 実装済み（定期実行の登録は利用者の確認待ち）
+- 状態: 運用中（定期実行は2026-12-04に登録。このPCで毎日18時）
 - 最終確認日: 2026-12-04
 - 親ページ: [設計書の目次](README.md)
 - 関連: [判断記録 ADR-0007](decisions/0007-daily-graph.md)、[3規則の仮想取引](features/discovery-forward.md)、[前向きの入力の不具合](verification/20261204-forward-inputs.md)、[実装者間の作業共有](workflow/worklog.md)
@@ -52,7 +52,7 @@
 
 | 項目 | 決まり |
 | --- | --- |
-| 引き金 | 1日1回の定期実行（既定は18時）。登録は `scripts/register-daily-forward.ps1`。`-DryRun` で内容を確かめ、`-Remove` で解除します |
+| 引き金 | 1日1回の定期実行（既定は18時）。このPCにはタスク `fx_trader-daily-forward` を登録済みです。登録は `scripts/register-daily-forward.ps1`。`-DryRun` で内容を確かめ、`-Remove` で解除します |
 | 中身 | 決まった手順のスクリプトだけです。定期実行ではAIを呼びません |
 | 停止条件 | 事前に固定した判定の基準（[3規則の判定](features/discovery-forward.md)、先行遅行の30日と60日）を読むだけで、書き換えません |
 | 状態の保存 | `results/ops/daily_status.json` に、節ごとの結果と時刻を残します。開始時に「実行が終わっていません」を先に書くので、途中で落ちた実行は成功に見えません |
