@@ -59,6 +59,8 @@
 | `results/flows/xlag_rule2_overfit.json` | 0.688 → 0.000 |
 | `results/flows/xlag_rule4_liquid_overfit.json` | 0.628 → 0.000 |
 
+`integration_robust*.json` の2つは、その後、[分割の欠陥を直した流れ](20261204-split-repair.md)で作り直しました。上側の確率は、どちらも0.000です。
+
 先行遅行の2つ（`xlag_*`）の入力の取引表には、返しの約定が無い合図を捨てる偏りがあります（[R18](../reports/r18-lag-concentration.md)）。上限p値の訂正は計算の直しで、偏りは直っていません。
 
 [先行遅行の追試](../features/leadlag-refinement.md)の上限p値0.64は、入力がなく再計算していません。`results/analysis/stat_methods/` の上限p値も古いままです。

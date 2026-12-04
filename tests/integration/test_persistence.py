@@ -81,4 +81,7 @@ def test_gap_removes_persistence_made_by_overlapping_pnl():
 def test_streams_of_broken_instruments_are_dropped_by_name():
     names = ["lit:trend:1306.T", "lit:trend:1306.T_vt", "lit:trend:7203.T"]
     streams = [SimpleNamespace(name=n) for n in names]
-    assert [s.name for s in drop_broken_streams(streams)] == ["lit:trend:7203.T"]
+    kept = drop_broken_streams(streams, ("1306.T",))
+    assert [s.name for s in kept] == ["lit:trend:7203.T"]
+    # 今は直したので、既定では何も外さない
+    assert drop_broken_streams(streams) == streams

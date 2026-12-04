@@ -4,8 +4,8 @@ import numpy as np
 
 CRITERIA = ("mean", "t", "shrunk")
 
-# 保存済みの流れのうち、元の価格データに欠陥がある銘柄(1306.Tは分割が未調整の足から作られている)
-BROKEN_INSTRUMENTS = ("1306.T",)
+# 価格の欠陥があり、直すまで外す銘柄。1306.Tの流れは2026-12-04に直した日足から作り直したので、今は空
+BROKEN_INSTRUMENTS: tuple[str, ...] = ()
 
 
 # {

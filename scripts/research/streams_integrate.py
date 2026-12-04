@@ -1,6 +1,6 @@
 """多数の流れ(results/streams)を、軸で自動調整する統合が等配分に勝つかを歩進で測る(探索)。
 
-- 入力: results/streams/*.csv(.gz)の長い形(stream,group,day,pnl_bp,trades)。stream_cluster.load_matrix で日x流れにする(キャッシュあり)。
+- 入力: results/streams/*.csv(.gz)の長い形(stream,group,day,pnl_bp,trades)。stream_cluster.load_matrix で日x流れにする(控えは入力の流れのファイルの名前・大きさ・更新時刻ごと)。
 - 歩進: 第t日の重みは、第t-1日までの直近250稼働日だけから作る(行をずらして未来を使わない)。
 - 方式: A等配分 / B下限(平均-標準誤差)が正の流れだけ等配分 / F平均の正の部分 / G平均÷大失敗(下位5%) / H=G×劣化(直近60日が窓の平均より悪ければ半減)。
 - 予算: その日に稼働している流れに合計1を配る。見送り(全部0)の日は0。
@@ -8,6 +8,7 @@
 """
 
 import argparse
+import hashlib
 import importlib.util
 import sys
 from pathlib import Path
@@ -28,11 +29,37 @@ def _load_matrix_mod():
     return mod
 
 
+# {
+#   "責務": {"matrix_cache": "日x流れの行列の控えの場所を、入力の流れの中身から決める"},
+#   "処理": ["フォルダ、最小の日数、流れのファイルの名前・大きさ・更新時刻を要約した名前にする", "出力の表(integration_で始まる)は入力に数えない"],
+#   "引数": {"folder": "流れのフォルダ", "min_days": "稼働の最小の日数"},
+#   "戻り値": {"path": "控えのファイル"}
+# }
+def matrix_cache(folder: Path, min_days: int) -> Path:
+    parts = [str(folder.resolve()), str(min_days)]
+    for f in sorted(folder.glob("*.csv*")):
+        if not f.name.startswith("integration_"):
+            stat = f.stat()
+            parts.append(f"{f.name}:{stat.st_size}:{stat.st_mtime_ns}")
+    key = hashlib.sha256("|".join(parts).encode("utf-8")).hexdigest()[:16]
+    return Path(f"E:/program_files/soft/claude/tmp/streams_matrix_{key}.pkl")
+
+
+# {
+#   "責務": {"output_csv": "日の損益表の出力先を、入力の流れのフォルダの中に決める"},
+#   "引数": {"folder": "流れのフォルダ", "extra_cost": "追加の費用(bp)"},
+#   "戻り値": {"path": "出力のファイル"}
+# }
+def output_csv(folder: Path, extra_cost: float) -> Path:
+    suffix = "" if extra_cost == 0 else f"_cost{extra_cost:g}"
+    return folder / f"integration_daily{suffix}.csv"
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--folder", type=Path, default=Path("results/streams"))
     ap.add_argument(
-        "--cache", type=Path, default=Path("E:/program_files/soft/claude/tmp/streams_matrix.pkl")
+        "--cache", type=Path, default=None, help="行列の控え。省くと入力の中身から決める"
     )
     ap.add_argument("--min-days", type=int, default=200)
     ap.add_argument("--extra-cost", type=float, default=0.0, help="取引1回あたりの追加費用(bp)")
@@ -54,6 +81,7 @@ def main() -> None:
     )
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
+    args.cache = args.cache or matrix_cache(args.folder, args.min_days)
     if args.cache.exists():
         m = pd.read_pickle(args.cache)
     else:
@@ -62,7 +90,7 @@ def main() -> None:
         m.to_pickle(args.cache)
     m = m.sort_index()
     if args.extra_cost > 0:  # 取引1回あたりの追加費用(bp)を、取引数に掛けて引く
-        tc = args.cache.with_name("streams_trades.pkl")
+        tc = args.cache.with_name(f"{args.cache.stem}_trades.pkl")
         if tc.exists():
             tr = pd.read_pickle(tc)
         else:
@@ -156,11 +184,7 @@ def main() -> None:
     elif args.shift_null is not None:  # 帰無の出力は結果の表と別に置く(コミット対象にしない)
         out_csv = Path(f"E:/program_files/soft/claude/tmp/streams_shift{args.shift_null}.csv")
     else:
-        out_csv = Path(
-            "results/streams/integration_daily.csv"
-            if args.extra_cost == 0
-            else f"results/streams/integration_daily_cost{args.extra_cost:g}.csv"
-        )
+        out_csv = output_csv(args.folder, args.extra_cost)
     df[[c for c in df.columns if not c.endswith("_used")]].to_csv(out_csv)  # 検定・資本曲線の入力
     names = {
         "A": "等配分",

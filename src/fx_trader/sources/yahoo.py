@@ -157,10 +157,51 @@ def parse_chart(
     return Chart(bars, skipped)
 
 
+# 分割の日から何日(暦日)以内に始まる区間を、取得元の返し方の乱れとして調べるか
+_BLOCK_WINDOW_S = 10 * 86_400
+# 乱れた区間の長さの上限(足の本数)
+_BLOCK_MAX_BARS = 5
+# これより比が小さい分割は、普通の値動きと区別できないので区間の戻しをしない
+_BLOCK_MIN_LOG = math.log(1.5)
+
+
+# {
+#   "責務": {"_block_corrections": "分割の日の前後の、短い区間の二重の調整を見つける"},
+#   "処理": [
+#     "分割の日の近くで、直前の足からの飛びが比(またはその逆)に近い足を区間の始まりにする",
+#     "数本のうちに逆向きの同じ大きさの飛びがあれば、その間を乱れた区間にする"
+#   ],
+#   "引数": {
+#     "valid": "時刻と終値がそろった足(位置、時刻、終値)",
+#     "date": "分割の日の時刻", "ratio": "分割の比"
+#   },
+#   "戻り値": {"found": "足の位置から、その足だけに使う係数への対応"}
+# }
+def _block_corrections(
+    valid: list[tuple[int, int, float]], date: int, ratio: float
+) -> dict[int, float]:
+    size = abs(math.log(ratio))
+    if size < _BLOCK_MIN_LOG:
+        return {}
+    limit = min(0.25, 0.3 * size)
+    jumps = [0.0] + [math.log(b[2] / a[2]) for a, b in zip(valid, valid[1:], strict=False)]
+    for start in range(1, len(valid)):
+        if abs(valid[start][1] - date) > _BLOCK_WINDOW_S or abs(abs(jumps[start]) - size) > limit:
+            continue
+        back = -math.copysign(size, jumps[start])
+        for end in range(start + 1, min(start + 1 + _BLOCK_MAX_BARS, len(valid))):
+            if abs(jumps[end] - back) <= limit:
+                # 価格は係数で割るので、下へ飛んだ区間は1より小さい係数で戻す
+                factor = ratio if jumps[start] * math.log(ratio) > 0 else 1.0 / ratio
+                return {valid[i][0]: factor for i in range(start, end)}
+    return {}
+
+
 # {
 #   "責務": {"split_factors": "分割と併合の出来事から、足ごとに価格を割る係数を求める"},
 #   "処理": [
 #     "events.splits の各出来事で、比(numerator/denominator)を求める",
+#     "分割の日の前後の短い区間だけが比で余分に割られている時は、先にその区間を戻す",
 #     "出来事の日の直前の終値と、その日以後の最初の終値の飛びを測る",
 #     "飛びが比に近い(比で割ると飛びが小さくなる)時だけ、出来事の日より前の足の係数に比を掛ける"
 #   ],
@@ -196,8 +237,10 @@ def split_factors(result: dict, stamps: list, closes: list) -> list[float]:
             continue
         if not math.isfinite(ratio) or ratio <= 0 or ratio == 1:
             continue
-        before = [close for _, stamp, close in valid if stamp < date]
-        after = [close for _, stamp, close in valid if stamp >= date]
+        for index, factor in _block_corrections(valid, date, ratio).items():
+            factors[index] *= factor
+        before = [close / factors[i] for i, stamp, close in valid if stamp < date]
+        after = [close / factors[i] for i, stamp, close in valid if stamp >= date]
         if not before or not after:
             continue
         jump = math.log(after[0] / before[-1])

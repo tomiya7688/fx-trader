@@ -400,6 +400,25 @@ def test_parse_chart_adjusts_unadjusted_reverse_split():
     assert chart.bars[0].close == D("1000.0000")
 
 
+def test_parse_chart_repairs_double_adjusted_block_around_split():
+    # 2026-04-01の1306.Tで実際に返った形: 前は調整済みで、分割の日と翌日だけ比でもう一度割られる
+    closes = [D("382.7"), D("383.0"), D("37.64"), D("37.14"), D("389.2"), D("383.0")]
+    chart = parse_chart(split_payload(closes, (2, 10, 1)), "1306.T", "1d")
+    # 分割の前の全部の日を割ってしまわず、余分に割られた区間だけを戻す
+    assert max(abs(move) for move in day_moves(chart)) < 0.05
+    assert chart.bars[0].close == D("382.7000")
+    assert chart.bars[2].close == D("376.4000")
+    assert chart.bars[2].volume == D("100")
+    assert chart.bars[4].close == D("389.2000")
+
+
+def test_parse_chart_keeps_large_swing_unrelated_to_split_ratio():
+    # 分割の日の近くの往復でも、比と大きさが合わない値動きは変えない
+    closes = [D("300"), D("303"), D("200"), D("305"), D("306")]
+    chart = parse_chart(split_payload(closes, (2, 10, 1)), "1306.T", "1d")
+    assert [bar.close for bar in chart.bars] == [c.quantize(D("0.0001")) for c in closes]
+
+
 def test_parse_chart_keeps_already_adjusted_split():
     # 取得元が調整済みの値を返した時は、二重に割らない
     closes = [D("300"), D("303"), D("306"), D("309")]
