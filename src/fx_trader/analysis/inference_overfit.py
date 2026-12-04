@@ -297,6 +297,20 @@ def hac_tstat(x, lags: int | None = None) -> dict:
 
 
 # {
+#   "責務": {"hac_effective_n": "自己相関を考えた独立な観測の数を返す。PSRとDSRは独立を仮定するので、標本数の代わりに渡す"},
+#   "処理": ["独立を仮定した分散とNewey-Westの分散の比を、標本数に掛ける", "元の標本数より多くは数えない"],
+#   "引数": {"x": "系列", "lags": "遅れの数(Noneで自動)"},
+#   "戻り値": {"n": "実効の標本数(整数、2以上、元の数以下)"}
+# }
+def hac_effective_n(x, lags: int | None = None) -> int:
+    x = np.asarray(x, dtype=float)
+    long_run = newey_west_variance(x, lags)
+    if long_run <= 0:
+        return len(x)
+    return int(max(2, min(len(x), len(x) * x.var() / long_run)))
+
+
+# {
 #   "責務": {"_boot_means": "比較の差(時間×モデル)の定常ブートストラップ平均を、bごとに返す内部関数"},
 #   "引数": {"d": "T×Kの差", "b": "回数", "mean_block": "平均ブロック長", "seed": "乱数の種"},
 #   "戻り値": {"means": "b×Kの再抽出平均"}
