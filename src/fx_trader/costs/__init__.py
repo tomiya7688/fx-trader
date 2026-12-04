@@ -5,7 +5,15 @@ from fx_trader.costs.canonical import (
     CostModel,
     canonical_net_bp,
     load_cost_model,
+    load_fx_cost_model,
     roundtrip_cost_bp,
 )
 
-__all__ = ["Cost", "CostModel", "canonical_net_bp", "load_cost_model", "roundtrip_cost_bp"]
+__all__ = [
+    "Cost",
+    "CostModel",
+    "canonical_net_bp",
+    "load_cost_model",
+    "load_fx_cost_model",
+    "roundtrip_cost_bp",
+]

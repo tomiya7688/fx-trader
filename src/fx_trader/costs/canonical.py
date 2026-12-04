@@ -1,9 +1,13 @@
 """費用の正本。銘柄・取引所・時刻・建玉・保有から、往復の費用(bp)を返します。
 
 手数料は config/gmo_symbols.toml を使います。
-価格差は config/spread_profile_gmo_leverage.toml(気配の記録から作る固定の表。
-作り方は scripts/research/spread_profile_gmo_leverage.py)、滑りの曲線と持ち越しは
-config/cost_model.toml を使います。
+暗号資産レバレッジ(gmo_leverage)の価格差は config/spread_profile_gmo_leverage.toml
+(気配の記録から作る固定の表。作り方は scripts/research/spread_profile_gmo_leverage.py)、
+滑りの曲線と持ち越しは config/cost_model.toml を使います。
+外国為替FX(gmo_fx)の価格差は config/spread_profile_gmo_fx_jst.toml
+(1分足の買値と売値から作る固定の表。作り方は scripts/research/spread_profile_gmo_fx_bars.py)です。
+滑りは未測定のため呼び出し側が往復の値を渡し、持ち越し(スワップ)は費用に足しません。
+スワップは受け払いのある損益として研究の側が数えます。
 時刻は日本時間の時を選ぶことにだけ使います。
 測っていない値は保守側の値を置き、結果に「仮定」の印を付けます。
 設計: docs/features/canonical-cost.md
@@ -21,6 +25,9 @@ import pandas as pd
 from fx_trader.predict.adaptive import margin_carry_bp
 
 VENUE = "gmo_leverage"
+VENUE_FX = "gmo_fx"
+# FXの滑りは銘柄ごとの曲線がないため、全銘柄がこの名前の平らな曲線を借り、仮定の印が付く
+_FX_SLIP = "FXの滑り(未測定)"
 QUANTILES = ("median", "p75")
 CONFIG_DIR = Path(__file__).resolve().parents[3] / "config"
 _HOUR_MS = 3_600_000
@@ -59,7 +66,7 @@ class Cost:
 #     "spread_bp": "分位→銘柄→日本時間24時の価格差(記録のない時はNaN)",
 #     "slip_notional": "滑りの曲線の建玉(円、昇順)", "slip_curves": "銘柄ごとの往復の滑り(bp)",
 #     "slip_fallback": "曲線のない銘柄に使う銘柄", "carry_rate": "持ち越しの1日の割合",
-#     "carry_hour_jst": "持ち越しの区切りの日本時間の時"
+#     "carry_hour_jst": "持ち越しの区切りの日本時間の時", "venue": "この表が使える取引所の区分"
 #   }
 # }
 @dataclass(frozen=True)
@@ -71,6 +78,7 @@ class CostModel:
     slip_fallback: str
     carry_rate: float
     carry_hour_jst: int
+    venue: str = VENUE
 
     # {
     #   "責務": {"__post_init__": "欠けた値や、建玉が大きいほど費用が下がる表を受け付けない"},
@@ -156,7 +164,8 @@ class CostModel:
     #   ],
     #   "引数": {
     #     "symbols": "銘柄の列", "ts_ms": "建てた時刻(ms)", "hold_ms": "保有(ms)",
-    #     "notional": "建玉(円)。1つの値か列", "venue": "取引所の区分(今はgmo_leverageだけ)",
+    #     "notional": "建玉(円)。1つの値か列",
+    #     "venue": "取引所の区分。模型の区分と同じ値(gmo_leverageかgmo_fx)",
     #     "quantile": "価格差の分位(medianかp75)",
     #     "delay_bp": "表に遅れが入っていない研究が渡す、遅れの分",
     #     "spread_in_price": "建てと返しが約定価格で、価格差が値幅に入っている時はTrue"
@@ -175,7 +184,7 @@ class CostModel:
         delay_bp=0.0,
         spread_in_price: bool = False,
     ) -> pd.DataFrame:
-        if venue != VENUE:
+        if venue != self.venue:
             raise ValueError(f"費用の表がない取引所です: {venue}")
         if quantile not in QUANTILES:
             raise ValueError(f"価格差の分位は {QUANTILES} のどれかです: {quantile}")
@@ -257,10 +266,52 @@ def load_cost_model(config_dir: Path = CONFIG_DIR) -> CostModel:
     )
 
 
-# 設定の読み込みは1回だけにする
+# {
+#   "責務": {"load_fx_cost_model": "外国為替FXの手数料表と価格差の表から費用の模型を作る"},
+#   "処理": [
+#     "手数料は gmo_symbols.toml の fx_fee_oneway_bp を使う",
+#     "滑りは全銘柄に同じ往復の値を置き、仮定の印が付くようにする",
+#     "持ち越しの率は0にする"
+#   ],
+#   "引数": {"config_dir": "設定のフォルダ", "slip_roundtrip_bp": "往復の滑り(bp)。Noneは設定の値"},
+#   "戻り値": ["費用の模型(区分はgmo_fx)"],
+#   "エラー": ["表がない時(FileNotFoundError)", "滑りが負か有限でない時、表が不正な時(ValueError)"]
+# }
+def load_fx_cost_model(
+    config_dir: Path = CONFIG_DIR, slip_roundtrip_bp: float | None = None
+) -> CostModel:
+    def read(name: str) -> dict:
+        return tomllib.loads((Path(config_dir) / name).read_text(encoding="utf-8"))
+
+    fees = read("gmo_symbols.toml")["fx_fee_oneway_bp"]
+    profile = read("spread_profile_gmo_fx_jst.toml")
+    costs = read("cost_model.toml")
+    slip = float(
+        costs["fx"]["slip_roundtrip_bp"] if slip_roundtrip_bp is None else slip_roundtrip_bp
+    )
+    grid = np.array(costs["slip"]["notional_jpy"], dtype=np.float64)
+    return CostModel(
+        fee_oneway_bp={k: float(v) for k, v in fees.items()},
+        spread_bp={
+            q: {
+                symbol: np.array(row[f"{q}_bp"], dtype=np.float64)
+                for symbol, row in profile["symbols"].items()
+            }
+            for q in QUANTILES
+        },
+        slip_notional=grid,
+        slip_curves={_FX_SLIP: np.full(len(grid), slip)},
+        slip_fallback=_FX_SLIP,
+        carry_rate=0.0,
+        carry_hour_jst=int(costs["carry"]["hour_jst"]),
+        venue=VENUE_FX,
+    )
+
+
+# 設定の読み込みは区分ごとに1回だけにする
 @cache
-def _default_model() -> CostModel:
-    return load_cost_model()
+def _default_model(venue: str) -> CostModel:
+    return load_fx_cost_model() if venue == VENUE_FX else load_cost_model()
 
 
 # {
@@ -285,7 +336,7 @@ def roundtrip_cost_bp(
     model: CostModel | None = None,
     spread_in_price: bool = False,
 ) -> Cost:
-    model = model or _default_model()
+    model = model or _default_model(venue)
     row = model.table(
         [symbol], [ts_ms], [hold_ms], [notional], venue, quantile, delay_bp, spread_in_price
     ).iloc[0]
