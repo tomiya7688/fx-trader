@@ -63,7 +63,7 @@ clean と strict は、重なる作りの流れの1取引を「行の間隔（30
   - 局面別の配分: `regime_alloc_run.py` と `regime_attrib_run.py`
   - 揺れの洗い出し: `stream_exposure_screen.py`
 - 出力: all 以外の統合の日の表は `results/streams/pool_<版>/` に分けて置きます。上書きで版が混ざらないようにするためです。
-- 要約: `scripts/research/pool_yen_summary.py` が版ごとの円と、日をずらした対照の比べ方を表示します。
+- 要約: `scripts/research/pool_yen_summary.py` が版ごとの円と、流れごとに独立に日をずらした対照の比べ方を表示します。この対照は時期の力の検定ではありません。時期の力は `scripts/research/alloc_timing_run.py`（[R36](../reports/r36-allocation-timing.md)）で調べます。
 
 ## 新しい束を足す時
 

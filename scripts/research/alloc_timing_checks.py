@@ -79,6 +79,38 @@ def history(m: pd.DataFrame) -> dict:
     return out
 
 
+# {
+#   "責務": {"false_positive": "持続のない乱数で、円環でずらす2つの帰無の片側の確率が水準を切る割合を測る"},
+#   "処理": ["評価の長さは実データと同じ1094日", "まばらな版は日の6割を稼働なしにし、流れごとの水準の違いを入れる"],
+#   "引数": {"sparse": "まばらで水準の違いがある版か", "seeds": "繰り返し"},
+#   "戻り値": {"rates": "帰無ごとの、確率が0.05未満と0.00625未満(0.05/8)になった割合"}
+# }
+def false_positive(sparse: bool, seeds: int = 200) -> dict:
+    p = {"weight_shift": [], "score_shift": []}
+    for seed in range(seeds):
+        rng = np.random.default_rng(5000 + seed)
+        t, n = 1344, 40
+        x = np.sqrt(0.7) * rng.normal(size=(t, n)) + np.sqrt(0.3) * rng.normal(size=(t, 1))
+        if sparse:
+            x = x + rng.normal(scale=0.03, size=n)
+            x[rng.random(x.shape) < 0.6] = np.nan
+        m = pd.DataFrame(x * 100.0)
+        score = at.allocator_scores(m)["F"]
+        part = m.loc[at.WIN :]
+        w = at.normalized_weights(m, score, at.WIN)
+        p["weight_shift"].append(at.shift_null(w, part)["p_sharpe"])
+        p["score_shift"].append(at.score_shift_null(score.loc[at.WIN :], part)["p_sharpe"])
+    return {
+        name: {
+            "seeds": seeds,
+            "share_below_0.05": float(np.mean(np.array(v) < 0.05)),
+            "share_below_0.00625": float(np.mean(np.array(v) < 0.05 / 8)),
+            "share_at_minimum": float(np.mean(np.array(v) <= 1.5 / (t - 3 * at.WIN))),
+        }
+        for name, v in p.items()
+    }
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     base = load_matrix(Path("results/streams"))
@@ -88,11 +120,13 @@ def main() -> None:
             "correlated_negative_mean": noise_bias(-0.05, 0.3),
         },
         "history": {p: history(apply_pool(base, p).loc[:LAST]) for p in ("clean", "strict")},
+        "false_positive": {"dense": false_positive(False), "sparse_levels": false_positive(True)},
     }
     out = Path("results/analysis/alloc_timing_checks.json")
     text = json.dumps(result, ensure_ascii=False, indent=1)
     out.write_text(text + chr(10), encoding="utf-8")
     print(json.dumps(result["noise"]))
+    print(json.dumps(result["false_positive"]))
     for pool, table in result["history"].items():
         for name, rows in table.items():
             cells = [(r["days"], round(r["mean_bp"], 2), round(r["yen_per_year"])) for r in rows]

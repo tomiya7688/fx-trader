@@ -330,5 +330,35 @@
     }
    ]
   }
+ },
+ "false_positive": {
+  "dense": {
+   "weight_shift": {
+    "seeds": 200,
+    "share_below_0.05": 0.13,
+    "share_below_0.00625": 0.055,
+    "share_at_minimum": 0.03
+   },
+   "score_shift": {
+    "seeds": 200,
+    "share_below_0.05": 0.13,
+    "share_below_0.00625": 0.055,
+    "share_at_minimum": 0.03
+   }
+  },
+  "sparse_levels": {
+   "weight_shift": {
+    "seeds": 200,
+    "share_below_0.05": 0.025,
+    "share_below_0.00625": 0.0,
+    "share_at_minimum": 0.0
+   },
+   "score_shift": {
+    "seeds": 200,
+    "share_below_0.05": 0.16,
+    "share_below_0.00625": 0.07,
+    "share_at_minimum": 0.065
+   }
+  }
  }
 }
