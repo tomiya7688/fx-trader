@@ -102,6 +102,19 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             ),
             9,
         ),
+        # 40日に届くまでは日数だけを出し、最初の確定した判定は保存して固定する(R47)
+        dag.Node(
+            "決済日の早い版の日数",
+            ("決済日の前向き",),
+            (
+                PY,
+                "scripts/research/settle_early_run.py",
+                "judge",
+                "--records",
+                "results/flows/forward_daily.jsonl",
+            ),
+            3,
+        ),
         dag.Node(
             VIX,
             (),
