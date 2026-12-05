@@ -4,5 +4,5 @@
 場所: scripts/research/r42_carry_regime.py config/r42_carry_regime.toml src/fx_trader/flows/carry_gates.py docs/reports/r42-carry-regime.md docs/verification/20261205-carry-regime.md
 番号: R42
 開始: 2026-12-05
-更新: 2026-12-05 13:08:53
-状態: 作業中
+更新: 2026-12-05 15:27:57
+状態: 完了 2026-12-05
