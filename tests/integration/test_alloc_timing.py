@@ -166,3 +166,21 @@ def test_score_shift_finds_persistence_and_independent_roll_does_not():
         w = at.normalized_weights(r, at.allocator_scores(r)["F"], 300)
         rolled.append(at.sharpe(at.portfolio(w, r.loc[300:])))
     assert np.median(rolled) > 0.75 * real
+
+
+# {
+#   "責務": {
+#     "test_fixed_weights_are_biased_upward_on_noise":
+#     "持続のない乱数でも、期間の平均の重みは後知恵で良く見え、実際との差は負に偏る"
+#   },
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_fixed_weights_are_biased_upward_on_noise():
+    diff = []
+    for seed in range(10):
+        m = _noise(t=1100, n=40, seed=seed)
+        x = m.loc[250:]
+        w = at.normalized_weights(m, at.allocator_scores(m)["F"], 250)
+        diff.append((at.portfolio(w, x) - at.fixed_portfolio(w, x)).mean())
+    assert np.mean(diff) < 0 and np.mean(np.array(diff) < 0) >= 0.8
