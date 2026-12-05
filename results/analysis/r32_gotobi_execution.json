@@ -324,10 +324,10 @@
       ],
       "hac_t": 2.76,
       "win_rate": 0.846,
-      "yen_per_year": 2044,
+      "yen_per_year": 35540,
       "yen_per_year_ci": [
-       936,
-       3245
+       16276,
+       56406
       ],
       "worst_day_jpy": -300,
       "max_drawdown_jpy": 300
@@ -341,10 +341,10 @@
       ],
       "hac_t": 2.25,
       "win_rate": 0.769,
-      "yen_per_year": 1400,
+      "yen_per_year": 24345,
       "yen_per_year_ci": [
-       475,
-       2408
+       8265,
+       41865
       ],
       "worst_day_jpy": -523,
       "max_drawdown_jpy": 681
@@ -358,10 +358,10 @@
       ],
       "hac_t": 1.61,
       "win_rate": 0.615,
-      "yen_per_year": 924,
+      "yen_per_year": 16070,
       "yen_per_year_ci": [
-       0,
-       1919
+       -3,
+       33366
       ],
       "worst_day_jpy": -753,
       "max_drawdown_jpy": 862
@@ -377,10 +377,10 @@
       ],
       "hac_t": 2.49,
       "win_rate": 0.573,
-      "yen_per_year": 5716,
+      "yen_per_year": 17646,
       "yen_per_year_ci": [
-       1111,
-       10724
+       3430,
+       33109
       ],
       "worst_day_jpy": -1320,
       "max_drawdown_jpy": 2861
@@ -394,10 +394,10 @@
       ],
       "hac_t": 1.57,
       "win_rate": 0.52,
-      "yen_per_year": 3595,
+      "yen_per_year": 11099,
       "yen_per_year_ci": [
-       -932,
-       8426
+       -2876,
+       26015
       ],
       "worst_day_jpy": -1210,
       "max_drawdown_jpy": 5078
@@ -411,10 +411,10 @@
       ],
       "hac_t": 1.17,
       "win_rate": 0.48,
-      "yen_per_year": 2519,
+      "yen_per_year": 7778,
       "yen_per_year_ci": [
-       -1557,
-       6933
+       -4806,
+       21404
       ],
       "worst_day_jpy": -1115,
       "max_drawdown_jpy": 5685
@@ -430,10 +430,10 @@
       ],
       "hac_t": 3.34,
       "win_rate": 0.662,
-      "yen_per_year": 6418,
+      "yen_per_year": 19870,
       "yen_per_year_ci": [
-       2732,
-       10501
+       8459,
+       32511
       ],
       "worst_day_jpy": -2079,
       "max_drawdown_jpy": 2435
@@ -447,10 +447,10 @@
       ],
       "hac_t": 2.71,
       "win_rate": 0.649,
-      "yen_per_year": 4949,
+      "yen_per_year": 15323,
       "yen_per_year_ci": [
-       1629,
-       8723
+       5045,
+       27005
       ],
       "worst_day_jpy": -2149,
       "max_drawdown_jpy": 2440
@@ -464,10 +464,10 @@
       ],
       "hac_t": 1.73,
       "win_rate": 0.595,
-      "yen_per_year": 3356,
+      "yen_per_year": 10390,
       "yen_per_year_ci": [
-       -163,
-       7188
+       -504,
+       22255
       ],
       "worst_day_jpy": -2167,
       "max_drawdown_jpy": 2742
@@ -483,10 +483,10 @@
       ],
       "hac_t": 0.87,
       "win_rate": 0.594,
-      "yen_per_year": 1222,
+      "yen_per_year": 4134,
       "yen_per_year_ci": [
-       -1767,
-       4577
+       -5977,
+       15484
       ],
       "worst_day_jpy": -1900,
       "max_drawdown_jpy": 4512
@@ -500,10 +500,10 @@
       ],
       "hac_t": -0.1,
       "win_rate": 0.507,
-      "yen_per_year": -124,
+      "yen_per_year": -420,
       "yen_per_year_ci": [
-       -2879,
-       3003
+       -9741,
+       10161
       ],
       "worst_day_jpy": -1859,
       "max_drawdown_jpy": 6946
@@ -517,15 +517,19 @@
       ],
       "hac_t": -0.83,
       "win_rate": 0.391,
-      "yen_per_year": -1114,
+      "yen_per_year": -3768,
       "yen_per_year_ci": [
-       -3901,
-       2145
+       -13199,
+       7256
       ],
       "worst_day_jpy": -2001,
       "max_drawdown_jpy": 9047
      }
     }
+   },
+   "pairs_per_day": {
+    "4": 231,
+    "0": 3
    }
   },
   "other": {
@@ -812,10 +816,10 @@
       ],
       "hac_t": 0.78,
       "win_rate": 0.483,
-      "yen_per_year": 717,
+      "yen_per_year": 12473,
       "yen_per_year_ci": [
-       -736,
-       2242
+       -12787,
+       38981
       ],
       "worst_day_jpy": -1443,
       "max_drawdown_jpy": 2332
@@ -829,10 +833,10 @@
       ],
       "hac_t": 0.26,
       "win_rate": 0.414,
-      "yen_per_year": 216,
+      "yen_per_year": 3758,
       "yen_per_year_ci": [
-       -1096,
-       1575
+       -19055,
+       27380
       ],
       "worst_day_jpy": -1257,
       "max_drawdown_jpy": 2302
@@ -846,10 +850,10 @@
       ],
       "hac_t": 0.35,
       "win_rate": 0.483,
-      "yen_per_year": 283,
+      "yen_per_year": 4921,
       "yen_per_year_ci": [
-       -924,
-       1583
+       -16070,
+       27515
       ],
       "worst_day_jpy": -909,
       "max_drawdown_jpy": 1815
@@ -865,10 +869,10 @@
       ],
       "hac_t": 0.28,
       "win_rate": 0.462,
-      "yen_per_year": 577,
+      "yen_per_year": 1781,
       "yen_per_year_ci": [
-       -3760,
-       4980
+       -11608,
+       15377
       ],
       "worst_day_jpy": -2494,
       "max_drawdown_jpy": 9893
@@ -882,10 +886,10 @@
       ],
       "hac_t": -0.73,
       "win_rate": 0.444,
-      "yen_per_year": -1481,
+      "yen_per_year": -4573,
       "yen_per_year_ci": [
-       -5460,
-       2552
+       -16859,
+       7878
       ],
       "worst_day_jpy": -2022,
       "max_drawdown_jpy": 10312
@@ -899,10 +903,10 @@
       ],
       "hac_t": -1.38,
       "win_rate": 0.462,
-      "yen_per_year": -2749,
+      "yen_per_year": -8487,
       "yen_per_year_ci": [
-       -6806,
-       1146
+       -21012,
+       3537
       ],
       "worst_day_jpy": -2444,
       "max_drawdown_jpy": 12073
@@ -918,10 +922,10 @@
       ],
       "hac_t": -2.12,
       "win_rate": 0.512,
-      "yen_per_year": -5056,
+      "yen_per_year": -15652,
       "yen_per_year_ci": [
-       -9878,
-       -227
+       -30581,
+       -702
       ],
       "worst_day_jpy": -3983,
       "max_drawdown_jpy": 21767
@@ -935,10 +939,10 @@
       ],
       "hac_t": -2.72,
       "win_rate": 0.464,
-      "yen_per_year": -6025,
+      "yen_per_year": -18652,
       "yen_per_year_ci": [
-       -10523,
-       -1687
+       -32579,
+       -5221
       ],
       "worst_day_jpy": -3399,
       "max_drawdown_jpy": 22228
@@ -952,10 +956,10 @@
       ],
       "hac_t": -2.93,
       "win_rate": 0.464,
-      "yen_per_year": -6427,
+      "yen_per_year": -19896,
       "yen_per_year_ci": [
-       -10893,
-       -2075
+       -33723,
+       -6425
       ],
       "worst_day_jpy": -3614,
       "max_drawdown_jpy": 22800
@@ -971,10 +975,10 @@
       ],
       "hac_t": -3.61,
       "win_rate": 0.331,
-      "yen_per_year": -5655,
+      "yen_per_year": -19131,
       "yen_per_year_ci": [
-       -8746,
-       -2869
+       -29590,
+       -9706
       ],
       "worst_day_jpy": -2448,
       "max_drawdown_jpy": 17631
@@ -988,10 +992,10 @@
       ],
       "hac_t": -3.34,
       "win_rate": 0.344,
-      "yen_per_year": -4803,
+      "yen_per_year": -16251,
       "yen_per_year_ci": [
-       -7659,
-       -2237
+       -25911,
+       -7567
       ],
       "worst_day_jpy": -2265,
       "max_drawdown_jpy": 14860
@@ -1005,15 +1009,18 @@
       ],
       "hac_t": -3.54,
       "win_rate": 0.344,
-      "yen_per_year": -4461,
+      "yen_per_year": -15091,
       "yen_per_year_ci": [
-       -6926,
-       -2157
+       -23434,
+       -7298
       ],
       "worst_day_jpy": -1775,
       "max_drawdown_jpy": 13800
      }
     }
+   },
+   "pairs_per_day": {
+    "4": 517
    }
   }
  },

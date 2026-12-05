@@ -58,3 +58,17 @@ def test_missing_process_is_stopped_even_when_peer_is_quiet():
 def test_repo_registry_pairs_leadlag_follow_with_the_price_recorder():
     got = {s.name: s for s in load_registry(Path("config/services.toml"))}
     assert got["leadlag"].quiet_with == (("leadlag-follow", "price", "gmo_crypto"),)
+
+
+def test_any_matching_peer_pair_can_explain_the_stall():
+    two = Service(
+        name="leadlag",
+        title="先行遅行",
+        args=("record-leadlag",),
+        freshness=("leadlag-follow",),
+        quiet_with=(
+            ("leadlag-follow", "price", "unknown"),
+            ("leadlag-follow", "price", "gmo_crypto"),
+        ),
+    )
+    assert control.status([two], PROCS, _fresh())[0].state == "先方停止"

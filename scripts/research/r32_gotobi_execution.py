@@ -97,6 +97,34 @@ def basket(data: dict, anchors, entry: int, leave: int, mode, fee: float) -> tup
 
 
 # {
+#   "責務": {"year_span": "測定期間のうち、その暦年に入る長さを年の単位で返す"},
+#   "引数": {"year": "暦年", "start": "期間の初日", "end": "期間の終わり(含まない)"},
+#   "戻り値": ["年数"]
+# }
+def year_span(year: int, start: dt.date, end: dt.date) -> float:
+    first = max(start, dt.date(year, 1, 1))
+    last = min(end, dt.date(year + 1, 1, 1))
+    return (last - first).days / 365.25
+
+
+# {
+#   "責務": {"pair_counts": "建てと返しの値がそろった組の数ごとに、日の数を数える"},
+#   "引数": {"data": "組ごとの買値と売値の足", "anchors": "基準の時刻", "hold": "持つ分", "fee": "往復の手数料bp"},
+#   "戻り値": ["{組の数: 日数}(0組の日は結果に入りません)"]
+# }
+def pair_counts(data: dict, anchors, hold: int, fee: float) -> dict:
+    counts: dict = {}
+    for at in anchors:
+        at = int(at)
+        n = sum(
+            math.isfinite(trade_bp(b, a, at, at + hold * MIN_MS, 0.0, fee))
+            for b, a in data.values()
+        )
+        counts[str(n)] = counts.get(str(n), 0) + 1
+    return counts
+
+
+# {
 #   "責務": {"describe": "日の列を、1回の平均と区間、元手に対する円の成績にまとめる"},
 #   "引数": {"x": "日の平均bp", "years": "期間の年数", "cfg": "固定値"},
 #   "戻り値": ["辞書"]
@@ -267,11 +295,17 @@ def main() -> None:
         versions = (("open", 0, 0.0), ("typical", 0, "typical"), ("delay1", 1, 0.0))
         out["by_year"] = {
             str(y): {
-                label: describe(basket(data, stamps[year == y], d, hold, mode, fee)[1], years, cfg)
+                label: describe(
+                    basket(data, stamps[year == y], d, hold, mode, fee)[1],
+                    year_span(int(y), start, end),
+                    cfg,
+                )
                 for label, d, mode in versions
             }
             for y in np.unique(year)
         }
+        # 4組がそろわない日の数(そろわない日は、ある組だけの平均になります)
+        out["pairs_per_day"] = pair_counts(data, at, hold, fee)
         result["groups"][name] = out
     # 決済日とほかの営業日の平均の差。2群は別の日なので、別々に再標本します(結果を見た後に足した集計です)
     result["posthoc_settle_minus_other"] = {

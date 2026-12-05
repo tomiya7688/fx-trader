@@ -1,3 +1,4 @@
+import datetime as dt
 import importlib.util
 import math
 from pathlib import Path
@@ -44,3 +45,16 @@ def test_break_even_fraction_interpolates_between_grid_points():
     assert math.isclose(r32.break_even([0.0, 0.5, 1.0], [2.0, -2.0, -6.0]), 0.25)
     assert r32.break_even([0.0, 1.0], [2.0, 1.0]) is None
     assert r32.break_even([0.0, 1.0], [-1.0, -2.0]) == 0.0
+
+
+def test_year_span_clips_to_measured_period():
+    start, end = dt.date(2023, 10, 28), dt.date(2026, 12, 1)
+    assert math.isclose(r32.year_span(2023, start, end), 65 / 365.25)
+    assert math.isclose(r32.year_span(2024, start, end), 366 / 365.25)
+    assert math.isclose(r32.year_span(2026, start, end), 334 / 365.25)
+
+
+def test_pair_counts_reports_days_with_missing_pairs():
+    full = (_bars({0: [1.0, 1.0, 1.0, 1.0]}), _bars({900_000: [1.0, 1.0, 1.0, 1.0]}))
+    empty = (_bars({}), _bars({}))
+    assert r32.pair_counts({"A": full, "B": empty}, [0], 15, 0.4) == {"1": 1}

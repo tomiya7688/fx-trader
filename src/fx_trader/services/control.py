@@ -101,7 +101,8 @@ def _venue_quiet(svc: Service, row: Freshness, by_name: dict, max_age_s: int) ->
             continue
         peer = by_name.get(target)
         age = peer.groups.get((source,)) if peer else None
-        return age is not None and age > max_age_s
+        if age is not None and age > max_age_s:
+            return True
     return False
 
 
