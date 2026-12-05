@@ -1,6 +1,14 @@
 import numpy as np
 
-from fx_trader.flows.carry_gates import asof, below_mean, jump_top, shift_p, tilt_weights
+from fx_trader.flows.carry_gates import (
+    asof,
+    below_mean,
+    grid_gap,
+    jump_top,
+    shift_p,
+    swap_part,
+    tilt_weights,
+)
 
 
 # {
@@ -69,3 +77,31 @@ def test_tilt_weights_keeps_average_size():
     assert np.isclose(w[event].mean(), 1.0)
     assert np.isclose(w[0] / w[1], 3.0)
     assert np.isclose(tilt_weights(flag, np.zeros(6, dtype=bool), 3.0), 1.0).all()
+
+
+# {
+#   "責務": {"test_swap_part_uses_previous_rate_and_gap": "前の行の金利差と暦日の間隔で作る"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_swap_part_uses_previous_rate_and_gap():
+    day = np.array([0, 1, 4])
+    out = swap_part(day, np.array([0.1, 0.2, 9.0]), 0.0365)
+    assert out[0] == 0.0
+    assert np.isclose(out[1], (0.1 - 0.0365) / 365)
+    assert np.isclose(out[2], (0.2 - 0.0365) * 3 / 365)
+
+
+# {
+#   "責務": {"test_grid_gap_separates_exact_ratios": "刻みに乗る比は小さく、ずれた比は大きい"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_grid_gap_separates_exact_ratios():
+    rng = np.random.default_rng(1)
+    level = np.round(12.3456 * np.cumprod(1 + rng.normal(0, 0.005, 14)), 4)
+    ratio = level / 12.3456
+    start = np.arange(100000, 150001) / 1e4
+    assert grid_gap(ratio, start, 1e-4) < 1e-6
+    wrong = ratio * (1 + 5e-5 * np.arange(1, 15))
+    assert grid_gap(wrong, start, 1e-4) > 0.05

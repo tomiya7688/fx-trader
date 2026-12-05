@@ -41,3 +41,18 @@ level = 0.05
 [explore.settlement_tilt]
 ratio = 3.0               # 強い局面の大きさ / 弱い局面の大きさ
 strong_is_flag = { T = true, S = true, V = false }
+# 比3の結果を見た後に足した比(印の日/他の日の大きさ)。合否にも帰無にも使いません。
+grid = [0.33, 0.5, 0.67, 1.5, 2.0, 3.0]
+
+# 下げの日の稼ぎを持ち越しと値動きに分けるための入力(比3の結果を見た後に追加)
+[decompose]
+rate = "IR3TIB01MXM156N"
+jpy_rate = "IR3TIB01JPM156N"
+currency = "MXN"
+markup_source = "results/fx_em_carry/summary.json"
+# 作り直しの確かめ。キャリーの日の値から持ち越しを引くと、4桁で公表されるペソ/ドルが戻るはずです。
+jpy_fx = "DEXJPUS"
+quote_unit = 0.0001
+quote_range = [5.0, 30.0]
+check_length = 15
+check_starts = [10, 500, 1000, 1700, 2400, 3000, 3600, 4200, 4800]

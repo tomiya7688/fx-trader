@@ -61,7 +61,7 @@ def shift_p(off: np.ndarray, gain: Callable[[np.ndarray], float], min_shift: int
 
 
 # {
-#   "引数": {"flag": "局面の印", "event": "建てる日の印", "ratio": "印の日の大きさの比"},
+#   "責務": {"tilt_weights": "建てる日の平均を1にそろえた、局面で傾けた大きさの倍率を返す"},
 #   "処理": ["平均は期間の全体でそろえるので、探索の比較だけに使う(その時点では分からない)"],
 #   "引数": {"flag": "局面の印", "event": "建てる日の印", "ratio": "印の日/他の日の大きさの比"},
 #   "戻り値": {"w": "日ごとの大きさの倍率"}
@@ -70,3 +70,29 @@ def tilt_weights(flag: np.ndarray, event: np.ndarray, ratio: float) -> np.ndarra
     w = np.where(flag, ratio, 1.0)
     mean = w[event].mean() if event.any() else 0.0
     return w / mean if mean > 0 else np.ones(len(w))
+
+
+# {
+#   "責務": {"swap_part": "キャリーの日の割合のうち、金利差から取り分を引いた持ち越しの分を返す"},
+#   "引数": {"day": "日番号(昇順)", "diff": "各行の金利差(年率の割合)", "markup": "取り分(年率)"},
+#   "戻り値": {"out": "前の行の金利差と暦日の間隔で作る割合。最初の行と欠けた日は0"}
+# }
+def swap_part(day: np.ndarray, diff: np.ndarray, markup: float) -> np.ndarray:
+    out = np.zeros(len(day))
+    out[1:] = (diff[:-1] - markup) * np.diff(day) / 365
+    return np.nan_to_num(out)
+
+
+# {
+#   "責務": {"grid_gap": "比を掛けた値が刻みから外れる幅の、始まりの値の総当たりでの最小を返す"},
+#   "引数": {
+#     "ratio": "始まりの値に対する比の列", "start": "始まりの値の候補", "unit": "公表の刻み"
+#   },
+#   "戻り値": {"gap": "最も外れた行の幅(刻みを1とする)の、候補の中の最小"}
+# }
+def grid_gap(ratio: np.ndarray, start: np.ndarray, unit: float) -> float:
+    worst = np.zeros(len(start))
+    for k in ratio:
+        v = start * k / unit
+        worst = np.maximum(worst, np.abs(v - np.round(v)))
+    return float(worst.min())

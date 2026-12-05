@@ -25,10 +25,13 @@ from fx_trader.costs import load_fx_cost_model  # noqa: E402
 from fx_trader.flows.carry_gates import (  # noqa: E402
     asof,
     below_mean,
+    grid_gap,
     jump_top,
     shift_p,
+    swap_part,
     tilt_weights,
 )
+from fx_trader.predict.fx_factors import monthly_usable  # noqa: E402
 
 ROOT = smt.ROOT
 CAPITAL = smt.CAPITAL
@@ -174,13 +177,117 @@ def state_rows(method, r, day, flag, rule, periods) -> list[dict]:
 
 # {
 #   "責務": {"loss_parts": "規則の差の円を、外した日の損益と、切り替えの費用の変化に分ける"},
-#   "引数": {"carry": "キャリー", "off": "持たない日の印"},
-#   "戻り値": {"parts": "費用の前の差と、費用の差(円)"}
+#   "引数": {"carry": "キャリー", "off": "持たない日の印", "swap": "持ち越しの割合"},
+#   "戻り値": {"parts": "費用の前の差(持ち越しと値動きに分ける)と、費用の差(円)"}
 # }
-def loss_parts(carry: Carry, off: np.ndarray) -> dict:
-    gross = float(((carry.held * ~off - carry.held) * carry.daily).sum() * CAPITAL)
+def loss_parts(carry: Carry, off: np.ndarray, swap: np.ndarray) -> dict:
+    change = (carry.held * ~off - carry.held) * CAPITAL * CARRY_LEV
+    gross = float((change * carry.daily).sum())
+    carried = float((change * swap).sum())
     total = float((carry.net(off) - carry.net()).sum() * CAPITAL)
-    return {"費用の前の差の円": round(gross), "費用の差の円": round(total - gross)}
+    return {
+        "費用の前の差の円": round(gross),
+        "うち持ち越しの円": round(carried),
+        "うち値動きの円": round(gross - carried),
+        "費用の差の円": round(total - gross),
+    }
+
+
+# {
+#   "責務": {"swap_series": "金利の系列から、キャリーの日ごとの持ち越しの割合を作り直す"},
+#   "引数": {"con": "外部データのデータベース", "carry": "キャリー", "cfg": "R42の固定値"},
+#   "戻り値": {"swap": "日の割合(建玉1倍、持ち続けた場合)"}
+# }
+def swap_series(con: sqlite3.Connection, carry: Carry, cfg: dict) -> np.ndarray:
+    days = [smt.EPOCH + dt.timedelta(days=int(n)) for n in carry.day]
+    rates = []
+    for series in (cfg["rate"], cfg["jpy_rate"]):
+        rows = con.execute(
+            "select date, value from series where source='fred' and series_id=? "
+            "and value is not null order by date",
+            (series,),
+        ).fetchall()
+        if not rows:
+            raise ValueError(f"金利の系列がありません: {series}")
+        dates = [dt.date.fromisoformat(r[0][:10]) for r in rows]
+        rates.append(monthly_usable(dates, np.array([float(r[1]) for r in rows]), days))
+    summary = json.loads((ROOT / cfg["markup_source"]).read_text(encoding="utf-8"))
+    markup = summary["markups"][cfg["currency"]]["markup"]
+    return swap_part(carry.day, rates[0] - rates[1], markup)
+
+
+# {
+#   "責務": {"swap_check": "持ち越しを引いた値動きが、公表の4桁の為替から作れるかを区間ごとに調べる"},
+#   "引数": {"con": "外部データのデータベース", "carry": "キャリー", "swap": "持ち越しの割合", "cfg": "R42の固定値"},
+#   "戻り値": {"rows": "区間の始まりの日と、持ち越しを引いた場合と引かない場合の外れ幅"}
+# }
+def swap_check(con: sqlite3.Connection, carry: Carry, swap: np.ndarray, cfg: dict) -> list[dict]:
+    values = dict(
+        con.execute(
+            "select substr(date,1,10), value from series where source='fred' and series_id=? "
+            "and value is not null",
+            (cfg["jpy_fx"],),
+        ).fetchall()
+    )
+    dates = [(smt.EPOCH + dt.timedelta(days=int(n))).isoformat() for n in carry.day]
+    jpy = np.array([values[d] for d in dates], dtype=float)
+    unit = cfg["quote_unit"]
+    low, high = cfg["quote_range"]
+    start = np.arange(round(low / unit), round(high / unit) + 1) * unit
+    rows = []
+    for s in cfg["check_starts"]:
+        e = s + cfg["check_length"]
+        gaps = {}
+        for label, move in (("引いた場合", carry.daily - swap), ("引かない場合", carry.daily)):
+            ratio = np.cumprod(jpy[s + 1 : e] / jpy[s : e - 1] / (1 + move[s + 1 : e]))
+            gaps[label] = grid_gap(ratio, start, unit)
+        rows.append({"始まり": dates[s], **gaps})
+    return rows
+
+
+# {
+#   "責務": {"split_state": "v1が持つ日の1日の平均の円を、印の日と他の日で持ち越しと値動きに分ける"},
+#   "引数": {"carry": "キャリー", "swap": "持ち越しの割合", "flag": "局面の印", "periods": "期間の名前と選ぶ印"},
+#   "戻り値": {"out": "期間ごと、印ごとの日数と平均の円(費用の前)"}
+# }
+def split_state(carry: Carry, swap: np.ndarray, flag: np.ndarray, periods: dict) -> dict:
+    out: dict = {}
+    for period, sel in periods.items():
+        out[period] = {}
+        for label, pick in (("印の日", flag), ("他の日", ~flag)):
+            used = sel & pick & (carry.held > 0)
+            weight = carry.held[used] * CAPITAL * CARRY_LEV
+            total = carry.daily[used] * weight
+            part = swap[used] * weight
+            out[period][label] = {
+                "持つ日数": int(used.sum()),
+                "持ち越しの平均の円": float(part.mean()) if used.any() else 0.0,
+                "値動きの平均の円": float((total - part).mean()) if used.any() else 0.0,
+                "値動きの標準偏差の円": float((total - part).std(ddof=1))
+                if used.sum() > 1
+                else 0.0,
+            }
+    return out
+
+
+# {
+#   "責務": {"ratio_grid": "傾きの比を変えた時の、同じ揺れでの年の円の差と年率シャープを返す(見た後の探索)"},
+#   "引数": {"gotobi": "暦日の割合(10倍)", "flag": "局面の印", "ratios": "印の日/他の日の大きさの比", "periods": "期間の名前と選ぶ印"},
+#   "戻り値": {"out": "比ごと、期間ごとの値"}
+# }
+def ratio_grid(gotobi, flag, ratios, periods) -> dict:
+    event = gotobi != 0
+    out: dict = {}
+    for ratio in ratios:
+        r = gotobi * tilt_weights(flag, event, ratio)
+        out[str(ratio)] = {
+            k: {
+                "同じ揺れでの年の円の差": same_risk_yen(r[s], gotobi[s]),
+                "年率シャープ": annual_sharpe(r[s]),
+            }
+            for k, s in periods.items()
+        }
+    return out
 
 
 # {
@@ -191,6 +298,15 @@ def loss_parts(carry: Carry, off: np.ndarray) -> dict:
 def annual_sharpe(r: np.ndarray) -> float:
     sd = float(r.std(ddof=1))
     return float(r.mean() / sd * np.sqrt(365.0)) if sd > 0 else 0.0
+
+
+# {
+#   "責務": {"same_risk_yen": "平らな版と同じ日の揺れにそろえた時の、年の円の差を返す"},
+#   "引数": {"r": "傾けた版の暦日の割合", "flat": "平らな版の暦日の割合"},
+#   "戻り値": {"yen": "円"}
+# }
+def same_risk_yen(r: np.ndarray, flat: np.ndarray) -> int:
+    return round(float((r.mean() * flat.std() / r.std() - flat.mean()) * 365 * CAPITAL))
 
 
 # {
@@ -226,12 +342,7 @@ def tilt(gotobi, gday, flag, strong, ratio, periods, dist, min_shift) -> dict:
         for k, s in periods.items()
     }
     # 平らな版と同じ日の揺れにそろえた時の、年の円の差
-    same_risk = {
-        k: round(
-            float((r[s].mean() * gotobi[s].std() / r[s].std() - gotobi[s].mean()) * 365 * CAPITAL)
-        )
-        for k, s in periods.items()
-    }
+    same_risk = {k: same_risk_yen(r[s], gotobi[s]) for k, s in periods.items()}
     states = {}
     for label, pick in (("印の日", flag & event), ("他の日", ~flag & event)):
         x = gotobi[pick] * CAPITAL
@@ -266,6 +377,7 @@ def main() -> None:
     ap.add_argument("--carry", type=Path, default=ROOT / "results/fx_em_carry/daily.csv")
     ap.add_argument("--settlement", type=Path, default=ROOT / "results/streams/flow_settlement.csv")
     ap.add_argument("--aux-db", type=Path, default=Path("data/yahoo_aux.sqlite3"))
+    ap.add_argument("--rates-db", type=Path, default=Path("data/external.sqlite3"))
     ap.add_argument("--out", type=Path, default=ROOT / "results/flows/r42_carry_regime.json")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -276,6 +388,10 @@ def main() -> None:
     carry = Carry(base, args.carry, end)
     con = sqlite3.connect(f"file:{args.aux_db.resolve().as_posix()}?mode=ro", uri=True)
     ext = {s: closes(con, s, end) for s in ("^GSPC", "^VIX")}
+    con.close()
+    con = sqlite3.connect(f"file:{args.rates_db.resolve().as_posix()}?mode=ro", uri=True)
+    swap = swap_series(con, carry, cfg["decompose"])
+    checked = swap_check(con, carry, swap, cfg["decompose"])
     con.close()
     day = carry.day
     v1 = carry.net()
@@ -295,6 +411,7 @@ def main() -> None:
         "固定値": cfg,
         "v1": {k: money(v1[s], day[s], dist) for k, s in periods.items()},
         "1口座_v1": money(j_carry + j_gotobi, jday, dist),
+        "持ち越しの作り直しの確かめ": checked,
         "規則": {},
     }
     rows, raw_p = [], []
@@ -323,6 +440,7 @@ def main() -> None:
         )
         tilted = res.pop("r")
         res["1口座"] = money(j_carry + tilted[jday - first], jday, dist)
+        res["比を変えた版"] = ratio_grid(gotobi, gflag, explore["grid"], gperiods)
         tilts[rule] = res
         r = carry.net(off)
         diff = (r - v1) * CAPITAL
@@ -333,7 +451,8 @@ def main() -> None:
             other = carry.net(flags(rule, value, cfg, carry, ext))
             near[str(value)] = round(float((other - v1).sum() * CAPITAL))
         out["規則"][rule] = {
-            "差の内訳": loss_parts(carry, off),
+            "差の内訳": loss_parts(carry, off, swap),
+            "局面ごとの持ち越しと値動き": split_state(carry, swap, off, periods),
             "持たない日の割合": float(off.mean()),
             "v1が持つ日のうち外す割合": float(off[carry.held > 0].mean()),
             "円": {k: money(r[s], day[s], dist) for k, s in periods.items()},
