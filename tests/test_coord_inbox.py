@@ -79,6 +79,35 @@ def test_a_request_can_be_addressed_to_a_claim_and_records_the_sender_claim(tmp_
     assert "宛先: 研究" in text and "宛先の宣言: xlag" in text and "差出の宣言: ops" in text
 
 
+def test_a_request_to_a_claim_takes_the_role_of_that_claim(tmp_path):
+    w = _world(tmp_path)
+    path = w.request(tmp_path, "運用", "頼む", "運用", T0, to_claim="xlag")
+    assert "宛先: 研究" in path.read_text("utf-8")
+
+
+def test_an_answer_without_a_sender_claim_reaches_the_sender_role(tmp_path):
+    w, box = _world(tmp_path), _load("coord_inbox")
+    path = w.request(tmp_path, "研究", "頼む", "運用", T0)
+    w.answer(tmp_path, path.stem, "済み", T0)
+    reqs, claims = _state(w, tmp_path)
+    assert "済み" in box.inbox(reqs, claims, "b", set(), T0)[0][0]
+
+
+def test_a_request_with_an_unreadable_date_is_routed_rather_than_buried(tmp_path):
+    w = _world(tmp_path)
+    req = {"日時": "?", "宛先": "配分・前向き", "状態": "未対応"}
+    assert w.route(req, w._merged(tmp_path, w.CLAIMS), T0)[0] == "統合・設計"
+
+
+def test_the_hook_reads_again_after_an_hour_even_if_origin_main_did_not_move(tmp_path):
+    box = _load("coord_inbox")
+    _repo(tmp_path, "a" * 40)
+    box.save_seen(tmp_path / ".git", "a", {"sha": "a" * 40, "keys": [], "checked": 0})
+    called = []
+    box._read_state = lambda w, root: (called.append(root), ({}, {}))[1]
+    assert box.run(tmp_path, T0, fetch_minutes=10) == [] and called == [tmp_path]
+
+
 def test_a_request_to_an_unknown_claim_is_refused(tmp_path):
     w = _world(tmp_path)
     with pytest.raises(w.Refused, match="nope"):
@@ -178,7 +207,7 @@ def _repo(root: Path, sha: str) -> None:
 def test_when_origin_main_has_not_moved_the_hook_starts_no_process(tmp_path, monkeypatch):
     box = _load("coord_inbox")
     _repo(tmp_path, "a" * 40)
-    box.save_seen(tmp_path / ".git", "a", {"sha": "a" * 40, "keys": []})
+    box.save_seen(tmp_path / ".git", "a", {"sha": "a" * 40, "keys": [], "checked": time.time()})
 
     def no_process(*args, **kwargs):
         raise AssertionError("gitを起動した")
@@ -217,6 +246,7 @@ def test_the_hook_prints_ascii_json_and_stays_quiet_outside_a_repository(tmp_pat
         [sys.executable, str(SCRIPTS / "coord_inbox.py")],
         input=json.dumps({"cwd": str(tmp_path), "prompt": "x"}).encode(),
         capture_output=True,
-        timeout=20,
+        # 初回のPythonの起動は、負荷の高い時に20秒を超えたことがある
+        timeout=60,
     )
     assert done.returncode == 0 and done.stdout == b""
