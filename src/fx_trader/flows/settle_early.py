@@ -88,13 +88,16 @@ def judge(records: list[dict], cfg: dict) -> dict:
 #   "処理": ["保存に確定した判定があれば、それを返して書き換えません", "無ければ今の結果を書いて返します"],
 #   "引数": {"path": "判定の保存先", "found": "judgeの結果"},
 #   "戻り値": {"kept": "固定された判定、まだ確定が無ければfound"},
-#   "副作用": ["保存先を書きます"]
+#   "副作用": ["保存先を書きます"],
+#   "エラー": {"ValueError": "保存が読めないか知らない状態の時は上書きしません"}
 # }
 def keep_first(path: Path, found: dict) -> dict:
     if path.exists():
         saved = json.loads(path.read_text(encoding="utf-8"))
         if saved.get("state") in STATES:
             return saved
+        if saved.get("state") != "未判定":
+            raise ValueError(f"知らない状態の判定の保存は上書きしません: {path}")
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(
         json.dumps(found, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n"

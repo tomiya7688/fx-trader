@@ -137,3 +137,17 @@ def test_first_final_judgement_is_kept(tmp_path) -> None:
     # 気配の記録が後で変わって作り直しても、最初の確定した判定を返します
     assert se.keep_first(path, {"state": "棄却", "days": 40, "need": 40}) == first
     assert se.keep_first(path, waiting) == first
+
+
+# {
+#   "責務": {"test_unknown_saved_state_is_not_overwritten": "知らない状態の保存は上書きしないことを確かめる"},
+#   "処理": ["知らない状態を保存し、例外と中身の保持を確かめます"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_unknown_saved_state_is_not_overwritten(tmp_path) -> None:
+    path = tmp_path / "judge.json"
+    path.write_text('{"state": "?"}', encoding="utf-8")
+    with pytest.raises(ValueError):
+        se.keep_first(path, {"state": "未判定"})
+    assert path.read_text(encoding="utf-8") == '{"state": "?"}'
