@@ -1,0 +1,61 @@
+# 流れのカードとリスク予算の配分器(R35、Issue #67)。測る前に固定する。読み手: scripts/research/risk_budget_run.py
+# 設計: docs/features/risk-budget-allocator.md
+version = 1
+registered = "2026-12-05"
+capital_jpy = 100000
+
+[budget]
+# 日のリスク予算(円)。合否の「最悪日は元手の5%以内」と同じ値にする
+day_budget_jpy = 5000
+# ストレス損失: 保有時間あたりの不利な動きの分位。開いている全建玉が同時に動くと仮定する(相関1)
+adverse_quantile = 0.99
+# 不利な動きの下限(bp)。過去が少ない流れで建玉が膨らまないようにする
+adverse_floor_bp = 10.0
+# 選べる建玉(円)の格子。費用の正本をこの建玉ごとに引く
+notional_grid_jpy = [1000, 2000, 4000, 10000, 20000, 40000, 100000, 200000]
+
+[three_rules]
+leverage = 2.0
+delay = "5分"
+quantile = "median"
+stress_quantile = "p75"
+# 前半でカードを作り、後半で比べる。日は R16 の day(時刻+2時間の暦日)の期間
+first_half = ["2021-05-10", "2024-02-05"]
+second_half = ["2024-02-05", "2026-11-02"]
+# カードは流れ=規則×銘柄。前半の件数がこれ未満の流れには配らない
+min_trades = 100
+# 値幅の縮め: w = max(0, 1 - (標準誤差/平均)^2)(平均が正の時だけ)。前半をさらに2つに分けて符号が違えば w を半分にする
+sign_disagree_factor = 0.5
+# 局面: 荒さ × 日本時間の時の6時間の区切り。見込みの同時件数は、局面ごとの建てた時点の同時件数の平均(全体の平均で代用、下限1)
+session_hours = 6
+# 数量の刻みは、最小の数量と同じと置く。価格は GMO の約定の1分足の月の最初の足(建てる時刻より前に閉じたもの)。
+# 価格がない(GMO に上場する前の)取引は見送る
+price_source = "gmo_crypto"
+
+[baseline]
+# 比較の相手は、最小の数量を守る固定の建て方(R16の1件の円。最小の数量に届かない取引と未上場は見送る)。
+# R16そのまま(最小の数量なし)も参考に並べる
+primary = "fixed_min_qty"
+
+[verdict]
+# 結果を見る前に固定した合否(Issue #67)。後半で判定する
+# 退化の条件: 配分器の件数がこれ未満、または建玉の合計が固定の建て方のこの割合未満なら「判定不能」(取引しないだけで合格にしない)
+min_trades_second_half = 100
+min_turnover_share = 0.01
+max_half_probability = 0.01
+worst_day_floor_jpy = -5000
+
+[virtual]
+# 審査中の2つの流れ(R27)を同じ元手と日の予算で仮想の口座にする。合否には使わない
+start = "2023-10-28"
+end = "2026-08-29"
+carry_leverage_cap = 2.0
+settlement_leverage_cap = 10.0
+# GMOの外国為替FXの新規注文の倍率の上限(docs/features/flow-windows.md)
+fx_leverage_limit = 20.0
+carry_adverse_min_rows = 250
+settlement_adverse_min_rows = 50
+
+[distribution]
+paths = 10000
+seed = 1

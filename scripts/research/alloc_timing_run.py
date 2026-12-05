@@ -1,4 +1,4 @@
-"""配分の時期の力を、固定した条件(config/alloc_timing.toml)で測り、JSONへ書きます(R36)。"""
+"""配分の時期の力を、固定した条件(config/alloc_timing.toml)で測り、JSONへ書きます(R39)。"""
 
 import argparse
 import importlib.util

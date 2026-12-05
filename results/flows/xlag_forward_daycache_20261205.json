@@ -1,0 +1,203 @@
+{
+ "note": "first_dayを2026-12-02にした作業用の設定で、直す前(origin/main 647d0ee)と後を同じ記録で実行。測定の直前のCPU使用率は全部100%",
+ "runs": [
+  {
+   "name": "r4-old-1",
+   "output_sha256_head": "6F958B9E7F618280",
+   "total_wall_s": 218.30980699998327,
+   "total_cpu_s": 34.65625,
+   "peak_mb": 217.42578125,
+   "parts": {
+    "usdjpy_read": {
+     "wall_s": 2.6348614000016823,
+     "cpu_s": 0.15625,
+     "calls": 3
+    },
+    "book_grid": {
+     "wall_s": 5.178234999882989,
+     "cpu_s": 1.234375,
+     "calls": 32
+    },
+    "follow_read_and_book": {
+     "wall_s": 95.74527540022973,
+     "cpu_s": 14.34375,
+     "calls": 24
+    },
+    "lead_read": {
+     "wall_s": 114.32659050030634,
+     "cpu_s": 18.34375,
+     "calls": 16
+    },
+    "simulate": {
+     "wall_s": 0.2810873999260366,
+     "cpu_s": 0.046875,
+     "calls": 558
+    }
+   }
+  },
+  {
+   "name": "r4-new-save",
+   "output_sha256_head": "6F958B9E7F618280",
+   "total_wall_s": 105.41582380002365,
+   "total_cpu_s": 31.59375,
+   "peak_mb": 217.33203125,
+   "parts": {
+    "usdjpy_read": {
+     "wall_s": 0.3444063001079485,
+     "cpu_s": 0.171875,
+     "calls": 3
+    },
+    "book_grid": {
+     "wall_s": 6.685101900133304,
+     "cpu_s": 1.53125,
+     "calls": 32
+    },
+    "follow_read_and_book": {
+     "wall_s": 44.86675820033997,
+     "cpu_s": 13.140625,
+     "calls": 24
+    },
+    "lead_read": {
+     "wall_s": 51.39374600013252,
+     "cpu_s": 16.390625,
+     "calls": 16
+    },
+    "simulate": {
+     "wall_s": 0.3237947007874027,
+     "cpu_s": 0.046875,
+     "calls": 558
+    }
+   }
+  },
+  {
+   "name": "r4-new-reuse",
+   "output_sha256_head": "6F958B9E7F618280",
+   "total_wall_s": 1.1347418000223115,
+   "total_cpu_s": 0.3125,
+   "peak_mb": 148.62890625,
+   "parts": {
+    "usdjpy_read": {
+     "wall_s": 0.39891959994565696,
+     "cpu_s": 0.234375,
+     "calls": 3
+    }
+   }
+  },
+  {
+   "name": "r4-old-2",
+   "output_sha256_head": "6F958B9E7F618280",
+   "total_wall_s": 100.95306430000346,
+   "total_cpu_s": 30.46875,
+   "peak_mb": 218.61328125,
+   "parts": {
+    "usdjpy_read": {
+     "wall_s": 0.40179429994896054,
+     "cpu_s": 0.1875,
+     "calls": 3
+    },
+    "book_grid": {
+     "wall_s": 7.266797799966298,
+     "cpu_s": 1.484375,
+     "calls": 32
+    },
+    "follow_read_and_book": {
+     "wall_s": 43.23997780040372,
+     "cpu_s": 12.734375,
+     "calls": 24
+    },
+    "lead_read": {
+     "wall_s": 51.20720610010903,
+     "cpu_s": 15.859375,
+     "calls": 16
+    },
+    "simulate": {
+     "wall_s": 0.07751059939619154,
+     "cpu_s": 0.015625,
+     "calls": 558
+    }
+   }
+  },
+  {
+   "name": "r2-old",
+   "output_sha256_head": "4669DC0B37A080C4",
+   "total_wall_s": 187.7128579999553,
+   "total_cpu_s": 28.40625,
+   "peak_mb": 217.96484375,
+   "parts": {
+    "usdjpy_read": {
+     "wall_s": 3.378806200111285,
+     "cpu_s": 0.203125,
+     "calls": 3
+    },
+    "book_grid": {
+     "wall_s": 6.158771099871956,
+     "cpu_s": 1.1875,
+     "calls": 26
+    },
+    "follow_read_and_book": {
+     "wall_s": 79.91767619980965,
+     "cpu_s": 11.59375,
+     "calls": 21
+    },
+    "lead_read": {
+     "wall_s": 100.54396469984204,
+     "cpu_s": 15.578125,
+     "calls": 13
+    },
+    "simulate": {
+     "wall_s": 0.020481300656683743,
+     "cpu_s": 0.0,
+     "calls": 351
+    }
+   }
+  },
+  {
+   "name": "r2-new-save",
+   "output_sha256_head": "4669DC0B37A080C4",
+   "total_wall_s": 191.14781220001169,
+   "total_cpu_s": 27.65625,
+   "peak_mb": 217.91015625,
+   "parts": {
+    "usdjpy_read": {
+     "wall_s": 4.282913600094616,
+     "cpu_s": 0.1875,
+     "calls": 3
+    },
+    "book_grid": {
+     "wall_s": 3.5910022001480684,
+     "cpu_s": 1.203125,
+     "calls": 26
+    },
+    "follow_read_and_book": {
+     "wall_s": 84.64516339998227,
+     "cpu_s": 11.140625,
+     "calls": 21
+    },
+    "lead_read": {
+     "wall_s": 98.23655849997886,
+     "cpu_s": 15.125,
+     "calls": 13
+    },
+    "simulate": {
+     "wall_s": 0.01857770048081875,
+     "cpu_s": 0.0,
+     "calls": 351
+    }
+   }
+  },
+  {
+   "name": "r2-new-reuse",
+   "output_sha256_head": "4669DC0B37A080C4",
+   "total_wall_s": 3.249494699994102,
+   "total_cpu_s": 0.25,
+   "peak_mb": 149.3671875,
+   "parts": {
+    "usdjpy_read": {
+     "wall_s": 2.443723800010048,
+     "cpu_s": 0.15625,
+     "calls": 3
+    }
+   }
+  }
+ ]
+}

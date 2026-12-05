@@ -1,0 +1,21 @@
+# R33の確認の固定値(2026-12-05 15:45ごろ日本時間、対象の日の公開ファイルができる前にコミット)
+# 本体(config/r33_spread_in_fills.toml)は不合格(BTCの不利な側の割合0.887<0.9)。
+# 結果を見た後の分解で、直前の気配が古い約定ほど割合が低いと分かったため(20ms以内0.93、100〜500ms 0.88)、
+# 気配の古さの上限を100msにした版を、まだ見ていない日で1回だけ判定する。合否のしきい値は本体と同じ。
+# 実行は2026-12-13以降: scripts/research/r33_spread_in_fills.py --config config/r33_spread_in_fills_confirm.toml
+
+symbols = [
+    "BTC_JPY", "ETH_JPY", "XRP_JPY", "BCH_JPY", "LTC_JPY", "SOL_JPY",
+    "DOGE_JPY", "ADA_JPY", "DOT_JPY", "LINK_JPY", "ATOM_JPY", "SUI_JPY",
+]
+days = [
+    "2026-12-06", "2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11",
+    "2026-12-12",
+]
+max_age_ms = 100
+sensitivity_age_ms = [20, 2000]
+min_matched = 100
+min_ratio = 0.8
+min_adverse_share = 0.9
+max_clock_offset_ms = 100
+clock_window_ms = 5000
