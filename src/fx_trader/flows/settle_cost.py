@@ -20,7 +20,8 @@ STATES = ("外す", "続ける")
 #     "区間の下限がしきい値を超える時だけ「外す」、それ以外は「続ける」です"
 #   ],
 #   "引数": {"records": "前向きの記録の行", "cfg": "固定値の[judge]"},
-#   "戻り値": {"found": "state、days、need、missing_days、判定の時は期間、平均、下限、上限"}
+#   "戻り値": {"found": "state、days、need、missing_days、判定の時は期間、平均、下限、上限"},
+#   "エラー": {"ValueError": "追加の滑りに有限でない値がある時"}
 # }
 def judge(records: list[dict], cfg: dict) -> dict:
     pairs = set(cfg["pairs"])
@@ -37,6 +38,9 @@ def judge(records: list[dict], cfg: dict) -> dict:
         for day, got in held.items()
         if len(got) == len(pairs) and None not in got.values()
     }
+    # 非有限の値は比較がすべて偽になり「続ける」で固定されるので、止めます
+    if not np.isfinite(list(whole.values())).all():
+        raise ValueError("追加の滑りに有限でない値があります")
     days = sorted(whole)
     need = cfg["days"]
     if len(days) < need:

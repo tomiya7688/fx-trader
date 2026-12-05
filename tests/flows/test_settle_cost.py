@@ -76,6 +76,11 @@ def test_later_rows_do_not_change_the_judgement():
     )
 
 
+def test_non_finite_slip_stops_instead_of_continuing():
+    with pytest.raises(ValueError, match="有限でない"):
+        sc.judge(records([1.0, float("nan"), 1.0]), CFG)
+
+
 def test_first_final_judgement_is_kept(tmp_path):
     path = tmp_path / "judge.json"
     assert sc.keep(path, sc.judge(records([5.0] * 4), CFG))["state"] == "未判定"
