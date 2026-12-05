@@ -1,7 +1,8 @@
 # 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
 # 設計は docs/features/prediction-scoreboard.md。
-version = 2
-registered = "2026-12-01"
+version = 3
+registered = "2026-12-06"
+# v3: 版の一覧の条件は版2と同じ。週明けの行を足す直し([[coverage]])と、その判定を結果を見る前に登録した。
 # v2: クラウドの保存データに暗号資産の気配の記録とXRP_JPY・SOL_JPYの足が無いため、暗号資産の入力だけを直した(銘柄をXRP・SOLへ、スプレッドを価格の3bpの仮定へ)。
 # 為替の条件、版、判定の基準はv1と同じ。暗号資産の結果を見る前に登録した。
 horizon_min = 240
@@ -68,3 +69,10 @@ vol_features = true
 pooled = true
 label_spreads = 2.0
 targets = ["brier", "money"]
+
+# 対象を増やす直し。版の一覧の判定は使わず、設計書の「週明けの行」の判定を使う
+[[coverage]]
+name = "v5_monday"
+base = "v3_pooled"
+markets = ["fx"]
+weekend_closed = true

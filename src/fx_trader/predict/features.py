@@ -43,6 +43,11 @@ _JST_MS = 9 * 3_600_000
 _INDICATOR_BARS = 34
 # 必要な本数のそろった足を探す範囲(まとめた足の本数)。必要な本数の1.5倍
 _SEARCH_BARS = _INDICATOR_BARS * 3 // 2
+# 為替の週末の閉場。金曜22:00から日曜21:00(UTC)の47時間は、夏と冬のどちらでも閉じている
+_WEEK_MS = 7 * 24 * 60 * MINUTE_MS
+# 1970-01-02(金)22:00 UTC
+_WEEKEND_START_MS = 46 * 60 * MINUTE_MS
+_WEEKEND_MS = 47 * 60 * MINUTE_MS
 # 自分の銘柄の変化率を見る分
 _RETURN_MINUTES = (5, 15, 60)
 # 他の銘柄の変化率を見る分
@@ -221,13 +226,14 @@ def build_features(
     groups: Iterable[str] = (),
     rule: SessionRule = FX_CRYPTO_RULE,
     macro: Mapping[str, DailySeries] | None = None,
+    weekend_closed: bool = False,
 ) -> Features:
     symbols = sorted(others)
     groups = ordered_groups(groups)
     daily = [macro[symbol] for symbol in sorted(macro or {})]
     names = feature_names(symbols, groups, (item.spec for item in daily))
     bars = resample(series, step_min)
-    index = _rows(series, bars, step_min)
+    index = _rows(series, bars, step_min, weekend_closed)
     matrix = np.empty((len(index), len(names)), dtype=np.float32)
     # 予測の時刻は、使う最後の足が終わった時刻
     ts_ms = series.ts_ms[index] + MINUTE_MS
@@ -275,6 +281,18 @@ def subset(features: Features, mask: np.ndarray) -> Features:
 
 
 # {
+#   "責務": {"open_time": "為替の週末の閉場を除いた時計に、時刻を直す"},
+#   "処理": ["それまでの週の週末の長さと、今の週の週末のうち過ぎた分を引く"],
+#   "引数": {"ts_ms": "時刻(UTCのミリ秒)の配列"},
+#   "戻り値": {"open_ms": "週末を除いた時刻。金曜22時から日曜21時の間は進まない"}
+# }
+def open_time(ts_ms: np.ndarray) -> np.ndarray:
+    since = np.asarray(ts_ms, dtype=np.int64) - _WEEKEND_START_MS
+    weeks = since // _WEEK_MS
+    return ts_ms - (weeks * _WEEKEND_MS + np.minimum(since - weeks * _WEEK_MS, _WEEKEND_MS))
+
+
+# {
 #   "責務": {"_rows": "特徴を作る足の位置を選ぶ"},
 #   "処理": [
 #     "予測の時刻までの51本分の時間に、そろった足が34本以上あるまとまりを選ぶ",
@@ -288,12 +306,16 @@ def subset(features: Features, mask: np.ndarray) -> Features:
 #   "戻り値": {"index": "足の位置(int64、昇順)"},
 #   "補足": ["どの条件も、予測の時刻より後の足を使いません"]
 # }
-def _rows(series: Series, bars: Series, step_min: int) -> np.ndarray:
+def _rows(series: Series, bars: Series, step_min: int, weekend_closed: bool = False) -> np.ndarray:
     width = step_min * MINUTE_MS
     ends = bars.ts_ms + width
+    # 週末を数えない時は、開いていた時間の時計で51本分を数える
+    clock = open_time if weekend_closed else np.asarray
     # 34本前を含めて数えるので、その足の開始が範囲に入れば本数がそろう
     older = _INDICATOR_BARS - 1
-    enough = bars.ts_ms[: max(len(ends) - older, 0)] >= ends[older:] - _SEARCH_BARS * width
+    enough = clock(bars.ts_ms[: max(len(ends) - older, 0)]) >= (
+        clock(ends[older:]) - _SEARCH_BARS * width
+    )
     # そろうまとまりの最後の分の足は、必ず系列にある
     index = np.searchsorted(series.ts_ms, ends[older:][enough] - MINUTE_MS)
     span = max(_RETURN_MINUTES)
