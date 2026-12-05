@@ -83,7 +83,7 @@ flowchart LR
 
 ## 測定の結論
 
-**今の結論: 実行できる版の流れ（[流れの台帳](stream-admissibility.md)の clean と strict）では、どの配分にも直近を当てる力が見えません**（[台帳の版の測定](../verification/20261204-stream-admissibility.md)、[R24](../reports/r24-stream-pool-earnings.md)）。以下の表と箇条は、無効な束と現物の売りを含む版 all の値で、配分の方式の性質を比べるためだけに残します。
+**今の結論: 実行できる主の版（[流れの台帳](stream-admissibility.md)の clean）では、どの配分にも直近の成績で時期を当てる力を確認できません。** 年の円は固定の建玉10万円で-1,408〜+794円です。副の版（strict）は帰無を超える配分がありますが、実行の前提が未確認の2本に頼るので採りません（[R39](../reports/r39-allocation-timing.md)、[R24](../reports/r24-stream-pool-earnings.md)）。配分の時期の力は、流れの間の相関と当日の稼働を保つ帰無で調べます。流れごとに独立に日をずらす帰無は、各流れの日の並びを残すので使いません。以下の表と箇条は、無効な束と現物の売りを含む版 all の値で、配分の方式の性質を比べるためだけに残します。
 
 測定は歩進（前日までの確定した行だけで重みを作る）で、日の損益は予算1あたりのbpです。コードは `scripts/research/streams_integrate.py`（3,724流れ、1,189日）と `disc3_integrate.py`（3規則、1,120日）です。
 
