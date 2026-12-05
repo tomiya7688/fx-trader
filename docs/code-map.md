@@ -137,6 +137,7 @@
 | `scripts/research/repair_split_streams.py` | 分割の欠陥がある保存済みの流れの差し替え（取り込みは `src/fx_trader/sources/yahoo.py`） | [株式とETF](features/equities.md) | [分割の修正](verification/20261204-split-repair.md) | `tests/integration/test_stream_data.py`、`tests/test_yahoo.py` |
 | `scripts/research/macro_axes.py` | 外部要因が向き・荒さ・値幅・連動に効くかの多軸の測定 | [継続的な調整](features/continuous-adjustment.md) | [外部要因の多軸](verification/20261203-macro-axes.md) | |
 | `scripts/research/macro_factory.py` | 外部要因と価格の状態の661指標を8軸で測る（帰無の循環ずらしつき） | [継続的な調整](features/continuous-adjustment.md) | [661指標の多軸](verification/20261203-macro-factory.md) | |
+| `scripts/research/r51_monday_report.py` | 週明けの行の判定の予想から、元手10万円の円と分解を作る | [予想の物差し](features/prediction-scoreboard.md) | [週明けの行](verification/20261206-monday-rows.md) | `tests/predict/test_monday_rows.py` |
 | `scripts/research/macro_gate.py` | 予想した値幅の三分位で価格だけの信号を分ける | [継続的な調整](features/continuous-adjustment.md) | [661指標の多軸](verification/20261203-macro-factory.md) | |
 | `scripts/research/macro_size.py` | 予想した荒さで建玉を変えた版を一定の建玉と比べる | [継続的な調整](features/continuous-adjustment.md) | [荒さの予想と建玉](verification/20261203-macro-size.md) | |
 | `scripts/research/macro_intraday.py` | 1時間足の逆張り・順張りを荒さの予想の三分位で分けて測る | [継続的な調整](features/continuous-adjustment.md) | [荒さの予想と1時間足](verification/20261203-macro-intraday.md) | |

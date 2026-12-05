@@ -42,8 +42,21 @@ def _ms(day: str) -> int:
 
 
 # {
+#   "責務": {"_require_rows": "銘柄の行が1つもなければ止める"},
+#   "引数": {"rows": "行", "symbol": "銘柄"},
+#   "戻り値": {"rows": "同じ行"},
+#   "エラー": ["行が空ならValueError"]
+# }
+def _require_rows(rows: sb.Rows, symbol: str) -> sb.Rows:
+    if not len(rows.ts_ms):
+        raise ValueError(f"{symbol} の行がありません。保存データに足があるかを確かめます")
+    return rows
+
+
+# {
 #   "責務": {"load_rows": "1銘柄の行を、作業フォルダの控えから読むか、保存データから作る"},
 #   "処理": ["条件のハッシュを名前にした控えがあれば読む", "なければ足を読んで行を作り、控える"],
+#   "エラー": ["行が1つもなければValueError(組が欠けたまま測らない)"],
 #   "引数": {"config": "条件", "name": "市場の名前", "number": "銘柄の番号", "db": "保存データ", "cache": "作業フォルダ", "weekend_closed": "指標の条件で為替の週末を数えないか"},
 #   "戻り値": {"rows": "行"}
 # }
@@ -60,7 +73,8 @@ def load_rows(
     path = cache / f"rows-{name}-{symbol}-{key}.npz"
     if path.exists():
         with np.load(path) as saved:
-            return sb.Rows(**{k: saved[k] for k in _ARRAYS}, horizon_min=horizon, step_min=step)
+            kept = sb.Rows(**{k: saved[k] for k in _ARRAYS}, horizon_min=horizon, step_min=step)
+        return _require_rows(kept, symbol)
     store = Store.read_only(db, busy_timeout_s=60)
     start, end = _ms(market["start"]), _ms(config["end"])
     if market.get("assumed_spread_rate"):
@@ -77,6 +91,7 @@ def load_rows(
     rows = sb.make_rows(
         series, horizon, step, config["groups"], name, number, weekend_closed=weekend_closed
     )
+    _require_rows(rows, symbol)
     cache.mkdir(parents=True, exist_ok=True)
     np.savez(path, **{k: getattr(rows, k) for k in _ARRAYS})
     return rows

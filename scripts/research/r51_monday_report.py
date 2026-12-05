@@ -6,6 +6,7 @@
 
 import argparse
 import json
+from dataclasses import replace
 from pathlib import Path
 
 import numpy as np
@@ -58,24 +59,88 @@ def hours_since_open(ts_ms: np.ndarray) -> np.ndarray:
 
 
 # {
-#   "責務": {"_buckets": "足した行を、週の開きからの時間で分けて、大きさと向きと金をまとめる"},
-#   "引数": {"p": "足した行の予想"},
-#   "戻り値": {"table": "時間の区分ごとのrows、size_skill、brier、trades、money_per_day_bp"}
+#   "責務": {"_split": "行を組に分けて、大きさと向きと金を、日の再標本の95%区間つきでまとめる"},
+#   "引数": {"p": "予想", "groups": "組の名前と、残す行がTrueの配列"},
+#   "戻り値": {"table": "組ごとのrows、要約、size_vs_base(正なら基準より良い)、money(bp/日)の区間"}
 # }
-def _buckets(p: sb.Predictions) -> dict:
-    hours = hours_since_open(p.ts_ms)
+def _split(p: sb.Predictions, groups: dict) -> dict:
+    keys = ("size_skill", "brier", "auc", "trades", "money_per_day_bp")
     table = {}
-    for low, high in ((0, 6), (6, 12), (12, 24), (24, 36), (36, 168)):
-        pick = (hours >= low) & (hours < high)
+    for name, pick in groups.items():
         if not pick.any():
             continue
         part = sb._subset(p, pick)
-        found = sb.summarize(part)
-        table[f"{low}-{high}h"] = {
+        found, daily = sb.summarize(part), sb.daily_metrics(part)
+        table[name] = {
             "rows": int(pick.sum()),
-            **{k: found[k] for k in ("size_skill", "brier", "auc", "trades", "money_per_day_bp")},
+            **{k: found[k] for k in keys},
+            "size_vs_base": sb._interval(daily["base_err"] - daily["size_err"]),
+            "money": sb._interval(daily["money"]),
         }
     return table
+
+
+# {
+#   "責務": {"causal_median_factor": "過去の行だけから、大きさの誤差の絶対値を最小にする掛け目を日ごとに作る"},
+#   "処理": [
+#     "実際の大きさと予想の比の、予想を重みにした中央値を使う",
+#     "その日よりgap日以上前で、window日の中の行だけを使う"
+#   ],
+#   "引数": {
+#     "day": "行の日(昇順)", "actual": "実際の大きさ", "size": "予想の大きさ",
+#     "window": "使う日数", "gap": "空ける日数(目的の値の漏れを防ぐ)", "min_rows": "必要な行"
+#   },
+#   "戻り値": {"factor": "行ごとの掛け目。行が足りない日はnan"}
+# }
+def causal_median_factor(
+    day: np.ndarray, actual: np.ndarray, size: np.ndarray,
+    window: int = 365, gap: int = 2, min_rows: int = 1000,
+) -> np.ndarray:  # fmt: skip
+    day = np.asarray(day, dtype=np.int64)
+    usable = size > 0
+    ratio = np.where(usable, actual / np.where(usable, size, 1.0), 0.0)
+    order = np.argsort(ratio, kind="stable")
+    factor = np.full(len(day), np.nan)
+    for today in np.unique(day):
+        first, last = np.searchsorted(day, (today - gap - window + 1, today - gap + 1))
+        pick = order[(order >= first) & (order < last)]
+        pick = pick[usable[pick]]
+        if len(pick) < min_rows:
+            continue
+        total = np.cumsum(size[pick])
+        factor[day == today] = ratio[pick[np.searchsorted(total, total[-1] / 2)]]
+    return factor
+
+
+# {
+#   "責務": {"_recalibration": "大きさの予想を、過去だけの中央値の掛け目で直した場合を測る(探索)"},
+#   "引数": {"base": "今の版の予想", "candidate": "行を足した予想"},
+#   "戻り値": {"found": "掛け目の分布と、行の組ごとの直す前後の成績と差の区間"}
+# }
+def _recalibration(base: sb.Predictions, candidate: sb.Predictions) -> dict:
+    added = sb.split_added(base, candidate)[2]
+    # 時刻は分の区切りなので、銘柄の番号を足しても組が重ならない
+    shared = ~np.isin(candidate.ts_ms + candidate.symbol, added.ts_ms + added.symbol)
+    day = candidate.ts_ms // (24 * _HOUR_MS)
+    actual = np.abs(candidate.change) / candidate.close
+    factor = causal_median_factor(day, actual, candidate.size / candidate.close)
+    known = np.isfinite(factor)
+    fixed = replace(candidate, size=candidate.size * np.where(known, factor, 1.0))
+    found = {"factor_quantiles": np.quantile(factor[known], (0.05, 0.5, 0.95)).tolist()}
+    for name, pick in (("all", known), ("common", known & shared), ("added", known & ~shared)):
+        before, after = sb._subset(candidate, pick), sb._subset(fixed, pick)
+        old, new = sb.daily_metrics(before), sb.daily_metrics(after)
+        keys_ = ("size_skill", "trades", "money_per_day_bp")
+        found[name] = {
+            "rows": int(pick.sum()),
+            "before": {k: sb.summarize(before)[k] for k in keys_},
+            "after": {k: sb.summarize(after)[k] for k in keys_},
+            "size_vs_base_after": sb._interval(new["base_err"] - new["size_err"]),
+            "size_gain": sb._interval(old["size_err"] - new["size_err"]),
+            "money_gain": sb._interval(new["money"] - old["money"]),
+            "money_after": sb._interval(new["money"]),
+        }
+    return found
 
 
 # {
@@ -108,11 +173,24 @@ def main() -> None:
             }
             for multiple in (1, 5, 20)
         }
+    hours = hours_since_open(added.ts_ms)
+    # 1970-01-01は木曜日
+    weekday = (added.ts_ms // (24 * _HOUR_MS) + 3) % 7
     found = {
         "capital_jpy": _CAPITAL,
         "money": money,
-        "added_by_hours_since_open": _buckets(added),
+        "added_by_hours_since_open": _split(
+            added,
+            {
+                f"{low}-{high}h": (hours >= low) & (hours < high)
+                for low, high in ((0, 6), (6, 12), (12, 24), (24, 36), (36, 168))
+            },
+        ),
+        "added_by_weekday": _split(
+            added, {name: weekday == i for i, name in ((6, "sun"), (0, "mon"), (1, "tue"))}
+        ),
         "added_decompose": sb.decompose(added),
+        "size_median_recalibration": _recalibration(base, cand),
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(

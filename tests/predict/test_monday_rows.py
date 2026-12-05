@@ -12,6 +12,7 @@ import pytest
 from fx_trader.predict import features
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.series import Series
+from fx_trader.storage import Store
 
 _spec = importlib.util.spec_from_file_location(
     "scoreboard_run", Path(__file__).resolve().parents[2] / "scripts/research/scoreboard_run.py"
@@ -248,6 +249,30 @@ def test_since_open_counts_hours_from_the_sunday_reopen():
     assert report.hours_since_open(ts).tolist() == [1, 27, 1]
 
 
+def test_causal_factor_is_the_weighted_median_of_older_days_only():
+    report = _load_report()
+    day = np.array([0, 0, 0, 1, 2, 3])
+    size = np.array([1.0, 1.0, 4.0, 1.0, 1.0, 1.0])
+    actual = np.array([2.0, 3.0, 2.0, 100.0, 1.0, 1.0])
+    factor = report.causal_median_factor(day, actual, size, window=365, gap=2, min_rows=3)
+    # 日0と1には2日以上前の行がない
+    assert np.isnan(factor[:4]).all()
+    # 日2は日0だけを使う。大きさを重みにした中央の比は0.5(重み4の行)
+    assert factor[4] == pytest.approx(0.5)
+    changed = actual.copy()
+    changed[4:] = 1000.0
+    assert report.causal_median_factor(day, changed, size, 365, 2, 3)[4] == pytest.approx(0.5)
+
+
+def test_causal_factor_forgets_rows_older_than_the_window():
+    report = _load_report()
+    day = np.array([0, 10, 12])
+    factor = report.causal_median_factor(
+        day, np.array([9.0, 2.0, 1.0]), np.ones(3), window=5, gap=2, min_rows=1
+    )
+    assert factor[2] == pytest.approx(2.0)
+
+
 # {
 #   "責務": {"_load_report": "R51の稼ぎの分解の台本を読み込む"},
 #   "引数": {},
@@ -259,3 +284,31 @@ def _load_report():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+# {
+#   "責務": {"test_load_rows_stops_when_a_symbol_has_no_rows": "銘柄の行が1つも無ければ止まる"},
+#   "処理": ["足の無い保存データから行を読む", "銘柄の名前のエラーと、控えが無いことを見る"],
+#   "引数": {"tmp_path": "作業フォルダ"},
+#   "戻り値": []
+# }
+def test_load_rows_stops_when_a_symbol_has_no_rows(tmp_path):
+    db = tmp_path / "empty.sqlite3"
+    Store(db).close()
+    config = {
+        "horizon_min": 60,
+        "step_min": 60,
+        "groups": list(GROUPS),
+        "end": "2022-02-01",
+        "markets": {
+            "fx": {
+                "source": "fxcm",
+                "symbols": ["EUR_USD"],
+                "start": "2022-01-01",
+                "spread_percentile": 0,
+            }
+        },
+    }
+    with pytest.raises(ValueError, match="EUR_USD"):
+        runner.load_rows(config, "fx", 0, db, tmp_path / "cache")
+    assert not list((tmp_path / "cache").glob("rows-*"))
