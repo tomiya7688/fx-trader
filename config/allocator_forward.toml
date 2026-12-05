@@ -1,0 +1,117 @@
+# 配分器の仮想の口座の前向き記録(Issue #49)。記録が始まる前に固定した値です。変える場合は新しい版を足します
+# 設計: docs/features/allocator-forward.md。読み手: scripts/ops/allocator_forward.py
+version = 1
+registered = "2026-12-05"
+# 数え始める日。2026-12-04の決済日の値は見た後なので数えない
+start = "2026-12-07"
+capital_jpy = 100000
+day_budget_jpy = 5000
+# 不利な動きを固定する時に使う過去の終わり(含まない)
+history_before = "2026-08-29"
+
+[carry]
+# MXN円の持ち続けた日の割合の下位1%の大きさ(2007年から history_before まで、4,925日)
+adverse = 0.0297149696
+# 片道の費用を引く時の銘柄、時刻、滑り、分位は、R27の固定値を読む
+cost_config = "config/stream_money_table.toml"
+
+[settlement]
+frozen_config = "config/flow_frozen.toml"
+# 暦を作る決まりの名前
+name = "settle_fix_sell"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+# 決済日の束の費用後の下位1%の大きさ(bp。history_before より前の1,102日)
+adverse_bp = 18.16359732
+# 辛い費用は、主の費用から往復の滑りをさらに引く(R27の固定値と同じ)
+stress_extra_bp = 2.0
+
+# 主の版。R34の宣言(キャリー1倍+決済日10倍、日の予算5,000円、キャリーを先に配る)。
+# 建ての遅れは、判定の前に1000ミリ秒に固定する(注文の往復を測っていないので、0より遅い側を主にする)
+[main]
+name = "主の版"
+carry_cap = 1.0
+settlement_cap = 10.0
+first = "carry"
+name_rule = "settle_fix_sell"
+latency_ms = 1000
+
+# 以下は記録するだけの探索の版。判定には使わない
+[[explore]]
+name = "探索: 遅れ0ミリ秒"
+carry_cap = 1.0
+settlement_cap = 10.0
+first = "carry"
+name_rule = "settle_fix_sell"
+latency_ms = 0
+
+[[explore]]
+name = "探索: 遅れ10秒"
+carry_cap = 1.0
+settlement_cap = 10.0
+first = "carry"
+name_rule = "settle_fix_sell"
+latency_ms = 10000
+
+[[explore]]
+name = "探索: 建て30秒後"
+carry_cap = 1.0
+settlement_cap = 10.0
+first = "carry"
+name_rule = "settle_fix_sell_30s"
+latency_ms = 0
+
+[[explore]]
+name = "探索: 建て60秒後"
+carry_cap = 1.0
+settlement_cap = 10.0
+first = "carry"
+name_rule = "settle_fix_sell_60s"
+latency_ms = 0
+
+[[explore]]
+name = "探索: 2倍と20倍"
+carry_cap = 2.0
+settlement_cap = 20.0
+first = "carry"
+name_rule = "settle_fix_sell"
+latency_ms = 1000
+
+[[explore]]
+name = "探索: 決済日を先に配る"
+carry_cap = 1.0
+settlement_cap = 10.0
+first = "settlement"
+name_rule = "settle_fix_sell"
+latency_ms = 1000
+
+[[explore]]
+name = "探索: 2倍と20倍で決済日を先に配る"
+carry_cap = 2.0
+settlement_cap = 20.0
+first = "settlement"
+name_rule = "settle_fix_sell"
+latency_ms = 1000
+
+[power]
+# 判定の線を決める計算。GMOの価格差の実測がある期間の過去の列を使う
+history_start = "2023-10-28"
+paths = 20000
+mean_block = 10.0
+seed = 1
+# R32: 建てが1分遅いと決済日の年の円は15,400円から5,700円になった
+delayed_keep = 0.37
+# 判定の回数のほかに並べる回数(探索)
+explore_events = [80, 160, 320]
+
+[verdict]
+# 決済日40回(R32と同じ回数)と、キャリーの記録6か月分の両方がそろってから判定する
+min_settlement_days = 40
+min_carry_rows = 126
+# 判定の日までに、記録のない決済日がこれより多ければ、合格にしない(40回の1割)
+max_missing_settlement_days = 4
+# 判定は、2つの件数が初めてそろった日に1回だけ下す。主の版・主の費用の合計がこれを超えれば合格、
+# 0以下なら停止、間は判定不能。値は「優位がない場合の合計の95%点」を過去の列から計算したもの
+# (scripts/research/allocator_forward_power.py、決済日40回=195日。記録が始まる前に固定)
+pass_total_jpy = 13547.0
+# 1日でもこれより悪ければ、件数を待たずに停止
+worst_day_floor_jpy = -5000.0

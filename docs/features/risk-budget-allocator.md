@@ -6,7 +6,7 @@
 - 状態: 研究用の部品を実装し、測りました。固定した合否は合格ですが、値動きを当てる力は確認できていません。比較の土台として使い、実注文には結んでいません。
 - 最終確認日: 2026-12-05
 - 親ページ: [円の天井の統合設計](yen-ceiling-architecture.md)
-- 関連: [費用の正本](canonical-cost.md)、[手法の信頼の軸](method-reliability-axes.md)、[R35の測定](../reports/r35-risk-budget.md)、[検証記録](../verification/20261205-risk-budget.md)、[コードと文書の対応](../code-map.md)
+- 関連: [前向きの記録](allocator-forward.md)、[費用の正本](canonical-cost.md)、[手法の信頼の軸](method-reliability-axes.md)、[R35の測定](../reports/r35-risk-budget.md)、[検証記録](../verification/20261205-risk-budget.md)、[コードと文書の対応](../code-map.md)
 
 ## 問題
 
