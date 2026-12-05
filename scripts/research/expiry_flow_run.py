@@ -210,7 +210,11 @@ def measure(books: list, rule: dict) -> dict:
     month_end = expiry.is_last_of_month(days)
     quarter_end = month_end & np.array([d.month % 3 == 0 for d in days])
     split = at >= _ms(dt.date(rule["split_year"], 1, 1))
-    others = [placement(books, rule, cost, w, rule["hour_utc"])[1] for w in range(7) if w != 4]
+    others = [
+        placement(books, rule, cost, w, rule["hour_utc"])[1]
+        for w in range(7)
+        if w != rule["weekday"]
+    ]
     sr = np.array([np.nanmean(c) / np.nanstd(c, ddof=1) for c in net.T])
     found = {}
     for k, name in enumerate(names):
@@ -236,7 +240,9 @@ def measure(books: list, rule: dict) -> dict:
                 "hac": io.hac_tstat(clean),
                 "romano_wolf_adj_p": float(wolf["adj_p"][k]),
                 "calendar_p": float(calendar[k]),
-                "placements_t_above": int((t[:, k] >= t[rule["weekday"] * 24 + 8, k]).sum()),
+                "placements_t_above": int(
+                    (t[:, k] >= t[rule["weekday"] * 24 + rule["hour_utc"], k]).sum()
+                ),
                 "dsr_3_trials": float(
                     io.dsr(
                         sr[k],
@@ -273,7 +279,9 @@ def measure(books: list, rule: dict) -> dict:
         "variants": found,
         "reversal_corr": {
             "friday": reversal_corr(books, rule, [rule["weekday"]]),
-            "other_weekdays": reversal_corr(books, rule, [w for w in range(7) if w != 4]),
+            "other_weekdays": reversal_corr(
+                books, rule, [w for w in range(7) if w != rule["weekday"]]
+            ),
         },
         "best_placements": {
             name: [
