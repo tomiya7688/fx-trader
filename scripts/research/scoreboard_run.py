@@ -44,15 +44,17 @@ def _ms(day: str) -> int:
 # {
 #   "責務": {"load_rows": "1銘柄の行を、作業フォルダの控えから読むか、保存データから作る"},
 #   "処理": ["条件のハッシュを名前にした控えがあれば読む", "なければ足を読んで行を作り、控える"],
-#   "引数": {"config": "条件", "name": "市場の名前", "number": "銘柄の番号", "db": "保存データ", "cache": "作業フォルダ"},
+#   "引数": {"config": "条件", "name": "市場の名前", "number": "銘柄の番号", "db": "保存データ", "cache": "作業フォルダ", "weekend_closed": "指標の条件で為替の週末を数えないか"},
 #   "戻り値": {"rows": "行"}
 # }
-def load_rows(config: dict, name: str, number: int, db: Path, cache: Path) -> sb.Rows:
+def load_rows(
+    config: dict, name: str, number: int, db: Path, cache: Path, weekend_closed: bool = False
+) -> sb.Rows:
     market = config["markets"][name]
     symbol = market["symbols"][number]
     horizon, step = config["horizon_min"], config["step_min"]
     spec = [market["source"], symbol, market["start"], config["end"], horizon, step, config["groups"],
-            market["spread_percentile"], market.get("assumed_spread_rate", 0)]  # fmt: skip
+            market["spread_percentile"], market.get("assumed_spread_rate", 0), weekend_closed]  # fmt: skip
     code = (ROOT / "src/fx_trader/predict/features.py").read_bytes()
     key = hashlib.sha256(json.dumps(spec).encode() + code).hexdigest()[:16]
     path = cache / f"rows-{name}-{symbol}-{key}.npz"
@@ -72,7 +74,9 @@ def load_rows(config: dict, name: str, number: int, db: Path, cache: Path) -> sb
         series = load_series(store, market["source"], symbol, start, end, assumed)
     else:
         series = load_series(store, market["source"], symbol, start, end, prefer_quotes=True)
-    rows = sb.make_rows(series, horizon, step, config["groups"], name, number)
+    rows = sb.make_rows(
+        series, horizon, step, config["groups"], name, number, weekend_closed=weekend_closed
+    )
     cache.mkdir(parents=True, exist_ok=True)
     np.savez(path, **{k: getattr(rows, k) for k in _ARRAYS})
     return rows
@@ -132,6 +136,88 @@ def table_text(run: dict) -> str:
 
 
 # {
+#   "責務": {"coverage_entry": "行を足す直しの1市場の判定と、元手の円をまとめる"},
+#   "引数": {"base": "今の版の予想", "candidate": "行を足した予想", "capital": "元手(円)", "leverage": "物差しの倍率"},
+#   "戻り値": {"entry": "report、summary(base、candidate、added)、yen(倍率ごとのbase、candidate、added)"}
+# }
+def coverage_entry(
+    base: sb.Predictions, candidate: sb.Predictions, capital: float, leverage: float
+) -> dict:
+    added = sb.split_added(base, candidate)[2]
+    parts = {"base": base, "candidate": candidate, "added": added}
+    daily = {key: sb.daily_metrics(value) for key, value in parts.items()}
+    return {
+        "report": sb.coverage_report(base, candidate),
+        "summary": {key: sb.summarize(value) for key, value in parts.items()},
+        "yen": {
+            f"{multiple:g}": {
+                key: sb.yen_windows(value, capital, multiple) for key, value in daily.items()
+            }
+            for multiple in sorted({1.0, float(leverage)})
+        },
+    }
+
+
+# {
+#   "責務": {"run_coverage": "登録した行を足す直しを実行して、判定を記録する"},
+#   "処理": ["今の版を、今の数え方の行と週末を数えない行の両方で学び直す", "予想を作業フォルダへ控え、判定と円を結果へ書く"],
+#   "引数": {"config": "条件", "name": "直しの名前", "args": "コマンドの引数", "learner": "学習の道具", "record": "実行の記録"},
+#   "戻り値": {"path": "結果のファイル"},
+#   "エラー": {"KeyError": "登録にない名前"}
+# }
+def run_coverage(config: dict, name: str, args, learner: sb.Learner, record: dict) -> Path:
+    found = {item["name"]: item for item in config["coverage"]}[name]
+    spec = {item["name"]: item for item in config["variants"]}[found["base"]]
+    variant = sb.Variant(**{k: v for k, v in spec.items() if k != "targets"})
+    record.update(name=name, base=found["base"], markets={})
+    for market_name in found["markets"]:
+        market = config["markets"][market_name]
+        folds = sb.FoldConfig(market["train_days"], market["calibrate_days"], market["test_days"])
+        cost = sb.CostConfig(
+            market["fee_per_side"], market["slippage_spreads"], market["holding_per_day"]
+        )
+        predictions = []
+        for label, closed in (("base", False), ("candidate", found["weekend_closed"])):
+            started = time.time()
+            parts = [
+                load_rows(config, market_name, i, args.db, args.cache, closed)
+                for i in range(len(market["symbols"]))
+            ]
+            print(
+                f"{market_name} {label}: 行 {sum(len(p.ts_ms) for p in parts)} ({time.time() - started:.0f}秒)",
+                flush=True,
+            )
+            started = time.time()
+            predictions.append(
+                sb.run_market(parts, variant, folds, _ms(config["end"]), cost, learner)
+            )
+            sb.save_predictions(
+                args.cache / f"pred-{market_name}-{name}-{label}.npz", predictions[-1]
+            )
+            print(f"{market_name} {label}: 学習と予想 ({time.time() - started:.0f}秒)", flush=True)
+        entry = coverage_entry(*predictions, config["capital_jpy"], market["leverage_limit"])
+        span = [
+            str(np.datetime64(int(t), "ms").astype("datetime64[D]"))
+            for t in predictions[1].ts_ms[[0, -1]]
+        ]
+        entry.update({"from": span[0], "to": span[1]})
+        record["markets"][market_name] = entry
+        report = entry["report"]
+        print(
+            f"判定 {name} {market_name}: 足す={report['add_rows']} 建てる={report['trade_added']} {report['reasons']}",
+            flush=True,
+        )
+    path = (
+        args.out / "coverage" / f"{name}-{dt.datetime.now(dt.UTC).strftime('%Y%m%dT%H%M%SZ')}.json"
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n"
+    )
+    return path
+
+
+# {
 #   "責務": {"main": "全部の版を実行して、記録と表を書く"},
 #   "引数": {},
 #   "戻り値": []
@@ -143,6 +229,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=ROOT / "config" / "scoreboard.toml")
     parser.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
     parser.add_argument("--markets", default="")
+    parser.add_argument("--coverage", default="", help="登録した行を足す直しだけを実行する")
     parser.add_argument(
         "--reuse", action="store_true", help="作業フォルダに控えた予想があれば学ばずに読む"
     )
@@ -164,6 +251,10 @@ def main() -> None:
         "markets": {},
         "decisions": [],
     }
+    if args.coverage:
+        del run["markets"], run["decisions"]
+        print(f"done {run_coverage(config, args.coverage, args, learner, run).name}")
+        return
     daily: dict[str, dict] = {}
     for name in names:
         market = config["markets"][name]
