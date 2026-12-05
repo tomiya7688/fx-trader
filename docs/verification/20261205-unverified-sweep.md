@@ -8,7 +8,7 @@
 - 状態: 完了（残り1件は許可待ち）
 - 最終確認日: 2026-12-05
 - 親ページ: [検証のポータル](README.md)
-- 関連: [R32](../reports/r32-risk-budget.md)、[R34](../reports/r34-allocator-vs-fixed.md)、[金連動トークン](../features/commodity-tokens.md)、[実装者間の作業共有](../workflow/worklog.md)
+- 関連: [R35](../reports/r35-risk-budget.md)、[R34](../reports/r34-allocator-vs-fixed.md)、[金連動トークン](../features/commodity-tokens.md)、[実装者間の作業共有](../workflow/worklog.md)
 
 ## 目的と仮説
 

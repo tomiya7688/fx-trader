@@ -1,4 +1,4 @@
-"""流れのカードとリスク予算の配分器(R32、Issue #67)を、固定した合否で測り、分解する。
+"""流れのカードとリスク予算の配分器(R35、Issue #67)を、固定した合否で測り、分解する。
 
 固定値: config/risk_budget.toml(測る前に固定)。設計: docs/features/risk-budget-allocator.md
 入力: R16の2つの取引表(非公開)、GMOの1分足のDB、results/fx_em_carry/daily.csv、

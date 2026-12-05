@@ -10,12 +10,12 @@
 - 最終確認日: 2026-12-05
 - 状態: 完了（探索）。結果を見た後に倍率と予算を並べたので、合否や採用には使いません。投資の助言ではありません。実注文と送金はしていません。
 - 親ページ: [調査報告の一覧](README.md)
-- 関連: [R30](r30-one-account.md)、[R32](r32-risk-budget.md)、[統合設計](../features/yen-ceiling-architecture.md)、[検証記録](../verification/20261205-unverified-sweep.md)
+- 関連: [R30](r30-one-account.md)、[R35](r35-risk-budget.md)、[統合設計](../features/yen-ceiling-architecture.md)、[検証記録](../verification/20261205-unverified-sweep.md)
 
 ## 条件
 
 - 期間は2023-10-28〜2026-08-29です。元手は10万円で、円は固定の元手の足し算です。
-- 値は「主の版 / 辛い版」です。辛い版は費用を75%点などの不利な側にした値です（定義は[R30](r30-one-account.md)と[R32](r32-risk-budget.md)）。
+- 値は「主の版 / 辛い版」です。辛い版は費用を75%点などの不利な側にした値です（定義は[R30](r30-one-account.md)と[R35](r35-risk-budget.md)）。
 - 入力は `results/fx_em_carry/daily.csv` と `results/streams/flow_settlement.csv` です。
 
 ## 結果
