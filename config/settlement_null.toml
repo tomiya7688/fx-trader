@@ -1,0 +1,78 @@
+# R43: 決済日の仲値の後の売りの、近くの設定・暦の帰無・試行のばらつき(R28が未確認のまま残した項目)。
+# 結果を見る前に固定する。これは検査で、良く見えた設定を新しい版に選びません。
+version = 1
+registered = "2026-12-05"
+
+anchor = "09:55"                 # Asia/Tokyo。決済日は五十日と月末の営業日
+fee_roundtrip_bp = 0.4
+# 格子: 基準からの建ての分 × 持つ分 × 向き(-1は外貨の売り、+1は買い)。16×7×2=224通り
+entry_offsets = [-20, -15, -10, -5, -3, -2, -1, 0, 1, 2, 3, 5, 10, 15, 20, 30]
+holds = [5, 10, 15, 20, 30, 45, 60]
+sides = [-1, 1]
+fixed = [0, 15, -1]              # 建て、持つ分、向き。元の規則
+
+# 期間は始めを含み、終わりを含まない。窓(0分で入り15分で出る)は2012〜2018年のドル円の五十日で選んだ
+[periods.gmo]
+role = "main"                    # 取引する場。R32で遅れ0〜5分は見た後
+source = "gmo_fx"
+after = "2023-10-28"
+before = "2026-12-01"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+
+[periods.gmo3]
+role = "basket_check"            # FXCMにフラン円が無いため、同じ3組をGMOでも測る
+source = "gmo_fx"
+after = "2023-10-28"
+before = "2026-12-01"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY"]
+
+[periods.fxcm_later]
+role = "replication"             # 窓の選びの後の期間。固定の版の値は見た後、格子は初めて
+source = "fxcm"
+after = "2019-01-01"
+before = "2023-10-28"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY"]
+
+[periods.fxcm_selection]
+role = "in_sample"               # 窓を選んだ期間。参考
+source = "fxcm"
+after = "2012-01-01"
+before = "2019-01-01"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY"]
+
+[null]
+# 暦の帰無: 月ごとに、その月の全部の営業日から、決済日と同じ数の日を重複なしで引く
+draws = 5000
+seed = 43
+shifts = [-2, -1, 1, 2]          # 決済日を営業日でずらした対照(決済日に当たる日は除く)
+
+[bootstrap]
+mean_block = 5.0
+draws = 5000
+seed = 43
+
+[delay]
+entries = [0, 1, 2, 5]           # 建てだけ遅らせ、返しは基準+15分(R32と同じ)。全期間の参考
+
+[money]
+capital_jpy = 100000
+leverage = 10.0
+
+[selection]
+trials = [34, 224]               # 記録の34本と、この格子の本数
+level = 0.95
+# 試行間のシャープの分散: 主は224通りの実測、参考は売りの112通りの実測と、優位なしの仮定1/(実効の数-1)
+
+[neighbours]
+entries = [-1, 0, 1]
+holds = [10, 15, 20]
+
+[pass]
+# 4つ全部で「選びの偶然では説明しにくい」。破れた項目はそのまま書く
+# 1. gmo: 固定の版のt値を、帰無の224通りの最大のt値の分布と比べた確率が family_p 未満
+# 2. gmo: 近くの9通り(売り)の平均が全部正
+# 3. gmo: 224通りの実測の分散、試行34本のDSRが dsr 以上
+# 4. fxcm_later: 固定の版1本の暦の帰無の確率が single_p 未満
+family_p = 0.05
+single_p = 0.05
+dsr = 0.95
