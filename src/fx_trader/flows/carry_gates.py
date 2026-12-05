@@ -96,3 +96,46 @@ def grid_gap(ratio: np.ndarray, start: np.ndarray, unit: float) -> float:
         v = start * k / unit
         worst = np.maximum(worst, np.abs(v - np.round(v)))
     return float(worst.min())
+
+
+# {
+#   "責務": {"pnl_parts": "選んだ日の持ち高の損益を、費用の前(持ち越しと値動き)と費用に分ける"},
+#   "引数": {"held": "持つ印か大きさ", "daily": "持ち続けた日の割合", "swap": "持ち越しの割合",
+#     "net": "費用後の日の割合", "sel": "選ぶ日の印"},
+#   "戻り値": {"out": "割合の合計と、持つ日の割合"}
+# }
+def pnl_parts(
+    held: np.ndarray, daily: np.ndarray, swap: np.ndarray, net: np.ndarray, sel: np.ndarray
+) -> dict:
+    gross = float((held * daily)[sel].sum())
+    carried = float((held * swap)[sel].sum())
+    total = float(net[sel].sum())
+    return {
+        "持つ日の割合": float((held[sel] > 0).mean()),
+        "費用の前": gross,
+        "持ち越し": carried,
+        "値動き": gross - carried,
+        "費用": total - gross,
+        "差し引き": total,
+    }
+
+
+# {
+#   "責務": {"recent_masks": "最後の日から暦日で数える直近の窓の印を返す"},
+#   "引数": {"day": "日番号(昇順)", "lengths": "窓の暦日の長さ"},
+#   "戻り値": {"masks": "recent<長さ> ごとの印"}
+# }
+def recent_masks(day: np.ndarray, lengths: tuple[int, ...] = (730, 365, 180, 90)) -> dict:
+    return {f"recent{n}": day > day[-1] - n for n in lengths}
+
+
+# {
+#   "責務": {"granted_yen": "固定の建玉で買いを持った時の、業者の付与の合計の円を返す"},
+#   "引数": {"buy": "付与ごとの1万通貨あたりの円", "price": "付与ごとの円の値", "stake": "建玉円"},
+#   "戻り値": {"yen": "円"},
+#   "エラー": "値段が正の有限値でない時は ValueError"
+# }
+def granted_yen(buy: np.ndarray, price: np.ndarray, stake: float) -> float:
+    if not (np.isfinite(price).all() and (price > 0).all()):
+        raise ValueError("値段は正の有限値が必要です")
+    return float(np.sum(buy / 10_000 * stake / price))

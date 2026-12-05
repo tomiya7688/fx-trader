@@ -1,10 +1,14 @@
 import numpy as np
+import pytest
 
 from fx_trader.flows.carry_gates import (
     asof,
     below_mean,
+    granted_yen,
     grid_gap,
     jump_top,
+    pnl_parts,
+    recent_masks,
     shift_p,
     swap_part,
     tilt_weights,
@@ -105,3 +109,46 @@ def test_grid_gap_separates_exact_ratios():
     assert grid_gap(ratio, start, 1e-4) < 1e-6
     wrong = ratio * (1 + 5e-5 * np.arange(1, 15))
     assert grid_gap(wrong, start, 1e-4) > 0.05
+
+
+# {
+#   "責務": {"test_pnl_parts_splits_gross_and_cost": "持ち越し、値動き、費用に分ける"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_pnl_parts_splits_gross_and_cost():
+    held = np.array([1.0, 1.0, 0.0, 1.0])
+    daily = np.array([0.01, -0.02, 0.05, 0.03])
+    swap = np.array([0.001, 0.002, 0.003, 0.004])
+    net = held * daily - np.array([0.001, 0.0, 0.001, 0.001])
+    out = pnl_parts(held, daily, swap, net, np.array([False, True, True, True]))
+    assert np.isclose(out["費用の前"], 0.01)
+    assert np.isclose(out["持ち越し"], 0.006)
+    assert np.isclose(out["値動き"], 0.004)
+    assert np.isclose(out["費用"], -0.002)
+    assert np.isclose(out["差し引き"], 0.008)
+    assert np.isclose(out["持つ日の割合"], 2 / 3)
+
+
+# {
+#   "責務": {"test_recent_masks_count_calendar_days": "最後の日から暦日で数える"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_recent_masks_count_calendar_days():
+    day = np.array([0, 5, 9, 10, 12])
+    masks = recent_masks(day, (3, 8))
+    assert masks["recent3"].tolist() == [False, False, False, True, True]
+    assert masks["recent8"].tolist() == [False, True, True, True, True]
+
+
+# {
+#   "責務": {"test_granted_yen_uses_price_of_each_grant": "付与の円は、その日の数量に比例"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_granted_yen_uses_price_of_each_grant():
+    got = granted_yen(np.array([12.0, 36.0]), np.array([8.0, 10.0]), 100_000)
+    assert np.isclose(got, 12 / 10_000 * 12_500 + 36 / 10_000 * 10_000)
+    with pytest.raises(ValueError):
+        granted_yen(np.array([1.0]), np.array([np.nan]), 100_000)
