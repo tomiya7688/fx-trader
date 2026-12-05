@@ -41,6 +41,8 @@ _SWAP_UNITS = 10_000
 VIX_STALE_DAYS = 5
 # 月の金利の最後の月初がこの日数より前なら、古いとみなす(公表の遅れは1〜3か月を観測)
 RATE_STALE_DAYS = 183
+# 前の日のスワップの付与(日本時間の朝6〜7時)が済んだとみなす時刻(時)。これより前は記録しない
+_ROLLOVER_DONE_HOUR = 8
 # 米国の取引日の足が確定する時刻(UTC)。冬時間の引け16:15に合わせ、夏時間は1時間遅い側
 _VIX_CLOSE_UTC = dt.time(21, 15, tzinfo=dt.UTC)
 
@@ -508,6 +510,7 @@ def latest_price(db_path: Path, now_ms: int) -> float | None:
 #   "処理": [
 #     "今日(日本時間)の行が既にあれば、それを示して終える",
 #     "FXが休場なら、取引できる値がないので記録せず成功で終える",
+#     "日本時間の8時より前は、前の日のスワップの付与が済んでいないので記録せず成功で終える",
 #     "今の価格を読み、無ければ失敗にして記録しない",
 #     "VIXか金利が欠けているか古ければ、失敗にして記録しない",
 #     "確定したVIXと金利差で判断する",
@@ -535,7 +538,8 @@ def run_forward(
     echo: Callable[[str], None] = print,
     market_open: bool = True,
 ) -> int:
-    day = dt.datetime.fromtimestamp(now_ms / 1000, _JST).date()
+    now = dt.datetime.fromtimestamp(now_ms / 1000, _JST)
+    day = now.date()
     ledger = Ledger(ledger_path)
     existing = ledger.get(day)
     if existing is not None:
@@ -544,6 +548,9 @@ def run_forward(
     if not market_open:
         # 週末に直前の終値で建てると、その時刻には取引できず、引けの後のVIXも使うことになる
         echo(f"{day} はFXが休場です。記録しません")
+        return 0
+    if now.hour < _ROLLOVER_DONE_HOUR:
+        echo(f"{day} は前の日のスワップの付与の前です({_ROLLOVER_DONE_HOUR}時以降に記録します)")
         return 0
     if price is None:
         echo(f"失敗: {PRICE_SOURCE} {SYMBOL} の直近の価格がありません。記録しません")
@@ -561,10 +568,11 @@ def run_forward(
         except Exception as error:  # noqa: BLE001 取得の失敗は記録しない理由として表示する
             echo(f"失敗: スワップを取得できません: {error}。記録しません")
             return 1
-        # 表は付与の無い日も0の行を持つため、日数がそろわなければ未公表とみなす
+        # 表は付与の無い日も先の日も0の行を持つ。この検査は行そのものの欠けだけを見つけ、
+        # 値が確定していることは付与の後(8時以降)に過去の日だけを足すことで守る
         covered = {r.day for r in rows if r.symbol == SYMBOL and previous.day <= r.day < day}
         if len(covered) < (day - previous.day).days:
-            echo(f"失敗: スワップの表に{previous.day}以降の日がそろっていません。記録しません")
+            echo(f"失敗: スワップの表に{previous.day}以降の行がそろっていません。記録しません")
             return 1
         swap = swap_between(rows, previous.day, day)
     if dry_run:

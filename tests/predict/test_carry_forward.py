@@ -201,6 +201,15 @@ def test_run_forward_skips_closed_market(tmp_path):
     assert "休場" in out[-1]
 
 
+def test_run_forward_waits_for_rollover(tmp_path):
+    path = tmp_path / "l.csv"
+    dates, values = _vix(last=11.0)
+    early = int(dt.datetime(2026, 5, 31, 22, 30, tzinfo=dt.UTC).timestamp() * 1000)  # 7時半
+    out = []
+    assert run_forward(path, early, 8.0, (dates, values), _rates(), None, echo=out.append) == 0
+    assert not path.exists() and "付与の前" in out[-1]
+
+
 def test_run_forward_waits_for_swap_rows(tmp_path):
     path = tmp_path / "l.csv"
     dates, values = _vix(last=11.0)
