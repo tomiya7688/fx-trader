@@ -73,6 +73,10 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert allocator.cmd[1:] == ("scripts/ops/allocator_forward.py",)
     order = list(nodes)
     assert all(order.index(d) < order.index("配分器の前向き") for d in allocator.deps)
+    rebound = nodes["急落後の反発の前向き"]
+    # 足の取り込みが失敗した日は、足りない足で合図を作らない
+    assert rebound.deps == ("約定の足の取り込み",)
+    assert rebound.cmd[1:] == ("scripts/research/xrp_forward_run.py",)
 
 
 # {
