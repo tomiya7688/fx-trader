@@ -1,4 +1,4 @@
-"""前向きの確認を毎日1コマンドで回す(記録の稼働と控えの確認、入力の取り込み、3規則と判定、先行遅行の2本)。
+"""前向きの確認を毎日1コマンドで回す(記録の稼働と控えの確認、入力の取り込み、3規則と判定、決済日の窓、先行遅行の2本)。
 
 手順は依存のグラフで、上流が失敗した手順は実行せず飛ばします(fx_trader/runtime/dag.py)。
 実行: 作業コピーではなく data/ のあるリポジトリの直下で `.venv/Scripts/python.exe scripts/ops/daily_forward.py`。
@@ -85,6 +85,20 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             8,
         ),
         dag.Node("局面仮説の判定", (RULES,), (PY, "scripts/research/disc3_forward_judge.py"), 8),
+        # 決済日の窓は記録した気配だけを読むため、取り込みに依存しない。結果は追跡しないファイルへ書く
+        dag.Node(
+            "決済日の前向き",
+            (),
+            (
+                PY,
+                "scripts/research/flow_forward_run.py",
+                "--db",
+                "data/fx_trader.sqlite3",
+                "--out",
+                "results/flows/forward_daily.jsonl",
+            ),
+            9,
+        ),
     ]
     for r, out in XLAG.items():
         cmd = (

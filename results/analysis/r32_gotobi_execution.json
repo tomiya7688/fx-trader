@@ -1,0 +1,1060 @@
+{
+ "config": {
+  "version": 1,
+  "after": "2023-10-28",
+  "before": "2026-12-01",
+  "source": "gmo_fx",
+  "pairs": [
+   "USD_JPY",
+   "EUR_JPY",
+   "GBP_JPY",
+   "CHF_JPY"
+  ],
+  "anchor": "09:55",
+  "hold_min": 15,
+  "fee_roundtrip_bp": 0.4,
+  "capital_jpy": 100000,
+  "leverage": 10.0,
+  "entry_delays": [
+   0,
+   1,
+   2,
+   3,
+   5
+  ],
+  "exit_delays": [
+   0,
+   1,
+   2,
+   5
+  ],
+  "adverse_fractions": [
+   0.0,
+   0.25,
+   0.5,
+   1.0
+  ],
+  "bootstrap_block": 5.0,
+  "bootstrap_b": 5000,
+  "seed": 32
+ },
+ "years": 3.094,
+ "groups": {
+  "settle": {
+   "entry_delay": {
+    "0": {
+     "events": 231,
+     "mean_bp": 2.063,
+     "ci_bp": [
+      1.029,
+      3.13
+     ],
+     "hac_t": 4.22,
+     "win_rate": 0.623,
+     "yen_per_year": 15400,
+     "yen_per_year_ci": [
+      7687,
+      23369
+     ],
+     "worst_day_jpy": -2079,
+     "max_drawdown_jpy": 4512
+    },
+    "1": {
+     "events": 231,
+     "mean_bp": 0.761,
+     "ci_bp": [
+      -0.178,
+      1.743
+     ],
+     "hac_t": 1.68,
+     "win_rate": 0.498,
+     "yen_per_year": 5686,
+     "yen_per_year_ci": [
+      -1331,
+      13018
+     ],
+     "worst_day_jpy": -2167,
+     "max_drawdown_jpy": 9047
+    },
+    "2": {
+     "events": 231,
+     "mean_bp": 0.773,
+     "ci_bp": [
+      -0.169,
+      1.752
+     ],
+     "hac_t": 1.7,
+     "win_rate": 0.519,
+     "yen_per_year": 5775,
+     "yen_per_year_ci": [
+      -1261,
+      13080
+     ],
+     "worst_day_jpy": -2567,
+     "max_drawdown_jpy": 8973
+    },
+    "3": {
+     "events": 231,
+     "mean_bp": 0.606,
+     "ci_bp": [
+      -0.349,
+      1.633
+     ],
+     "hac_t": 1.29,
+     "win_rate": 0.532,
+     "yen_per_year": 4523,
+     "yen_per_year_ci": [
+      -2605,
+      12191
+     ],
+     "worst_day_jpy": -2452,
+     "max_drawdown_jpy": 8615
+    },
+    "5": {
+     "events": 231,
+     "mean_bp": 0.453,
+     "ci_bp": [
+      -0.42,
+      1.38
+     ],
+     "hac_t": 1.04,
+     "win_rate": 0.494,
+     "yen_per_year": 3379,
+     "yen_per_year_ci": [
+      -3136,
+      10303
+     ],
+     "worst_day_jpy": -2309,
+     "max_drawdown_jpy": 8569
+    }
+   },
+   "exit_delay": {
+    "0": {
+     "events": 231,
+     "mean_bp": 2.063,
+     "ci_bp": [
+      1.029,
+      3.13
+     ],
+     "hac_t": 4.22,
+     "win_rate": 0.623,
+     "yen_per_year": 15400,
+     "yen_per_year_ci": [
+      7687,
+      23369
+     ],
+     "worst_day_jpy": -2079,
+     "max_drawdown_jpy": 4512
+    },
+    "1": {
+     "events": 231,
+     "mean_bp": 2.076,
+     "ci_bp": [
+      1.02,
+      3.171
+     ],
+     "hac_t": 4.18,
+     "win_rate": 0.623,
+     "yen_per_year": 15501,
+     "yen_per_year_ci": [
+      7617,
+      23679
+     ],
+     "worst_day_jpy": -2094,
+     "max_drawdown_jpy": 4368
+    },
+    "2": {
+     "events": 231,
+     "mean_bp": 2.281,
+     "ci_bp": [
+      1.223,
+      3.367
+     ],
+     "hac_t": 4.47,
+     "win_rate": 0.649,
+     "yen_per_year": 17033,
+     "yen_per_year_ci": [
+      9135,
+      25143
+     ],
+     "worst_day_jpy": -2245,
+     "max_drawdown_jpy": 4098
+    },
+    "5": {
+     "events": 231,
+     "mean_bp": 2.348,
+     "ci_bp": [
+      1.244,
+      3.509
+     ],
+     "hac_t": 4.37,
+     "win_rate": 0.645,
+     "yen_per_year": 17535,
+     "yen_per_year_ci": [
+      9292,
+      26204
+     ],
+     "worst_day_jpy": -2479,
+     "max_drawdown_jpy": 4798
+    }
+   },
+   "adverse": {
+    "0.0": {
+     "events": 231,
+     "mean_bp": 2.063,
+     "ci_bp": [
+      1.029,
+      3.13
+     ],
+     "hac_t": 4.22,
+     "win_rate": 0.623,
+     "yen_per_year": 15400,
+     "yen_per_year_ci": [
+      7687,
+      23369
+     ],
+     "worst_day_jpy": -2079,
+     "max_drawdown_jpy": 4512
+    },
+    "0.25": {
+     "events": 231,
+     "mean_bp": 1.091,
+     "ci_bp": [
+      0.115,
+      2.096
+     ],
+     "hac_t": 2.35,
+     "win_rate": 0.567,
+     "yen_per_year": 8144,
+     "yen_per_year_ci": [
+      861,
+      15651
+     ],
+     "worst_day_jpy": -2157,
+     "max_drawdown_jpy": 8108
+    },
+    "0.5": {
+     "events": 231,
+     "mean_bp": 0.119,
+     "ci_bp": [
+      -0.813,
+      1.076
+     ],
+     "hac_t": 0.27,
+     "win_rate": 0.481,
+     "yen_per_year": 889,
+     "yen_per_year_ci": [
+      -6074,
+      8036
+     ],
+     "worst_day_jpy": -2235,
+     "max_drawdown_jpy": 11968
+    },
+    "1.0": {
+     "events": 231,
+     "mean_bp": -1.824,
+     "ci_bp": [
+      -2.698,
+      -0.942
+     ],
+     "hac_t": -4.28,
+     "win_rate": 0.346,
+     "yen_per_year": -13620,
+     "yen_per_year_ci": [
+      -20143,
+      -7035
+     ],
+     "worst_day_jpy": -2391,
+     "max_drawdown_jpy": 44368
+    }
+   },
+   "typical": {
+    "events": 231,
+    "mean_bp": 1.315,
+    "ci_bp": [
+     0.336,
+     2.336
+    ],
+    "hac_t": 2.83,
+    "win_rate": 0.571,
+    "yen_per_year": 9820,
+    "yen_per_year_ci": [
+     2512,
+     17438
+    ],
+    "worst_day_jpy": -2149,
+    "max_drawdown_jpy": 6946
+   },
+   "break_even_fraction": 0.5306227483273289,
+   "spread_entry": {
+    "n": 924,
+    "median_bp": 0.545,
+    "p90_bp": 1.123
+   },
+   "spread_exit": {
+    "n": 924,
+    "median_bp": 0.366,
+    "p90_bp": 0.575
+   },
+   "posthoc_first_minute": {
+    "events": 231,
+    "mean_bp": 1.301,
+    "ci_bp": [
+     0.948,
+     1.663
+    ],
+    "hac_t": 7.19,
+    "win_rate": 0.701,
+    "yen_per_year": 9714,
+    "yen_per_year_ci": [
+     7078,
+     12414
+    ],
+    "worst_day_jpy": -875,
+    "max_drawdown_jpy": 1742
+   },
+   "by_year": {
+    "2023": {
+     "open": {
+      "events": 13,
+      "mean_bp": 4.865,
+      "ci_bp": [
+       2.228,
+       7.722
+      ],
+      "hac_t": 2.76,
+      "win_rate": 0.846,
+      "yen_per_year": 35540,
+      "yen_per_year_ci": [
+       16276,
+       56406
+      ],
+      "worst_day_jpy": -300,
+      "max_drawdown_jpy": 300
+     },
+     "typical": {
+      "events": 13,
+      "mean_bp": 3.333,
+      "ci_bp": [
+       1.131,
+       5.731
+      ],
+      "hac_t": 2.25,
+      "win_rate": 0.769,
+      "yen_per_year": 24345,
+      "yen_per_year_ci": [
+       8265,
+       41865
+      ],
+      "worst_day_jpy": -523,
+      "max_drawdown_jpy": 681
+     },
+     "delay1": {
+      "events": 13,
+      "mean_bp": 2.2,
+      "ci_bp": [
+       -0.0,
+       4.568
+      ],
+      "hac_t": 1.61,
+      "win_rate": 0.615,
+      "yen_per_year": 16070,
+      "yen_per_year_ci": [
+       -3,
+       33366
+      ],
+      "worst_day_jpy": -753,
+      "max_drawdown_jpy": 862
+     }
+    },
+    "2024": {
+     "open": {
+      "events": 75,
+      "mean_bp": 2.358,
+      "ci_bp": [
+       0.458,
+       4.424
+      ],
+      "hac_t": 2.49,
+      "win_rate": 0.573,
+      "yen_per_year": 17646,
+      "yen_per_year_ci": [
+       3430,
+       33109
+      ],
+      "worst_day_jpy": -1320,
+      "max_drawdown_jpy": 2861
+     },
+     "typical": {
+      "events": 75,
+      "mean_bp": 1.483,
+      "ci_bp": [
+       -0.384,
+       3.476
+      ],
+      "hac_t": 1.57,
+      "win_rate": 0.52,
+      "yen_per_year": 11099,
+      "yen_per_year_ci": [
+       -2876,
+       26015
+      ],
+      "worst_day_jpy": -1210,
+      "max_drawdown_jpy": 5078
+     },
+     "delay1": {
+      "events": 75,
+      "mean_bp": 1.039,
+      "ci_bp": [
+       -0.642,
+       2.86
+      ],
+      "hac_t": 1.17,
+      "win_rate": 0.48,
+      "yen_per_year": 7778,
+      "yen_per_year_ci": [
+       -4806,
+       21404
+      ],
+      "worst_day_jpy": -1115,
+      "max_drawdown_jpy": 5685
+     }
+    },
+    "2025": {
+     "open": {
+      "events": 74,
+      "mean_bp": 2.683,
+      "ci_bp": [
+       1.142,
+       4.39
+      ],
+      "hac_t": 3.34,
+      "win_rate": 0.662,
+      "yen_per_year": 19870,
+      "yen_per_year_ci": [
+       8459,
+       32511
+      ],
+      "worst_day_jpy": -2079,
+      "max_drawdown_jpy": 2435
+     },
+     "typical": {
+      "events": 74,
+      "mean_bp": 2.069,
+      "ci_bp": [
+       0.681,
+       3.647
+      ],
+      "hac_t": 2.71,
+      "win_rate": 0.649,
+      "yen_per_year": 15323,
+      "yen_per_year_ci": [
+       5045,
+       27005
+      ],
+      "worst_day_jpy": -2149,
+      "max_drawdown_jpy": 2440
+     },
+     "delay1": {
+      "events": 74,
+      "mean_bp": 1.403,
+      "ci_bp": [
+       -0.068,
+       3.005
+      ],
+      "hac_t": 1.73,
+      "win_rate": 0.595,
+      "yen_per_year": 10390,
+      "yen_per_year_ci": [
+       -504,
+       22255
+      ],
+      "worst_day_jpy": -2167,
+      "max_drawdown_jpy": 2742
+     }
+    },
+    "2026": {
+     "open": {
+      "events": 69,
+      "mean_bp": 0.548,
+      "ci_bp": [
+       -0.792,
+       2.052
+      ],
+      "hac_t": 0.87,
+      "win_rate": 0.594,
+      "yen_per_year": 4134,
+      "yen_per_year_ci": [
+       -5977,
+       15484
+      ],
+      "worst_day_jpy": -1900,
+      "max_drawdown_jpy": 4512
+     },
+     "typical": {
+      "events": 69,
+      "mean_bp": -0.056,
+      "ci_bp": [
+       -1.291,
+       1.347
+      ],
+      "hac_t": -0.1,
+      "win_rate": 0.507,
+      "yen_per_year": -420,
+      "yen_per_year_ci": [
+       -9741,
+       10161
+      ],
+      "worst_day_jpy": -1859,
+      "max_drawdown_jpy": 6946
+     },
+     "delay1": {
+      "events": 69,
+      "mean_bp": -0.499,
+      "ci_bp": [
+       -1.749,
+       0.962
+      ],
+      "hac_t": -0.83,
+      "win_rate": 0.391,
+      "yen_per_year": -3768,
+      "yen_per_year_ci": [
+       -13199,
+       7256
+      ],
+      "worst_day_jpy": -2001,
+      "max_drawdown_jpy": 9047
+     }
+    }
+   },
+   "pairs_per_day": {
+    "4": 231,
+    "0": 3
+   }
+  },
+  "other": {
+   "entry_delay": {
+    "0": {
+     "events": 517,
+     "mean_bp": -0.563,
+     "ci_bp": [
+      -1.033,
+      -0.116
+     ],
+     "hac_t": -2.52,
+     "win_rate": 0.441,
+     "yen_per_year": -9416,
+     "yen_per_year_ci": [
+      -17256,
+      -1942
+     ],
+     "worst_day_jpy": -3983,
+     "max_drawdown_jpy": 38941
+    },
+    "1": {
+     "events": 517,
+     "mean_bp": -0.799,
+     "ci_bp": [
+      -1.209,
+      -0.41
+     ],
+     "hac_t": -4.03,
+     "win_rate": 0.429,
+     "yen_per_year": -13353,
+     "yen_per_year_ci": [
+      -20211,
+      -6848
+     ],
+     "worst_day_jpy": -3614,
+     "max_drawdown_jpy": 43648
+    },
+    "2": {
+     "events": 517,
+     "mean_bp": -0.669,
+     "ci_bp": [
+      -1.05,
+      -0.3
+     ],
+     "hac_t": -3.48,
+     "win_rate": 0.426,
+     "yen_per_year": -11179,
+     "yen_per_year_ci": [
+      -17551,
+      -5018
+     ],
+     "worst_day_jpy": -3515,
+     "max_drawdown_jpy": 37073
+    },
+    "3": {
+     "events": 517,
+     "mean_bp": -0.571,
+     "ci_bp": [
+      -0.94,
+      -0.213
+     ],
+     "hac_t": -3.08,
+     "win_rate": 0.424,
+     "yen_per_year": -9542,
+     "yen_per_year_ci": [
+      -15714,
+      -3557
+     ],
+     "worst_day_jpy": -3531,
+     "max_drawdown_jpy": 31280
+    },
+    "5": {
+     "events": 517,
+     "mean_bp": -0.68,
+     "ci_bp": [
+      -1.028,
+      -0.331
+     ],
+     "hac_t": -3.85,
+     "win_rate": 0.418,
+     "yen_per_year": -11364,
+     "yen_per_year_ci": [
+      -17187,
+      -5538
+     ],
+     "worst_day_jpy": -3320,
+     "max_drawdown_jpy": 36423
+    }
+   },
+   "exit_delay": {
+    "0": {
+     "events": 517,
+     "mean_bp": -0.563,
+     "ci_bp": [
+      -1.033,
+      -0.116
+     ],
+     "hac_t": -2.52,
+     "win_rate": 0.441,
+     "yen_per_year": -9416,
+     "yen_per_year_ci": [
+      -17256,
+      -1942
+     ],
+     "worst_day_jpy": -3983,
+     "max_drawdown_jpy": 38941
+    },
+    "1": {
+     "events": 517,
+     "mean_bp": -0.492,
+     "ci_bp": [
+      -0.962,
+      -0.053
+     ],
+     "hac_t": -2.12,
+     "win_rate": 0.447,
+     "yen_per_year": -8223,
+     "yen_per_year_ci": [
+      -16074,
+      -881
+     ],
+     "worst_day_jpy": -3259,
+     "max_drawdown_jpy": 33281
+    },
+    "2": {
+     "events": 517,
+     "mean_bp": -0.469,
+     "ci_bp": [
+      -0.958,
+      -0.007
+     ],
+     "hac_t": -1.93,
+     "win_rate": 0.451,
+     "yen_per_year": -7836,
+     "yen_per_year_ci": [
+      -16009,
+      -123
+     ],
+     "worst_day_jpy": -3350,
+     "max_drawdown_jpy": 32921
+    },
+    "5": {
+     "events": 517,
+     "mean_bp": -0.502,
+     "ci_bp": [
+      -1.013,
+      -0.013
+     ],
+     "hac_t": -1.96,
+     "win_rate": 0.447,
+     "yen_per_year": -8383,
+     "yen_per_year_ci": [
+      -16921,
+      -213
+     ],
+     "worst_day_jpy": -2710,
+     "max_drawdown_jpy": 33849
+    }
+   },
+   "adverse": {
+    "0.0": {
+     "events": 517,
+     "mean_bp": -0.563,
+     "ci_bp": [
+      -1.033,
+      -0.116
+     ],
+     "hac_t": -2.52,
+     "win_rate": 0.441,
+     "yen_per_year": -9416,
+     "yen_per_year_ci": [
+      -17256,
+      -1942
+     ],
+     "worst_day_jpy": -3983,
+     "max_drawdown_jpy": 38941
+    },
+    "0.25": {
+     "events": 517,
+     "mean_bp": -1.284,
+     "ci_bp": [
+      -1.745,
+      -0.842
+     ],
+     "hac_t": -5.87,
+     "win_rate": 0.383,
+     "yen_per_year": -21464,
+     "yen_per_year_ci": [
+      -29154,
+      -14070
+     ],
+     "worst_day_jpy": -3997,
+     "max_drawdown_jpy": 67508
+    },
+    "0.5": {
+     "events": 517,
+     "mean_bp": -2.005,
+     "ci_bp": [
+      -2.469,
+      -1.562
+     ],
+     "hac_t": -9.08,
+     "win_rate": 0.346,
+     "yen_per_year": -33511,
+     "yen_per_year_ci": [
+      -41254,
+      -26103
+     ],
+     "worst_day_jpy": -4011,
+     "max_drawdown_jpy": 103780
+    },
+    "1.0": {
+     "events": 517,
+     "mean_bp": -3.447,
+     "ci_bp": [
+      -3.959,
+      -2.981
+     ],
+     "hac_t": -14.26,
+     "win_rate": 0.24,
+     "yen_per_year": -57602,
+     "yen_per_year_ci": [
+      -66153,
+      -49809
+     ],
+     "worst_day_jpy": -4039,
+     "max_drawdown_jpy": 178208
+    }
+   },
+   "typical": {
+    "events": 517,
+    "mean_bp": -0.724,
+    "ci_bp": [
+     -1.141,
+     -0.324
+    ],
+    "hac_t": -3.52,
+    "win_rate": 0.42,
+    "yen_per_year": -12093,
+    "yen_per_year_ci": [
+     -19070,
+     -5421
+    ],
+    "worst_day_jpy": -3399,
+    "max_drawdown_jpy": 40657
+   },
+   "break_even_fraction": 0.0,
+   "spread_entry": {
+    "n": 2068,
+    "median_bp": 0.536,
+    "p90_bp": 1.045
+   },
+   "spread_exit": {
+    "n": 2068,
+    "median_bp": 0.352,
+    "p90_bp": 0.569
+   },
+   "posthoc_first_minute": {
+    "events": 517,
+    "mean_bp": 0.236,
+    "ci_bp": [
+     0.027,
+     0.449
+    ],
+    "hac_t": 2.31,
+    "win_rate": 0.536,
+    "yen_per_year": 3937,
+    "yen_per_year_ci": [
+     456,
+     7507
+    ],
+    "worst_day_jpy": -673,
+    "max_drawdown_jpy": 5093
+   },
+   "by_year": {
+    "2023": {
+     "open": {
+      "events": 29,
+      "mean_bp": 0.765,
+      "ci_bp": [
+       -0.785,
+       2.392
+      ],
+      "hac_t": 0.78,
+      "win_rate": 0.483,
+      "yen_per_year": 12473,
+      "yen_per_year_ci": [
+       -12787,
+       38981
+      ],
+      "worst_day_jpy": -1443,
+      "max_drawdown_jpy": 2332
+     },
+     "typical": {
+      "events": 29,
+      "mean_bp": 0.231,
+      "ci_bp": [
+       -1.169,
+       1.68
+      ],
+      "hac_t": 0.26,
+      "win_rate": 0.414,
+      "yen_per_year": 3758,
+      "yen_per_year_ci": [
+       -19055,
+       27380
+      ],
+      "worst_day_jpy": -1257,
+      "max_drawdown_jpy": 2302
+     },
+     "delay1": {
+      "events": 29,
+      "mean_bp": 0.302,
+      "ci_bp": [
+       -0.986,
+       1.688
+      ],
+      "hac_t": 0.35,
+      "win_rate": 0.483,
+      "yen_per_year": 4921,
+      "yen_per_year_ci": [
+       -16070,
+       27515
+      ],
+      "worst_day_jpy": -909,
+      "max_drawdown_jpy": 1815
+     }
+    },
+    "2024": {
+     "open": {
+      "events": 169,
+      "mean_bp": 0.106,
+      "ci_bp": [
+       -0.688,
+       0.912
+      ],
+      "hac_t": 0.28,
+      "win_rate": 0.462,
+      "yen_per_year": 1781,
+      "yen_per_year_ci": [
+       -11608,
+       15377
+      ],
+      "worst_day_jpy": -2494,
+      "max_drawdown_jpy": 9893
+     },
+     "typical": {
+      "events": 169,
+      "mean_bp": -0.271,
+      "ci_bp": [
+       -1.0,
+       0.467
+      ],
+      "hac_t": -0.73,
+      "win_rate": 0.444,
+      "yen_per_year": -4573,
+      "yen_per_year_ci": [
+       -16859,
+       7878
+      ],
+      "worst_day_jpy": -2022,
+      "max_drawdown_jpy": 10312
+     },
+     "delay1": {
+      "events": 169,
+      "mean_bp": -0.503,
+      "ci_bp": [
+       -1.246,
+       0.21
+      ],
+      "hac_t": -1.38,
+      "win_rate": 0.462,
+      "yen_per_year": -8487,
+      "yen_per_year_ci": [
+       -21012,
+       3537
+      ],
+      "worst_day_jpy": -2444,
+      "max_drawdown_jpy": 12073
+     }
+    },
+    "2025": {
+     "open": {
+      "events": 168,
+      "mean_bp": -0.931,
+      "ci_bp": [
+       -1.819,
+       -0.042
+      ],
+      "hac_t": -2.12,
+      "win_rate": 0.512,
+      "yen_per_year": -15652,
+      "yen_per_year_ci": [
+       -30581,
+       -702
+      ],
+      "worst_day_jpy": -3983,
+      "max_drawdown_jpy": 21767
+     },
+     "typical": {
+      "events": 168,
+      "mean_bp": -1.109,
+      "ci_bp": [
+       -1.938,
+       -0.311
+      ],
+      "hac_t": -2.72,
+      "win_rate": 0.464,
+      "yen_per_year": -18652,
+      "yen_per_year_ci": [
+       -32579,
+       -5221
+      ],
+      "worst_day_jpy": -3399,
+      "max_drawdown_jpy": 22228
+     },
+     "delay1": {
+      "events": 168,
+      "mean_bp": -1.183,
+      "ci_bp": [
+       -2.006,
+       -0.382
+      ],
+      "hac_t": -2.93,
+      "win_rate": 0.464,
+      "yen_per_year": -19896,
+      "yen_per_year_ci": [
+       -33723,
+       -6425
+      ],
+      "worst_day_jpy": -3614,
+      "max_drawdown_jpy": 22800
+     }
+    },
+    "2026": {
+     "open": {
+      "events": 151,
+      "mean_bp": -1.159,
+      "ci_bp": [
+       -1.792,
+       -0.588
+      ],
+      "hac_t": -3.61,
+      "win_rate": 0.331,
+      "yen_per_year": -19131,
+      "yen_per_year_ci": [
+       -29590,
+       -9706
+      ],
+      "worst_day_jpy": -2448,
+      "max_drawdown_jpy": 17631
+     },
+     "typical": {
+      "events": 151,
+      "mean_bp": -0.984,
+      "ci_bp": [
+       -1.569,
+       -0.458
+      ],
+      "hac_t": -3.34,
+      "win_rate": 0.344,
+      "yen_per_year": -16251,
+      "yen_per_year_ci": [
+       -25911,
+       -7567
+      ],
+      "worst_day_jpy": -2265,
+      "max_drawdown_jpy": 14860
+     },
+     "delay1": {
+      "events": 151,
+      "mean_bp": -0.914,
+      "ci_bp": [
+       -1.419,
+       -0.442
+      ],
+      "hac_t": -3.54,
+      "win_rate": 0.344,
+      "yen_per_year": -15091,
+      "yen_per_year_ci": [
+       -23434,
+       -7298
+      ],
+      "worst_day_jpy": -1775,
+      "max_drawdown_jpy": 13800
+     }
+    }
+   },
+   "pairs_per_day": {
+    "4": 517
+   }
+  }
+ },
+ "posthoc_settle_minus_other": {
+  "open": {
+   "diff_bp": 2.626,
+   "ci_bp": [
+    1.487,
+    3.797
+   ]
+  },
+  "typical": {
+   "diff_bp": 2.039,
+   "ci_bp": [
+    0.951,
+    3.123
+   ]
+  },
+  "delay1": {
+   "diff_bp": 1.561,
+   "ci_bp": [
+    0.529,
+    2.617
+   ]
+  }
+ },
+ "verdict": {
+  "delay1_positive_with_ci": false,
+  "typical_positive": true,
+  "passed": false
+ },
+ "recorded_quotes": {
+  "days": 0,
+  "dates": [],
+  "by_second": {}
+ }
+}

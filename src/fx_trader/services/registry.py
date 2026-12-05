@@ -7,7 +7,7 @@ from pathlib import Path
 
 # {
 #   "責務": {"Service": "常駐する処理1つの定義"},
-#   "フィールド": {"name": "識別名", "title": "表示名", "args": "python -m fx_trader の後の引数", "freshness": "保存の新しさを見る行の名前(空なら見ない)"}
+#   "フィールド": {"name": "識別名", "title": "表示名", "args": "python -m fx_trader の後の引数", "freshness": "保存の新しさを見る行の名前(空なら見ない)", "quiet_with": "(自分の行, 照合する行, 取得元)の組。取得元も止まっていれば先方の停止とみなす"}
 # }
 @dataclass(frozen=True)
 class Service:
@@ -15,6 +15,7 @@ class Service:
     title: str
     args: tuple[str, ...]
     freshness: tuple[str, ...] = ()
+    quiet_with: tuple[tuple[str, str, str], ...] = ()
 
 
 # {
@@ -31,6 +32,7 @@ def load_registry(path: Path) -> list[Service]:
             title=row["title"],
             args=tuple(row["args"]),
             freshness=tuple(row.get("freshness", ())),
+            quiet_with=tuple(tuple(pair) for pair in row.get("quiet_with", ())),
         )
         for row in data["service"]
     ]
