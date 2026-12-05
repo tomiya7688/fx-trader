@@ -75,3 +75,5 @@ paths = 10000
 seed = 50
 trend_lookback_days = 90
 vol_lookback_days = 30
+# 結果を見た後の追加(探索、合否に使わない): R48の1口座と合わせる時の順張りの割合
+trend_weights = [0.1, 0.2, 0.3, 0.5]

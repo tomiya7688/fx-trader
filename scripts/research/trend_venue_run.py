@@ -16,6 +16,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+import r30_one_account as r30  # noqa: E402
+import r42_carry_regime as r42  # noqa: E402
 import stream_money_table as smt  # noqa: E402
 
 from fx_trader.analysis.inference_overfit import holm  # noqa: E402
@@ -280,6 +282,60 @@ def hold_row(m: Market, cfg, slip):
 
 
 # {
+#   "責務": {"rounding": "最小の注文と刻みで持てなかった日の割合と、制約が無い場合の成績を返す"},
+#   "引数": {"m": "市場", "signal": "向き", "cfg": "固定値", "venue": "版の固定値", "slip": "滑り"},
+#   "戻り値": {"out": "銘柄ごとの割合と、制約なしの成績"}
+# }
+def rounding(m: Market, signal, cfg, venue, slip) -> dict:
+    _, notional, _ = run(m, signal, cfg, venue, slip, m.exec)
+    wanted = signal[cfg["warmup_days"] : -1] != 0
+    lost = {
+        asset: float((wanted[:, j] & (notional[:, j] == 0)).sum() / max(wanted[:, j].sum(), 1))
+        for j, asset in enumerate(cfg["assets"])
+    }
+    free = dict(venue)
+    free["min_units"] = free["step_units"] = dict.fromkeys(cfg["assets"], 1e-10)
+    parts, _, day = run(m, signal, cfg, free, slip, m.exec)
+    return {
+        "合図があるのに持てない日の割合": lost,
+        "制約なし": money(day, parts["net"].sum(axis=1), cfg),
+    }
+
+
+# {
+#   "責務": {"with_account": "R48の1口座(キャリー1倍と決済日10倍)と合わせた場合を測る"},
+#   "処理": [
+#     "同じ暦日にそろえ、日の円の相関を出す",
+#     "元手を分けるので、順張りの割合ごとに両方を縮めて足す。円は大きさに比例すると仮定する"
+#   ],
+#   "引数": {"day": "順張りの損益の日番号", "yen": "順張りの日の円", "cfg": "固定値"},
+#   "戻り値": {"out": "相関と、口座だけ、順張りだけ、割合ごとの成績"}
+# }
+def with_account(day: np.ndarray, yen: np.ndarray, cfg: dict) -> dict:
+    base = tomllib.loads((ROOT / "config/stream_money_table.toml").read_text(encoding="utf-8"))
+    end = day_number(cfg["end"]) + 1
+    first = int(day[0])
+    carry = r42.Carry(base, ROOT / "results/fx_em_carry/daily.csv", end)
+    gotobi_path = ROOT / "results/streams/flow_settlement.csv"
+    start = int(pd.read_csv(gotobi_path)["day"].min())
+    gotobi = r30.settlement_series(base, gotobi_path, "main", start, end) * r42.SETTLE_LEV
+    stop = min(end, int(day[-1]) + 1, int(carry.day.max()) + 1)
+    account = smt.calendar_series(carry.day, carry.net(), first, stop) * CAPITAL
+    account += gotobi[first - start : stop - start] * CAPITAL
+    trend = smt.calendar_series(day, yen, first, stop)
+    days = np.arange(first, stop)
+    return {
+        "日の円の相関": float(np.corrcoef(account, trend)[0, 1]),
+        "口座だけ": money(days, account, cfg),
+        "順張りだけ": money(days, trend, cfg),
+        "順張りの割合ごと": {
+            str(w): money(days, (1 - w) * account + w * trend, cfg)
+            for w in cfg["explore"]["trend_weights"]
+        },
+    }
+
+
+# {
 #   "責務": {"main": "固定値を読み、合否と分解と参考の版を出して書き出す"},
 #   "引数": [],
 #   "戻り値": []
@@ -354,6 +410,9 @@ def main() -> None:
             lp, _, d = run(m, m.signal(rules, True), cfg, venue, slip, m.exec)
             explore["買いだけ"] = money(d, lp["net"].sum(axis=1), cfg)
         entry["参考の版"] = explore
+        # ここから下は結果を見た後の追加の探索。合否に使わない
+        entry["刻みの影響"] = rounding(m, signal, cfg, venue, slip)
+        entry["1口座との組み合わせ"] = with_account(day, net, cfg)
         report["版"][name] = entry
     adjusted = holm(pvalues, judge["alpha"])["adj_p"]
     for (_name, entry), adj in zip(report["版"].items(), adjusted, strict=True):
