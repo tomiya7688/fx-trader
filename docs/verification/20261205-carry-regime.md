@@ -29,7 +29,7 @@
 
 ## 方法
 
-- 実行: `python scripts/research/r42_carry_regime.py --aux-db <外部の日足のDB> --rates-db <外部データのDB>`
+- 実行: `python scripts/research/r42_carry_regime.py --aux-db <外部の日足のDB> --rates-db <外部データのDB> --price-db <価格のDB>`
 - 印の遅れ: ペソ円の指数は2行前まで。外部の指数は、判断の日の2日前以前の足の印です。後の値を書き換えても前の印が変わらないテストがあります。
 - 持つと持たないの切り替えは、費用の正本の片道の費用を払います。
 - 帰無: 印を250行以上の全部のずれで円環にずらし、円の差が実際以上になる割合（片側）。3本をHolmで補正します。
@@ -82,6 +82,11 @@
 ## 再現手順
 
 1. 流れとキャリーの日のファイルがあるリポジトリの直下で実行します。
-2. `python scripts/research/r42_carry_regime.py --aux-db data/yahoo_aux.sqlite3 --rates-db data/external.sqlite3`
-3. 終了コード0と、v1の全部の期間の年+6,572円を確かめます。
+2. 次を実行します。
+
+   ```powershell
+   python scripts/research/r42_carry_regime.py --aux-db data/yahoo_aux.sqlite3 --rates-db data/external.sqlite3 --price-db data/fx_trader.sqlite3
+   ```
+
+3. 終了コード0と、v1の全部の期間の年+6,572円を確かめます。直近の窓の値の確認は[1口座の稼ぎの分解](20261206-account-earnings.md)にあります。
 4. `python -m pytest -q tests/flows/test_carry_gates.py`
