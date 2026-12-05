@@ -32,7 +32,7 @@ flowchart LR
 
 - コア: `src/fx_trader/integration/stream_reverse.py`。`decode_with_holidays` は、休みの銘柄がある日を開いている銘柄で読み、休みの銘柄の向きを前の日から引き継ぎます。
 - 測定: `scripts/research/ml_eqidx_reverse_run.py`。出力は `results/analysis/ml_eqidx_reverse.json` です。
-- 為替: `scripts/research/ml_fx_monday_run.py` は、`closest_gap`（決めた数の銘柄を等配分で持つ全部の組のうち、一番近い値との差）を、日を並べ替えた対照と比べます。出力は `results/analysis/ml_fx_monday.json` です。
+- 為替: `scripts/research/ml_fx_monday_run.py` は、`closest_gap`（決めた数の銘柄を等配分で持つ全部の組のうち、一番近い値との差）を、日を並べ替えた対照と比べます。`sunday_rows_by_us_dst` は、流れの日曜の行の有無を米国の夏時間と標準時間に分けて数えます。日の始まりは `--day-start-hours` で前倒しできます。出力は `results/analysis/ml_fx_monday.json` です。
 
 ## 判定の考え方
 
@@ -40,9 +40,9 @@ flowchart LR
 
 ## テスト
 
-`tests/integration/test_stream_reverse.py` が、仕込んだ向きと費用の復元、関係のない値動きの拒否、値の欠けた日、休みの日の引き継ぎ、一番近い組との差を確かめます。
+`tests/integration/test_stream_reverse.py` が、仕込んだ向きと費用の復元、関係のない値動きの拒否、値の欠けた日、休みの日の引き継ぎ、一番近い組との差、日曜の行の夏時間の分け方を確かめます。
 
 ## 未決事項
 
 - `ml:fx_rank_gbm_wf` は、FXCMの5組の日足では作り直せません。稼ぎは月曜に集まります。原因は特定できていません（[検証記録](../verification/20261205-ml-fx-monday.md)）。
-- 作る処理がない束を strict で外すかは、台帳で決めます（[次の仕事](../workflow/next.md)）。
+- 作る処理がない束 `ml_walkforward` は、strict の台帳で外します。clean には残るため、clean の値はこの2本を含みます。

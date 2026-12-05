@@ -125,4 +125,3 @@ L1-V3は前向きの候補から外します。前向きの候補は、この系
 - `scripts/research/regime_forward_run.py --db <データベース> --nulls 500`（出力 `results/integration/sized/regime_forwardable.json`）
 - `scripts/research/regime_forward_why.py --pool strict`
 - 束を外す前の値は `results/integration/sized/regime_forwardable_before_audit.json`、外した後の値は `regime_forwardable_after_audit.json` です。その後の台帳（`ml_walkforward`も外した版）の値が `regime_forwardable.json` です。
-
