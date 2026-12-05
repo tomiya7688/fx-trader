@@ -61,6 +61,15 @@ def test_judge_hides_means_before_the_fixed_look() -> None:
     assert found == {"state": "未判定", "days": 4, "need": 5}
 
 
+def test_judge_reports_early_minus_base_and_break_even_without_gating() -> None:
+    values = [(1.5, 2.0, 0.0), (1.6, 2.0, 0.1), (1.4, 2.0, -0.1), (1.5, 2.0, 0.0), (1.5, 2.0, 0.0)]
+    found = se.judge(records(values), CFG)
+    assert found["state"] == "通過"
+    assert found["early_minus_base_bp"] == pytest.approx(-0.5)
+    assert found["break_even_late_share"] == pytest.approx(0.25)
+    assert "action" not in found
+
+
 def test_judge_uses_only_the_first_n_days() -> None:
     good = [(3.0, 2.0, 1.0), (3.2, 2.0, 1.0), (2.9, 2.0, 1.1), (3.1, 2.0, 0.9), (3.0, 2.0, 1.0)]
     first = se.judge(records(good), CFG)

@@ -54,7 +54,7 @@ def _states(samples: np.ndarray, t_pass: float) -> np.ndarray:
 #   "責務": {"judge": "固定した件数がそろった時に、先頭のその件数だけで1回判定する"},
 #   "処理": ["件数が足りない間は、平均もt値も出しません(途中で見て止めないため)", "後の日が増えても判定は変わりません"],
 #   "引数": {"records": "前向きの記録の行", "cfg": "固定値の[judge]"},
-#   "戻り値": {"found": "state、days、判定の時は期間と平均とt値"}
+#   "戻り値": {"found": "state、days、判定の時は期間、平均、t値、早い版−元の版、遅れる確率の分岐点(合否に使わない)"}
 # }
 def judge(records: list[dict], cfg: dict) -> dict:
     days, matrix = paired_days(records, cfg)
@@ -64,13 +64,17 @@ def judge(records: list[dict], cfg: dict) -> dict:
     used = matrix[:need]
     gap = used[:, 0] - used[:, 2]
     sd = gap.std(ddof=1)
+    means = used.mean(axis=0).tolist()
     return {
         "state": STATES[int(_states(used[None], cfg["t_pass"])[0])],
         "days": need,
         "need": need,
         "first": days[0],
         "last": days[need - 1],
-        "mean_bp": dict(zip(("early", "base", "late"), used.mean(axis=0).tolist(), strict=True)),
+        "mean_bp": dict(zip(("early", "base", "late"), means, strict=True)),
+        # 合否には使わない値です。行動は config/settle_early.toml の[action]で読みます
+        "early_minus_base_bp": float(means[0] - means[1]),
+        "break_even_late_share": break_even_late_share(*means),
         "gap_mean_bp": float(gap.mean()),
         "gap_t": float(gap.mean() / (sd / np.sqrt(need))) if sd > 0 else None,
     }
