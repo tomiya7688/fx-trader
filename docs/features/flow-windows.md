@@ -184,7 +184,7 @@ BTC、ETH、XRPの日ごとの平均です。発見は2021年4月〜2023年、�
 
 ## 前向きの確認
 
-`config/flow_frozen.toml` の2つの決まりを、2026-12-01に固定しました。次の決済日は12月4日、10日、15日です。次の1行で、記録のある日の結果を作り直します（記録のDBは手元の保存先を指定します）。
+`config/flow_frozen.toml` の2つの決まりを、2026-12-01に固定しました。決済日の売りの建てを30秒と60秒遅らせた版（`settle_fix_sell_30s`、`settle_fix_sell_60s`）は、[R32](../reports/r32-gotobi-execution.md)の後、2026-12-05に足しました。元の版の判定は変えません。次の決済日は12月4日、10日、15日です。次の1行で、記録のある日の結果を作り直します（記録のDBは手元の保存先を指定します）。
 
 ```powershell
 .venv/Scripts/python.exe scripts/research/flow_forward_run.py --db data/fx_trader.sqlite3
@@ -192,7 +192,7 @@ BTC、ETH、XRPの日ごとの平均です。発見は2021年4月〜2023年、�
 
 結果には、取引ごとに粗利、価格差の費用、差し引き、入りの価格差が入ります。買値が0以下か、売値より高い気配は約定に使いません。結果は `results/flows/forward.jsonl` です。
 
-今の前向きの値は、`settle_fix_sell` の1回（2026-12-04、4組の平均）です。遅れ0〜1秒で-2.13bp、3秒で-2.14bp、10秒で-3.11bpでした。10倍（建玉100万円）で-213円です。`month_end_pre_buy` は0回です。1回では判定できません。毎日の確認（`daily_forward.py`）はこのスクリプトを呼ばないため、決済日の後に手で実行します。
+今の前向きの値は、`settle_fix_sell` の1回（2026-12-04、4組の平均）です。遅れ0〜1秒で-2.13bp、3秒で-2.14bp、10秒で-3.11bpでした。10倍（建玉100万円）で-213円です。`month_end_pre_buy` は0回です。1回では判定できません。毎日の確認（`daily_forward.py`）もこのスクリプトを呼び、結果を `results/flows/forward_daily.jsonl` へ書きます。
 
 費用の正本で測った過去の円と滑りの感度は[R27](../reports/r27-stream-money-table.md)にあります。10倍で年+15,389円、往復2bpの滑りで年+466円です。
 
