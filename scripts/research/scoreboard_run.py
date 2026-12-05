@@ -19,6 +19,7 @@ import numpy as np
 
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.series import (
+    Series,
     load_equity_series,
     load_series,
     spread_from_table,
@@ -42,21 +43,22 @@ def _ms(day: str) -> int:
 
 
 # {
-#   "責務": {"_require_rows": "銘柄の行が1つもなければ止める"},
-#   "引数": {"rows": "行", "symbol": "銘柄"},
-#   "戻り値": {"rows": "同じ行"},
-#   "エラー": ["行が空ならValueError"]
+#   "責務": {"_require_bars": "銘柄の足が1本もなければ止める(保存データの欠けで組が抜けたまま測らない)"},
+#   "引数": {"series": "1分足", "symbol": "銘柄"},
+#   "戻り値": {"series": "同じ1分足"},
+#   "エラー": ["足がなければValueError"],
+#   "補足": ["足があっても抜けが多く、行が1つも作れない銘柄は止めず、行の数を表に出す"]
 # }
-def _require_rows(rows: sb.Rows, symbol: str) -> sb.Rows:
-    if not len(rows.ts_ms):
-        raise ValueError(f"{symbol} の行がありません。保存データに足があるかを確かめます")
-    return rows
+def _require_bars(series: Series, symbol: str) -> Series:
+    if not len(series.ts_ms):
+        raise ValueError(f"{symbol} の足がありません。保存データを確かめます")
+    return series
 
 
 # {
 #   "責務": {"load_rows": "1銘柄の行を、作業フォルダの控えから読むか、保存データから作る"},
-#   "処理": ["条件のハッシュを名前にした控えがあれば読む", "なければ足を読んで行を作り、控える"],
-#   "エラー": ["行が1つもなければValueError(組が欠けたまま測らない)"],
+#   "処理": ["条件のハッシュを名前にした、行のある控えがあれば読む", "なければ足を読んで行を作り、控える"],
+#   "エラー": ["足が1本もなければValueError(組が欠けたまま測らない)"],
 #   "引数": {"config": "条件", "name": "市場の名前", "number": "銘柄の番号", "db": "保存データ", "cache": "作業フォルダ", "weekend_closed": "指標の条件で為替の週末を数えないか"},
 #   "戻り値": {"rows": "行"}
 # }
@@ -74,7 +76,9 @@ def load_rows(
     if path.exists():
         with np.load(path) as saved:
             kept = sb.Rows(**{k: saved[k] for k in _ARRAYS}, horizon_min=horizon, step_min=step)
-        return _require_rows(kept, symbol)
+        # 空の控えは信用せず、保存データから作り直して足の有無を確かめる
+        if len(kept.ts_ms):
+            return kept
     store = Store.read_only(db, busy_timeout_s=60)
     start, end = _ms(market["start"]), _ms(config["end"])
     if market.get("assumed_spread_rate"):
@@ -88,13 +92,29 @@ def load_rows(
         series = load_series(store, market["source"], symbol, start, end, assumed)
     else:
         series = load_series(store, market["source"], symbol, start, end, prefer_quotes=True)
+    _require_bars(series, symbol)
     rows = sb.make_rows(
         series, horizon, step, config["groups"], name, number, weekend_closed=weekend_closed
     )
-    _require_rows(rows, symbol)
     cache.mkdir(parents=True, exist_ok=True)
     np.savez(path, **{k: getattr(rows, k) for k in _ARRAYS})
     return rows
+
+
+# {
+#   "責務": {"_symbol_row_lines": "銘柄ごとの作った行の数を、表の前の行にする"},
+#   "引数": {"market": "市場の実行の記録"},
+#   "戻り値": {"lines": "Markdownの行。記録に数がなければ空"}
+# }
+def _symbol_row_lines(market: dict) -> list[str]:
+    counts = market.get("symbol_rows")
+    if not counts:
+        return []
+    shown = "、".join(f"{symbol} {rows}" for symbol, rows in counts.items())
+    return [
+        f"作った行: {shown}（学習に使う期間を含む全期間。0は、足の抜けで行が作れない銘柄です）。",
+        "",
+    ]
 
 
 # {
@@ -111,6 +131,7 @@ def table_text(run: dict) -> str:
         lines += [
             f"### {name}（{market['from']}から{market['to']}の検証、{market['rows']}行）",
             "",
+            *_symbol_row_lines(market),
             "| 版 | 値幅の誤差bp（基準との比） | 範囲の損失bp（被覆） | ブライア（AUC） | 上位10%の正解率 | 日の損益bp（日の勝率、取引） | 直近365日の日の損益bp（勝率） |",
             "| --- | --- | --- | --- | --- | --- | --- |",
         ]
@@ -285,7 +306,9 @@ def main() -> None:
         cost = sb.CostConfig(
             market["fee_per_side"], market["slippage_spreads"], market["holding_per_day"]
         )
-        entry = {"variants": {}, "leverage": market["leverage_limit"]}
+        # 抜けの多い銘柄は行が作れないので、銘柄ごとの作った行の数を記録と表に残す
+        counts = {s: len(p.ts_ms) for s, p in zip(market["symbols"], parts, strict=True)}
+        entry = {"variants": {}, "leverage": market["leverage_limit"], "symbol_rows": counts}
         for spec in config["variants"]:
             variant = sb.Variant(**{k: v for k, v in spec.items() if k != "targets"})
             started = time.time()

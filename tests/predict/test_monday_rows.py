@@ -4,6 +4,7 @@ docs/features/prediction-scoreboard.md の「週明けの行」。"""
 import dataclasses
 import importlib.util
 import json
+from decimal import Decimal
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +13,7 @@ import pytest
 from fx_trader.predict import features
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.series import Series
-from fx_trader.storage import Store
+from fx_trader.storage import Bar, Store
 
 _spec = importlib.util.spec_from_file_location(
     "scoreboard_run", Path(__file__).resolve().parents[2] / "scripts/research/scoreboard_run.py"
@@ -287,31 +288,77 @@ def _load_report():
 
 
 # {
-#   "責務": {"test_load_rows_stops_when_a_symbol_has_no_rows": "銘柄の行が1つも無ければ止まる"},
-#   "処理": ["足の無い保存データから行を読む", "銘柄の名前のエラーと、控えが無いことを見る"],
-#   "引数": {"tmp_path": "作業フォルダ"},
-#   "戻り値": []
+#   "責務": {"_one_symbol": "1銘柄だけの為替の条件を作る"},
+#   "引数": {},
+#   "戻り値": {"config": "条件"}
 # }
-def test_load_rows_stops_when_a_symbol_has_no_rows(tmp_path):
-    db = tmp_path / "empty.sqlite3"
-    Store(db).close()
-    config = {
+def _one_symbol() -> dict:
+    market = {
+        "source": "fxcm",
+        "symbols": ["EUR_USD"],
+        "start": "2022-01-01",
+        "spread_percentile": 0,
+    }
+    return {
         "horizon_min": 60,
         "step_min": 60,
         "groups": list(GROUPS),
         "end": "2022-02-01",
-        "markets": {
-            "fx": {
-                "source": "fxcm",
-                "symbols": ["EUR_USD"],
-                "start": "2022-01-01",
-                "spread_percentile": 0,
-            }
-        },
+        "markets": {"fx": market},
     }
-    with pytest.raises(ValueError, match="EUR_USD"):
-        runner.load_rows(config, "fx", 0, db, tmp_path / "cache")
+
+
+# {
+#   "責務": {"test_load_rows_stops_when_a_symbol_has_no_bars": "銘柄の足が1本も無ければ止まる"},
+#   "処理": ["足の無い保存データから行を読む", "銘柄の名前のエラーと、控えが無いことを見る"],
+#   "引数": {"tmp_path": "作業フォルダ"},
+#   "戻り値": []
+# }
+def test_load_rows_stops_when_a_symbol_has_no_bars(tmp_path):
+    db = tmp_path / "empty.sqlite3"
+    Store(db).close()
+    with pytest.raises(ValueError, match="EUR_USD の足がありません"):
+        runner.load_rows(_one_symbol(), "fx", 0, db, tmp_path / "cache")
     assert not list((tmp_path / "cache").glob("rows-*"))
+
+
+# {
+#   "責務": {"test_load_rows_keeps_a_symbol_without_usable_rows": "行が作れない銘柄は止めない"},
+#   "処理": ["数分だけの足を保存して行を読む", "行が0本で返ることを、控えからの読み直しでも見る"],
+#   "引数": {"tmp_path": "作業フォルダ"},
+#   "戻り値": []
+# }
+def test_load_rows_keeps_a_symbol_without_usable_rows(tmp_path):
+    db = tmp_path / "short.sqlite3"
+    store = Store(db)
+    price = Decimal("1.1")
+    store.upsert_bars(
+        [
+            Bar("fxcm", "EUR_USD", MONDAY_MS + i * MINUTE_MS, side, price, price, price, price,
+                "file", None)
+            for i in range(10)
+            for side in ("bid", "ask")
+        ]
+    )  # fmt: skip
+    store.close()
+    for _ in range(2):
+        rows = runner.load_rows(_one_symbol(), "fx", 0, db, tmp_path / "cache")
+        assert len(rows.ts_ms) == 0
+
+
+# {
+#   "責務": {"test_table_shows_rows_of_each_symbol": "表に銘柄ごとの作った行の数が出る"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_table_shows_rows_of_each_symbol():
+    market = {"from": "a", "to": "b", "rows": 5, "leverage": 2.0, "variants": {}}
+    run = {"logged_at": "t", "version": 3, "commit": "c", "device": "d", "capital_jpy": 100000}
+    run |= {"decisions": [], "champion": "v"}
+    run["markets"] = {"crypto": market | {"symbol_rows": {"BTC_JPY": 9944, "SOL": 0}}}
+    assert "作った行: BTC_JPY 9944、SOL 0" in runner.table_text(run)
+    run["markets"] = {"crypto": market}
+    assert "作った行" not in runner.table_text(run)
 
 
 # {
