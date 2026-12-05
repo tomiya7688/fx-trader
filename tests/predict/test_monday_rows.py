@@ -312,3 +312,14 @@ def test_load_rows_stops_when_a_symbol_has_no_rows(tmp_path):
     with pytest.raises(ValueError, match="EUR_USD"):
         runner.load_rows(config, "fx", 0, db, tmp_path / "cache")
     assert not list((tmp_path / "cache").glob("rows-*"))
+
+
+# {
+#   "責務": {"test_causal_factor_rejects_unsorted_days": "日が昇順でない行は止める"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_causal_factor_rejects_unsorted_days():
+    report = _load_report()
+    with pytest.raises(ValueError, match="昇順"):
+        report.causal_median_factor(np.array([5, 3]), np.ones(2), np.ones(2), min_rows=1)

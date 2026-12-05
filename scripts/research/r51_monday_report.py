@@ -90,13 +90,16 @@ def _split(p: sb.Predictions, groups: dict) -> dict:
 #     "day": "行の日(昇順)", "actual": "実際の大きさ", "size": "予想の大きさ",
 #     "window": "使う日数", "gap": "空ける日数(目的の値の漏れを防ぐ)", "min_rows": "必要な行"
 #   },
-#   "戻り値": {"factor": "行ごとの掛け目。行が足りない日はnan"}
+#   "戻り値": {"factor": "行ごとの掛け目。行が足りない日はnan"},
+#   "エラー": ["dayが昇順でなければValueError"]
 # }
 def causal_median_factor(
     day: np.ndarray, actual: np.ndarray, size: np.ndarray,
     window: int = 365, gap: int = 2, min_rows: int = 1000,
 ) -> np.ndarray:  # fmt: skip
     day = np.asarray(day, dtype=np.int64)
+    if np.any(np.diff(day) < 0):
+        raise ValueError("dayは昇順で渡します")
     usable = size > 0
     ratio = np.where(usable, actual / np.where(usable, size, 1.0), 0.0)
     order = np.argsort(ratio, kind="stable")
