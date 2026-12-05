@@ -228,3 +228,34 @@ def test_coverage_entry_records_yen_for_added_and_all_rows():
     assert entry["yen"]["1"]["added"]["all"]["total_jpy"] > 0
     assert entry["summary"]["added"]["trades"] == 400
     json.dumps(entry, ensure_ascii=False)
+
+
+def test_calendar_money_fills_idle_days_and_compounds():
+    report = _load_report()
+    daily = {"day": np.array([0, 2]), "money": np.array([100.0, -50.0])}
+    found = report.calendar_money(daily, 100_000, 1.0)
+    assert found["days"] == 3
+    assert found["final_yen"] == pytest.approx(100_000 * 1.01 * 0.995)
+    assert found["worst_day_yen"] == pytest.approx(-100_000 * 1.01 * 0.005)
+    assert found["max_drawdown"] == pytest.approx(0.005)
+    assert found["ruin_p"] == 0.0
+
+
+def test_since_open_counts_hours_from_the_sunday_reopen():
+    report = _load_report()
+    sunday = MONDAY_MS - 3 * HOUR_MS  # 日曜21:00 UTC
+    ts = np.array([sunday + HOUR_MS, sunday + 27 * HOUR_MS, sunday + 7 * 24 * HOUR_MS + HOUR_MS])
+    assert report.hours_since_open(ts).tolist() == [1, 27, 1]
+
+
+# {
+#   "責務": {"_load_report": "R51の稼ぎの分解の台本を読み込む"},
+#   "引数": {},
+#   "戻り値": {"module": "台本"}
+# }
+def _load_report():
+    path = Path(__file__).resolve().parents[2] / "scripts/research/r51_monday_report.py"
+    spec = importlib.util.spec_from_file_location("r51_report", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
