@@ -12,6 +12,7 @@ from fx_trader.flows.carry_gates import (
     shift_p,
     swap_part,
     tilt_weights,
+    window_rank,
 )
 
 
@@ -152,3 +153,24 @@ def test_granted_yen_uses_price_of_each_grant():
     assert np.isclose(got, 12 / 10_000 * 12_500 + 36 / 10_000 * 10_000)
     with pytest.raises(ValueError):
         granted_yen(np.array([1.0]), np.array([np.nan]), 100_000)
+
+
+# {
+#   "責務": {"test_window_rank_places_latest_window": "最後の窓を、全部の満の窓の中に置く"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_window_rank_places_latest_window():
+    day = np.array([0, 1, 2, 4, 5])
+    x = np.array([5.0, -1.0, -2.0, 4.0, 1.0])
+    # 長さ2の満の窓は終わりが日1から5。合計は 4, -3, -2, 4, 5
+    out = window_rank(day, x, 2)
+    assert out == {
+        "最後の合計": 5.0,
+        "窓の数": 5,
+        "下回る割合": 0.8,
+        "負の割合": 0.4,
+        "重ならない窓の数": 3,
+    }
+    with pytest.raises(ValueError):
+        window_rank(day, x, 7)

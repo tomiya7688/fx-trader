@@ -36,6 +36,7 @@ from fx_trader.flows.carry_gates import (  # noqa: E402
     shift_p,
     swap_part,
     tilt_weights,
+    window_rank,
 )
 from fx_trader.predict.fx_factors import monthly_usable  # noqa: E402
 from fx_trader.sources.gmo_swaps import load_rows  # noqa: E402
@@ -416,6 +417,22 @@ def price_part(x: np.ndarray, years: float) -> dict:
 
 
 # {
+#   "責務": {"latest_windows": "直近の窓の合計の円を、過去の同じ長さの全部の窓の中に置く"},
+#   "引数": {"series": "名前ごとの日番号と割合と建玉の倍率"},
+#   "戻り値": {"out": "名前と長さごとの window_rank の結果(合計は円)"}
+# }
+def latest_windows(series: dict) -> dict:
+    out = {}
+    for name, (day, r) in series.items():
+        out[name] = {}
+        for n in (730, 365, 180, 90):
+            got = window_rank(day, r * CAPITAL, n)
+            got["最後の合計"] = round(got["最後の合計"])
+            out[name][f"recent{n}"] = got
+    return out
+
+
+# {
 #   "責務": {"broker_swaps": "直近の窓の持ち越しを、業者の付与の実績と、研究の作り直しで比べる"},
 #   "引数": {"link": "価格のデータベース", "path": "業者の付与のCSV", "day": "研究の日番号",
 #     "swap": "研究の持ち越しの割合", "end": "実績だけを見る参考の終わりの日番号(含まない)"},
@@ -588,6 +605,16 @@ def main() -> None:
     out["v1の値動きの年の円"] = {
         k: price_part(moved[s], (day[s][-1] - day[s][0] + 1) / 365) for k, s in periods.items()
     }
+    both = np.arange(first, end)
+    long_carry = smt.calendar_series(day, v1, first, end)
+    out["直近の窓の過去の中の位置"] = latest_windows(
+        {
+            "キャリー_2007年から": (day, v1 * CARRY_LEV),
+            "キャリーの値動き_2007年から": (day, moved * CARRY_LEV),
+            "決済日_2012年から": (gday, gotobi),
+            "和_2012年から": (both, long_carry + gotobi),
+        }
+    )
     link = sqlite3.connect(f"file:{args.price_db.resolve().as_posix()}?mode=ro", uri=True)
     reference = day_number(cfg["explore"]["swap_check"]["before"])
     out["持ち越しの業者の実績"] = broker_swaps(link, args.swaps, day, swap, reference)

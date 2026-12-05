@@ -139,3 +139,27 @@ def granted_yen(buy: np.ndarray, price: np.ndarray, stake: float) -> float:
     if not (np.isfinite(price).all() and (price > 0).all()):
         raise ValueError("値段は正の有限値が必要です")
     return float(np.sum(buy / 10_000 * stake / price))
+
+
+# {
+#   "責務": {"window_rank": "最後の暦日の窓の合計が、同じ長さの全部の窓のどこにあるかを返す"},
+#   "引数": {"day": "日番号(昇順、飛びがあってよい)", "x": "日の値", "length": "窓の暦日の長さ"},
+#   "戻り値": {"out": "最後の合計、窓の数、下回る割合、負の割合、重ならない窓の数"},
+#   "エラー": "データが窓より短い時は ValueError"
+# }
+def window_rank(day: np.ndarray, x: np.ndarray, length: int) -> dict:
+    span = int(day[-1] - day[0]) + 1
+    if span < length:
+        raise ValueError("データが窓の長さに足りません")
+    daily = np.zeros(span)
+    daily[day - day[0]] = x
+    total = np.r_[0.0, np.cumsum(daily)]
+    sums = total[length:] - total[:-length]
+    last = sums[-1]
+    return {
+        "最後の合計": float(last),
+        "窓の数": len(sums),
+        "下回る割合": float((sums < last - 1e-12).mean()),
+        "負の割合": float((sums < 0).mean()),
+        "重ならない窓の数": span // length,
+    }
