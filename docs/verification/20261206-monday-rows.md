@@ -32,7 +32,12 @@
 
 ## 公開済みの版の表の確認
 
-<!-- rows-diff-record -->
+- 公開済みの版の表（版2）の為替は、EUR_USDを除く4組の値でした。今の行との差29,472行は、EUR_USDの行数と同じです。
+- 公開時のコード（`70bc691`）で、手元の保存データから4組の行を作り、CPUで `v3_pooled` を学びました。行数130,915、日数1,953、取引48,296、大きさの誤差11.883bp、ブライア0.24992、日の損益−1.340bp、日の勝率50.5%が、公開値と一致しました。
+- ドル円の行を比べました。公開時のコードと今のコードで、時刻と特徴が一致します。
+- 行の無い組を見つけたら止まるように、道具を直しました。
+
+<!-- rows-rerun -->
 
 ## 言えないこと
 
@@ -41,10 +46,14 @@
 
 ## テストと再現
 
-- `tests/predict/test_monday_rows.py`（15件合格）と `tests/predict/test_scoreboard.py`（9件合格）です。
+- `tests/predict/test_monday_rows.py`（16件合格）と `tests/predict/test_scoreboard.py`（9件合格）です。
 - 判定: `python scripts/research/scoreboard_run.py --db <保存データ> --cache <作業フォルダ> --coverage v5_monday`
 - 円と分解: `python scripts/research/r51_monday_report.py --cache <作業フォルダ>`
 
 ## 外部レビュー
 
-<!-- review -->
+- 2026-12-06に、資料2通を共通キュー `review` で依頼しました。
+- Luna（gpt-6-luna）が2通とも返し、Ori（追加の無料枠）は1通を返して指摘なしでした。Antigravity、Continue、Grok、Julesは実行して失敗し、Qwenは無料の経路が無いため省略しました。
+- 週末の長さ、行の突き合わせ、指標の符号、区間の端の指摘は、登録した決まりと実データで確かめて採用しませんでした。
+- 掛け目の窓の指摘は、日が昇順であること、目的の値が最長4時間で確定することを実測しました。昇順でない入力を拒否する検査とテストを足しました。
+- 「悪化なし」の意味は、報告に書き足しました。
