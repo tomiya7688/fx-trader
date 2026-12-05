@@ -6,7 +6,8 @@ all 以外の版では誤りになります。理由は docs/features/stream-adm
 版:
 - all: 全部(過去の記録の再現用)
 - known: 文書が無効や別の仮定とした束を除く(順位と P7 が使ってきた一覧)
-- clean: known に加え、実行する商品でない GMO 現物の価格で売りを含む流れを除く
+- clean: known に加え、実行する商品でない GMO 現物の価格で売りを含む流れと、
+  実行できない前提の束(金連動トークンの2本立て)を除く
 - strict: clean に加え、全期間の結果を見て選んだ束と、約定の仮定が未確認の束を除く
 """
 
@@ -40,6 +41,11 @@ REGISTERED = frozenset(
 )
 
 _COINS = "(XRP|SOL|DOGE)"
+# 実行する版(clean、strict)で束ごと外す物。理由は docs/features/stream-admissibility.md
+_UNEXECUTABLE_FILES = {
+    "commodity_streams": "金の脚の費用がない海外現物の2本立てで、現物の売りと手数料0の仮定を含む",
+}
+
 # 束全体が GMO 現物の価格で売りを含む(複数の銘柄の合算)
 _SPOT_FILES = frozenset(
     ("combo_combinations", "combo_singles", "combo_walkforward_all", "combo_walkforward_selected")
@@ -102,7 +108,7 @@ _HINDSIGHT = {
 
 # {
 #   "責務": {"refusal": "流れがその版に入れない理由を返す"},
-#   "処理": ["名前は「束|流れ」", "all は何も外さない", "束の除外、現物の売り、後知恵の順に調べる"],
+#   "処理": ["名前は「束|流れ」", "all は何も外さない", "束の除外、実行できない束、現物の売り、後知恵の順に調べる"],
 #   "引数": {"name": "束|流れ の名前", "pool": "版"},
 #   "戻り値": {"reason": "外す理由。入れてよければ None"},
 #   "エラー": "版が不明、束が台帳に無い、名前に束がない場合は ValueError"
@@ -121,6 +127,8 @@ def refusal(name: str, pool: str) -> str | None:
         raise ValueError(f"台帳に無い流れのファイルです: {tag}")
     if pool == "known":
         return None
+    if tag in _UNEXECUTABLE_FILES:
+        return _UNEXECUTABLE_FILES[tag]
     if tag in _SPOT_FILES or any(f.fullmatch(tag) and s.search(stream) for f, s in _SPOT_SHORT):
         return "GMO現物の価格で売りを含む"
     if pool == "strict":

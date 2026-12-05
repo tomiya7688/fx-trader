@@ -65,6 +65,21 @@ def test_leverage_streams_stay(name):
 
 
 # {
+#   "責務": {
+#     "test_two_leg_token_streams_are_refused_in_executable_pools":
+#     "金の脚と現物の売りが要る金連動トークンの流れが、cleanとstrictで外れる検査"
+#   },
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_two_leg_token_streams_are_refused_in_executable_pools():
+    name = "commodity_streams|cmdtok:PAXG_revert_wf_c6"
+    assert ad.refusal(name, "known") is None
+    assert "金の脚" in ad.refusal(name, "clean")
+    assert ad.refusal(name, "strict") == ad.refusal(name, "clean")
+
+
+# {
 #   "責務": {"test_every_stream_file_is_registered": "流れのファイルの台帳への登録漏れの検査"},
 #   "戻り値": []
 # }
