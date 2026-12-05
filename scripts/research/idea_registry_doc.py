@@ -44,7 +44,9 @@ def row(i: dict, after: dict) -> str:
 def main() -> None:
     ideas, pre, runs = R.load_ideas(), R.load_prereg(), R.read_runs()
     doc = R.export_json(ideas, pre, runs)
-    concl = json.loads((ROOT / "results" / "ideas" / "conclusions.json").read_text())
+    concl = json.loads(
+        (ROOT / "results" / "ideas" / "conclusions.json").read_text(encoding="utf-8")
+    )
     after = {e: c["after"][:260] + ("…" if len(c["after"]) > 260 else "") for e, c in concl.items()}
     byfile: dict[str, list] = {}
     for i in doc["ideas"]:
@@ -59,7 +61,7 @@ def main() -> None:
     cats = Counter(c for i in doc["ideas"] for c in i["cat"])
     st = Counter(i["status"] for i in doc["ideas"])
     out = [
-        HEAD.read_text().rstrip(),
+        HEAD.read_text(encoding="utf-8").rstrip(),
         "",
         "## 原因の分類の集計",
         "",
@@ -112,7 +114,7 @@ def main() -> None:
             "| --- | --- | --- | --- | --- | --- | --- |",
         ]
         out += [row(i, after) for i in items]
-    OUT.write_text("\n".join(out) + "\n")
+    OUT.write_text("\n".join(out) + "\n", encoding="utf-8")
     print("wrote", OUT, len(doc["ideas"]))
 
 
