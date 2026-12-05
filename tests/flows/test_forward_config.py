@@ -21,3 +21,23 @@ def test_group_symbols_are_listed(path: Path) -> None:
         missing = set(grid.get("symbols", [])) - listed
         assert not missing, f"{name}: [[symbols]]に無い銘柄 {sorted(missing)}"
     assert setup["judge"]["group"] in setup["groups"]
+
+
+# {
+#   "責務": {"test_late_entry_rules_are_preregistered": "遅らせた版の登録を確かめる"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_late_entry_rules_are_preregistered() -> None:
+    path = Path(__file__).parents[2] / "config" / "flow_frozen.toml"
+    rules = {r["name"]: r for r in tomllib.loads(path.read_text(encoding="utf-8"))["frozen"]}
+    base = rules["settle_fix_sell"]
+    for name, entry in (("settle_fix_sell_30s", 30), ("settle_fix_sell_60s", 60)):
+        late = rules[name]
+        assert late["entry_s"] == entry
+        assert late["latencies_ms"] == [0]
+        assert late["registered"] == "2026-12-05"
+        skip = {"name", "registered", "entry_s", "latencies_ms"}
+        assert {k: v for k, v in late.items() if k not in skip} == {
+            k: v for k, v in base.items() if k not in skip
+        }

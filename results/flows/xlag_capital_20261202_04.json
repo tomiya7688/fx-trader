@@ -1,0 +1,157 @@
+{
+ "config": "flow_xlag_forward_rule4.toml",
+ "group": "rule4_liquid",
+ "delay_s": 2,
+ "notional_jpy": 100000,
+ "peak_positions": 6,
+ "all": {
+  "trades": 168,
+  "gross_yen": 23086.32993178747,
+  "fee_carry_yen": 6000.0,
+  "net_yen": 17086.329931787466,
+  "net_slip_yen": 10993.329931787464,
+  "win_rate": 0.5119047619047619,
+  "net_without_top1_yen": 6073.1592000801265,
+  "net_without_top5_yen": -20531.910893920794,
+  "median_hold_s": 181.0,
+  "late_exits": 15
+ },
+ "slots": {
+  "1": {
+   "trades": 73,
+   "gross_yen": 8480.595693253099,
+   "fee_carry_yen": 3000.0,
+   "net_yen": 5480.5956932531,
+   "net_slip_yen": 2608.595693253101,
+   "win_rate": 0.5205479452054794,
+   "net_without_top1_yen": -3130.591725589783,
+   "net_without_top5_yen": -13835.200919093122,
+   "median_hold_s": 180.0,
+   "late_exits": 8
+  },
+  "2": {
+   "trades": 107,
+   "gross_yen": 19860.71469190809,
+   "fee_carry_yen": 4320.0,
+   "net_yen": 15540.714691908091,
+   "net_slip_yen": 11368.714691908084,
+   "win_rate": 0.5233644859813084,
+   "net_without_top1_yen": 6929.527273065207,
+   "net_without_top5_yen": -9592.711932897448,
+   "median_hold_s": 181.0,
+   "late_exits": 11
+  }
+ },
+ "by_day": {
+  "2026-12-02": {
+   "trades": 2,
+   "gross_yen": -94.98302080246378,
+   "fee_carry_yen": 120.0,
+   "net_yen": -214.98302080246378,
+   "net_slip_yen": -298.9830208024638,
+   "win_rate": 0.5,
+   "net_without_top1_yen": -249.80243292210375,
+   "net_without_top5_yen": 0.0,
+   "median_hold_s": 180.0,
+   "late_exits": 0
+  },
+  "2026-12-03": {
+   "trades": 34,
+   "gross_yen": 4401.009936630228,
+   "fee_carry_yen": 780.0,
+   "net_yen": 3621.0099366302284,
+   "net_slip_yen": 2753.00993663023,
+   "win_rate": 0.6176470588235294,
+   "net_without_top1_yen": 1700.2205114429987,
+   "net_without_top5_yen": -2432.1735507481485,
+   "median_hold_s": 181.0,
+   "late_exits": 2
+  },
+  "2026-12-04": {
+   "trades": 132,
+   "gross_yen": 18780.303015959704,
+   "fee_carry_yen": 5100.0,
+   "net_yen": 13680.3030159597,
+   "net_slip_yen": 8539.303015959702,
+   "win_rate": 0.48484848484848486,
+   "net_without_top1_yen": 2667.132284252384,
+   "net_without_top5_yen": -23937.937809748564,
+   "median_hold_s": 181.0,
+   "late_exits": 13
+  }
+ },
+ "by_symbol": {
+  "ADA_JPY": {
+   "trades": 34,
+   "gross_yen": 1486.031020553769,
+   "fee_carry_yen": 2040.0,
+   "net_yen": -553.9689794462311,
+   "net_slip_yen": -3001.968979446231,
+   "win_rate": 0.3235294117647059,
+   "net_without_top1_yen": -9165.156398289117,
+   "net_without_top5_yen": -17611.69488806537,
+   "median_hold_s": 183.0,
+   "late_exits": 7
+  },
+  "BTC_JPY": {
+   "trades": 27,
+   "gross_yen": 6354.534175643001,
+   "fee_carry_yen": 0.0,
+   "net_yen": 6354.534175643001,
+   "net_slip_yen": 6219.534175643001,
+   "win_rate": 0.5555555555555556,
+   "net_without_top1_yen": 2642.754271167836,
+   "net_without_top5_yen": -4765.511061584782,
+   "median_hold_s": 180.0,
+   "late_exits": 0
+  },
+  "DOGE_JPY": {
+   "trades": 21,
+   "gross_yen": 2139.371607565123,
+   "fee_carry_yen": 1260.0,
+   "net_yen": 879.3716075651232,
+   "net_slip_yen": 144.37160756512316,
+   "win_rate": 0.5714285714285714,
+   "net_without_top1_yen": -10133.799124142195,
+   "net_without_top5_yen": -14894.431515110376,
+   "median_hold_s": 181.0,
+   "late_exits": 0
+  },
+  "ETH_JPY": {
+   "trades": 24,
+   "gross_yen": -2050.626468002593,
+   "fee_carry_yen": 0.0,
+   "net_yen": -2050.626468002593,
+   "net_slip_yen": -2578.6264680025915,
+   "win_rate": 0.4166666666666667,
+   "net_without_top1_yen": -7743.427140620441,
+   "net_without_top5_yen": -13109.905134801058,
+   "median_hold_s": 183.5,
+   "late_exits": 5
+  },
+  "SOL_JPY": {
+   "trades": 45,
+   "gross_yen": 11459.148647038051,
+   "fee_carry_yen": 2700.0,
+   "net_yen": 8759.148647038053,
+   "net_slip_yen": 6869.148647038053,
+   "win_rate": 0.6222222222222222,
+   "net_without_top1_yen": 2853.180603875569,
+   "net_without_top5_yen": -5127.876046365119,
+   "median_hold_s": 180.0,
+   "late_exits": 2
+  },
+  "XRP_JPY": {
+   "trades": 17,
+   "gross_yen": 3697.8709489901116,
+   "fee_carry_yen": 0.0,
+   "net_yen": 3697.8709489901116,
+   "net_slip_yen": 3340.8709489901094,
+   "win_rate": 0.5882352941176471,
+   "net_without_top1_yen": -1394.5485733359521,
+   "net_without_top5_yen": -8436.661432180592,
+   "median_hold_s": 183.0,
+   "late_exits": 1
+  }
+ }
+}

@@ -21,7 +21,7 @@ def snapshot(services: list[Service], data: Path, max_age_s: int = 300):
         fresh = freshness.check(data, time.time_ns() // 1_000_000, max_age_s)
     except Exception:  # noqa: BLE001  保存先が読めない時は状態を「固まり」にせず、見えない分は無視する
         fresh = []
-    return control.status(services, procs, fresh), procs, fresh
+    return control.status(services, procs, fresh, max_age_s), procs, fresh
 
 
 # {

@@ -1,0 +1,364 @@
+{
+ "noise": {
+  "independent_zero_mean": {
+   "B": {
+    "real_minus_fixed_bp": -1.8453194441825451,
+    "share_negative": 1.0,
+    "fixed_minus_equal_bp": 2.006314714610005
+   },
+   "F": {
+    "real_minus_fixed_bp": -1.5496030781865051,
+    "share_negative": 1.0,
+    "fixed_minus_equal_bp": 1.6570159191200164
+   }
+  },
+  "correlated_negative_mean": {
+   "B": {
+    "real_minus_fixed_bp": -0.6735633603769291,
+    "share_negative": 0.6666666666666666,
+    "fixed_minus_equal_bp": 2.471000373542871
+   },
+   "F": {
+    "real_minus_fixed_bp": -1.8275826230987953,
+    "share_negative": 1.0,
+    "fixed_minus_equal_bp": 2.1093288013333273
+   }
+  }
+ },
+ "history": {
+  "clean": {
+   "A": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 4.557623379906811,
+     "yen_per_year": 13852.36868135459
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 2.415377968775237,
+     "yen_per_year": 8816.129586029614
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": -27.78057078889891,
+     "yen_per_year": -101399.083379481
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": -1.6058429828276775,
+     "yen_per_year": -5223.256259633339
+    }
+   ],
+   "B": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 6.356651296527759,
+     "yen_per_year": 19320.30578185107
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 1.5834624798881314,
+     "yen_per_year": 5779.638051591679
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": -0.38567822986902944,
+     "yen_per_year": -1407.7255390219575
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": 4.138660138019796,
+     "yen_per_year": 13461.64145783525
+    }
+   ],
+   "F": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 10.436891391900817,
+     "yen_per_year": 31721.72323085246
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 3.8915160191928178,
+     "yen_per_year": 14204.033470053782
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": 0.21749475731371395,
+     "yen_per_year": 793.8558641950559
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": 7.223719406901366,
+     "yen_per_year": 23496.280778020086
+    }
+   ],
+   "G": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 3.494710416836026,
+     "yen_per_year": 10621.76777089748
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 2.6188637744060386,
+     "yen_per_year": 9558.852776582042
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": -0.25497903307440817,
+     "yen_per_year": -930.6734707215898
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": 2.6447437664293645,
+     "yen_per_year": 8602.44406262155
+    }
+   ],
+   "H": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 3.5576034257014872,
+     "yen_per_year": 10812.923790968163
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 1.6974659122446565,
+     "yen_per_year": 6195.750579692995
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": -0.05029758100114741,
+     "yen_per_year": -183.58617065418804
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": 2.5203902598130226,
+     "yen_per_year": 8197.964771192057
+    }
+   ]
+  },
+  "strict": {
+   "A": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": -0.30946406186600417,
+     "yen_per_year": -940.58019306656
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": -3.0725693847077693,
+     "yen_per_year": -11214.878254183357
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": -31.493521107659003,
+     "yen_per_year": -114951.35204295535
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": -6.403322777427619,
+     "yen_per_year": -20827.812019801102
+    }
+   ],
+   "B": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 0.3775701938917574,
+     "yen_per_year": 1147.58089752166
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 1.57648096067425,
+     "yen_per_year": 5754.155506461012
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": 2.3876847387441065,
+     "yen_per_year": 8715.049296415988
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": 0.9904965303983561,
+     "yen_per_year": 3221.745374780205
+    }
+   ],
+   "F": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 0.7192555374054003,
+     "yen_per_year": 2186.093946281527
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 3.3198122401431265,
+     "yen_per_year": 12117.31467652241
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": 0.07382455949061854,
+     "yen_per_year": 269.4596421407577
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": 1.1662246556043214,
+     "yen_per_year": 3793.3286738892107
+    }
+   ],
+   "G": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 0.7139321696584782,
+     "yen_per_year": 2169.9141862377505
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 3.95704621351299,
+     "yen_per_year": 14443.218679322414
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": 2.331988866301273,
+     "yen_per_year": 8511.759361999646
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": 1.6985317855818554,
+     "yen_per_year": 5524.741133535007
+    }
+   ],
+   "H": [
+    {
+     "first_day": 13731,
+     "last_day": 18261,
+     "days": 3773,
+     "mean_bp": 0.6873905442682073,
+     "yen_per_year": 2089.2439882724348
+    },
+    {
+     "first_day": 18262,
+     "last_day": 19599,
+     "days": 1338,
+     "mean_bp": 4.015595160919455,
+     "yen_per_year": 14656.92233735601
+    },
+    {
+     "first_day": 19600,
+     "last_day": 20693,
+     "days": 1094,
+     "mean_bp": 3.0561725840188525,
+     "yen_per_year": 11155.029931668812
+    },
+    {
+     "first_day": 13731,
+     "last_day": 20693,
+     "days": 6205,
+     "mean_bp": 1.8226984134973085,
+     "yen_per_year": 5928.6125726684495
+    }
+   ]
+  }
+ },
+ "false_positive": {
+  "dense": {
+   "weight_shift": {
+    "seeds": 200,
+    "share_below_0.05": 0.13,
+    "share_below_0.00625": 0.055,
+    "share_at_minimum": 0.03
+   },
+   "score_shift": {
+    "seeds": 200,
+    "share_below_0.05": 0.13,
+    "share_below_0.00625": 0.055,
+    "share_at_minimum": 0.03
+   }
+  },
+  "sparse_levels": {
+   "weight_shift": {
+    "seeds": 200,
+    "share_below_0.05": 0.025,
+    "share_below_0.00625": 0.0,
+    "share_at_minimum": 0.0
+   },
+   "score_shift": {
+    "seeds": 200,
+    "share_below_0.05": 0.16,
+    "share_below_0.00625": 0.07,
+    "share_at_minimum": 0.065
+   }
+  }
+ }
+}

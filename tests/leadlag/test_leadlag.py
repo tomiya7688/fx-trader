@@ -88,6 +88,9 @@ def test_gmo_subscriptions() -> None:
         ("B", "orderbooks"),
         ("B", "trades"),
     ]
+    # 約定は成立させた側だけを受ける。指定が無いと同じ約定が買いと売りの2回届く
+    assert all(m.get("option") == "TAKER_ONLY" for m in messages if m["channel"] == "trades")
+    assert all("option" not in m for m in messages if m["channel"] == "orderbooks")
 
 
 # {

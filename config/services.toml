@@ -19,6 +19,8 @@ name = "leadlag"
 title = "先行遅行の記録(Binance・GMO)"
 args = ["record-leadlag"]
 freshness = ["leadlag-lead", "leadlag-follow"]
+# GMOの定期の停止の間は、価格の記録のGMOも止まります。その時は起動し直しません(先行側の欠けを増やすため)
+quiet_with = [["leadlag-follow", "price", "gmo_crypto"]]
 
 [[service]]
 name = "paper"
