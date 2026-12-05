@@ -1,0 +1,614 @@
+{
+ "config": {
+  "symbols": [
+   "BTC_JPY",
+   "ETH_JPY",
+   "XRP_JPY",
+   "BCH_JPY",
+   "LTC_JPY",
+   "SOL_JPY",
+   "DOGE_JPY",
+   "ADA_JPY",
+   "DOT_JPY",
+   "LINK_JPY",
+   "ATOM_JPY",
+   "SUI_JPY"
+  ],
+  "days": [
+   "2026-12-01",
+   "2026-12-02",
+   "2026-12-03",
+   "2026-12-04"
+  ],
+  "max_age_ms": 2000,
+  "sensitivity_age_ms": [
+   500,
+   10000
+  ],
+  "min_matched": 100,
+  "min_ratio": 0.8,
+  "min_adverse_share": 0.9,
+  "max_clock_offset_ms": 100,
+  "clock_window_ms": 5000
+ },
+ "clock_ok": true,
+ "verdict": "確かめられない",
+ "symbols": {
+  "BTC_JPY": {
+   "public_trades": 448074,
+   "missing_days": [],
+   "main": {
+    "n": 423151,
+    "judged": true,
+    "ratio": 1.7223332872301824,
+    "adverse_share": 0.8866503919404657,
+    "median_effective_half_bp": 2.1608667917669724,
+    "median_quoted_half_bp": 1.4894848370796543,
+    "mean_round_trip_effective_bp": 5.762698045091674,
+    "embedded": false
+   },
+   "by_age": {
+    "2000": {
+     "n": 423151,
+     "judged": true,
+     "ratio": 1.7223332872301824,
+     "adverse_share": 0.8866503919404657,
+     "median_effective_half_bp": 2.1608667917669724,
+     "median_quoted_half_bp": 1.4894848370796543,
+     "mean_round_trip_effective_bp": 5.762698045091674,
+     "embedded": false
+    },
+    "500": {
+     "n": 400822,
+     "judged": true,
+     "ratio": 1.7243916835752378,
+     "adverse_share": 0.8867627026460624,
+     "median_effective_half_bp": 2.173336899764103,
+     "median_quoted_half_bp": 1.494281406585249,
+     "mean_round_trip_effective_bp": 5.794612168110315,
+     "embedded": false
+    },
+    "10000": {
+     "n": 424121,
+     "judged": true,
+     "ratio": 1.7226206572430236,
+     "adverse_share": 0.886768162859184,
+     "median_effective_half_bp": 2.1586684824878017,
+     "median_quoted_half_bp": 1.48830981222344,
+     "mean_round_trip_effective_bp": 5.759333976018208,
+     "embedded": false
+    }
+   },
+   "clock_pairs": 424015,
+   "clock_median_ms": 0.0
+  },
+  "ETH_JPY": {
+   "public_trades": 58509,
+   "missing_days": [],
+   "main": {
+    "n": 53601,
+    "judged": true,
+    "ratio": 1.3700844965067376,
+    "adverse_share": 0.952295666125632,
+    "median_effective_half_bp": 3.525968759916787,
+    "median_quoted_half_bp": 3.0182795806390357,
+    "mean_round_trip_effective_bp": 8.217832055656022,
+    "embedded": true
+   },
+   "by_age": {
+    "2000": {
+     "n": 53601,
+     "judged": true,
+     "ratio": 1.3700844965067376,
+     "adverse_share": 0.952295666125632,
+     "median_effective_half_bp": 3.525968759916787,
+     "median_quoted_half_bp": 3.0182795806390357,
+     "mean_round_trip_effective_bp": 8.217832055656022,
+     "embedded": true
+    },
+    "500": {
+     "n": 47625,
+     "judged": true,
+     "ratio": 1.3761220264493652,
+     "adverse_share": 0.9506141732283464,
+     "median_effective_half_bp": 3.567691943830899,
+     "median_quoted_half_bp": 3.0386504419945464,
+     "mean_round_trip_effective_bp": 8.307279579753315,
+     "embedded": true
+    },
+    "10000": {
+     "n": 54646,
+     "judged": true,
+     "ratio": 1.3679976643254537,
+     "adverse_share": 0.9529700252534494,
+     "median_effective_half_bp": 3.507590029255513,
+     "median_quoted_half_bp": 3.0044152228700387,
+     "mean_round_trip_effective_bp": 8.178168756359149,
+     "embedded": true
+    }
+   },
+   "clock_pairs": 54698,
+   "clock_median_ms": 0.0
+  },
+  "XRP_JPY": {
+   "public_trades": 92759,
+   "missing_days": [],
+   "main": {
+    "n": 84387,
+    "judged": true,
+    "ratio": 1.5002680901409884,
+    "adverse_share": 0.9441501653098227,
+    "median_effective_half_bp": 2.913361855911521,
+    "median_quoted_half_bp": 2.3067352888905,
+    "mean_round_trip_effective_bp": 7.010081722899916,
+    "embedded": true
+   },
+   "by_age": {
+    "2000": {
+     "n": 84387,
+     "judged": true,
+     "ratio": 1.5002680901409884,
+     "adverse_share": 0.9441501653098227,
+     "median_effective_half_bp": 2.913361855911521,
+     "median_quoted_half_bp": 2.3067352888905,
+     "mean_round_trip_effective_bp": 7.010081722899916,
+     "embedded": true
+    },
+    "500": {
+     "n": 74348,
+     "judged": true,
+     "ratio": 1.4996588603819567,
+     "adverse_share": 0.9426480873728951,
+     "median_effective_half_bp": 3.0086977538068735,
+     "median_quoted_half_bp": 2.3695213931326795,
+     "mean_round_trip_effective_bp": 7.141931371015987,
+     "embedded": true
+    },
+    "10000": {
+     "n": 86068,
+     "judged": true,
+     "ratio": 1.4980184731120303,
+     "adverse_share": 0.9447646047311428,
+     "median_effective_half_bp": 2.8816328576312245,
+     "median_quoted_half_bp": 2.285000909466536,
+     "mean_round_trip_effective_bp": 6.950027695190386,
+     "embedded": true
+    }
+   },
+   "clock_pairs": 86091,
+   "clock_median_ms": 0.0
+  },
+  "BCH_JPY": {
+   "public_trades": 556,
+   "missing_days": [],
+   "main": {
+    "n": 475,
+    "judged": true,
+    "ratio": 1.2760496557284462,
+    "adverse_share": 0.9957894736842106,
+    "median_effective_half_bp": 9.445591790339881,
+    "median_quoted_half_bp": 8.245089321800986,
+    "mean_round_trip_effective_bp": 20.135970214978876,
+    "embedded": true
+   },
+   "by_age": {
+    "2000": {
+     "n": 475,
+     "judged": true,
+     "ratio": 1.2760496557284462,
+     "adverse_share": 0.9957894736842106,
+     "median_effective_half_bp": 9.445591790339881,
+     "median_quoted_half_bp": 8.245089321800986,
+     "mean_round_trip_effective_bp": 20.135970214978876,
+     "embedded": true
+    },
+    "500": {
+     "n": 300,
+     "judged": true,
+     "ratio": 1.2665622947074655,
+     "adverse_share": 0.9966666666666667,
+     "median_effective_half_bp": 9.291298218633859,
+     "median_quoted_half_bp": 8.338223032024953,
+     "mean_round_trip_effective_bp": 20.08205556833486,
+     "embedded": true
+    },
+    "10000": {
+     "n": 541,
+     "judged": true,
+     "ratio": 1.2779184071671936,
+     "adverse_share": 0.9963031423290203,
+     "median_effective_half_bp": 9.4522352211978,
+     "median_quoted_half_bp": 8.338223032024953,
+     "mean_round_trip_effective_bp": 20.30411271378293,
+     "embedded": true
+    }
+   },
+   "clock_pairs": 556,
+   "clock_median_ms": 0.0
+  },
+  "LTC_JPY": {
+   "public_trades": 53,
+   "missing_days": [],
+   "main": {
+    "n": 47,
+    "judged": false,
+    "ratio": 1.040943558652916,
+    "adverse_share": 1.0,
+    "median_effective_half_bp": 9.77676389115203,
+    "median_quoted_half_bp": 8.147303242626691,
+    "mean_round_trip_effective_bp": 19.68870256040376,
+    "embedded": false
+   },
+   "by_age": {
+    "2000": {
+     "n": 47,
+     "judged": false,
+     "ratio": 1.040943558652916,
+     "adverse_share": 1.0,
+     "median_effective_half_bp": 9.77676389115203,
+     "median_quoted_half_bp": 8.147303242626691,
+     "mean_round_trip_effective_bp": 19.68870256040376,
+     "embedded": false
+    },
+    "500": {
+     "n": 23,
+     "judged": false,
+     "ratio": 1.074155782244664,
+     "adverse_share": 1.0,
+     "median_effective_half_bp": 11.77301624676242,
+     "median_quoted_half_bp": 11.58173395102581,
+     "mean_round_trip_effective_bp": 24.26847479813609,
+     "embedded": false
+    },
+    "10000": {
+     "n": 53,
+     "judged": false,
+     "ratio": 1.0389259600804341,
+     "adverse_share": 1.0,
+     "median_effective_half_bp": 9.77676389115203,
+     "median_quoted_half_bp": 8.863105309805817,
+     "mean_round_trip_effective_bp": 19.974992440983407,
+     "embedded": false
+    }
+   },
+   "clock_pairs": 53,
+   "clock_median_ms": 0.0
+  },
+  "SOL_JPY": {
+   "public_trades": 14226,
+   "missing_days": [],
+   "main": {
+    "n": 12890,
+    "judged": true,
+    "ratio": 1.676367793556471,
+    "adverse_share": 0.943599689681924,
+    "median_effective_half_bp": 2.821670428893905,
+    "median_quoted_half_bp": 1.9774569903104608,
+    "mean_round_trip_effective_bp": 7.698609524553744,
+    "embedded": true
+   },
+   "by_age": {
+    "2000": {
+     "n": 12890,
+     "judged": true,
+     "ratio": 1.676367793556471,
+     "adverse_share": 0.943599689681924,
+     "median_effective_half_bp": 2.821670428893905,
+     "median_quoted_half_bp": 1.9774569903104608,
+     "mean_round_trip_effective_bp": 7.698609524553744,
+     "embedded": true
+    },
+    "500": {
+     "n": 10660,
+     "judged": true,
+     "ratio": 1.703938241712825,
+     "adverse_share": 0.9395872420262664,
+     "median_effective_half_bp": 2.9750099166997224,
+     "median_quoted_half_bp": 2.170806341486945,
+     "mean_round_trip_effective_bp": 8.056219694027993,
+     "embedded": true
+    },
+    "10000": {
+     "n": 13480,
+     "judged": true,
+     "ratio": 1.6814606247619817,
+     "adverse_share": 0.94540059347181,
+     "median_effective_half_bp": 2.800074668657831,
+     "median_quoted_half_bp": 1.9467562589535439,
+     "mean_round_trip_effective_bp": 7.626313133692076,
+     "embedded": true
+    }
+   },
+   "clock_pairs": 13519,
+   "clock_median_ms": 0.0
+  },
+  "DOGE_JPY": {
+   "public_trades": 3171,
+   "missing_days": [],
+   "main": {
+    "n": 3071,
+    "judged": true,
+    "ratio": 1.9655211053062318,
+    "adverse_share": 0.9576685118853794,
+    "median_effective_half_bp": 2.35821247494478,
+    "median_quoted_half_bp": 1.710863986313153,
+    "mean_round_trip_effective_bp": 8.011289887760555,
+    "embedded": true
+   },
+   "by_age": {
+    "2000": {
+     "n": 3071,
+     "judged": true,
+     "ratio": 1.9655211053062318,
+     "adverse_share": 0.9576685118853794,
+     "median_effective_half_bp": 2.35821247494478,
+     "median_quoted_half_bp": 1.710863986313153,
+     "mean_round_trip_effective_bp": 8.011289887760555,
+     "embedded": true
+    },
+    "500": {
+     "n": 2408,
+     "judged": true,
+     "ratio": 1.9307888860876525,
+     "adverse_share": 0.9539036544850499,
+     "median_effective_half_bp": 2.3525260329562467,
+     "median_quoted_half_bp": 1.713796058269131,
+     "mean_round_trip_effective_bp": 7.9755532159443465,
+     "embedded": true
+    },
+    "10000": {
+     "n": 3171,
+     "judged": true,
+     "ratio": 1.988987961283055,
+     "adverse_share": 0.9586881110059918,
+     "median_effective_half_bp": 2.351281448388069,
+     "median_quoted_half_bp": 1.7081364231623948,
+     "mean_round_trip_effective_bp": 8.023428523254692,
+     "embedded": true
+    }
+   },
+   "clock_pairs": 3171,
+   "clock_median_ms": 0.0
+  },
+  "ADA_JPY": {
+   "public_trades": 151,
+   "missing_days": [],
+   "main": {
+    "n": 135,
+    "judged": true,
+    "ratio": 1.7800959835351113,
+    "adverse_share": 0.9777777777777777,
+    "median_effective_half_bp": 9.533311162842093,
+    "median_quoted_half_bp": 6.917944254758609,
+    "mean_round_trip_effective_bp": 24.837653094279254,
+    "embedded": true
+   },
+   "by_age": {
+    "2000": {
+     "n": 135,
+     "judged": true,
+     "ratio": 1.7800959835351113,
+     "adverse_share": 0.9777777777777777,
+     "median_effective_half_bp": 9.533311162842093,
+     "median_quoted_half_bp": 6.917944254758609,
+     "mean_round_trip_effective_bp": 24.837653094279254,
+     "embedded": true
+    },
+    "500": {
+     "n": 68,
+     "judged": false,
+     "ratio": 1.1543276624765584,
+     "adverse_share": 0.9558823529411765,
+     "median_effective_half_bp": 8.57224580650228,
+     "median_quoted_half_bp": 6.917944254758609,
+     "mean_round_trip_effective_bp": 14.853989926322111,
+     "embedded": false
+    },
+    "10000": {
+     "n": 150,
+     "judged": true,
+     "ratio": 1.72085140922494,
+     "adverse_share": 0.98,
+     "median_effective_half_bp": 9.330561981274588,
+     "median_quoted_half_bp": 6.822653340098632,
+     "mean_round_trip_effective_bp": 23.47170603945674,
+     "embedded": true
+    }
+   },
+   "clock_pairs": 151,
+   "clock_median_ms": 0.0
+  },
+  "DOT_JPY": {
+   "public_trades": 0,
+   "missing_days": [],
+   "main": {
+    "n": 0,
+    "judged": false,
+    "ratio": null,
+    "adverse_share": null,
+    "median_effective_half_bp": null,
+    "median_quoted_half_bp": null,
+    "mean_round_trip_effective_bp": null,
+    "embedded": false
+   },
+   "by_age": {
+    "2000": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    },
+    "500": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    },
+    "10000": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    }
+   },
+   "clock_pairs": 0,
+   "clock_median_ms": null
+  },
+  "LINK_JPY": {
+   "public_trades": 0,
+   "missing_days": [],
+   "main": {
+    "n": 0,
+    "judged": false,
+    "ratio": null,
+    "adverse_share": null,
+    "median_effective_half_bp": null,
+    "median_quoted_half_bp": null,
+    "mean_round_trip_effective_bp": null,
+    "embedded": false
+   },
+   "by_age": {
+    "2000": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    },
+    "500": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    },
+    "10000": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    }
+   },
+   "clock_pairs": 0,
+   "clock_median_ms": null
+  },
+  "ATOM_JPY": {
+   "public_trades": 0,
+   "missing_days": [],
+   "main": {
+    "n": 0,
+    "judged": false,
+    "ratio": null,
+    "adverse_share": null,
+    "median_effective_half_bp": null,
+    "median_quoted_half_bp": null,
+    "mean_round_trip_effective_bp": null,
+    "embedded": false
+   },
+   "by_age": {
+    "2000": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    },
+    "500": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    },
+    "10000": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    }
+   },
+   "clock_pairs": 0,
+   "clock_median_ms": null
+  },
+  "SUI_JPY": {
+   "public_trades": 0,
+   "missing_days": [],
+   "main": {
+    "n": 0,
+    "judged": false,
+    "ratio": null,
+    "adverse_share": null,
+    "median_effective_half_bp": null,
+    "median_quoted_half_bp": null,
+    "mean_round_trip_effective_bp": null,
+    "embedded": false
+   },
+   "by_age": {
+    "2000": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    },
+    "500": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    },
+    "10000": {
+     "n": 0,
+     "judged": false,
+     "ratio": null,
+     "adverse_share": null,
+     "median_effective_half_bp": null,
+     "median_quoted_half_bp": null,
+     "mean_round_trip_effective_bp": null,
+     "embedded": false
+    }
+   },
+   "clock_pairs": 0,
+   "clock_median_ms": null
+  }
+ }
+}

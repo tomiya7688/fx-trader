@@ -62,6 +62,11 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert settle.deps == ()
     assert "scripts/research/flow_forward_run.py" in settle.cmd
     assert settle.cmd[settle.cmd.index("--out") + 1] == "results/flows/forward_daily.jsonl"
+    carry = nodes["ペソ円キャリーの記録"]
+    assert set(carry.deps) == {"約定の足の取り込み", "VIXの取り込み", "金利の取り込み"}
+    assert "carry-forward" in carry.cmd
+    assert nodes["VIXの取り込み"].cmd[-1] == "^VIX"
+    assert "IR3TIB01MXM156N" in nodes["金利の取り込み"].cmd[-1]
 
 
 # {

@@ -1,10 +1,11 @@
-"""前向きの確認を毎日1コマンドで回す(記録の稼働と控えの確認、入力の取り込み、3規則と判定、決済日の窓、先行遅行の2本)。
+"""前向きの確認を毎日1コマンドで回す(記録の稼働と控えの確認、入力の取り込み、3規則と判定、決済日の窓、ペソ円キャリーの記録、先行遅行の2本)。
 
 手順は依存のグラフで、上流が失敗した手順は実行せず飛ばします(fx_trader/runtime/dag.py)。
 実行: 作業コピーではなく data/ のあるリポジトリの直下で `.venv/Scripts/python.exe scripts/ops/daily_forward.py`。
 終了コード: 全ての手順が成功なら0、1つでも失敗か飛ばしがあれば1。
 状態と引き継ぎは results/ops/daily_status.json に残し、開始時の要約(scripts/knowledge.py brief)が表示します。
-入力の取り込みは、GMOの公開の足と、Binanceの公開の日次ファイル(約1日遅れ、1銘柄1日約11KB)を読むだけです。
+入力の取り込みは、GMOの公開の足、Binanceの公開の日次ファイル(約1日遅れ、1銘柄1日約11KB)、
+Yahoo FinanceのVIXの日足、FREDの金利の2系列を読むだけです。
 定期実行の登録は scripts/register-daily-forward.ps1。定期実行ではAIを呼びません。
 設計: docs/ENGINEERING.md、docs/features/discovery-forward.md
 """
@@ -32,6 +33,8 @@ NODE_TIMEOUT_S = 1500
 BARS = "約定の足の取り込み"
 RATIO = "ロング/ショート比の取り込み"
 RULES = "3規則の前向き"
+VIX = "VIXの取り込み"
+RATES = "金利の取り込み"
 
 
 # {
@@ -98,6 +101,33 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
                 "results/flows/forward_daily.jsonl",
             ),
             9,
+        ),
+        dag.Node(
+            VIX,
+            (),
+            (PY, "-m", "fx_trader", "backfill-yahoo", "--interval", "1d", "--symbol", "^VIX"),
+            3,
+        ),
+        dag.Node(
+            RATES,
+            (),
+            (
+                PY,
+                "-m",
+                "fx_trader.sources.external_data",
+                "--source",
+                "fred",
+                "--series",
+                "IR3TIB01MXM156N,IR3TIB01JPM156N",
+            ),
+            3,
+        ),
+        # 台帳の行は後から変えないため、材料の取り込みが成功した日だけ記録する
+        dag.Node(
+            "ペソ円キャリーの記録",
+            (BARS, VIX, RATES),
+            (PY, "-m", "fx_trader", "carry-forward", "--rates-db", "data/external.sqlite3"),
+            4,
         ),
     ]
     for r, out in XLAG.items():
