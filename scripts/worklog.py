@@ -388,6 +388,36 @@ def _write_claim(root: Path, d: dict) -> None:
 #   "副作用": ["docs/workflow/claims/<名前>.md を書く", "番号の確保のファイルを作る"],
 #   "エラー": ["担当の欠け、合意のない重なりは Refused"]
 # }
+# {
+#   "責務": {"_ahead": "origin/main にあって手元の枝に無い変更が触った場所を返す"},
+#   "処理": ["HEAD..origin/main の変更のうち、場所に入るファイルだけを返す", "gitが無い・origin/mainが無い時は空"],
+#   "引数": {"root": "プロジェクト", "files": "宣言する場所"},
+#   "戻り値": ["ファイルの一覧"]
+# }
+def _ahead(root: Path, files: list[str]) -> list[str]:
+    if not files or not (root / ".git").exists():
+        return []
+    out = _git(root, "log", "--format=", "--name-only", "HEAD..origin/main", "--", *files)
+    return sorted({f for f in out.split("\n") if f})
+
+
+# {
+#   "責務": {"waiting": "宣言(名前と担当)が今受けるべき未対応の依頼を、1行ずつ返す"},
+#   "引数": {"root": "プロジェクト", "name": "宣言の名前", "role": "担当", "now": "時刻"},
+#   "戻り値": ["依頼の行の一覧"]
+# }
+def waiting(root: Path, name: str, role: str, now: dt.datetime) -> list[str]:
+    claims = _merged(root, CLAIMS)
+    rows = []
+    for stem, req in sorted(_merged(root, REQUESTS).items()):
+        if req.get("状態") != "未対応":
+            continue
+        to_role, to_claim, _ = route(req, claims, now)
+        if to_claim == name or (not to_claim and to_role == role):
+            rows.append(f"依頼 {stem} (差出 {req.get('差出', '')}): {req.get('依頼', '')}")
+    return rows
+
+
 def claim(
     root: Path,
     name: str,
@@ -419,6 +449,12 @@ def claim(
         others = _owners(f, roles) - {role}
         if others:
             warns.append(f"持ち場: {f} は {'、'.join(sorted(others))} の持ち場です")
+    ahead = _ahead(root, own)
+    if ahead:
+        warns.append(
+            f"先の変更: origin/main に手元に無い変更があります: {', '.join(ahead)}"
+            "(git merge origin/main で取り込み、同じ作業が済んでいないか確かめてください)"
+        )
     if branch is None:
         branch = _git(root, "branch", "--show-current").strip() if (root / ".git").exists() else ""
     held = old.get("枝", "")
@@ -449,15 +485,27 @@ def claim(
 
 # {
 #   "責務": {"release": "宣言を完了にする。引き継ぎ先があれば引き継ぎにして、記録を残す"},
-#   "引数": {"root": "プロジェクト", "name": "名前", "now": "時刻", "to": "引き継ぎ先の宣言の名前"},
+#   "処理": ["この宣言宛ての未対応の依頼があれば、引き継ぎか理由が無い限り止める"],
+#   "引数": {"root": "プロジェクト", "name": "名前", "now": "時刻", "to": "引き継ぎ先の宣言の名前", "agreed": "依頼を残して閉じる理由"},
 #   "戻り値": [],
 #   "副作用": ["claims/<名前>.md を書く", "引き継ぎは log/ にも書く"],
-#   "エラー": ["宣言が無ければ Refused"]
+#   "エラー": ["宣言が無いか、未対応の依頼を黙って残すなら Refused"]
 # }
-def release(root: Path, name: str, now: dt.datetime, to: str = "") -> None:
+def release(root: Path, name: str, now: dt.datetime, to: str = "", agreed: str = "") -> None:
     d = _merged(root, CLAIMS).get(_slug(name))
     if not d:
         raise Refused(f"宣言がありません: {name}")
+    open_ = [
+        stem
+        for stem, req in sorted(_merged(root, REQUESTS).items())
+        if req.get("状態") == "未対応" and _slug(req.get("宛先の宣言", "")) == _slug(name)
+    ]
+    if open_ and not (to or agreed):
+        raise Refused(
+            f"この宣言宛ての未対応の依頼があります: {'、'.join(open_)}。"
+            "answer で閉じるか、--to で引き継ぐか、--agreed で理由を書いてください"
+            "(理由つきで閉じると依頼は統合・設計へ回ります)"
+        )
     state = f"引き継ぎ {to} {now:%Y-%m-%d}" if to else f"完了 {now:%Y-%m-%d}"
     _write_claim(root, d | {"状態": state, "更新": f"{now:%Y-%m-%d %H:%M:%S}"})
     if to:
@@ -529,6 +577,7 @@ def _live(d: dict, now: dt.datetime) -> bool:
 #   "責務": {"route": "未対応の依頼を、今だれが受けるかを決める。受け手が止まっていれば統合・設計へ回す"},
 #   "処理": [
 #     "宛先の宣言があり、その宣言が動いていれば、その宣言のチャットが受ける",
+#     "宛先の宣言が引き継がれていれば、引き継ぎ先の宣言で同じように決める",
 #     "宛先の宣言が完了・引き継ぎ・2日以上更新なしなら、統合・設計へ回す",
 #     "担当宛てで、その担当の動いている宣言がないまま24時間を過ぎたら、統合・設計へ回す"
 #   ],
@@ -539,6 +588,12 @@ def route(req: dict, claims: dict, now: dt.datetime) -> tuple[str, str, str]:
     role, target = req.get("宛先", ""), req.get("宛先の宣言", "")
     if target:
         c = claims.get(_slug(target), {})
+        # 引き継がれた宣言は、引き継ぎ先をたどる(輪にならないよう5段まで)
+        for _ in range(5):
+            moved = re.match(r"引き継ぎ (\S+)", c.get("状態", ""))
+            if not moved or _slug(moved.group(1)) not in claims:
+                break
+            target, c = moved.group(1), claims[_slug(moved.group(1))]
         if _live(c, now):
             return c.get("担当", "") or role, target, ""
         state = (
@@ -734,6 +789,9 @@ def main() -> None:
     if missing:
         ap.error(f"{a.cmd} には {' '.join(missing)} が要ります")
     now = dt.datetime.now(dt.UTC)
+    if a.cmd in ("claim", "release", "request", "answer") and (ROOT / ".git").exists():
+        # 他のチャットの宣言・依頼・回答を、古い origin/main で判断しないよう先に取る
+        _run(ROOT, "fetch", "-q", "origin", "main")
     try:
         if a.cmd == "recent":
             print("\n".join(recent(ROOT, 15)) or "記録なし")
@@ -751,8 +809,12 @@ def main() -> None:
             )
             if a.report:
                 print(f"報告番号: {_merged(ROOT, CLAIMS)[_slug(a.name)]['番号']}")
+            role = _merged(ROOT, CLAIMS)[_slug(a.name)].get("担当", "")
+            # フックの無い古いセッションでも、宣言した時に待っている依頼が見えるようにする
+            for row in waiting(ROOT, a.name, role, now):
+                print(row)
         elif a.cmd == "release":
-            release(ROOT, a.name, now, a.to)
+            release(ROOT, a.name, now, a.to, a.agreed)
         elif a.cmd == "request":
             if not (a.role or a.for_claim):
                 ap.error("request には --role か --for が要ります")

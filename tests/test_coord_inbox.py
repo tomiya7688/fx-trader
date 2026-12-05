@@ -168,7 +168,7 @@ def test_a_routed_request_reaches_the_design_chat(tmp_path):
     w, box = _world(tmp_path), _load("coord_inbox")
     w.claim(tmp_path, "plan", "設計", ["docs/features/x.md"], T0, role="統合・設計", branch="c")
     w.request(tmp_path, "", "頼む", "運用", T0, to_claim="xlag")
-    w.release(tmp_path, "xlag", T0)
+    w.release(tmp_path, "xlag", T0, agreed="手が回らない")
     reqs, claims = _state(w, tmp_path)
     lines, _ = box.inbox(reqs, claims, "c", set(), T0)
     assert len(lines) == 1 and "回送" in lines[0]
@@ -250,3 +250,77 @@ def test_the_hook_prints_ascii_json_and_stays_quiet_outside_a_repository(tmp_pat
         timeout=60,
     )
     assert done.returncode == 0 and done.stdout == b""
+
+
+def test_a_claim_with_open_requests_is_not_released_without_handover_or_reason(tmp_path):
+    w = _world(tmp_path)
+    path = w.request(tmp_path, "", "列を足して", "運用", T0, to_claim="xlag")
+    with pytest.raises(w.Refused, match=path.stem):
+        w.release(tmp_path, "xlag", T0)
+    w.release(tmp_path, "xlag", T0, agreed="統合・設計へ回す")
+    assert w._merged(tmp_path, w.CLAIMS)["xlag"]["状態"].startswith("完了")
+
+
+def test_a_claim_with_only_answered_requests_is_released_freely(tmp_path):
+    w = _world(tmp_path)
+    path = w.request(tmp_path, "", "列を足して", "運用", T0, to_claim="xlag")
+    w.answer(tmp_path, path.stem, "済み", T0)
+    w.release(tmp_path, "xlag", T0)
+
+
+def test_a_request_follows_the_handover_to_the_live_claim(tmp_path):
+    w, box = _world(tmp_path), _load("coord_inbox")
+    w.claim(tmp_path, "xlag2", "続き", ["scripts/research/xlag2.py"], T0, role="研究", branch="e")
+    w.request(tmp_path, "", "頼む", "運用", T0, to_claim="xlag")
+    w.release(tmp_path, "xlag", T0, to="xlag2")
+    reqs, claims = _state(w, tmp_path)
+    req = next(iter(reqs.values()))
+    assert w.route(req, claims, T0) == ("研究", "xlag2", "")
+    assert len(box.inbox(reqs, claims, "e", set(), T0)[0]) == 1
+    # 引き継ぎ先も止まれば、統合・設計へ回す
+    assert w.route(req, claims, T0 + dt.timedelta(days=3))[0] == "統合・設計"
+
+
+def test_claim_lists_the_requests_waiting_for_it(tmp_path):
+    w = _world(tmp_path)
+    w.request(tmp_path, "研究", "費用の列", "運用", T0)
+    lines = w.waiting(tmp_path, "xlag", "研究", T0)
+    assert len(lines) == 1 and "費用の列" in lines[0]
+    assert w.waiting(tmp_path, "ops", "運用", T0) == []
+
+
+# {
+#   "責務": {"_git": "テスト用にgitを実行する"},
+#   "引数": {"cwd": "場所", "args": "gitの引数"},
+#   "戻り値": []
+# }
+def _git(cwd: Path, *args: str) -> None:
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@t", *args],
+        cwd=cwd,
+        check=True,
+        capture_output=True,
+    )
+
+
+def test_claim_refuses_when_origin_main_changed_the_claimed_files(tmp_path):
+    w = _load("worklog")
+    _git(tmp_path, "init", "-q", "--bare", "-b", "main", "origin.git")
+    for who in ("mine", "theirs"):
+        _git(tmp_path, "clone", "-q", "origin.git", who)
+    theirs, mine = tmp_path / "theirs", tmp_path / "mine"
+    _roles(theirs)
+    (theirs / "scripts/research").mkdir(parents=True)
+    (theirs / "scripts/research/x.py").write_text("a", encoding="utf-8")
+    _git(theirs, "add", "-A")
+    _git(theirs, "commit", "-qm", "1")
+    _git(theirs, "push", "-q", "origin", "HEAD:main")
+    _git(mine, "pull", "-q", "origin", "main")
+    (theirs / "scripts/research/x.py").write_text("b", encoding="utf-8")
+    _git(theirs, "commit", "-qam", "2")
+    _git(theirs, "push", "-q", "origin", "HEAD:main")
+    _git(mine, "fetch", "-q")
+    with pytest.raises(w.Refused, match="scripts/research/x.py"):
+        w.claim(mine, "x", "続き", ["scripts/research/x.py"], T0, role="研究")
+    # 触らない場所なら止めない
+    w.claim(mine, "y", "別", ["scripts/research/y.py"], T0, role="研究")
