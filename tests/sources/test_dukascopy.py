@@ -1,5 +1,7 @@
 import datetime as dt
 import lzma
+import struct
+import zipfile
 
 import numpy as np
 import pytest
@@ -109,5 +111,30 @@ def test_month_file_missing_a_price_array_is_downloaded_again(tmp_path):
     path = tmp_path / "EURUSD" / "2024-02.npz"
     path.parent.mkdir(parents=True)
     np.savez_compressed(path, ts=np.zeros(3, dtype=np.int64))
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    assert len(calls) == 50
+
+
+def test_corrupt_price_data_is_downloaded_again(tmp_path):
+    # 目次は読めるが、データの圧縮部分が壊れた控え(zlib.errorやBadZipFileになる)は取り直す
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return _body([(3600, 100000, 100000, 100000, 100000, 1.0)])
+
+    today = dt.date(2024, 4, 1)
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    path = tmp_path / "EURUSD" / "2024-02.npz"
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo("ts.npy")
+    raw = bytearray(path.read_bytes())
+    # ローカルのヘッダの長さ(名前と追加欄)を読み、圧縮データの範囲を壊す
+    name_len, extra_len = struct.unpack_from("<HH", raw, info.header_offset + 26)
+    start = info.header_offset + 30 + name_len + extra_len
+    for index in range(start, start + info.compress_size):
+        raw[index] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    calls.clear()
     assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
     assert len(calls) == 50
