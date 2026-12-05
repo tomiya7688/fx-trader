@@ -11,7 +11,9 @@
 import datetime as dt
 import lzma
 import os
+import uuid
 import zipfile
+import zlib
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -154,7 +156,8 @@ def download_month(
         if _readable(path):
             return -1
         # 途中で切れた控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
-        path.unlink()
+        # 並行の呼出しが先に消していても、再取得へ進む
+        path.unlink(missing_ok=True)
     first = dt.date(year, month, 1)
     following = dt.date(year + month // 12, month % 12 + 1, 1)
     if first >= today:
@@ -171,11 +174,16 @@ def download_month(
     if following > today:
         return -1
     path.parent.mkdir(parents=True, exist_ok=True)
-    # 一時ファイルに書いてから置き換え、書込み中に止まっても完全な控えだけを残す
-    temporary = path.with_name(path.name + ".tmp")
-    with open(temporary, "wb") as handle:
-        np.savez_compressed(handle, **merged)
-    os.replace(temporary, path)
+    # 書き手ごとに一意な一時ファイルに書いてから置き換え、並行や中断でも完全な控えだけを残す
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(temporary, "wb") as handle:
+            np.savez_compressed(handle, **merged)
+        os.replace(temporary, path)
+    except BaseException:
+        # 失敗した一時ファイルは残さない
+        temporary.unlink(missing_ok=True)
+        raise
     return int(merged["ts"].size) if merged else 0
 
 
@@ -192,7 +200,7 @@ def _readable(path: Path) -> bool:
             if not _EXPECTED_KEYS <= set(saved.files):
                 return False
             return all(saved[key].ndim == 1 for key in _EXPECTED_KEYS)
-    except OSError, ValueError, EOFError, zipfile.BadZipFile:
+    except OSError, ValueError, EOFError, zipfile.BadZipFile, zlib.error:
         return False
 
 

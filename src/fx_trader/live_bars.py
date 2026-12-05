@@ -66,12 +66,13 @@ class LiveMinute:
     symbol: str
     start_ms: int
     complete: bool
-    trades: int
+    # 値がNoneの行は、保存の行をそろっていない分に変えるだけの印(値は変えない)
+    trades: int | None
     open: float | None
     high: float | None
     low: float | None
     close: float | None
-    volume: float
+    volume: float | None
 
 
 # {
@@ -153,6 +154,8 @@ class _Symbol:
     pending: dict[int, _Minute] = field(default_factory=dict)
     done: dict[int, _Minute] = field(default_factory=dict)
     revised: set[int] = field(default_factory=set)
+    # 行を出した範囲のうち、値を覚えていない分(そろっていない印だけを保存の行に付ける)
+    orphans: set[int] = field(default_factory=set)
     emitted: list[list[int]] = field(default_factory=list)
     seen: set[str] = field(default_factory=set)
     seen_order: deque[tuple[int, str]] = field(default_factory=deque)
@@ -263,6 +266,12 @@ class LiveBarBuilder:
             for start in sorted(state.revised):
                 rows.append(state.done[start].row(source, symbol, start))
             state.revised.clear()
+            # 値を覚えていない分は、そろっていない印だけの行にする(値は保存の行のまま残る)
+            for start in sorted(state.orphans):
+                rows.append(
+                    LiveMinute(source, symbol, start, False, None, None, None, None, None, None)
+                )
+            state.orphans.clear()
             if not state.ready or state.next_start + MINUTE_MS + LIVE_GRACE_MS > now_ms:
                 # 通知ごとの処理を軽くするため、分が進まなければ何もしない
                 continue
@@ -308,9 +317,11 @@ class LiveBarBuilder:
         if state.ready and minute >= state.next_start:
             target = state.pending.setdefault(minute, _Minute())
         elif any(start <= minute < end for start, end in state.emitted):
-            # 覚えていない分は空から作らない(遅れた1件だけの行で保存の値を上書きするため)
+            # 覚えていない分は空から作らない(遅れた1件だけの行で保存の値を上書きするため)。
+            # 保存の行はそろっていない分に印だけ付ける(仕様: 確定の後に届いた約定の分)
             target = state.done.get(minute)
             if target is None:
+                state.orphans.add(minute)
                 return
             state.revised.add(minute)
         else:
@@ -444,6 +455,12 @@ class LiveBarStore:
             for r in rows
         ]
         with db:
+            # 印だけの行は、保存の行をそろっていない分にするだけで値は変えない
+            db.executemany(
+                "UPDATE live_minutes SET complete=0 WHERE source=? AND symbol=? AND start_ms=?",
+                [(r.source, r.symbol, r.start_ms) for r in rows if r.trades is None],
+            )
+            values = [value for value, r in zip(values, rows, strict=True) if r.trades is not None]
             cursor = db.executemany(
                 "INSERT INTO live_minutes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (source, symbol, start_ms) DO UPDATE SET"

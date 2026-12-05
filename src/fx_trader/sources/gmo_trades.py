@@ -12,6 +12,7 @@ import csv
 import gzip
 import io
 import os
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -124,10 +125,15 @@ def fetch_day(
     trades = parse_trades(body)
     if path is not None:
         cache_dir.mkdir(parents=True, exist_ok=True)
-        # 一時ファイルに書いてから置き換え、書込み中に止まっても完全な控えだけを残す
-        temporary = path.with_name(path.name + ".tmp")
-        temporary.write_bytes(body)
-        os.replace(temporary, path)
+        # 書き手ごとに一意な一時ファイルに書いてから置き換え、並行や中断でも完全な控えだけを残す
+        temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+        try:
+            temporary.write_bytes(body)
+            os.replace(temporary, path)
+        except BaseException:
+            # 失敗した一時ファイルは残さない
+            temporary.unlink(missing_ok=True)
+            raise
     return trades
 
 

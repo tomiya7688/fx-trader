@@ -619,4 +619,23 @@ def test_late_trade_beyond_a_day_does_not_overwrite():
     far_now = M + 26 * 3_600_000
     builder.confirm(BF[0], now_ms=far_now)
     builder.accept(trade(M + 5_000, 999.0, "late"), now_ms=far_now + 1_000)
-    assert M not in [r.start_ms for r in builder.confirm(BF[0], now_ms=far_now + 1_000)]
+    # 覚えていない分は値を作らず、そろっていない印だけを返す
+    marks = [r for r in builder.confirm(BF[0], now_ms=far_now + 1_000) if r.start_ms == M]
+    assert [(r.complete, r.trades, r.volume) for r in marks] == [(False, None, None)]
+
+
+def test_late_trade_beyond_a_day_keeps_saved_values_and_marks_incomplete(tmp_path):
+    builder = LiveBarBuilder()
+    builder.accept(trade(M - 30_000, 100.0, "0"), now_ms=M - 30_000)
+    builder.accept(trade(M + 1_000, 100.0, "1"), now_ms=M + 1_000)
+    saved = [r for r in builder.confirm(BF[0], now_ms=M + 60_000 + 3_000) if r.start_ms == M]
+    far_now = M + 26 * 3_600_000
+    builder.confirm(BF[0], now_ms=far_now)
+    builder.accept(trade(M + 5_000, 999.0, "late"), now_ms=far_now + 1_000)
+    marks = [r for r in builder.confirm(BF[0], now_ms=far_now + 1_000) if r.start_ms == M]
+    with LiveBarStore(tmp_path / "live.sqlite3") as store:
+        store.upsert(saved)
+        store.upsert(marks)
+        [row] = store.minutes(*BF, M, M + MINUTE_MS)
+    # 値は保存の行のまま、そろっていない分になる
+    assert (row.complete, row.trades, row.close) == (False, saved[0].trades, saved[0].close)
