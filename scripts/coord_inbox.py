@@ -21,6 +21,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 MAX_LINES = 6
 MAX_CHARS = 220
+# origin/main が動かなくても、時間で決まる回送(24時間・2日)を届けるため、この秒数ごとに読み直す
+RECHECK_SECONDS = 3600
 
 
 # {
@@ -188,7 +190,9 @@ def inbox(
                         f' (応える: worklog.py answer --name {name} --did "...")',
                     )
                 )
-        elif w._slug(d.get("差出の宣言", "") or "-") in mine:
+        elif w._slug(d.get("差出の宣言", "") or "-") in mine or (
+            not d.get("差出の宣言") and d.get("差出") in roles
+        ):
             found.append((f"req:{name}:done", f"[回答] {name}: {d.get('対応', '')}"))
     files = [f for c in mine.values() for f in c.get("場所", "").split() if f not in shared]
     for name, c in claims.items():
@@ -253,13 +257,14 @@ def run(start: Path, now: dt.datetime, fetch_minutes: int = 10, spawn=None) -> l
         state["fetch"] = time.time()
         save_seen(common, branch, state)
     sha = origin_sha(common)
-    if not sha or sha == state.get("sha"):
+    fresh = time.time() - state.get("checked", 0) < RECHECK_SECONDS
+    if not sha or (sha == state.get("sha") and fresh):
         return []
     w = _worklog()
     reqs, claims = _read_state(w, root)
     _, shared = w._roles(root)
     lines, keys = inbox(reqs, claims, branch, set(state.get("keys", [])), now, shared)
-    save_seen(common, branch, state | {"sha": sha, "keys": sorted(keys)})
+    save_seen(common, branch, state | {"sha": sha, "keys": sorted(keys), "checked": time.time()})
     return lines
 
 

@@ -493,7 +493,8 @@ def request(
         target = _merged(root, CLAIMS).get(_slug(to_claim), {})
         if target.get("状態") != "作業中":
             raise Refused(f"作業中の宣言がありません: {to_claim} (担当宛てにしてください)")
-        to = to or target.get("担当", "")
+        # 宣言宛ての担当は、表示と届け先が食い違わないよう、いつも宣言の担当にする
+        to = target.get("担当", "") or to
     roles, _ = _roles(root)
     if roles and to not in roles:
         raise Refused(f"宛先の担当がありません: {to} ({'、'.join(roles)})")
@@ -549,7 +550,8 @@ def route(req: dict, claims: dict, now: dt.datetime) -> tuple[str, str, str]:
     try:
         made = dt.datetime.strptime(req.get("日時", ""), "%Y-%m-%d %H:%M").replace(tzinfo=dt.UTC)
     except ValueError:
-        made = now
+        # 日時が読めない依頼は、受け手のないまま埋もれないよう古いものとして扱う
+        made = now - dt.timedelta(hours=ROUTE_HOURS)
     if role != DESIGN_ROLE and now - made >= dt.timedelta(hours=ROUTE_HOURS):
         return DESIGN_ROLE, "", f"{role} の動いている宣言がない"
     return role, "", ""
