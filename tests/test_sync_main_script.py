@@ -81,6 +81,74 @@ def test_overlapping_uncommitted_file_stops_and_is_named(repos):
     assert (main / "日本語.txt").read_text(encoding="utf-8") == "手元\n"
 
 
+def _ignore(repo, pattern):
+    (repo / ".git" / "info" / "exclude").write_text(pattern + "\n", encoding="utf-8")
+
+
+def test_ignored_local_file_that_origin_adds_stops_and_is_named(repos):
+    main, other = repos
+    _push(other, "秘.local", "origin\n")
+    _ignore(main, "*.local")
+    (main / "秘.local").write_text("手元\n", encoding="utf-8")
+    before = _git(main, "rev-parse", "HEAD")
+    for check in (True, False):
+        code, lines = _module().sync(main, check=check)
+        assert code == 1
+        assert any("秘.local" in line for line in lines)
+        assert _git(main, "rev-parse", "HEAD") == before
+        assert (main / "秘.local").read_text(encoding="utf-8") == "手元\n"
+
+
+def test_unrelated_ignored_file_does_not_block(repos):
+    main, other = repos
+    _push(other, "b.txt", "2\n")
+    _ignore(main, "*.local")
+    (main / "x.local").write_text("手元\n", encoding="utf-8")
+    code, lines = _module().sync(main)
+    assert code == 0, lines
+
+
+def test_ignored_file_where_origin_needs_a_folder_is_kept(repos):
+    main, other = repos
+    (other / "d").mkdir()
+    _push(other, "d/f.txt", "origin\n")
+    _ignore(main, "d")
+    (main / "d").write_text("手元\n", encoding="utf-8")
+    before = _git(main, "rev-parse", "HEAD")
+    code, lines = _module().sync(main)
+    assert code == 1, lines
+    assert _git(main, "rev-parse", "HEAD") == before
+    assert (main / "d").read_text(encoding="utf-8") == "手元\n"
+
+
+def test_merge_itself_refuses_to_overwrite_an_ignored_file(repos, monkeypatch):
+    main, other = repos
+    _push(other, "x.local", "origin\n")
+    _ignore(main, "*.local")
+    (main / "x.local").write_text("手元\n", encoding="utf-8")
+    m = _module()
+    monkeypatch.setattr(m, "_hidden_overlap", lambda _main: [], raising=False)
+    code, lines = m.sync(main)
+    assert code == 1, lines
+    assert (main / "x.local").read_text(encoding="utf-8") == "手元\n"
+
+
+def test_tracked_file_turned_into_folder_or_recased_does_not_block(repos):
+    main, other = repos
+    _git(other, "rm", "-q", "a.txt")
+    (other / "a.txt").mkdir()
+    _commit(other, "a.txt/f.txt", "2\n")
+    _commit(other, "name.txt", "n\n")
+    _git(other, "push", "-q", "origin", "main")
+    assert _module().sync(main)[0] == 0
+    _git(other, "mv", "name.txt", "tmp.txt")
+    _git(other, "mv", "tmp.txt", "Name.txt")
+    _git(other, "commit", "-qm", "recase")
+    _git(other, "push", "-q", "origin", "main")
+    code, lines = _module().sync(main)
+    assert code == 0, lines
+
+
 def test_direct_commit_on_main_is_reported_and_nothing_moves(repos):
     main, other = repos
     _push(other, "b.txt", "2\n")
