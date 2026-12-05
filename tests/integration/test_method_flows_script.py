@@ -29,3 +29,25 @@ def test_macro_without_external_bars_gives_no_streams(tmp_path):
     ts = np.arange(19_723 * 24, 19_730 * 24, dtype=np.int64) * HOUR
     price = {k: np.full(len(ts), 100.0) for k in [*mod.FX, *mod.CR]}
     assert mod.fam_macro(ts, price, price) == []
+
+
+# {
+#   "責務": {"test_charge_scale_zero_gives_gross_pnl":
+#     "費用の倍率を0にすると、建て方を変えずに費用の前の損益になることの検査"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_charge_scale_zero_gives_gross_pnl():
+    spec = importlib.util.spec_from_file_location("method_flows_run", SCRIPT)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    ts = np.arange(19_724 * 24, 19_728 * 24, dtype=np.int64) * HOUR
+    pos = np.where(np.arange(len(ts)) % 5 < 2, 1.0, -1.0)
+    ret = np.linspace(-3.0, 4.0, len(ts))
+    net, gross = [], []
+    mod.emit(net, "a", "g", ts, pos, ret, 10.0)
+    mod.CHARGE_SCALE = 0.0
+    mod.emit(gross, "a", "g", ts, pos, ret, 10.0)
+    assert np.isclose(gross[0].pnl_bp.sum(), float(np.sum(pos * ret)))
+    assert gross[0].pnl_bp.sum() > net[0].pnl_bp.sum()
+    assert np.array_equal(gross[0].trades, net[0].trades)

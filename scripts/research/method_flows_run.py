@@ -33,6 +33,8 @@ START_DAY, END_DAY = 19723, 20423  # 2024-01-01 .. 2025-12-01
 FX = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "NZD_JPY", "CAD_JPY"]
 CR = {"BTC": "BTC_JPY", "ETH": "ETH_JPY", "XRP": "XRP", "SOL": "SOL", "DOGE": "DOGE", "LTC": "LTC"}
 SINCE = 1_609_459_200_000  # 2021-01-01
+# 損益から引く費用の倍率。0で費用の前の損益になる。建てるかどうかの判断の費用は変えない
+CHARGE_SCALE = 1.0
 
 
 # {
@@ -71,7 +73,7 @@ def panel(work: Path):
 #   "副作用": {"out": "Streamを追加する"}
 # }
 def emit(out, name, group, ts, pos, ret, cost):
-    pnl, ntr = position_pnl(pos, ret, cost)
+    pnl, ntr = position_pnl(pos, ret, cost * CHARGE_SCALE)
     s = hourly_to_stream(name, group, ts, pnl, ntr, np.isfinite(ret), START_DAY, END_DAY)
     if s is not None:
         out.append(s)
@@ -291,7 +293,8 @@ def fam_gap(ts, sig, ent):
                         net = dec.settle(x_bp, gap_bp, d, post)
                         if net is not None:
                             days.append(int(trading_day(ts[c])))
-                            pnl.append(net)
+                            # 判断と学びは元の費用のまま。出力の損益だけ費用の倍率を直す
+                            pnl.append(net + (1.0 - CHARGE_SCALE) * cost_rt(fxs))
                             ntr.append(1)
                     # 判断できた全ての再開日を有効な日にする(建てなかった日は0)
                     allday = sorted(
@@ -343,7 +346,7 @@ def fam_macro(ts, sig, ent):
             p0 = e.reindex(start_ms).to_numpy()
             p1 = e.reindex(start_ms + 86_400_000).to_numpy()
             y = 1e4 * (p1 / p0 - 1.0)
-            c = cost_rt(t)
+            c = cost_rt(t) * CHARGE_SCALE
             for hl in (120, 365):
                 for variant in ("all", "big"):
                     # 直前までの減衰つき回帰の傾き(原点を通る)。取引日nの傾きは、n-1日までの(x,y)から
@@ -466,24 +469,28 @@ FAMS = {
 
 
 # {
-#   "責務": {"main": "価格の置き場、終わりの日、出力先を受けて、1つの群の流れを作って保存する"},
+#   "責務": {"main": "価格の置き場、終わりの日、出力先、費用の倍率を受けて、1つの群の流れを作って保存する"},
 #   "引数": [],
 #   "戻り値": [],
 #   "副作用": ["流れのファイルと作業フォルダの控えを書きます"]
 # }
 def main():
-    global DB, AUX_DB, END_DAY
+    global DB, AUX_DB, END_DAY, CHARGE_SCALE
     ap = argparse.ArgumentParser(description="未流れ化の手法を流れにする")
     ap.add_argument("work", type=Path)
     ap.add_argument("family", choices=[*FAMS, "minll"])
     ap.add_argument("--db", default=DB)
     ap.add_argument("--aux-db", default=AUX_DB)
     ap.add_argument("--end-day", type=int, default=END_DAY)
+    ap.add_argument("--charge-scale", type=float, default=1.0, help="損益から引く費用の倍率")
     ap.add_argument("--out", type=Path, default=Path("/home/user/fx-trader/results/streams"))
     args = ap.parse_args()
     DB, AUX_DB, END_DAY = args.db, args.aux_db, args.end_day
+    CHARGE_SCALE = args.charge_scale
     args.work.mkdir(parents=True, exist_ok=True)
     args.out.mkdir(parents=True, exist_ok=True)
+    if args.family == "minll" and CHARGE_SCALE != 1.0:
+        ap.error("minllは費用の倍率に対応していません")
     if args.family == "minll":
         res = fam_minll(args.work)
     else:
