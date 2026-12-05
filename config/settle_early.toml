@@ -1,0 +1,29 @@
+# R47: 決済日の仲値の後の売りは、1分早く建てる方が、1分遅れて建てるより稼げるか。
+# 前向きの記録(config/flow_frozen.toml)を、固定した件数で1回だけ判定します。次の決済日(2026-12-10)の
+# 前に固定し、後は値を変えません。過去の値(R32とR43)は見た後なので、判定には入れません。発注はしません
+version = 1
+registered = "2026-12-06"
+
+[judge]
+early = "settle_fix_sell_m60s"
+base = "settle_fix_sell"
+late = "settle_fix_sell_60s"
+latency_ms = 0
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]   # 3つの版の4組がそろう日だけを数える
+first_day = "2026-12-10"
+days = 40                # 先頭からこの日数がそろった時に1回だけ判定する。それより前は件数だけを出す
+t_pass = 1.685           # 自由度39の片側5%
+# 通過: 早い版−遅い版の日ごとの差の平均が正でt値がt_pass以上、かつ早い版の費用後の平均が正
+# 棄却: 差の平均が0以下、または早い版の平均が0以下
+# どちらでもなければ「確かめられない」。通過しても、狙いの時刻を変える候補になるだけです
+
+[history]                # 検出力の計算。1分足なので30秒の版は過去では測れません
+db_periods = ["gmo", "fxcm_later", "fxcm_selection"]   # config/settlement_null.toml の期間
+primary = "gmo"
+draws = 20000            # 決済日は数営業日おきなので、日を独立に引き直す
+seed = 47
+scales = [1.0, 0.5]      # 過去の差の平均がそのまま、半分の場合。差が0の場合は常に出す
+
+[money]
+capital_jpy = 100000
+leverage = 10.0

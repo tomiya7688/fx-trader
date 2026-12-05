@@ -56,3 +56,32 @@ side = -1
 days = "settlement"
 fee_bp = 0.2
 latencies_ms = [0]
+
+# 決済日の売りの建てを30秒・60秒早くした版です。R43で、早い側の方が稼ぎの減りが小さい形を見ました
+# (結果を見た後の観察)。次の決済日(2026-12-10)の前に登録しました。返しの時刻と費用は元の版と同じです。
+# 判定は config/settle_early.toml の固定した件数で1回だけ行います(R47)。元の版の判定は変えません
+[[frozen]]
+name = "settle_fix_sell_m30s"
+registered = "2026-12-06"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+anchor = "09:55"
+tz = "Asia/Tokyo"
+entry_s = -30
+exit_s = 900
+side = -1
+days = "settlement"
+fee_bp = 0.2
+latencies_ms = [0]
+
+[[frozen]]
+name = "settle_fix_sell_m60s"
+registered = "2026-12-06"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+anchor = "09:55"
+tz = "Asia/Tokyo"
+entry_s = -60
+exit_s = 900
+side = -1
+days = "settlement"
+fee_bp = 0.2
+latencies_ms = [0]
