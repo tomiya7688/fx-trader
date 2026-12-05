@@ -246,6 +246,8 @@ Issue #19の「時間方向のある伝播経路」の測定です。Binanceで�
 .venv/Scripts/python.exe scripts/research/flow_xlag_forward_run.py --records data/leadlag.sqlite3 --db data/fx_trader.sqlite3
 ```
 
+終わった日の行は `data/cache/xlag_forward/<設定の名前>/` に保存し、次の実行は読み直しません。保存の鍵は、設定、費用の表、プログラム、日ごとの記録の端の時刻と米ドル円の足です。記録を復元や結合で直した時は `--rebuild`（全部の日を計算し直す）を指定します。決まりと確認は[R15のE2](../reports/r15-engineering-review.md#e2-所要時間が日数に比例する)にあります。
+
 ## 採点表
 
 [研究の基準](research-standards.md#採点表)の採点です。
