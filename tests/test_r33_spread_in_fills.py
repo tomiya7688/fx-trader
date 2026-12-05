@@ -53,3 +53,16 @@ def test_clock_offsets_pairs_same_price_and_size():
     public = [(1000, 5.0, 1.0), (9000, 5.0, 2.0), (20000, 7.0, 1.0)]
     live = [(1003, 5.0, 1.0), (1003, 5.0, 1.0), (9001, 5.0, 2.0), (40000, 7.0, 1.0)]
     assert sorted(r33.clock_offsets(public, live, 5000)) == [1, 3]
+
+
+# {
+#   "責務": {"test_overall_needs_complete_data": "日の欠けか時計のずれで判定が無効になる"},
+#   "処理": ["そろった時、日が欠けた時、時計が合わない時を比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_overall_needs_complete_data() -> None:
+    passed = {"A": {"judged": True, "embedded": True}}
+    assert r33.overall(passed, True, []) == "入っている"
+    assert r33.overall(passed, True, ["2026-12-08"]) == "無効"
+    assert r33.overall(passed, False, []) == "無効"

@@ -92,6 +92,16 @@ def verdict(by_symbol: dict) -> str:
 
 
 # {
+#   "責務": {"overall": "データがそろった時だけ総合の判定を返す"},
+#   "引数": {"by_symbol": "銘柄→summarize の結果", "clock_ok": "時計の検査", "missing": "無かった日"},
+#   "処理": ["時計が合わないか、公開ファイルの無い日があれば無効、そろっていれば verdict"],
+#   "戻り値": {"text": "入っている か 確かめられない か 無効"}
+# }
+def overall(by_symbol: dict, clock_ok: bool, missing: list[str]) -> str:
+    return verdict(by_symbol) if clock_ok and not missing else "無効"
+
+
+# {
 #   "責務": {"clock_offsets": "同じ価格と数量の約定の組から、記録と公開ファイルの時刻の差を集める"},
 #   "引数": {
 #     "public": "(時刻ミリ秒, 価格, 数量)の列", "live": "同じ形の記録の列", "window_ms": "組にする時刻の幅"
@@ -195,7 +205,7 @@ def measure_symbol(link: sqlite3.Connection, symbol: str, public: tuple, cfg: di
 # {
 #   "責務": {"main": "全銘柄を測り、時計の検査と総合の判定を保存する"},
 #   "引数": [],
-#   "処理": ["固定値を読む", "銘柄ごとに測る", "時計の差が上限を超えれば無効にする", "JSONへ保存する"],
+#   "処理": ["固定値を読む", "銘柄ごとに測る", "時計の差が上限を超えるか日が欠ければ無効にする", "JSONへ保存する"],
 #   "戻り値": {"code": "測定が有効なら0、無効なら1"},
 #   "副作用": {"ネットワーク": "未保存の日の公開約定の取得", "ファイル": "結果のJSONと約定の保存"}
 # }
@@ -220,16 +230,18 @@ def main() -> int:
             print(symbol, symbols[symbol]["public_trades"], s, symbols[symbol]["clock_median_ms"])
     medians = [s["clock_median_ms"] for s in symbols.values() if s["clock_median_ms"] is not None]
     clock_ok = bool(medians) and max(abs(m) for m in medians) <= cfg["max_clock_offset_ms"]
+    missing = sorted({day for s in symbols.values() for day in s["missing_days"]})
+    result = overall({k: v["main"] for k, v in symbols.items()}, clock_ok, missing)
     out = {
         "config": cfg,
         "clock_ok": clock_ok,
-        "verdict": verdict({k: v["main"] for k, v in symbols.items()}) if clock_ok else "無効",
+        "verdict": result,
         "symbols": symbols,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
-    print("時計", clock_ok, "総合", out["verdict"])
-    return 0 if clock_ok else 1
+    print("時計", clock_ok, "無い日", missing, "総合", result)
+    return 1 if result == "無効" else 0
 
 
 if __name__ == "__main__":
