@@ -82,6 +82,21 @@ def test_two_leg_token_streams_are_refused_in_executable_pools():
 
 
 # {
+#   "責務": {
+#     "test_streams_without_generator_are_refused_only_in_strict":
+#     "作る処理がない束が、strictでだけ外れる検査"
+#   },
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_streams_without_generator_are_refused_only_in_strict():
+    for stream in ("ml:fx_rank_gbm_wf", "ml:eqidx_gbm_wf"):
+        name = f"ml_walkforward|{stream}"
+        assert ad.refusal(name, "clean") is None
+        assert "生成の処理" in ad.refusal(name, "strict")
+
+
+# {
 #   "責務": {"test_every_stream_file_is_registered": "流れのファイルの台帳への登録漏れの検査"},
 #   "戻り値": []
 # }

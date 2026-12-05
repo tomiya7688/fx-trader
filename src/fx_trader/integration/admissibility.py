@@ -104,6 +104,7 @@ _HINDSIGHT = {
     "mm_hedged_streams": "指値の約定の仮定が未確認",
     "impA_mm_vt": "指値の約定の仮定が未確認",
     "flow_pm_models": "生成の処理が特定できない",
+    "ml_walkforward": "生成の処理がない",
 }
 
 
