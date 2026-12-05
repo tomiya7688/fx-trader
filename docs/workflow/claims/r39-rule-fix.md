@@ -4,5 +4,5 @@
 場所: scripts/research/alloc_timing_run.py
 枝: coordination-rules
 開始: 2026-12-05
-更新: 2026-12-05 11:10:04
-状態: 作業中
+更新: 2026-12-05 11:20:12
+状態: 完了 2026-12-05

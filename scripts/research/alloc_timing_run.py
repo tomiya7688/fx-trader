@@ -191,10 +191,12 @@ def main() -> None:
         print(pool, "done", flush=True)
     keys = [(p, n) for p in data["pools"] for n in data["allocators"]]
     raw = [result["pools"][p]["allocators"][n]["shift_null"]["p_sharpe"] for p, n in keys]
-    adjusted = holm(raw, alpha=cfg["timing_null"]["level"])
+    adjusted = holm(raw, alpha=cfg["timing_null"]["level"])  # rules: holm_tableが全部の鍵を保存
     result["family"] = holm_table(keys, raw, adjusted)
     raw2 = [result["pools"][p]["allocators"][n]["score_shift_null"]["p_sharpe"] for p, n in keys]
-    result["family_score_shift"] = holm_table(keys, raw2, holm(raw2, cfg["timing_null"]["level"]))
+    # holm の戻り値は鍵を選ばず、holm_table が全部の鍵を保存します
+    adjusted2 = holm(raw2, cfg["timing_null"]["level"])  # rules: holm_tableが全部の鍵を保存
+    result["family_score_shift"] = holm_table(keys, raw2, adjusted2)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
         json.dumps(result, ensure_ascii=False, indent=1, default=float) + "\n", encoding="utf-8"

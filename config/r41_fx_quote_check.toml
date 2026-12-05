@@ -1,0 +1,53 @@
+# R41: 外国為替FXの費用の表(config/spread_profile_gmo_fx_jst.toml)は、受け取った気配と合うか。
+# 価格差の値を見る前に固定する(2026-12-05)。見たのは、気配の表の名前と最初と最後の時刻だけ。
+# 設計: docs/verification/20261205-fx-quote-check.md
+version = 1
+fixed_on = "2026-12-05"
+
+source = "gmo_fx"
+# 表の期間(2026-08-29より前)の後に受け取った気配だけを使う。土日は市場の時間で除く
+after = "2026-11-27"
+before = "2026-12-05"
+capital_jpy = 100000
+fee_oneway_bp = 0.2
+
+[hours]
+# 表と同じ形にそろえる: 分ごとに最初の気配1件の価格差。銘柄×日本時間の時の中央値を表の中央値と比べる
+min_minutes = 30
+# 「表と合う」: 比が0.8〜1.2、または差の大きさが0.1bp以下
+ratio_band = [0.8, 1.2]
+abs_tolerance_bp = 0.1
+quantile = "median"
+
+[gotobi]
+# R32と同じ売り。決済日(五十日と月末の営業日)の9時55分に売り、15分後に買い戻す。比べる日はほかの営業日
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+anchor = "09:55"          # Asia/Tokyo
+hold_min = 15
+max_wait_ms = 10000       # 基準の時刻の後、この時間内の最初の気配。無ければその組は欠け
+notional_jpy = 1000000    # 元手10万円の10倍(R32と同じ)
+# 1年の回数: 直前の暦年(2025年)の五十日と月末の営業日の数
+count_year = 2025
+
+[carry]
+# R29のペソ円。建て替えは UTC16時(日本時間1時)
+symbol = "MXN_JPY"
+jst_hour = 1
+notionals_jpy = [100000, 1000000]
+# 1年の往復の回数: 持った日の列(results/fx_em_carry/daily.csv の filtered)の建て始めの数を年で割る
+count_period = ["2007-01-01", "2026-08-29"]
+
+# これは費用の測定です。版や倍率を選びません。日数が少ないので区間や検定は出さず、日ごとの中央値の幅を出します
+
+# 追記(2026-12-05、上の判定の結果を見た後に足した確認)。上の固定値と判定は変えていません。
+# 見たもの: 気配が表より広い銘柄(ドル円、ペソ円など)。原因を分けるために、1分足で次を確かめます
+[post_hoc]
+added_on = "2026-12-05"
+symbols = ["USD_JPY", "EUR_JPY", "CHF_JPY", "MXN_JPY", "AUD_USD"]  # 年ごとと同じ分の突き合わせ
+bars_since = "2023-10-28"      # 表の元の1分足の始め
+recent_since = "2026-01-01"    # 直近の1分足と表の比(全銘柄)。終わりは上の before
+hours = [1, 9, 15, 22]         # 日本時間。建て替え、仲値の前、欧州、米国の時間
+skip_hours = [5, 6, 7, 8]      # 価格差が大きく動く時間は、同じ分の突き合わせと比から除く
+same_minute_tolerance_bp = 0.05
+min_gap_hours = 1.0            # 記録の欠けとして示す長さ
+
