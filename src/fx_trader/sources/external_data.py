@@ -57,6 +57,8 @@ FRED_SERIES: dict[str, str] = {
     "DEXUSUK": "ポンドドル",
     "IRLTLT01JPM156N": "日本の長期金利(月次)",
     "IRSTCI01JPM156N": "日本の短期金利(月次)",
+    "IR3TIB01JPM156N": "日本の3か月の金利(月次, ペソ円キャリー)",
+    "IR3TIB01MXM156N": "メキシコの3か月の金利(月次, ペソ円キャリー)",
     "IRLTLT01DEM156N": "ドイツの長期金利(月次)",
     "JPNCPIALLMINMEI": "日本の消費者物価(月次)",
     "SP500": "S&P500",

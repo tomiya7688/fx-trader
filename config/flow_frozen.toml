@@ -28,3 +28,31 @@ side = 1
 days = "month_end"
 fee_bp = 0.2
 latencies_ms = [0, 500, 1000, 3000, 10000]
+
+# 決済日の売りの建てを30秒・60秒遅らせた版です。R32で稼ぎの約6割が最初の1分にあると分かったため、
+# 次の決済日(2026-12-10)の前に登録しました。返しの時刻と費用は元の版と同じです。比較に使い、元の版の判定は変えません
+[[frozen]]
+name = "settle_fix_sell_30s"
+registered = "2026-12-05"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+anchor = "09:55"
+tz = "Asia/Tokyo"
+entry_s = 30
+exit_s = 900
+side = -1
+days = "settlement"
+fee_bp = 0.2
+latencies_ms = [0]
+
+[[frozen]]
+name = "settle_fix_sell_60s"
+registered = "2026-12-05"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+anchor = "09:55"
+tz = "Asia/Tokyo"
+entry_s = 60
+exit_s = 900
+side = -1
+days = "settlement"
+fee_bp = 0.2
+latencies_ms = [0]
