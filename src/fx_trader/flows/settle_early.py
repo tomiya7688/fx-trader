@@ -3,6 +3,9 @@
 #   "責務": {"settle_early": "決済日の売りを早く建てる版を、固定した件数で1回だけ判定する部品"},
 #   "補足": ["設計は docs/features/flow-windows.md と config/settle_early.toml。発注はしません"]
 # }
+import json
+from pathlib import Path
+
 import numpy as np
 
 STATES = ("通過", "棄却", "確かめられない")
@@ -78,6 +81,25 @@ def judge(records: list[dict], cfg: dict) -> dict:
         "gap_mean_bp": float(gap.mean()),
         "gap_t": float(gap.mean() / (sd / np.sqrt(need))) if sd > 0 else None,
     }
+
+
+# {
+#   "責務": {"keep_first": "最初の確定した判定を保存し、後の作り直しでは保存した値を返す"},
+#   "処理": ["保存に確定した判定があれば、それを返して書き換えません", "無ければ今の結果を書いて返します"],
+#   "引数": {"path": "判定の保存先", "found": "judgeの結果"},
+#   "戻り値": {"kept": "固定された判定、まだ確定が無ければfound"},
+#   "副作用": ["保存先を書きます"]
+# }
+def keep_first(path: Path, found: dict) -> dict:
+    if path.exists():
+        saved = json.loads(path.read_text(encoding="utf-8"))
+        if saved.get("state") in STATES:
+            return saved
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
+        json.dumps(found, ensure_ascii=False, indent=1) + "\n", encoding="utf-8", newline="\n"
+    )
+    return found
 
 
 # {

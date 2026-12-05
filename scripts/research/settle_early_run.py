@@ -145,12 +145,14 @@ def main() -> None:
             for line in args.records.read_text(encoding="utf-8").splitlines()
             if line
         ]
-        found = settle_early.judge(rows, cfg["judge"])
+        # 確定した判定は最初の1回を保存して固定します
+        kept = args.out or Path("results/flows/settle_early_judge.json")
+        found = settle_early.keep_first(kept, settle_early.judge(rows, cfg["judge"]))
     else:
         base = tomllib.loads((ROOT / "config/settlement_null.toml").read_text(encoding="utf-8"))
         found = history(args.db, cfg, base)
     text = json.dumps(found, ensure_ascii=False, indent=1)
-    if args.out:
+    if args.out and args.mode == "history":
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(text + "\n", encoding="utf-8", newline="\n")
     print(

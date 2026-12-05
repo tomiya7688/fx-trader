@@ -126,3 +126,14 @@ def test_break_even_late_share() -> None:
     assert se.break_even_late_share(early=8.0, base=10.0, late=0.0) == pytest.approx(0.2)
     assert se.break_even_late_share(early=11.0, base=10.0, late=0.0) == 0.0
     assert se.break_even_late_share(early=8.0, base=10.0, late=12.0) is None
+
+
+def test_first_final_judgement_is_kept(tmp_path) -> None:
+    path = tmp_path / "judge.json"
+    waiting = {"state": "未判定", "days": 3, "need": 40}
+    assert se.keep_first(path, waiting) == waiting
+    first = {"state": "通過", "days": 40, "need": 40, "gap_t": 2.0}
+    assert se.keep_first(path, first) == first
+    # 気配の記録が後で変わって作り直しても、最初の確定した判定を返します
+    assert se.keep_first(path, {"state": "棄却", "days": 40, "need": 40}) == first
+    assert se.keep_first(path, waiting) == first
