@@ -3,10 +3,11 @@
 使い方: python scripts/sync_main.py [--check]
 どのworktreeから実行しても、mainを開いている作業フォルダを対象にします。
 動かすのは早送りだけです。直接のコミットや、取り込む変更と重なる未コミットがある時は、
-何も変えずに名前を挙げて終了コード1で終わります。
+取り込む変更が上書きする、gitが追っていない手元のファイル(無視指定を含む)がある時も同じです。
 """
 
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -62,6 +63,39 @@ def _overlap(main: Path) -> list[str]:
 
 
 # {
+#   "責務": {"_hidden_overlap": "取り込むと上書きされる、gitが追っていない手元のファイルを返す(無視指定を含む)"},
+#   "処理": {"追加される場所": "手元に追っていないファイルがある", "途中の階層": "フォルダが要る所にファイルがある", "追加先がフォルダ": "中の追っていないファイル"},
+#   "引数": {"main": "mainの作業フォルダ"},
+#   "戻り値": ["ファイル名の一覧"]
+# }
+def _hidden_overlap(main: Path) -> list[str]:
+    added = _git(
+        main, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", "origin/main"
+    ).split("\0")
+    # 大文字小文字を区別しないファイルシステムでは、綴りの変更だけのファイルを手元の別物と数えません。
+    ignorecase = _git(main, "config", "--default", "false", "--get", "core.ignorecase").strip()
+    fold = str.casefold if ignorecase == "true" else str
+    tracked = {fold(x) for x in _git(main, "ls-files", "-z").split("\0") if x}
+    hit: set[str] = set()
+    for name in filter(None, added):
+        parts = name.split("/")
+        for depth in range(1, len(parts) + 1):
+            rel = "/".join(parts[:depth])
+            path = main / rel
+            if path.is_dir() and not path.is_symlink():
+                if depth == len(parts):
+                    inside = (
+                        x.relative_to(main).as_posix() for x in path.rglob("*") if x.is_file()
+                    )
+                    hit.update(x for x in inside if fold(x) not in tracked)
+                continue
+            if os.path.lexists(path) and fold(rel) not in tracked:
+                hit.add(rel)
+            break
+    return sorted(hit)
+
+
+# {
 #   "責務": {"_describe": "ずれを1行の文にする"},
 #   "引数": {"ahead": "直接のコミット数", "behind": "遅れの数"},
 #   "戻り値": ["文"]
@@ -90,7 +124,7 @@ def warning(root: Path) -> list[str]:
 
 # {
 #   "責務": {"sync": "originを取得し、安全な時だけ手元のmainを早送りする"},
-#   "処理": {"直接のコミット": "止める", "重なる未コミット": "名前を挙げて止める", "ほか": "早送り"},
+#   "処理": {"直接のコミット": "止める", "重なる未コミット": "名前を挙げて止める", "上書きされる追っていないファイル": "名前を挙げて止める", "ほか": "早送り"},
 #   "引数": {"root": "プロジェクト", "check": "真なら報告だけで動かさない"},
 #   "戻り値": ["(終了コード, 行の一覧)。揃っていれば0、揃っていなければ1"],
 #   "副作用": ["originの取得と、mainの早送り(作業フォルダのファイルが新しくなる)"]
@@ -115,9 +149,21 @@ def sync(root: Path, check: bool = False) -> tuple[int, list[str]]:
         )
         lines += [f"  {name}" for name in blocked[:SHOWN]]
         return 1, lines
+    hidden = _hidden_overlap(main)
+    if hidden:
+        lines.append(
+            f"取り込むと上書きされる、gitが追っていない手元のファイル(無視指定を含む)が{len(hidden)}件あります。持ち主が片づけます:"
+        )
+        lines += [f"  {name}" for name in hidden[:SHOWN]]
+        return 1, lines
     if check:
         return 1, [*lines, "早送りできます(--checkのため動かしていません)"]
-    _git(main, "merge", "-q", "--ff-only", "origin/main")
+    try:
+        # 調べた後に手元へ増えた無視指定のファイルも、gitに上書きさせません。
+        _git(main, "merge", "-q", "--ff-only", "--no-overwrite-ignore", "origin/main")
+    except subprocess.CalledProcessError as error:
+        detail = error.stderr.decode("utf-8", errors="replace").splitlines()[:SHOWN]
+        return 1, [*lines, "早送りできませんでした。gitの出力:", *detail]
     return 0, [*lines, "早送りしました"]
 
 
