@@ -20,6 +20,7 @@
 | 領域の宣言 `docs/workflow/claims/*.md` | 1名前1ファイル。担当・目的・場所・報告番号・枝・開始・更新（秒まで）・状態。14日を過ぎると無効 | 別ファイルなので衝突しない |
 | 依頼 `docs/workflow/requests/*.md` | 1件1ファイル。宛先の担当・差出・依頼・状態 | ファイル名が時刻つきで重ならない |
 | 担当と持ち場 [config/roles.toml](../../config/roles.toml) | 担当の名前、持つ場所、共有の表 | 品質・仕組みの担当が直す |
+| 作業中のチャットへの届け | UserPromptSubmit のフック `scripts/coord_inbox.py` が、宛ての依頼・回答・重なりを入力のたびに1回だけ届けます（[チャット間の届け方](roles.md#チャット間の届け方)） | 出した印は追跡しない共通フォルダに置く |
 | 要約への表示 | `python scripts/knowledge.py brief`（セッション開始時にも出る）が、宣言中の領域・未対応の依頼・直近8件のログ・main未反映の枝・宣言のない枝を表示 | - |
 
 ## 使い方
@@ -30,6 +31,7 @@
 .venv/Scripts/python.exe scripts/worklog.py add --area 先行遅行 --did "..." --next "..." --warn "..." --files <場所>
 .venv/Scripts/python.exe scripts/worklog.py release --name xlag
 .venv/Scripts/python.exe scripts/worklog.py request --role 運用 --purpose "毎日の確認へ結線" --area 配分・前向き
+.venv/Scripts/python.exe scripts/worklog.py request --for allocator-forward --purpose "40回の中間判定に執行の費用を記録して" --area 統合・設計
 .venv/Scripts/python.exe scripts/worklog.py answer --name <依頼の名前> --did "対応"
 ```
 
