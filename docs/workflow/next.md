@@ -28,7 +28,7 @@
 7. 向きの予想の材料を足して物差しで比べる: 資金調達率、建玉、買い売りの偏り、金利差、経済指標の予定。
 8. 外部の案の次の候補 FW1〜FW5（[提案書](../features/proposals.md)）。
 9. 指値の条件（先行遅行、レバレッジと現物の差）を、気配と約定の記録を見る前に決めて測る。成行は成立しないことを確認済み。
-10. PAXGの戻りと急落後の反発XRPを監査する（古い値、未来の情報）。
+10. 一部済（2026-12-05、[R38](../reports/r38-flow-audit.md)）: 急落後の反発XRPは、先読みと古い値では説明できません。固定した条件は不合格で、約定の良さに頼ります。次は、両端の合計5%を固定して売値と買値の前向きの記録を始めます。PAXGはコードの点検だけです。影響の測定には、分足の取得の許可が要ります。
 11. 済（2026-12-04）: 日本のETFの分割による値の誤りを直しました（1306.Tの2026年3月、1321.Tの2026年10月）。取得元は、分割の日と次の営業日を比でもう一度割った値を返します。取り込み（`sources/yahoo.py`）がこの区間を戻し、保存済みの流れは `scripts/research/repair_split_streams.py` で作り直しました（[株式とETF](../features/equities.md#取得元-yahoo-finance-の公開チャートapi)）。
 12. 済（2026-12-02）: `engine/features.py` の五十日を、共有の `flows.calendar.gotobi_mask`（祝日と年末年始を除いた営業日、休みは直前の営業日へ繰り上げ）にそろえ、`predict/features.py` と `strategies/signals.py` の二重の実装もこれに替えました。
 13. 済（2026-12-02）: `tests/predict` の共有の補助（`light_models`、`Trained`）を `tests/predict/predict_helpers.py` へ移し、`conftest.py` を fixture だけにしました（`from conftest import` をやめ、指定の順による読み込みの失敗をなくしました）。
