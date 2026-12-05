@@ -73,12 +73,17 @@ flowchart LR
   d3 --> judge[局面仮説の判定]
   bars --> x2[先行遅行 rule2]
   bars --> x4[先行遅行 rule4]
+  bars --> carry[ペソ円キャリーの記録]
+  vix[VIXの取り込み] --> carry
+  rates[金利の取り込み] --> carry
+  settle[決済日の前向き]
 ```
 
 - 実装は `src/fx_trader/runtime/dag.py` と `scripts/ops/daily_forward.py` です。標準ライブラリの `graphlib` を使います。理由は [ADR-0007](decisions/0007-daily-graph.md) です。
 - 上流が失敗した節は実行せず、「飛ばし」と記録します。全体の終了コードは1です。
 - 記録の稼働の失敗は、取り込みを止めません（点検の節は辺にしません）。
 - 記録の控えの確認も点検の節です。最後の控えがない、失敗した、36時間より古い場合に失敗にします。控えそのものは[別のタスク](features/data-collection.md#記録の控え)で取ります。
+- ペソ円キャリーの記録は、台帳の行を後から変えないため、VIXと金利の取り込みが成功した時だけ実行します（[記録しない条件](features/fx-swaps.md#記録しない条件)）。
 - 3規則の節は、入力が古い時に本体の結果と取引表を上書きせず、別名の `.stale.json` だけを残します。
 
 ### コードの依存方向

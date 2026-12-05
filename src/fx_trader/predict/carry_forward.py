@@ -34,9 +34,15 @@ RATE_SERIES = {"MXN": "IR3TIB01MXM156N", "JPY": "IR3TIB01JPM156N"}
 ROUND_TRIP_BP = 4.0
 DEFAULT_LEDGER = Path("data/carry_forward/mxn_jpy.csv")
 _JST = dt.timezone(dt.timedelta(hours=9))
-# 今の価格として読む直近の範囲(週末をまたいでも足が見つかる長さ)
-_PRICE_LOOKBACK_MS = 4 * 86_400_000
+# 今の価格として読む直近の範囲。立会中だけ記録するので、これより古い足は記録の止まりとみなす
+_PRICE_LOOKBACK_MS = 3_600_000
 _SWAP_UNITS = 10_000
+# VIXの最後の確定した日が今日からこの日数より前なら、古いとみなす(連休は4日まで)
+VIX_STALE_DAYS = 5
+# 月の金利の最後の月初がこの日数より前なら、古いとみなす(公表の遅れは1〜3か月を観測)
+RATE_STALE_DAYS = 183
+# 米国の取引日の足が確定する時刻(UTC)。冬時間の引け16:15に合わせ、夏時間は1時間遅い側
+_VIX_CLOSE_UTC = dt.time(21, 15, tzinfo=dt.UTC)
 
 
 # {
@@ -84,6 +90,75 @@ def decide(
     if rate_diff < min_diff:
         return False, f"金利差不足 {rate_diff:.2%}<{min_diff:.0%}"
     return True, f"保有 VIX{last:.2f}<{line:.2f} 金利差{rate_diff:.2%}"
+
+
+# {
+#   "責務": {"confirmed_vix": "取引が終わっていない日のVIXの足を除く"},
+#   "処理": ["足の日の21:15 UTCが今以前の行だけを残す"],
+#   "引数": {"vix": "(日付の列, 終値の列)", "now_ms": "今の時刻(UTCエポックミリ秒)"},
+#   "戻り値": ["日付の列", "終値の列"]
+# }
+def confirmed_vix(
+    vix: tuple[Sequence[dt.date], Sequence[float]], now_ms: int
+) -> tuple[list[dt.date], list[float]]:
+    now = dt.datetime.fromtimestamp(now_ms / 1000, dt.UTC)
+    kept = [
+        (d, v)
+        for d, v in zip(vix[0], vix[1], strict=True)
+        if dt.datetime.combine(d, _VIX_CLOSE_UTC) <= now
+    ]
+    return [d for d, _ in kept], [v for _, v in kept]
+
+
+# {
+#   "責務": {"input_problem": "判断の材料が欠けているか古い時に、その理由を返す"},
+#   "処理": [
+#     "確定したVIXのうち今日より前の行が、分位の計算に足りるかを見る",
+#     "最後のVIXの日が VIX_STALE_DAYS より前なら古いとする",
+#     "金利差が出ること、各通貨の使える最後の月が RATE_STALE_DAYS 以内であることを見る"
+#   ],
+#   "引数": {
+#     "day": "判断する日", "now_ms": "今の時刻", "vix": "(日付の列, 終値の列)",
+#     "rates": "通貨→(月の日付, 値%)", "window": "VIXの比べる営業日の数"
+#   },
+#   "戻り値": {"problem": "理由の短い文。問題が無ければNone"},
+#   "補足": ["台帳の行は後から変えないため、欠けた材料で『持たない』と記録しないための検査です"]
+# }
+def input_problem(
+    day: dt.date,
+    now_ms: int,
+    vix: tuple[Sequence[dt.date], Sequence[float]],
+    rates: dict[str, tuple[list[dt.date], np.ndarray]],
+    window: int = 252,
+) -> str | None:
+    dates, values = confirmed_vix(vix, now_ms)
+    prior = [d for d, v in zip(dates, values, strict=True) if d < day and math.isfinite(v)]
+    if len(prior) < 2:
+        return "VIXがない"
+    if min(len(prior) - 1, window) <= window // 2:
+        return f"VIXの履歴不足({len(prior) - 1}日)"
+    if (day - prior[-1]).days > VIX_STALE_DAYS:
+        return f"VIXが古い(最後 {prior[-1]})"
+    if rate_diff_on(rates, day) is None:
+        return "金利差が不明"
+    for currency in ("MXN", "JPY"):
+        # 判断の月より前の月の値だけが使える
+        usable = [d for d in rates[currency][0] if d < day.replace(day=1)]
+        if (day - max(usable)).days > RATE_STALE_DAYS:
+            return f"{currency}の金利が古い(最後の月 {max(usable):%Y-%m})"
+    return None
+
+
+# {
+#   "責務": {"_months": "開始の日の月から終了の日の月までを並べる"},
+#   "処理": ["1か月ずつ進めて(年, 月)を集める"],
+#   "引数": {"start": "開始の日", "end": "終了の日"},
+#   "戻り値": {"months": "(年, 月)の昇順の列"}
+# }
+def _months(start: dt.date, end: dt.date) -> list[tuple[int, int]]:
+    first = start.year * 12 + start.month - 1
+    last = end.year * 12 + end.month - 1
+    return [(n // 12, n % 12 + 1) for n in range(first, last + 1)]
 
 
 # {
@@ -408,7 +483,7 @@ def load_rates(
 
 # {
 #   "責務": {"latest_price": "保存先のGMOのFXの1分足から、今の直前のペソ円の中値を読む"},
-#   "処理": ["直近4日の買値と売値の足から中値を作り、最後の終値を返す"],
+#   "処理": ["直近1時間の買値と売値の足から中値を作り、最後の終値を返す"],
 #   "引数": {"db_path": "価格の保存先", "now_ms": "今の時刻(UTCエポックミリ秒)"},
 #   "戻り値": {"price": "中値。足が無ければNone"}
 # }
@@ -432,15 +507,19 @@ def latest_price(db_path: Path, now_ms: int) -> float | None:
 #   "責務": {"run_forward": "1日分の判断と損益を求め、台帳に記録する(取得は差し替えられる)"},
 #   "処理": [
 #     "今日(日本時間)の行が既にあれば、それを示して終える",
+#     "FXが休場なら、取引できる値がないので記録せず成功で終える",
 #     "今の価格を読み、無ければ失敗にして記録しない",
-#     "VIXと金利差で判断する",
-#     "前の行で持っていたら、当月(と前の行の月)のスワップを取得して合わせる",
+#     "VIXか金利が欠けているか古ければ、失敗にして記録しない",
+#     "確定したVIXと金利差で判断する",
+#     "前の行で持っていたら、前の行の月から当月までのスワップを取得して合わせる",
+#     "前の行の日から昨日までの行がそろわなければ、失敗にして記録しない",
 #     "台帳に加える(--dry-run は書かない)"
 #   ],
 #   "引数": {
 #     "ledger_path": "台帳", "now_ms": "今の時刻", "price": "今の中値かNone",
 #     "vix": "(日付, 終値)", "rates": "通貨→(月の日付, 値%)", "get": "URLから本文を返す関数",
-#     "capital_yen": "元手", "dry_run": "Trueなら書かない", "echo": "表示の関数"
+#     "capital_yen": "元手", "dry_run": "Trueなら書かない", "echo": "表示の関数",
+#     "market_open": "今FXが立会中か"
 #   },
 #   "戻り値": {"code": "0は成功、1は失敗"}
 # }
@@ -454,6 +533,7 @@ def run_forward(
     capital_yen: float = 100_000,
     dry_run: bool = False,
     echo: Callable[[str], None] = print,
+    market_open: bool = True,
 ) -> int:
     day = dt.datetime.fromtimestamp(now_ms / 1000, _JST).date()
     ledger = Ledger(ledger_path)
@@ -461,18 +541,30 @@ def run_forward(
     if existing is not None:
         echo(f"{day} は記録済みです(保有={existing.hold} {existing.reason})。変えません")
         return 0
+    if not market_open:
+        # 週末に直前の終値で建てると、その時刻には取引できず、引けの後のVIXも使うことになる
+        echo(f"{day} はFXが休場です。記録しません")
+        return 0
     if price is None:
         echo(f"失敗: {PRICE_SOURCE} {SYMBOL} の直近の価格がありません。記録しません")
         return 1
-    decision = decide(day, vix[0], vix[1], rate_diff_on(rates, day))
+    problem = input_problem(day, now_ms, vix, rates)
+    if problem is not None:
+        echo(f"失敗: {problem}。記録しません")
+        return 1
+    decision = decide(day, *confirmed_vix(vix, now_ms), rate_diff_on(rates, day))
     previous = ledger.before(day)
     swap = None
     if previous is not None and previous.hold:
-        months = sorted({(previous.day.year, previous.day.month), (day.year, day.month)})
         try:
-            rows = fetch_history([SYMBOL], months, get)
+            rows = fetch_history([SYMBOL], _months(previous.day, day), get)
         except Exception as error:  # noqa: BLE001 取得の失敗は記録しない理由として表示する
             echo(f"失敗: スワップを取得できません: {error}。記録しません")
+            return 1
+        # 表は付与の無い日も0の行を持つため、日数がそろわなければ未公表とみなす
+        covered = {r.day for r in rows if r.symbol == SYMBOL and previous.day <= r.day < day}
+        if len(covered) < (day - previous.day).days:
+            echo(f"失敗: スワップの表に{previous.day}以降の日がそろっていません。記録しません")
             return 1
         swap = swap_between(rows, previous.day, day)
     if dry_run:
@@ -530,6 +622,7 @@ def add_parser(subparsers: Any) -> argparse.ArgumentParser:
 # }
 def _carry_forward(context: Any, args: argparse.Namespace) -> int:
     from fx_trader.http import RateLimiter, get_bytes
+    from fx_trader.market_hours import is_open
 
     now_ms = context.now_ms()
     try:
@@ -547,4 +640,5 @@ def _carry_forward(context: Any, args: argparse.Namespace) -> int:
         partial(get_bytes, limiter=RateLimiter(1.0)),
         args.capital_yen,
         args.dry_run,
+        market_open=is_open(PRICE_SOURCE, now_ms, context.config.fx_holidays),
     )

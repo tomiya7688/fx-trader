@@ -6,7 +6,9 @@ import pytest
 
 from fx_trader.predict.carry_forward import (
     Ledger,
+    confirmed_vix,
     decide,
+    input_problem,
     rate_diff_on,
     run_forward,
     summarize,
@@ -123,14 +125,16 @@ def test_run_forward_without_network(tmp_path):
     path = tmp_path / "l.csv"
     dates, values = _vix(last=11.0)
     rates = {
-        "MXN": ([dt.date(2026, 1, 1)], np.array([8.0])),
-        "JPY": ([dt.date(2026, 1, 1)], np.array([0.5])),
+        "MXN": ([dt.date(2026, 4, 1)], np.array([8.0])),
+        "JPY": ([dt.date(2026, 4, 1)], np.array([0.5])),
     }
     calls = []
 
     def get(url):
         calls.append(url)
-        data = [{"swapDate": 20260601, "swapBuy": "60", "swapSell": "-90", "swapDays": 1}]
+        data = [
+            {"swapDate": 20260601, "swapBuy": "60", "swapSell": "-90", "swapDays": 1},
+        ]
         return json.dumps({"status": 0, "data": data}).encode()
 
     out = []
@@ -150,3 +154,63 @@ def test_run_forward_without_network(tmp_path):
     later = DAY + dt.timedelta(days=2)
     run_forward(path, _now(later), 8.0, (dates, values), rates, get, dry_run=True, echo=out.append)
     assert Ledger(path).get(later) is None
+
+
+def _rates(month=dt.date(2026, 4, 1)):
+    return {"MXN": ([month], np.array([8.0])), "JPY": ([month], np.array([0.5]))}
+
+
+def test_input_problem_refuses_missing_or_stale():
+    dates, values = _vix(last=11.0)
+    now = _now(DAY)
+    assert input_problem(DAY, now, (dates, values), _rates()) is None
+    assert "VIX" in input_problem(DAY, now, ([], []), _rates())
+    assert "VIXの履歴不足" in input_problem(DAY, now, (dates[-50:], values[-50:]), _rates())
+    assert "VIXが古い" in input_problem(DAY, now, (dates[:-6], values[:-6]), _rates())
+    assert "金利差" in input_problem(DAY, now, (dates, values), {})
+    assert "金利が古い" in input_problem(DAY, now, (dates, values), _rates(dt.date(2025, 11, 1)))
+
+
+def test_confirmed_vix_drops_unfinished_session():
+    dates, values = _vix(last=11.0)
+    # 米国の引け(21:15 UTC)の前には、その日の足を使わない
+    early = int(dt.datetime(2026, 5, 31, 20, tzinfo=dt.UTC).timestamp() * 1000)
+    late = int(dt.datetime(2026, 5, 31, 22, tzinfo=dt.UTC).timestamp() * 1000)
+    assert confirmed_vix((dates, values), early)[0][-1] == dt.date(2026, 5, 30)
+    assert confirmed_vix((dates, values), late)[0][-1] == dt.date(2026, 5, 31)
+
+
+def test_run_forward_does_not_record_bad_inputs(tmp_path):
+    path = tmp_path / "l.csv"
+    dates, values = _vix(last=11.0)
+    out = []
+    assert run_forward(path, _now(DAY), 8.0, ([], []), _rates(), None, echo=out.append) == 1
+    assert run_forward(path, _now(DAY), 8.0, (dates, values), {}, None, echo=out.append) == 1
+    assert not path.exists()
+    assert "記録しません" in out[-1]
+
+
+def test_run_forward_skips_closed_market(tmp_path):
+    path = tmp_path / "l.csv"
+    dates, values = _vix(last=11.0)
+    out = []
+    code = run_forward(
+        path, _now(DAY), None, (dates, values), _rates(), None, echo=out.append, market_open=False
+    )
+    assert code == 0 and not path.exists()
+    assert "休場" in out[-1]
+
+
+def test_run_forward_waits_for_swap_rows(tmp_path):
+    path = tmp_path / "l.csv"
+    dates, values = _vix(last=11.0)
+    update(path, DAY, (True, "a"), 8.0, None, None)
+
+    def empty(url):
+        return json.dumps({"status": 0, "data": []}).encode()
+
+    nxt = DAY + dt.timedelta(days=1)
+    out = []
+    assert run_forward(path, _now(nxt), 8.0, (dates, values), _rates(), empty, echo=out.append) == 1
+    assert Ledger(path).get(nxt) is None
+    assert "スワップ" in out[-1]
