@@ -185,10 +185,12 @@ def test_window_rank_places_latest_window():
 def test_after_strong_looks_at_following_window():
     day = np.arange(10)
     x = np.array([3.0, 3.0, -1.0, -1.0, 0.0, 0.0, 4.0, 4.0, 2.0, 2.0])
-    # 終わりが日1から9の合計は 6,2,-2,-1,0,4,8,6,4。次の窓があり4以上なのは日1、6、7
+    # 終わりが日1から9の合計は 6,2,-2,-1,0,4,8,6,4。4以上なのは日1、6、7
+    # 日6と7の次の窓は直近の窓(日8と9)と日が重なるので数えない
     out = after_strong(day, x, 2)
-    # それぞれの次の窓(重ならない)は -2、6、4
-    assert np.isclose(out.pop("次の窓の平均"), 8 / 3)
-    assert np.isclose(out.pop("次の窓が負の割合"), 1 / 3)
-    assert out == {"回数": 3, "別々のまとまり": 2}
+    assert out == {"回数": 1, "次の窓の平均": -2.0, "次の窓が負の割合": 1.0, "別々のまとまり": 1}
+    two = np.array([3.0, 3.0, -1.0, -1.0, 3.0, 3.0, -2.0, -2.0, 0.0, 0.0, 2.0, 2.0])
+    out = after_strong(np.arange(12), two, 2)
+    # 開始が0と4の窓が直近(4)以上で、次の窓は -2 と -4
+    assert out == {"回数": 2, "次の窓の平均": -3.0, "次の窓が負の割合": 1.0, "別々のまとまり": 2}
     assert after_strong(day, np.r_[np.zeros(9), 9.0], 2)["回数"] == 0
