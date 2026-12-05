@@ -8,7 +8,7 @@ from urllib.error import HTTPError
 
 import pytest
 
-from fx_trader.http import RateLimiter
+from fx_trader.http import FetchError, RateLimiter
 from fx_trader.sources.gmo_trades import (
     USER_AGENT,
     fetch_day,
@@ -76,3 +76,36 @@ def test_min_delay_and_join(tmp_path):
         "BTC", date(2025, 6, 1), 2, opener=lambda r, timeout: _Response(gzip.compress(CSV.encode()))
     )
     assert len(joined.t_s) == 4
+
+
+# {"責務": {"test_truncated_cache_is_refetched": "切れた控えは捨てて取り直す"}}
+def test_truncated_cache_is_refetched(tmp_path):
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        return _Response(gzip.compress(CSV.encode()))
+
+    limiter = RateLimiter(0.0)
+    path = tmp_path / "20250601_BTC.csv.gz"
+    fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
+    # 書込み中に止まった状態を再現: 控えを先頭半分だけにする
+    whole = path.read_bytes()
+    path.write_bytes(whole[: len(whole) // 2])
+    trades = fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
+    assert trades is not None and len(trades.t_s) == 2
+    assert len(calls) == 2
+    assert parse_trades(path.read_bytes()) is not None
+    # 途中の一時ファイルを残さない
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["20250601_BTC.csv.gz"]
+
+
+# {"責務": {"test_refetch_failure_is_reported": "壊れた約定はFetchErrorにし控えを作らない"}}
+def test_bad_download_is_not_cached(tmp_path):
+    def opener(request, timeout):
+        return _Response(b"not gzip")
+
+    limiter = RateLimiter(0.0)
+    with pytest.raises(FetchError):
+        fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
+    assert not (tmp_path / "20250601_BTC.csv.gz").exists()

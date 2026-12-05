@@ -10,6 +10,8 @@
 # }
 import datetime as dt
 import lzma
+import os
+import zipfile
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -145,7 +147,10 @@ def download_month(
 ) -> int:
     path = month_path(root, pair, year, month)
     if path.exists() and not overwrite:
-        return -1
+        if _readable(path):
+            return -1
+        # 途中で切れた控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
+        path.unlink()
     first = dt.date(year, month, 1)
     following = dt.date(year + month // 12, month % 12 + 1, 1)
     if first >= today:
@@ -162,8 +167,26 @@ def download_month(
     if following > today:
         return -1
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, **merged)
+    # 一時ファイルに書いてから置き換え、書込み中に止まっても完全な控えだけを残す
+    temporary = path.with_name(path.name + ".tmp")
+    with open(temporary, "wb") as handle:
+        np.savez_compressed(handle, **merged)
+    os.replace(temporary, path)
     return int(merged["ts"].size) if merged else 0
+
+
+# {
+#   "責務": {"_readable": "控えのnpzが読めて、時刻の配列があるかを返す"},
+#   "処理": ["開いて時刻の配列を読む。読めなければ偽"],
+#   "引数": {"path": "控えのパス"},
+#   "戻り値": {"readable": "読めて時刻があれば真"}
+# }
+def _readable(path: Path) -> bool:
+    try:
+        with np.load(path) as saved:
+            return "ts" in saved.files and saved["ts"].ndim == 1
+    except OSError, ValueError, EOFError, zipfile.BadZipFile:
+        return False
 
 
 # {

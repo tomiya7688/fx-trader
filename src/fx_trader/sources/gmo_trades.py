@@ -11,6 +11,7 @@
 import csv
 import gzip
 import io
+import os
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
@@ -108,7 +109,11 @@ def fetch_day(
 ) -> Trades | None:
     path = None if cache_dir is None else cache_dir / f"{day:%Y%m%d}_{symbol}.csv.gz"
     if path is not None and path.exists():
-        return parse_trades(path.read_bytes())
+        try:
+            return parse_trades(path.read_bytes())
+        except FetchError:
+            # 途中で切れた控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
+            path.unlink(missing_ok=True)
     options = {} if opener is None else {"opener": opener}
     try:
         body = get_bytes(trades_url(symbol, day), limiter=limiter, user_agent=USER_AGENT, **options)
@@ -119,7 +124,10 @@ def fetch_day(
     trades = parse_trades(body)
     if path is not None:
         cache_dir.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(body)
+        # 一時ファイルに書いてから置き換え、書込み中に止まっても完全な控えだけを残す
+        temporary = path.with_name(path.name + ".tmp")
+        temporary.write_bytes(body)
+        os.replace(temporary, path)
     return trades
 
 

@@ -72,3 +72,26 @@ def test_download_month_saves_and_loads(tmp_path):
     start = int(dt.datetime(2024, 2, 1, tzinfo=dt.UTC).timestamp() * 1000)
     out = load_minutes(tmp_path, "EURUSD", start, start + 2 * 86_400_000)
     assert out["ts"].size == 2 and out["bid_close"][0] == pytest.approx(1.0)
+
+
+def test_truncated_month_file_is_downloaded_again(tmp_path):
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return _body([(3600, 100000, 100000, 100000, 100000, 1.0)])
+
+    today = dt.date(2024, 4, 1)
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    # 書込み中に止まった状態を再現: 控えを先頭半分だけにする
+    path = tmp_path / "EURUSD" / "2024-02.npz"
+    whole = path.read_bytes()
+    path.write_bytes(whole[: len(whole) // 2])
+    calls.clear()
+    # 切れた控えは捨てて取り直す(-1で止まらない)
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    assert len(calls) == 50
+    start = int(dt.datetime(2024, 2, 1, tzinfo=dt.UTC).timestamp() * 1000)
+    assert load_minutes(tmp_path, "EURUSD", start, start + 2 * 86_400_000)["ts"].size == 2
+    # 途中の一時ファイルを残さない
+    assert sorted(p.name for p in path.parent.iterdir()) == ["2024-02.npz"]

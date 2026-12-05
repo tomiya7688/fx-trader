@@ -19,8 +19,9 @@ from fx_trader.sources.book_feeds import Trade
 LIVE_GRACE_MS = 3_000
 # 約定のない分がこの分数を超えて続いた後の分は、そろっていない分にする
 LIVE_QUIET_MINUTES = 10
-# 確定した分の値を、遅れた約定を足すために覚えておく長さ
-_DONE_KEEP_MS = 60 * MINUTE_MS
+# 確定した分の値を、遅れた約定を足すために覚えておく長さ。行を出した範囲と同じ1日にそろえる
+# (短いと、覚えていない分が空から作られ、保存の行が1件分の値に壊れる)
+_DONE_KEEP_MS = 86_400_000
 # 同じ番号の約定を見分けるために、番号を覚えておく長さ
 _SEEN_KEEP_MS = 60 * MINUTE_MS
 # 行を出した分の範囲を、遅れた約定のために覚えておく長さ
@@ -307,7 +308,10 @@ class LiveBarBuilder:
         if state.ready and minute >= state.next_start:
             target = state.pending.setdefault(minute, _Minute())
         elif any(start <= minute < end for start, end in state.emitted):
-            target = state.done.setdefault(minute, _Minute())
+            # 覚えていない分は空から作らない(遅れた1件だけの行で保存の値を上書きするため)
+            target = state.done.get(minute)
+            if target is None:
+                return
             state.revised.add(minute)
         else:
             return
