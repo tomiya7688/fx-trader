@@ -24,6 +24,11 @@ PY = sys.executable
 METRICS = Path("data/binance_metrics/metrics")
 STATUS = Path("results/ops/daily_status.json")
 JUDGE = Path("results/discovery/disc3_forward_judge.json")
+# 件数で1回だけ判定して固定する2つの判定(R47と円の天井の設計2節)
+SETTLE = {
+    "決済日の早い版": Path("results/flows/settle_early_judge.json"),
+    "決済日の執行の費用": Path("results/flows/settle_cost_judge.json"),
+}
 XLAG = {r: Path(f"results/flows/xlag_forward_{r}.json") for r in ("rule2", "rule4")}
 # 比率の日次ファイルは遅れて公開されるので、直近の数日を毎回見直す(保存済みは飛ばす)。
 # 足の取り込みも直近だけにする(全期間を調べると、上場前の日まで1日ずつ問い合わせてしまう)
@@ -115,6 +120,18 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             ),
             3,
         ),
+        # 追加の滑りの中間判定。40日に届くまでは日数だけを出し、最初の確定した判定を固定する
+        dag.Node(
+            "決済日の執行の費用の日数",
+            ("決済日の前向き",),
+            (
+                PY,
+                "scripts/ops/settle_cost_judge.py",
+                "--records",
+                "results/flows/forward_daily.jsonl",
+            ),
+            3,
+        ),
         dag.Node(
             VIX,
             (),
@@ -181,6 +198,11 @@ def verdicts() -> dict:
             out[rule] = v["state"]
     except OSError, ValueError, KeyError:
         pass
+    for name, path in SETTLE.items():
+        try:
+            out[name] = json.loads(path.read_text(encoding="utf-8"))["state"]
+        except OSError, ValueError, KeyError:
+            pass
     for r, path in XLAG.items():
         try:
             s = json.loads(path.read_text(encoding="utf-8"))["status"]
