@@ -1,5 +1,16 @@
 {
  "days": 3784,
+ "day_start_hours": 0,
+ "sunday_rows": {
+  "daylight": {
+   "sundays": 458,
+   "with_row": 438
+  },
+  "standard": {
+   "sundays": 236,
+   "with_row": 0
+  }
+ },
  "reconstruct": {
   "close_to_close": {
    "days": 2527,

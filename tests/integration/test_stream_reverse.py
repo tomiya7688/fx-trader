@@ -2,7 +2,12 @@
 
 import numpy as np
 
-from fx_trader.integration.stream_reverse import closest_gap, decode_signs, decode_with_holidays
+from fx_trader.integration.stream_reverse import (
+    closest_gap,
+    decode_signs,
+    decode_with_holidays,
+    sunday_rows_by_us_dst,
+)
 
 
 # {
@@ -89,3 +94,19 @@ def test_closest_gap_is_zero_only_for_the_right_markets():
     assert np.median(closest_gap(pnl, rng.normal(0, 100, returns.shape), 3)) > 0.05
     returns[3, 1] = np.nan
     assert np.isnan(closest_gap(pnl, returns, 3)[3])
+
+
+# {
+#   "責務": {"test_sunday_rows_are_counted_by_us_daylight_saving":
+#     "流れの日曜の行が、米国の夏時間の日曜と標準時間の日曜に分けて数えられる検査"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_sunday_rows_are_counted_by_us_daylight_saving():
+    # 日曜は2024-03-03から11-03までの36回。03-10から10-27の34回が米国の夏時間
+    dates = ("2024-03-03", "2024-03-04", "2024-03-10", "2024-11-04")
+    days = np.array([np.datetime64(d, "D").astype(int) for d in dates])
+    assert sunday_rows_by_us_dst(days) == {
+        "daylight": {"sundays": 34, "with_row": 1},
+        "standard": {"sundays": 2, "with_row": 1},
+    }

@@ -5,8 +5,10 @@
 仮定した銘柄、値動きの定義、費用で流れを作り直せたことになります。設計は docs/features/stream-reverse.md。
 """
 
+import datetime as dt
 import itertools
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo
 
 import numpy as np
 
@@ -102,3 +104,25 @@ def closest_gap(pnl, returns, held: int) -> np.ndarray:
     ok = np.isfinite(returns).all(axis=1) & np.isfinite(pnl)
     made = np.array(weights) @ np.where(ok[:, None], returns, 0.0).T
     return np.where(ok, np.abs(made - np.where(ok, pnl, 0.0)).min(axis=0), np.nan)
+
+
+# {
+#   "責務": {"sunday_rows_by_us_dst": "流れの日曜の行の数を、米国の夏時間の日曜と標準時間の日曜に分けて数える"},
+#   "処理": ["最初の日から最後の日までの全部の日曜を、ニューヨークの17時が夏時間かどうかで分ける"],
+#   "引数": {"days": "流れの日(1970-01-01からの通し番号)"},
+#   "戻り値": {"rows": "daylightとstandardごとの、日曜の数と行がある日曜の数"}
+# }
+def sunday_rows_by_us_dst(days) -> dict:
+    have = {int(d) for d in days}
+    new_york = ZoneInfo("America/New_York")
+    out = {k: {"sundays": 0, "with_row": 0} for k in ("daylight", "standard")}
+    epoch = dt.date(1970, 1, 1)
+    for day in range(min(have), max(have) + 1):
+        date = epoch + dt.timedelta(days=day)
+        if date.weekday() != 6:
+            continue
+        summer = dt.datetime.combine(date, dt.time(17), new_york).dst()
+        row = out["daylight" if summer else "standard"]
+        row["sundays"] += 1
+        row["with_row"] += day in have
+    return out
