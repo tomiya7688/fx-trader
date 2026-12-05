@@ -177,15 +177,15 @@ def window_rank(day: np.ndarray, x: np.ndarray, length: int) -> dict:
 
 
 # {
-#   "責務": {"after_strong": "最後の窓以上に強かった過去の窓の、次の同じ長さの窓を集める"},
+#   "責務": {"after_strong": "最後の窓以上に強い過去の窓の、最後の窓と重ならない次の窓を集める"},
 #   "引数": {"day": "日番号(昇順、飛びがあってよい)", "x": "日の値", "length": "窓の暦日の長さ"},
 #   "戻り値": {"out": "回数、次の窓の平均、負の割合、長さより離れて始まる別々のまとまりの数"},
 #   "エラー": "データが窓より短い時は ValueError"
 # }
 def after_strong(day: np.ndarray, x: np.ndarray, length: int) -> dict:
     sums = _window_sums(day, x, length)
-    # 次の窓がデータの中に収まる終わりだけを数える。最後の窓そのものは入らない
-    head = sums[: max(len(sums) - length, 0)]
+    # 次の窓が直近の窓と日を共有しない開始日だけを数える(共有すると直近の強さが次の窓に混ざる)
+    head = sums[: max(len(sums) - 2 * length, 0)]
     pick = np.flatnonzero(head >= sums[-1] - 1e-12)
     if len(pick) == 0:
         return {"回数": 0, "次の窓の平均": None, "次の窓が負の割合": None, "別々のまとまり": 0}
