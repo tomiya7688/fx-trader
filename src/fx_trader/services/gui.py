@@ -7,6 +7,7 @@
 from collections.abc import Callable
 from pathlib import Path
 
+import shiboken6
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -31,7 +32,7 @@ class _Done(QObject):
 
 
 # {
-#   "責務": {"_Job": "別スレッドで関数を実行し、結果をシグナルで返す"},
+#   "責務": {"_Job": "別スレッドで関数を実行し、結果をシグナルで返す。受け手が消えていれば結果を捨てる"},
 #   "フィールド": {"fn": "実行する関数", "signals": "結果を返すシグナル"}
 # }
 class _Job(QRunnable):
@@ -45,7 +46,12 @@ class _Job(QRunnable):
             result = self.fn()
         except Exception as error:  # noqa: BLE001  画面に出すため、全ての失敗を文字列にする
             result = error
-        self.signals.done.emit(result)
+        try:
+            self.signals.done.emit(result)
+        except RuntimeError:
+            # 画面を閉じた後に終わった処理は、受け手がないので結果を捨てる。ほかの失敗は出す
+            if shiboken6.isValid(self.signals):
+                raise
 
 
 # {
