@@ -1,13 +1,19 @@
 import numpy as np
+import pytest
 
 from fx_trader.flows.carry_gates import (
+    after_strong,
     asof,
     below_mean,
+    granted_yen,
     grid_gap,
     jump_top,
+    pnl_parts,
+    recent_masks,
     shift_p,
     swap_part,
     tilt_weights,
+    window_rank,
 )
 
 
@@ -105,3 +111,84 @@ def test_grid_gap_separates_exact_ratios():
     assert grid_gap(ratio, start, 1e-4) < 1e-6
     wrong = ratio * (1 + 5e-5 * np.arange(1, 15))
     assert grid_gap(wrong, start, 1e-4) > 0.05
+
+
+# {
+#   "責務": {"test_pnl_parts_splits_gross_and_cost": "持ち越し、値動き、費用に分ける"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_pnl_parts_splits_gross_and_cost():
+    held = np.array([1.0, 1.0, 0.0, 1.0])
+    daily = np.array([0.01, -0.02, 0.05, 0.03])
+    swap = np.array([0.001, 0.002, 0.003, 0.004])
+    net = held * daily - np.array([0.001, 0.0, 0.001, 0.001])
+    out = pnl_parts(held, daily, swap, net, np.array([False, True, True, True]))
+    assert np.isclose(out["費用の前"], 0.01)
+    assert np.isclose(out["持ち越し"], 0.006)
+    assert np.isclose(out["値動き"], 0.004)
+    assert np.isclose(out["費用"], -0.002)
+    assert np.isclose(out["差し引き"], 0.008)
+    assert np.isclose(out["持つ日の割合"], 2 / 3)
+
+
+# {
+#   "責務": {"test_recent_masks_count_calendar_days": "最後の日から暦日で数える"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_recent_masks_count_calendar_days():
+    day = np.array([0, 5, 9, 10, 12])
+    masks = recent_masks(day, (3, 8))
+    assert masks["recent3"].tolist() == [False, False, False, True, True]
+    assert masks["recent8"].tolist() == [False, True, True, True, True]
+
+
+# {
+#   "責務": {"test_granted_yen_uses_price_of_each_grant": "付与の円は、その日の数量に比例"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_granted_yen_uses_price_of_each_grant():
+    got = granted_yen(np.array([12.0, 36.0]), np.array([8.0, 10.0]), 100_000)
+    assert np.isclose(got, 12 / 10_000 * 12_500 + 36 / 10_000 * 10_000)
+    with pytest.raises(ValueError):
+        granted_yen(np.array([1.0]), np.array([np.nan]), 100_000)
+
+
+# {
+#   "責務": {"test_window_rank_places_latest_window": "最後の窓を、全部の満の窓の中に置く"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_window_rank_places_latest_window():
+    day = np.array([0, 1, 2, 4, 5])
+    x = np.array([5.0, -1.0, -2.0, 4.0, 1.0])
+    # 長さ2の満の窓は終わりが日1から5。合計は 4, -3, -2, 4, 5
+    out = window_rank(day, x, 2)
+    assert out == {
+        "最後の合計": 5.0,
+        "窓の数": 5,
+        "下回る割合": 0.8,
+        "負の割合": 0.4,
+        "重ならない窓の数": 3,
+    }
+    with pytest.raises(ValueError):
+        window_rank(day, x, 7)
+
+
+# {
+#   "責務": {"test_after_strong_looks_at_following_window": "同じ以上に強い窓の次の窓を集める"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_after_strong_looks_at_following_window():
+    day = np.arange(10)
+    x = np.array([3.0, 3.0, -1.0, -1.0, 0.0, 0.0, 4.0, 4.0, 2.0, 2.0])
+    # 終わりが日1から9の合計は 6,2,-2,-1,0,4,8,6,4。次の窓があり4以上なのは日1、6、7
+    out = after_strong(day, x, 2)
+    # それぞれの次の窓(重ならない)は -2、6、4
+    assert np.isclose(out.pop("次の窓の平均"), 8 / 3)
+    assert np.isclose(out.pop("次の窓が負の割合"), 1 / 3)
+    assert out == {"回数": 3, "別々のまとまり": 2}
+    assert after_strong(day, np.r_[np.zeros(9), 9.0], 2)["回数"] == 0

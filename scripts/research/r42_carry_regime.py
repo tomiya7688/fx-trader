@@ -20,18 +20,28 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import r30_one_account as r30  # noqa: E402
 import stream_money_table as smt  # noqa: E402
 
-from fx_trader.analysis.inference_overfit import holm  # noqa: E402
+from fx_trader.analysis.inference_overfit import (  # noqa: E402
+    holm,
+    stationary_bootstrap_ci,
+)
 from fx_trader.costs import load_fx_cost_model  # noqa: E402
 from fx_trader.flows.carry_gates import (  # noqa: E402
+    after_strong,
     asof,
     below_mean,
+    granted_yen,
     grid_gap,
     jump_top,
+    pnl_parts,
+    recent_masks,
     shift_p,
     swap_part,
     tilt_weights,
+    window_rank,
 )
+from fx_trader.flows.settle_sizing import day_group  # noqa: E402
 from fx_trader.predict.fx_factors import monthly_usable  # noqa: E402
+from fx_trader.sources.gmo_swaps import load_rows  # noqa: E402
 
 ROOT = smt.ROOT
 CAPITAL = smt.CAPITAL
@@ -367,6 +377,135 @@ def tilt(gotobi, gday, flag, strong, ratio, periods, dist, min_shift) -> dict:
 
 
 # {
+#   "責務": {"yen_parts": "割合の内訳を元手の円にする。持つ日の割合はそのまま"},
+#   "引数": {"parts": "pnl_parts の結果(建玉1倍)"},
+#   "戻り値": {"out": "円の辞書"}
+# }
+def yen_parts(parts: dict) -> dict:
+    scale = CAPITAL * CARRY_LEV
+    return {k: v if k == "持つ日の割合" else round(v * scale) for k, v in parts.items()}
+
+
+# {
+#   "責務": {"one_account": "1口座の直近の窓を、キャリーと決済日と和に分けて円で返す"},
+#   "引数": {"carry": "キャリーの暦日の割合", "gotobi": "決済日の暦日の割合", "day": "日番号",
+#     "dist": "分布の固定値"},
+#   "戻り値": {"out": "窓ごと、部分ごとの合計の円と money の行"}
+# }
+def one_account(carry: np.ndarray, gotobi: np.ndarray, day: np.ndarray, dist: dict) -> dict:
+    periods = {"all": np.ones(len(day), dtype=bool), **recent_masks(day)}
+    parts = {"キャリー": carry, "決済日": gotobi, "和": carry + gotobi}
+    return {
+        k: {
+            name: {"窓の合計の円": round(float(r[s].sum() * CAPITAL)), **money(r[s], day[s], dist)}
+            for name, r in parts.items()
+        }
+        for k, s in periods.items()
+    }
+
+
+# {
+#   "責務": {"price_part": "持った日の値動きだけの年の円と、定常ブートストラップの95%区間を返す"},
+#   "引数": {"x": "選んだ期間の値動きの日の割合", "years": "期間の年数"},
+#   "戻り値": {"out": "年の円、下の端、上の端"}
+# }
+def price_part(x: np.ndarray, years: float) -> dict:
+    ci = stationary_bootstrap_ci(x, mean_block=20.0, b=5000, seed=1)
+    scale = len(x) / years * CAPITAL * CARRY_LEV
+    return {
+        "年の円": round(ci["estimate"] * scale),
+        "95%区間の円": [round(v * scale) for v in ci["ci"]],
+    }
+
+
+# {
+#   "責務": {"latest_windows": "直近の窓の合計の円を、過去の同じ長さの全部の窓の中に置く"},
+#   "引数": {"series": "名前ごとの日番号と割合と建玉の倍率"},
+#   "戻り値": {"out": "名前と長さごとの window_rank の結果(合計は円)"}
+# }
+def latest_windows(series: dict) -> dict:
+    out = {}
+    for name, (day, r) in series.items():
+        out[name] = {}
+        for n in (730, 365, 180, 90):
+            got = window_rank(day, r * CAPITAL, n)
+            got["最後の合計"] = round(got["最後の合計"])
+            out[name][f"recent{n}"] = got
+    return out
+
+
+# {
+#   "責務": {"strong_follow": "直近の窓以上に強かった過去の窓の次の窓を、円でまとめる"},
+#   "引数": {"day": "日番号", "r": "元手に対する日の割合"},
+#   "戻り値": {"out": "長さごとの after_strong の結果(平均は円)"}
+# }
+def strong_follow(day: np.ndarray, r: np.ndarray) -> dict:
+    out = {}
+    for n in (365, 180, 90):
+        got = after_strong(day, r * CAPITAL, n)
+        if got["回数"]:
+            got["次の窓の平均"] = round(got["次の窓の平均"])
+        out[f"recent{n}"] = got
+    return out
+
+
+# {
+#   "責務": {"day_types": "直近の窓の決済日を、日にちの組に分けて回数と合計の円にする"},
+#   "引数": {"day": "暦日の番号", "r": "決済日の元手に対する割合", "spec": "日の種類の固定値"},
+#   "戻り値": {"out": "窓ごと、組ごとの回数と合計の円"}
+# }
+def day_types(day: np.ndarray, r: np.ndarray, spec: dict) -> dict:
+    dom = np.array([(smt.EPOCH + dt.timedelta(days=int(d))).day for d in day])
+    group = day_group(dom, tuple(spec["edges"]))
+    return {
+        window: {
+            name: {
+                "回数": int((s & (r != 0) & (group == k)).sum()),
+                "合計の円": round(float(r[s & (group == k)].sum() * CAPITAL)),
+            }
+            for k, name in enumerate(spec["names"])
+        }
+        for window, s in recent_masks(day).items()
+    }
+
+
+# {
+#   "責務": {"broker_swaps": "直近の窓の持ち越しを、業者の付与の実績と、研究の作り直しで比べる"},
+#   "引数": {"link": "価格のデータベース", "path": "業者の付与のCSV", "day": "研究の日番号",
+#     "swap": "研究の持ち越しの割合", "end": "実績だけを見る参考の終わりの日番号(含まない)"},
+#   "戻り値": {"out": "窓ごとの円(建玉は元手の固定、持ち続けた場合)"}
+# }
+def broker_swaps(
+    link: sqlite3.Connection, path: Path, day: np.ndarray, swap: np.ndarray, end: int
+) -> dict:
+    rows = [r for r in load_rows(path) if r.symbol == "MXN_JPY" and r.days > 0]
+    price = []
+    for r in rows:
+        before = ((r.day - smt.EPOCH).days + 1) * DAY_MS
+        got = link.execute(
+            "select close from bars where source='gmo_fx' and symbol='MXN_JPY' and timeframe='1m' "
+            "and price_type='bid' and start_ms<? order by start_ms desc limit 1",
+            (before,),
+        ).fetchone()
+        price.append(float(got[0]) if got else np.nan)
+    number = np.array([(r.day - smt.EPOCH).days for r in rows])
+    buy, price = np.array([r.buy for r in rows]), np.array(price)
+    out = {}
+    for n in (730, 365, 180, 90):
+        pick = (number > day[-1] - n) & (number <= day[-1])
+        model = swap[day > day[-1] - n].sum() * CAPITAL * CARRY_LEV
+        real = granted_yen(buy[pick], price[pick], CAPITAL * CARRY_LEV)
+        out[f"recent{n}"] = {"研究の持ち越しの円": round(model), "業者の実績の円": round(real)}
+    for n in (365, 90):
+        pick = (number >= end - n) & (number < end)
+        real = granted_yen(buy[pick], price[pick], CAPITAL * CARRY_LEV)
+        out[f"参考_{n}日_終わり{smt.EPOCH + dt.timedelta(days=end - 1)}"] = {
+            "業者の実績の円": round(real)
+        }
+    return out
+
+
+# {
 #   "責務": {"main": "局面の表、規則ごとの円と固定した合否、近い設定、決済日との1口座を保存する"},
 #   "引数": [],
 #   "戻り値": [],
@@ -378,6 +517,8 @@ def main() -> None:
     ap.add_argument("--settlement", type=Path, default=ROOT / "results/streams/flow_settlement.csv")
     ap.add_argument("--aux-db", type=Path, default=Path("data/yahoo_aux.sqlite3"))
     ap.add_argument("--rates-db", type=Path, default=Path("data/external.sqlite3"))
+    ap.add_argument("--price-db", type=Path, default=Path("data/fx_trader.sqlite3"))
+    ap.add_argument("--swaps", type=Path, default=ROOT / "results/gmo_swaps/history.csv")
     ap.add_argument("--out", type=Path, default=ROOT / "results/flows/r42_carry_regime.json")
     args = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8")
@@ -399,6 +540,7 @@ def main() -> None:
         "all": np.ones(len(day), dtype=bool),
         "discovery": day < split,
         "later": day >= split,
+        **recent_masks(day),
     }
     settle = pd.read_csv(args.settlement)
     first = int(settle["day"].min())
@@ -410,6 +552,12 @@ def main() -> None:
     out: dict = {
         "固定値": cfg,
         "v1": {k: money(v1[s], day[s], dist) for k, s in periods.items()},
+        # 直近の窓の追加は結果を見た後(2026-12-06)。合否には使わない
+        "v1の内訳の円": {
+            k: yen_parts(pnl_parts(carry.held, carry.daily, swap, v1, s))
+            for k, s in periods.items()
+        },
+        "1口座の直近の窓": one_account(j_carry, j_gotobi, jday, dist),
         "1口座_v1": money(j_carry + j_gotobi, jday, dist),
         "持ち越しの作り直しの確かめ": checked,
         "規則": {},
@@ -426,6 +574,7 @@ def main() -> None:
             "all": np.ones(len(gday), dtype=bool),
             "discovery": gday < split,
             "later": gday >= split,
+            **recent_masks(gday),
         }
         rows += state_rows("gotobi_x10", gotobi, gday, gflag, rule, gperiods)
         res = tilt(
@@ -489,6 +638,31 @@ def main() -> None:
         },
         "傾けた版": tilts,
     }
+    moved = carry.held * (carry.daily - swap)
+    out["v1の値動きの年の円"] = {
+        k: price_part(moved[s], (day[s][-1] - day[s][0] + 1) / 365) for k, s in periods.items()
+    }
+    both = np.arange(first, end)
+    long_carry = smt.calendar_series(day, v1, first, end)
+    out["直近の窓の過去の中の位置"] = latest_windows(
+        {
+            "キャリー_2007年から": (day, v1 * CARRY_LEV),
+            "キャリーの値動き_2007年から": (day, moved * CARRY_LEV),
+            "決済日_2012年から": (gday, gotobi),
+            "和_2012年から": (both, long_carry + gotobi),
+        }
+    )
+    out["1口座_2012年から"] = one_account(long_carry, gotobi, both, dist)["all"]
+    out["同じ以上に強い窓の次の窓"] = {
+        "キャリー_2007年から": strong_follow(day, v1 * CARRY_LEV),
+        "キャリーの値動き_2007年から": strong_follow(day, moved * CARRY_LEV),
+    }
+    sizing = tomllib.loads((ROOT / "config/settle_sizing.toml").read_text(encoding="utf-8"))
+    out["決済日の直近の日の種類"] = day_types(gday, gotobi, sizing["explore"]["day_type"])
+    link = sqlite3.connect(f"file:{args.price_db.resolve().as_posix()}?mode=ro", uri=True)
+    reference = day_number(cfg["explore"]["swap_check"]["before"])
+    out["持ち越しの業者の実績"] = broker_swaps(link, args.swaps, day, swap, reference)
+    link.close()
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
         json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"

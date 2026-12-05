@@ -14,7 +14,7 @@ import numpy as np
 import xrp_forward_power as power
 
 # 実測の全体、実測の大きく動いた直後、R38の仮定、2026年の水準の稼ぎ、全期間の水準の稼ぎ
-COSTS_BP = (4.8, 5.9, 6.8, 12.7, 28.1)
+COSTS_BP = (4.8, 5.9, 6.8, 12.7, 28.1)  # rules: R44の感度の場合分けの値
 YEN_PER_BP = 10.0
 CAPITAL = 100_000
 
