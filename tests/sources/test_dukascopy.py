@@ -95,3 +95,19 @@ def test_truncated_month_file_is_downloaded_again(tmp_path):
     assert load_minutes(tmp_path, "EURUSD", start, start + 2 * 86_400_000)["ts"].size == 2
     # 途中の一時ファイルを残さない
     assert sorted(p.name for p in path.parent.iterdir()) == ["2024-02.npz"]
+
+
+def test_month_file_missing_a_price_array_is_downloaded_again(tmp_path):
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return _body([(3600, 100000, 100000, 100000, 100000, 1.0)])
+
+    today = dt.date(2024, 4, 1)
+    # 時刻だけあって価格の配列が欠けた控えは、読めても使えないので取り直す
+    path = tmp_path / "EURUSD" / "2024-02.npz"
+    path.parent.mkdir(parents=True)
+    np.savez_compressed(path, ts=np.zeros(3, dtype=np.int64))
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    assert len(calls) == 50

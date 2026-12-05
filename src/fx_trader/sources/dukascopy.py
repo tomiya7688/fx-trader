@@ -32,6 +32,10 @@ _ROW = np.dtype(
 )
 _DAY_MS = 86_400_000
 _FIELDS = ("open", "high", "low", "close")
+# 月の控えに入る配列の名前(時刻と、買値・売値の4価格)
+_EXPECTED_KEYS = frozenset(
+    {"ts"} | {f"{side}_{name}" for side in ("bid", "ask") for name in _FIELDS}
+)
 
 
 # {
@@ -184,7 +188,10 @@ def download_month(
 def _readable(path: Path) -> bool:
     try:
         with np.load(path) as saved:
-            return "ts" in saved.files and saved["ts"].ndim == 1
+            # 保存するキーがすべてあり、どれも1次元で読めるかを確かめる(一部の欠けた控えを通さない)
+            if not _EXPECTED_KEYS <= set(saved.files):
+                return False
+            return all(saved[key].ndim == 1 for key in _EXPECTED_KEYS)
     except OSError, ValueError, EOFError, zipfile.BadZipFile:
         return False
 
