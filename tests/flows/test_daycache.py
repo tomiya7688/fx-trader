@@ -107,8 +107,10 @@ def world(tmp_path: Path, monkeypatch):
     paths = {"records": records, "bars": bars, "config": config, "first": first}
     paths["cache"] = tmp_path / "cache"
 
-    def run(*extra: str) -> tuple[dict, list[int]]:
+    def run(*extra: str, patch=None) -> tuple[dict, list[int]]:
         module = _load()
+        if patch:
+            patch(module)
         reads: list[int] = []
         original = module._follow
 
@@ -203,6 +205,36 @@ def test_saved_days_survive_a_later_failure(world, monkeypatch) -> None:
     monkeypatch.setattr(daycache, "store", original)
     _, reads = run()
     assert len(reads) == 2
+
+
+# {
+#   "責務": {"test_seal_uses_the_time_before_reading": "読む時に終わっていない日は保存しない"},
+#   "引数": {"world": "小さい記録"},
+#   "戻り値": [],
+#   "補足": ["計算の間に時刻が進んでも、途中までの記録の結果を保存しないことを確かめます"]
+# }
+def test_seal_uses_the_time_before_reading(world) -> None:
+    run, paths = world
+    yesterday = paths["first"] + dt.timedelta(days=2)
+    # 前日の範囲の終わり(今日の1時)の直前に読み始め、前日の計算の間に1時間進む
+    clock = [_epoch(yesterday) + DAY_S + 3600 - 5]
+
+    def patch(module) -> None:
+        original = module._day_rows
+
+        def slow(link, day, *args):
+            found = original(link, day, *args)
+            if day == yesterday:
+                clock[0] += 3600
+            return found
+
+        module._day_rows = slow
+        module.time = type("Clock", (), {"time": staticmethod(lambda: clock[0])})
+
+    run(patch=patch)
+    saved = [p.stem for p in paths["cache"].rglob("*.json")]
+    assert yesterday.isoformat() not in saved
+    assert len(saved) == 2
 
 
 # {

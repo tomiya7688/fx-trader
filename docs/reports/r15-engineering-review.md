@@ -117,7 +117,7 @@ pwsh -NoProfile -File scripts/start-leadlag-recorder.ps1
 
 - 日ごとの行を `data/cache/xlag_forward/<設定の名前>/<日>.json` に保存します。部品は `src/fx_trader/flows/daycache.py` です。
 - 鍵は、設定と測り方の追記、費用の表3本、台本と読み込んだ `fx_trader` のプログラム、numpy と pandas の版、銘柄ごとの記録の端の時刻、米ドル円の足の値です。
-- 測る範囲（翌日の1時 UTC まで）が終わって10分たつまで、保存しません。
+- 読み始める時に、測る範囲（翌日の1時 UTC まで）が終わって10分たっていない日は、保存しません。
 - 1日を計算するたびに保存します。時間切れになっても、次の実行は続きから進みます。
 - `--rebuild` は全部の日を計算して保存し直します。`--no-cache` は保存を読まず、書きません。
 

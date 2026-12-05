@@ -360,12 +360,14 @@ def main() -> None:
                 rows += _day_rows(link, day, usd_t, usd_c, setup, addendum, model)
                 continue
             path = args.cache / args.config.stem / f"{day.isoformat()}.json"
+            # 保存してよいかは、読み始める前の時刻で決めます。計算の間に範囲が終わった日は保存しません
+            began = time.time()
             key = _day_key(base, link, day, usd_t, usd_c, setup)
             found = None if args.rebuild else daycache.load(path, key)
             if found is None:
                 found = _day_rows(link, day, usd_t, usd_c, setup, addendum, model)
                 # 終えた日からすぐ保存します。途中で時間切れになっても次の実行が続きから進みます
-                if daycache.sealed(start + count, time.time()):
+                if daycache.sealed(start + count, began):
                     daycache.store(path, key, found)
             else:
                 reused += 1
