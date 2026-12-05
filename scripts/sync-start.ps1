@@ -6,10 +6,17 @@
 # 終了コード: 0=最新か取り込み済み、10=遅れているが取り込まなかった、20=衝突、30=作業ツリーが汚れている
 param([switch]$Check, [string]$Base = "")
 $ErrorActionPreference = "Stop"
+[Console]::OutputEncoding = [Text.Encoding]::UTF8
+# {
+#   "責務": {"Stop-Sync": "理由を表示して、指定の終了コードで終える(Write-Errorは終了コードが1になる)"},
+#   "引数": {"text": "理由", "code": "終了コード"},
+#   "戻り値": []
+# }
+function Stop-Sync([string]$text, [int]$code) { [Console]::Error.WriteLine($text); exit $code }
 Set-Location (git rev-parse --show-toplevel)
 
 git fetch --quiet origin
-if ($LASTEXITCODE -ne 0) { Write-Error "取得に失敗しました。ネットワークと権限を確認してください"; exit 2 }
+if ($LASTEXITCODE -ne 0) { Stop-Sync "取得に失敗しました。ネットワークと権限を確認してください" 2 }
 $current = (git rev-parse --abbrev-ref HEAD).Trim()
 
 if (-not $Base) {
@@ -20,9 +27,9 @@ if (-not $Base) {
         $Base = "origin/main"
     }
 }
-if (-not $Base) { Write-Error "取り込む相手のブランチが見つかりません"; exit 2 }
+if (-not $Base) { Stop-Sync "取り込む相手のブランチが見つかりません" 2 }
 git rev-parse --verify --quiet $Base | Out-Null
-if ($LASTEXITCODE -ne 0) { Write-Error "取り込む相手のブランチが見つかりません: $Base"; exit 2 }
+if ($LASTEXITCODE -ne 0) { Stop-Sync "取り込む相手のブランチが見つかりません: $Base" 2 }
 
 $counts = (git rev-list --left-right --count "$Base...HEAD").Trim() -split "\s+"
 $behind = [int]$counts[0]; $ahead = [int]$counts[1]
@@ -32,7 +39,7 @@ Write-Host "相手: $Base (相手にだけあるコミット $behind 件、こ�
 
 if ($behind -eq 0) {
     Write-Host "相手の変更は、すべて取り込み済みです。"
-    if (Test-Path docs/workflow/ACTIVE_WORK.md) { Write-Host "作業の宣言は docs/workflow/ACTIVE_WORK.md を確認してください。" }
+    Write-Host "作業の宣言は python scripts/worklog.py claims で確認してください(担当の決まりは docs/workflow/roles.md)。"
     exit 0
 }
 
@@ -47,13 +54,12 @@ $theirs = git diff --name-only $mb $Base
 $mine | Where-Object { $theirs -contains $_ } | Select-Object -First 60
 Write-Host ""
 Write-Host "== 相手側の作業の宣言 =="
-$active = git show "${Base}:docs/workflow/ACTIVE_WORK.md" 2>$null
+$active = git grep -l "状態: 作業中" $Base -- docs/workflow/claims/ 2>$null
 if ($LASTEXITCODE -eq 0 -and $active) { $active | Select-Object -First 40 } else { Write-Host "(宣言なし)" }
 
 if (git status --porcelain --untracked-files=no) {
     Write-Host ""
-    Write-Error "作業ツリーに未コミットの変更があります。コミットかstashをしてから、もう一度実行してください。"
-    exit 30
+    Stop-Sync "作業ツリーに未コミットの変更があります。コミットかstashをしてから、もう一度実行してください。" 30
 }
 
 Write-Host ""

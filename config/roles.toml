@@ -1,0 +1,80 @@
+# 担当と持ち場。scripts/worklog.py claim が、他の担当の持ち場を宣言する時に合意の理由を求める。
+# 持ち場は最も長く一致する行の担当が持つ。末尾が / か _ か . の行は前方一致。説明は docs/workflow/roles.md。
+
+# 誰でも行を足せる共有の表と記録。重なりに数えない。
+shared = [
+  "docs/reports/README.md",
+  "docs/verification/README.md",
+  "docs/code-map.md",
+  "docs/README.md",
+  "docs/workflow/next.md",
+  "docs/workflow/log/",
+  "docs/workflow/claims/",
+  "docs/workflow/requests/",
+]
+
+[[role]]
+name = "統合・設計"
+paths = [
+  "docs/requirements.md",
+  "docs/decisions/",
+  "docs/features/yen-ceiling-architecture.md",
+  "CLAUDE.md",
+  "AGENTS.md",
+]
+
+[[role]]
+name = "研究"
+paths = [
+  "scripts/research/",
+  "src/fx_trader/analysis/",
+  "src/fx_trader/costs/",
+  "src/fx_trader/discovery/",
+  "src/fx_trader/engine/",
+  "src/fx_trader/flows/",
+  "src/fx_trader/integration/",
+  "src/fx_trader/predict/",
+  "src/fx_trader/strategies/",
+]
+
+[[role]]
+name = "配分・前向き"
+paths = [
+  "src/fx_trader/allocation/",
+  "scripts/ops/allocator_",
+  "scripts/research/allocator_",
+  "scripts/research/risk_budget_",
+  "config/allocator_forward.toml",
+  "config/risk_budget.toml",
+]
+
+[[role]]
+name = "運用"
+paths = [
+  "scripts/ops/",
+  "scripts/sync_main.py",
+  "src/fx_trader/sources/",
+  "src/fx_trader/ledger/",
+  "src/fx_trader/freshness.py",
+]
+
+[[role]]
+name = "品質・仕組み"
+paths = [
+  "scripts/worklog.py",
+  "scripts/knowledge.py",
+  "scripts/check.ps1",
+  "scripts/sync-start.",
+  "tests/test_sync_script.py",
+  "tests/test_worklog_script.py",
+  "docs/workflow/ACTIVE_WORK.md",
+  "tools/",
+  "pyproject.toml",
+  "tests/conftest.py",
+  "config/roles.toml",
+  "docs/workflow/worklog.md",
+  "docs/workflow/roles.md",
+  "docs/workflow/knowledge.md",
+  "docs/workflow/cloud-local-sync.md",
+  ".gitattributes",
+]

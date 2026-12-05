@@ -186,3 +186,83 @@ def test_base_without_value_fails(repos):
     assert code == 2
     assert "値が必要" in out
     assert not (cloud / "c.txt").exists()
+
+
+# {
+#   "責務": {
+#     "test_declarations_are_shown_from_the_claim_files": "相手の側の作業中の宣言を表示する"
+#   },
+#   "引数": {"repos": "遠隔と2つの複製"},
+#   "戻り値": []
+# }
+def test_declarations_are_shown_from_the_claim_files(repos):
+    _, cloud, local = repos
+    claims = local / "docs" / "workflow" / "claims"
+    claims.mkdir(parents=True)
+    (claims / "doing.md").write_text("状態: 作業中", encoding="utf-8")
+    (claims / "done.md").write_text("状態: 完了 2026-12-01", encoding="utf-8")
+    git(local, "add", ".")
+    git(local, "commit", "-m", "claims")
+    git(local, "push", "origin", "HEAD:main")
+    code, out = run(cloud, "--check")
+    assert code == 10
+    assert "docs/workflow/claims/doing.md" in out
+    assert "done.md" not in out.split("相手側の作業の宣言")[1].split("衝突")[0]
+    run(cloud)
+    code, out = run(cloud)
+    assert code == 0
+    assert "worklog.py claims" in out and "ACTIVE_WORK" not in out
+
+
+# {
+#   "責務": {"run_ps1": "Windows用の同期のスクリプトを実行して、終了コードと出力を返す"},
+#   "引数": {"cwd": "実行するフォルダ", "args": "スクリプトの引数"},
+#   "戻り値": ["終了コード", "出力"]
+# }
+def run_ps1(cwd, *args):
+    shell = shutil.which("pwsh")
+    if shell is None:
+        pytest.skip("pwshがない")
+    done = subprocess.run(
+        [shell, "-NoProfile", "-File", str(SCRIPT.with_suffix(".ps1")), *args],
+        cwd=cwd,
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        env=clean_env(cwd),
+    )
+    return done.returncode, done.stdout + done.stderr
+
+
+# {
+#   "責務": {
+#     "test_powershell_script_shows_declarations_and_keeps_exit_codes": "Windows版の動作"
+#   },
+#   "引数": {"repos": "遠隔と2つの複製"},
+#   "戻り値": []
+# }
+def test_powershell_script_shows_declarations_and_keeps_exit_codes(repos):
+    _, cloud, local = repos
+    claims = local / "docs" / "workflow" / "claims"
+    claims.mkdir(parents=True)
+    (claims / "doing.md").write_text("状態: 作業中", encoding="utf-8")
+    (claims / "done.md").write_text("状態: 完了 2026-12-01", encoding="utf-8")
+    git(local, "add", ".")
+    git(local, "commit", "-m", "claims")
+    git(local, "push", "origin", "HEAD:main")
+    code, out = run_ps1(cloud, "-Check")
+    assert code == 10, out
+    assert (
+        "docs/workflow/claims/doing.md" in out
+        and "done.md" not in out.split("相手側の作業の宣言")[1].split("衝突")[0]
+    )
+    (cloud / "a.txt").write_text("dirty\n")
+    code, out = run_ps1(cloud)
+    assert code == 30, out
+    git(cloud, "checkout", "--", "a.txt")
+    code, out = run_ps1(cloud)
+    assert code == 0, out
+    code, out = run_ps1(cloud)
+    assert code == 0 and "worklog.py claims" in out and "ACTIVE_WORK" not in out
+    code, out = run_ps1(cloud, "-Base", "origin/nothing")
+    assert code == 2, out

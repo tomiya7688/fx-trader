@@ -51,7 +51,7 @@ echo "相手: $base (相手にだけあるコミット $behind 件、こちら�
 
 if [ "$behind" -eq 0 ]; then
   echo "相手の変更は、すべて取り込み済みです。"
-  [ -f docs/workflow/ACTIVE_WORK.md ] && echo "作業の宣言は docs/workflow/ACTIVE_WORK.md を確認してください。"
+  echo "作業の宣言は python scripts/worklog.py claims で確認してください(担当の決まりは docs/workflow/roles.md)。"
   exit 0
 fi
 
@@ -64,7 +64,7 @@ echo "== 両側が触ったファイル(衝突しやすい) =="
 comm -12 <(git diff --name-only "$mb" HEAD | sort) <(git diff --name-only "$mb" "$base" | sort) | head -n 60
 echo
 echo "== 相手側の作業の宣言 =="
-git show "$base:docs/workflow/ACTIVE_WORK.md" 2>/dev/null | head -n 40 || echo "(宣言なし)"
+git grep -l "状態: 作業中" "$base" -- docs/workflow/claims/ 2>/dev/null | head -n 40 || echo "(宣言なし)"
 
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   echo
