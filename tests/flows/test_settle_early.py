@@ -140,7 +140,7 @@ def test_first_final_judgement_is_kept(tmp_path) -> None:
 
 
 # {
-#   "責務": {"test_unknown_saved_state_is_not_overwritten": "知らない状態の保存は上書きしないことを確かめる"},
+#   "責務": {"test_unknown_saved_state_is_not_overwritten": "未知の保存を残すか確かめる"},
 #   "処理": ["知らない状態を保存し、例外と中身の保持を確かめます"],
 #   "引数": {"tmp_path": "一時フォルダ"},
 #   "戻り値": []
