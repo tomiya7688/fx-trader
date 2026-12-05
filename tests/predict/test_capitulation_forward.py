@@ -168,3 +168,12 @@ def test_ready_waits_for_the_slowest_symbol():
     for symbol, last in (("XRP", 600_000), ("XRP_JPY", 120_000)):
         link.execute("INSERT INTO bars VALUES ('s', ?, '1m', 'trade', ?)", (symbol, last))
     assert _script().ready_ms(link, "s", ("XRP", "XRP_JPY")) == 180_000
+
+
+def test_ledger_diff_reports_changed_vanished_and_late_signals():
+    have = {10: 1, 20: -1, 40: 1}
+    done = [(10, 1), (20, 1), (30, 1), (50, -1)]
+    found = _script().ledger_diff(have, done)
+    # 20は向きが違い、40は作り直しに無く、30は台帳の末尾より前に後から現れた
+    assert found == {"changed_sides": 1, "vanished_rows": 1, "late_rows": 1}
+    assert _script().ledger_diff({}, done)["late_rows"] == 0
