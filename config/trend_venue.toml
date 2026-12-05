@@ -1,0 +1,77 @@
+# 暗号資産の日足の順張りを、GMOで実行できる形で測る固定値(R50)。結果を見る前に固定しました(2026-12-06)。
+# 先に見ていたもの: docs/features/literature-methods.md の Coinbase 2015-2026 の結果(片道1bp、売りも無料。
+# 海亀・Supertrend・一目は日の差し引きが正)と、GMOの2021年以降は補正後に有意でないという結果。
+# 設計: docs/features/trend-venue.md
+version = 1
+end = "2026-08-28"
+capital_yen = 100000
+# 規則は出典の既定値のまま(strategies.literature の LiteratureSettings の既定)。
+# 「低ボラのブレイク」は短期と長期の幅がリポジトリに残っていないので、入れません。
+rules = ["donchian_turtle", "supertrend_trend", "ichimoku_cloud"]
+assets = ["BTC", "ETH"]
+# 指標がそろうまでの日数(一目の先行スパン52+26)。この日数より後から損益を数えます。
+warmup_days = 78
+
+# 現物(取引所): 売りの合図は持たない。成行の手数料は公式の手数料の表(2026-12-06にCodexで確認)。
+# 価格差は data/book.sqlite3 の現物の気配、日本時間7時台、2026-11-28〜12-04の各2520件の実測。約1週間なので仮定の印。
+[venue.spot]
+long_only = true
+taker_fee_bp = 5.0
+holding_bp_per_day = 0.0
+symbol_suffix = ""
+[venue.spot.spread_bp]
+BTC = 0.384
+ETH = 3.809
+[venue.spot.spread_p75_bp]
+BTC = 1.360
+ETH = 5.847
+# 最小の注文と刻み(公開APIの symbols。2026-12-06にCodexで確認)
+[venue.spot.min_units]
+BTC = 0.00001
+ETH = 0.001
+[venue.spot.step_units]
+BTC = 0.00001
+ETH = 0.0001
+
+# レバレッジ: 売りも持つ。建玉は元手の1倍まで。注文の手数料は無料、持ち越しは日本時間6時をまたぐたびに
+# 建玉の時価の0.04%(公式の手数料の表。買いと売りの区別の記載が無いので両方に掛けます)。
+[venue.leverage]
+long_only = false
+taker_fee_bp = 0.0
+holding_bp_per_day = 4.0
+symbol_suffix = "_JPY"
+[venue.leverage.spread_bp]
+BTC = 2.588
+ETH = 5.336
+[venue.leverage.spread_p75_bp]
+BTC = 3.189
+ETH = 6.372
+[venue.leverage.min_units]
+BTC = 0.001
+ETH = 0.01
+[venue.leverage.step_units]
+BTC = 0.001
+ETH = 0.01
+
+# 合否: 版(現物・レバレッジ)ごとに、GMOの円の足(高安あり)で4条件の全部。
+# 1 費用後の合計が正
+# 2 建玉の列を日で円環にずらす帰無を、年率シャープで超える(片側、2版をHolmで補正して0.05未満)
+# 3 費用後の年率シャープが、同じ期間のBTCとETHの現物の等分の持ちっぱなしを上回る
+# 4 注文が1時間遅れても費用後の合計が正
+[judge]
+alpha = 0.05
+min_shift_days = 30
+delay_minutes = 60
+
+# 参考(合否に使わない): Coinbaseの日足の終値(2015年〜、高安なし、ドル建てをFREDのドル円で円に直す)。
+# 高安を終値で代用するので、同じ名前でも別の規則です。費用はGMOの今の表を過去へ当てはめます。
+[reference]
+coinbase_split = "2021-04-15"
+
+[explore]
+windows_days = [730, 365, 180, 90]
+# 価格差を75%点にした版、滑りの曲線を入れない版、レバレッジの買いのみ版(分解用)
+paths = 10000
+seed = 50
+trend_lookback_days = 90
+vol_lookback_days = 30
