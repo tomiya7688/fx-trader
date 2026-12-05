@@ -1,0 +1,72 @@
+{
+ "normal_sd3": {
+  "2.10": {
+   "t": 0.025215,
+   "percentile_bootstrap": 0.0315
+  },
+  "3.15": {
+   "t": 0.578885,
+   "percentile_bootstrap": 0.6125
+  },
+  "4.20": {
+   "t": 0.990985,
+   "percentile_bootstrap": 0.994
+  }
+ },
+ "t3_sd3": {
+  "2.10": {
+   "t": 0.02284,
+   "percentile_bootstrap": 0.03825
+  },
+  "3.15": {
+   "t": 0.667575,
+   "percentile_bootstrap": 0.69075
+  },
+  "4.20": {
+   "t": 0.97428,
+   "percentile_bootstrap": 0.97275
+  }
+ },
+ "right_spike": {
+  "2.10": {
+   "t": 0.004965,
+   "percentile_bootstrap": 0.00325
+  },
+  "3.15": {
+   "t": 0.041945,
+   "percentile_bootstrap": 0.09025
+  },
+  "4.20": {
+   "t": 0.0997,
+   "percentile_bootstrap": 0.0945
+  }
+ },
+ "right_lognormal": {
+  "2.10": {
+   "t": 0.00046,
+   "percentile_bootstrap": 0.005
+  },
+  "3.15": {
+   "t": 0.02756,
+   "percentile_bootstrap": 0.1115
+  },
+  "4.20": {
+   "t": 0.172725,
+   "percentile_bootstrap": 0.434
+  }
+ },
+ "left_spike": {
+  "2.10": {
+   "t": 0.08062,
+   "percentile_bootstrap": 0.08775
+  },
+  "3.15": {
+   "t": 0.628125,
+   "percentile_bootstrap": 0.6385
+  },
+  "4.20": {
+   "t": 0.958505,
+   "percentile_bootstrap": 0.95525
+  }
+ }
+}
