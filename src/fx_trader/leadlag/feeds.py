@@ -110,7 +110,7 @@ def binance_stream_url(symbols: list[str]) -> str:
 
 # {
 #   "責務": {"gmo_subscriptions": "GMOコインで購読する電文を、送る順に作る"},
-#   "処理": ["銘柄ごとに板、約定の順で購読する"],
+#   "処理": ["銘柄ごとに板、約定の順で購読する", "約定は成立させた側だけを指定する"],
 #   "引数": {"symbols": "GMOコインの銘柄"},
 #   "戻り値": {"messages": "送る電文の文字列"},
 #   "補足": ["板は最良の気配、約定は実際に成立した価格の確認に使います"]
@@ -119,9 +119,11 @@ def gmo_subscriptions(symbols: list[str]) -> list[str]:
     messages: list[str] = []
     for symbol in symbols:
         for channel in ("orderbooks", "trades"):
-            messages.append(
-                json.dumps({"command": "subscribe", "channel": channel, "symbol": symbol})
-            )
+            message = {"command": "subscribe", "channel": channel, "symbol": symbol}
+            # 指定が無いと同じ約定が買いと売りの2回届き、向きが使えず数量が2倍になる
+            if channel == "trades":
+                message["option"] = "TAKER_ONLY"
+            messages.append(json.dumps(message))
     return messages
 
 
