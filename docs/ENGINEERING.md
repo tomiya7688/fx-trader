@@ -77,6 +77,7 @@ flowchart LR
   vix[VIXの取り込み] --> carry
   rates[金利の取り込み] --> carry
   settle[決済日の前向き]
+  settle --> early[決済日の早い版の日数]
 ```
 
 - 実装は `src/fx_trader/runtime/dag.py` と `scripts/ops/daily_forward.py` です。標準ライブラリの `graphlib` を使います。理由は [ADR-0007](decisions/0007-daily-graph.md) です。
