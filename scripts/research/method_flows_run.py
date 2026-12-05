@@ -331,6 +331,9 @@ def fam_macro(ts, sig, ent):
             "and start_ms<? order by start_ms",
             (sname, (END_DAY + 1) * 86_400_000),
         ).fetchall()
+        # 手元に日足がない系列は、流れを作らない(値のない0の流れを出さない)
+        if not rows:
+            continue
         s = pd.Series({int(a) // 86_400_000: float(b) for a, b in rows})
         xr = np.log(s).diff()
         # 取引日nの値: 日付n-1の足の収益(その日の終値は取引日nの7:00までに分かっている)
