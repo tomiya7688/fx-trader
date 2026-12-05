@@ -1,7 +1,7 @@
 # {
 #   "責務": {"capitulation_forward": "急落後の反発(XRP)の前向き記録と、その判定の部品"},
 #   "補足": [
-#     "合図の特徴と学習はdiagnose_capitulationと同じ関数を使います。ここは固定後の使い方だけを持ちます",
+#     "合図の特徴と学習はdiagnose_capitulationと同じ関数です。ここは固定後の使い方を持ちます",
 #     "約定は受け取った気配で数え、買いは売値(ask)、売りは買値(bid)です。発注はしません",
 #     "設計は docs/features/capitulation-leadlag.md の「前向きの記録」です"
 #   ]
@@ -58,7 +58,7 @@ def one_at_a_time(ts_ms: np.ndarray, hold_ms: int) -> np.ndarray:
 
 # {
 #   "責務": {"_first_quote": "ある時刻以後の、最初の正しい気配の位置を返す"},
-#   "引数": {"tops": "(受信時刻、買値、売値)の配列の組", "at_ms": "時刻", "max_wait_ms": "待つ上限"},
+#   "引数": {"tops": "(受信時刻、買値、売値)の配列", "at_ms": "時刻", "max_wait_ms": "待つ上限"},
 #   "戻り値": ["位置。上限までに無ければNone"],
 #   "補足": ["買値が売値以上の行は使いません"]
 # }
@@ -102,6 +102,26 @@ def quote_fill(tops, ts_ms: int, side: int, hold_ms: int, *, latency_ms: int, ma
         "entry_spread_bp": float((ask[entry] - bid[entry]) / (ask[entry] + bid[entry]) * 2e4),
         "exit_spread_bp": float((ask[exit_] - bid[exit_]) / (ask[exit_] + bid[exit_]) * 2e4),
     }
+
+
+# {
+#   "責務": {"recorder_down": "入りか出の前後で気配が全く届いていない(記録の停止)かを返す"},
+#   "処理": [
+#     "注文が当たる時刻からoutage_msの間に1件も受信がなければ停止とする",
+#     "停止は取引の相手の条件ではなく記録の欠けなので、気配の欠けと分けて数える"
+#   ],
+#   "引数": {
+#     "recv": "気配の受信時刻(昇順)", "ts_ms": "判断の時刻", "hold_ms": "持つ長さ",
+#     "latency_ms": "注文の遅れ", "outage_ms": "停止とみなす無音の長さ"
+#   },
+#   "戻り値": ["停止ならTrue"]
+# }
+def recorder_down(recv, ts_ms: int, hold_ms: int, *, latency_ms: int, outage_ms: int) -> bool:
+    for at in (ts_ms + latency_ms, ts_ms + hold_ms + latency_ms):
+        i = int(np.searchsorted(recv, at))
+        if i == len(recv) or recv[i] - at > outage_ms:
+            return True
+    return False
 
 
 # {
@@ -168,8 +188,9 @@ def verdict(costs: np.ndarray, day: np.ndarray, rule: dict) -> dict:
 #     "取引1件の平均にshift_bpを足して、日の塊を考えた片側の下限が0を超える割合を数える"
 #   ],
 #   "引数": {
-#     "day_sum": "暦の日ごとの損益の和(bp)", "count": "暦の日ごとの取引数", "horizon": "前向きの日数",
-#     "shift_bp": "1件の平均へ足す値", "draws": "道の数", "seed": "乱数の種", "z": "片側の倍率"
+#     "day_sum": "暦の日ごとの損益の和(bp)", "count": "暦の日ごとの取引数",
+#     "horizon": "前向きの日数", "shift_bp": "1件の平均へ足す値", "draws": "道の数",
+#     "seed": "乱数の種", "z": "片側の倍率"
 #   },
 #   "戻り値": ["通る割合、取引数の中央値、合計の損益(bp)の5・50・95%点の対応"]
 # }

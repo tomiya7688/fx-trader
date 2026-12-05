@@ -1,3 +1,7 @@
+import importlib.util
+import sqlite3
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -56,7 +60,13 @@ def test_day_bounds_needs_two_days():
 
 
 def test_verdict_thresholds():
-    rule = {"min_trades": 4, "min_days": 3, "pass_upper_bp": 12.7, "fail_lower_bp": 28.1, "z": 1.645}
+    rule = {
+        "min_trades": 4,
+        "min_days": 3,
+        "pass_upper_bp": 12.7,
+        "fail_lower_bp": 28.1,
+        "z": 1.645,
+    }
     days = np.arange(4)
     assert cf.verdict(np.full(3, 1.0), days[:3], rule)["state"] == "件数不足"
     assert cf.verdict(np.array([5.0, 6, 5, 6]), days, rule)["state"] == "合格"
@@ -88,3 +98,73 @@ def test_thresholds_use_nonzero_training_scores():
 def test_signals_exclude_zero_and_inside():
     score = np.array([0.0, -0.3, 0.1, 0.3, np.nan])
     assert cf.sides(score, -0.2, 0.2).tolist() == [0, -1, 0, 1, 0]
+
+
+def _script():
+    path = Path(__file__).resolve().parents[2] / "scripts" / "research" / "xrp_forward_run.py"
+    spec = importlib.util.spec_from_file_location("xrp_forward_run", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _rule():
+    gate = {
+        "min_trades": 3,
+        "min_days": 3,
+        "z": 1.645,
+        "max_missing_share": 0.1,
+        "max_outage_share": 0.3,
+    }
+    gate |= {"pass_upper_bp": 12.7, "fail_lower_bp": 28.1}
+    return {"rule": gate, "notional_jpy": 100000}
+
+
+def _row(day, status="約定", cost=5.0, net=10.0):
+    return {"ts_ms": str(day * 86_400_000), "status": status, "cost_bp": cost, "net_bp": net}
+
+
+def test_summary_counts_trailing_missing_before_judgment():
+    found = _script().summarize([_row(1), _row(2, "気配なし")], _rule())
+    assert found["missing_share"] == 0.5
+    assert found["verdict"]["state"] == "件数不足"
+
+
+def test_summary_freezes_judgment_at_first_full_sample():
+    rows = [_row(1), _row(2), _row(3), _row(4, cost=500.0), _row(5, "気配なし")]
+    found = _script().summarize(rows, _rule())
+    assert found["judged_trades"] == 3
+    assert found["verdict"]["state"] == "合格"
+    assert found["missing_share"] == 0
+
+
+def test_summary_invalid_when_quotes_missing():
+    rows = [_row(1), _row(2, "気配なし"), _row(3), _row(4)]
+    assert _script().summarize(rows, _rule())["verdict"]["state"] == "無効"
+
+
+def test_recorder_down_only_when_silent_around_entry_or_exit():
+    recv = np.array([1500, HOUR + 20_000], dtype=np.int64)
+    assert not cf.recorder_down(recv, 0, HOUR, latency_ms=1000, outage_ms=60_000)
+    assert cf.recorder_down(recv[:1], 0, HOUR, latency_ms=1000, outage_ms=60_000)
+    assert cf.recorder_down(recv[1:], 0, HOUR, latency_ms=1000, outage_ms=60_000)
+
+
+def test_summary_outage_is_not_a_missed_fill():
+    rows = [_row(1), _row(2, "記録停止"), _row(3), _row(4)]
+    found = _script().summarize(rows, _rule())
+    assert found["missing_share"] == 0 and found["outage_share"] == 0.25
+    assert found["verdict"]["state"] == "合格"
+
+
+def test_summary_invalid_when_recorder_mostly_down():
+    rows = [_row(1), _row(2, "記録停止"), _row(3, "記録停止"), _row(4), _row(5)]
+    assert _script().summarize(rows, _rule())["verdict"]["state"] == "無効"
+
+
+def test_ready_waits_for_the_slowest_symbol():
+    link = sqlite3.connect(":memory:")
+    link.execute("CREATE TABLE bars (source, symbol, timeframe, price_type, start_ms)")
+    for symbol, last in (("XRP", 600_000), ("XRP_JPY", 120_000)):
+        link.execute("INSERT INTO bars VALUES ('s', ?, '1m', 'trade', ?)", (symbol, last))
+    assert _script().ready_ms(link, "s", ("XRP", "XRP_JPY")) == 180_000
