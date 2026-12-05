@@ -3,6 +3,7 @@
 #   "補足": [
 #     "flow_xlag_forward_run をそのまま呼び、読み取りと計算の関数を時間の測定で包みます",
 #     "結果の損益は指定した出力先へ書きます。本番の results/ を指定しないでください",
+#     "保存のフォルダを指定しなければ、全部の日を計算して測ります",
 #     "ピークのメモリは Windows だけで測ります。他の環境では null です"
 #   ]
 # }
@@ -82,6 +83,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True, help="前向きの結果の出力先")
     parser.add_argument("--timing", type=Path, required=True, help="時間の表の出力先")
+    parser.add_argument("--cache", type=Path, help="日の保存のフォルダ。無指定は保存を使わず測る")
     args = parser.parse_args()
     spec = importlib.util.spec_from_file_location(
         "forward", Path(__file__).with_name("flow_xlag_forward_run.py")
@@ -105,6 +107,7 @@ def main() -> None:
         "--out",
         str(args.out),
     ]
+    sys.argv += ["--cache", str(args.cache)] if args.cache else ["--no-cache"]
     wall, cpu = time.perf_counter(), time.process_time()
     forward.main()
     found = {
