@@ -67,6 +67,12 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert "carry-forward" in carry.cmd
     assert nodes["VIXの取り込み"].cmd[-1] == "^VIX"
     assert "IR3TIB01MXM156N" in nodes["金利の取り込み"].cmd[-1]
+    allocator = nodes["配分器の前向き"]
+    # 読む2つの記録が失敗した日は、古い入力で数えない
+    assert set(allocator.deps) == {"ペソ円キャリーの記録", "決済日の前向き"}
+    assert allocator.cmd[1:] == ("scripts/ops/allocator_forward.py",)
+    order = list(nodes)
+    assert all(order.index(d) < order.index("配分器の前向き") for d in allocator.deps)
 
 
 # {

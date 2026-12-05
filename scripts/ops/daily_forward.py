@@ -1,4 +1,4 @@
-"""前向きの確認を毎日1コマンドで回す(記録の稼働と控えの確認、入力の取り込み、3規則と判定、決済日の窓、ペソ円キャリーの記録、先行遅行の2本)。
+"""前向きの確認を毎日1コマンドで回す(記録の稼働と控えの確認、入力の取り込み、3規則と判定、決済日の窓、ペソ円キャリーの記録、配分器の仮想の口座、先行遅行の2本)。
 
 手順は依存のグラフで、上流が失敗した手順は実行せず飛ばします(fx_trader/runtime/dag.py)。
 実行: 作業コピーではなく data/ のあるリポジトリの直下で `.venv/Scripts/python.exe scripts/ops/daily_forward.py`。
@@ -128,6 +128,13 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             (BARS, VIX, RATES),
             (PY, "-m", "fx_trader", "carry-forward", "--rates-db", "data/external.sqlite3"),
             4,
+        ),
+        # 2つの記録を読むだけ。どちらかが失敗した日は、古い入力で数えないように飛ばす
+        dag.Node(
+            "配分器の前向き",
+            ("ペソ円キャリーの記録", "決済日の前向き"),
+            (PY, "scripts/ops/allocator_forward.py"),
+            9,
         ),
     ]
     for r, out in XLAG.items():
