@@ -47,6 +47,9 @@
 
 - `tests/predict/test_r46_fx_cost_period.py` 8件が成功しました。正本の表を書き換えないこと、年の表の選び方、差し替えが失敗後も戻ること、比べ方を確かめます。
 - 整形と静的検査: ruff 0.17.6 の `format` と `check` が成功しました。
+- 全テスト（`origin/main` の再取り込み前）: 合格4,929件、飛ばし6件、終了コード0です。
+- 飛ばした6件は、同じ日に条件をそろえて実行しました。GPUの5件は共通キュー `gpu-training` で合格しました。非公開の取引表が要る1件は、そのテストファイル7件の実行で合格しました。方法は[飛ばされたテストの検証記録](20261205-skipped-tests.md)と同じです。
+- `origin/main` を取り込んだ後: R46、研究の決まり、`tests/integration`、`tests/flows` の387件が合格しました。研究の決まりの検査は基準を超える指摘が0件です。全テストは取り込み後には実行し直していません。
 
 ```powershell
 python scripts/research/r46_fx_cost_period.py --db data/fx_trader.sqlite3
