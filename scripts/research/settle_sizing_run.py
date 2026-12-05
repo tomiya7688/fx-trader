@@ -166,6 +166,39 @@ def by_group(
 
 
 # {
+#   "責務": {"recent_windows": "暦日の末尾から数える直近の窓の印を返す"},
+#   "引数": {"day": "暦日の番号(連続・昇順)"},
+#   "戻り値": {"windows": "窓の名前と選ぶ印"}
+# }
+def recent_windows(day: np.ndarray) -> dict:
+    return {f"recent{n}": day >= day[-1] - (n - 1) for n in (730, 365, 180, 90)}
+
+
+# {
+#   "責務": {"reference": "区切りの後の決済日まで含めた平らな版を、参考として返す(合否に使わない)"},
+#   "引数": {"base": "R27の固定値", "cfg": "R45の固定値", "args": "入力の場所",
+#     "cut": "合否の期間の最後の暦日番号", "dist": "分布の固定値"},
+#   "戻り値": {"out": "辞書"}
+# }
+def reference(base: dict, cfg: dict, args: argparse.Namespace, cut: int, dist: dict) -> dict:
+    before = cfg["explore"]["reference"]["before"]
+    longer = {**cfg, "data": {**cfg["data"], "before": before}}
+    events = Events(base, longer, args.settlement, args.rates_db)
+    flat, _ = events.series(np.ones(len(events.at)))
+    day = events.day
+    periods = {"all": np.ones(len(day), dtype=bool), **recent_windows(day)}
+    after = day > cut
+    return {
+        "終わりの手前": before,
+        "ドル円の最後の日": str(smt.EPOCH + dt.timedelta(days=int(events.days[-1]))),
+        "回数": {k: int(s[events.at].sum()) for k, s in periods.items()},
+        "円": {k: r42.money(flat[s], day[s], dist) for k, s in periods.items()},
+        "区切りの後の回数": int(after[events.at].sum()),
+        "区切りの後の合計の円": float(flat[after].sum() * CAPITAL),
+    }
+
+
+# {
 #   "責務": {"main": "平らな版、2つの版、固定した合否、近い設定、揺れの組ごとの表を保存する"},
 #   "引数": [],
 #   "戻り値": [],
@@ -188,8 +221,7 @@ def main() -> None:
         "all": np.ones(len(day), dtype=bool),
         "discovery": day < split,
         "later": day >= split,
-        "recent730": day >= day[-1] - 729,
-        "recent365": day >= day[-1] - 364,
+        **recent_windows(day),
     }
     flat, flat_lev = events.series(np.ones(len(events.at)))
     out: dict = {
@@ -261,6 +293,8 @@ def main() -> None:
             group[pick], lambda g, x=x: group_t(x, g), verdict["min_shift"]
         )
     late = cfg["explore"]["publication"]["lag"]
+    out["直近の窓の回数"] = {k: int(s[events.at].sum()) for k, s in periods.items()}
+    out["参考_区切りの後を含む平らな版"] = reference(base, cfg, args, events.day[-1], dist)
     out["公表の遅れに合わせた版"] = {"遅れの日数": late}
     for name, power in size["powers"].items():
         w = events.weights(size["window"], power, late)[0]
