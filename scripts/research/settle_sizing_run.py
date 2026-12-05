@@ -67,10 +67,10 @@ class Events:
 
     # {
     #   "責務": {"weights": "決済日ごとの、揺れで決めた倍率を返す"},
-    #   "引数": {"window": "揺れの行数", "power": "累乗"},
+    #   "引数": {"window": "揺れの行数", "power": "累乗", "lag": "値の遅れの日数。省くと固定値"},
     #   "戻り値": ["倍率", "揺れ"]
     # }
-    def weights(self, window: int, power: float):
+    def weights(self, window: int, power: float, lag: int | None = None):
         size = self.cfg["size"]
         vol, target = vol_and_target(
             self.days,
@@ -78,7 +78,7 @@ class Events:
             self.day[self.at],
             window,
             size["target_rows"],
-            self.cfg["data"]["lag"],
+            self.cfg["data"]["lag"] if lag is None else lag,
         )
         return size_weights(vol, target, power, size["weight_min"], size["weight_max"]), vol
 
@@ -253,6 +253,14 @@ def main() -> None:
         out["日の種類の並べ替えの確率"][period] = group_p(
             one[pick] / vol[pick], group[pick], kind["paths"], kind["seed"]
         )
+    late = cfg["explore"]["publication"]["lag"]
+    out["公表の遅れに合わせた版"] = {"遅れの日数": late}
+    for name, power in size["powers"].items():
+        w = events.weights(size["window"], power, late)[0]
+        res = compare(events, w, flat, periods, dist)
+        out["公表の遅れに合わせた版"][name] = {
+            k: res[k] for k in ("円", "シャープの差", "同じ揺れでの年の円の差")
+        }
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
         json.dumps(out, ensure_ascii=False, indent=1, default=float), encoding="utf-8"
