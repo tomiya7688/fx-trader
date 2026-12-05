@@ -51,6 +51,7 @@ python scripts/research/r41_fx_quote_check.py --db data/fx_trader.sqlite3 --carr
 
 - 2026年12月5日に、資料2つを共通の待ち行列から依頼しました。返ったのはCodex Luna（gpt-6-luna、low）だけです。
 - 省略: ContinueはHTTP 404、Antigravityは応答の開始前に失敗、Grokは開始直後に規約違反の状態で終了、Oriは時間切れ、Julesは対象のリポジトリが未接続、Qwenは無料の経路がありません。再試行はしていません。
+- 直した文書の差分は、同じ日にCodex Lunaで再確認し、「指摘なし」でした。
 - 判定の部分の資料は「指摘なし」でした。追記の部分の資料の指摘6件は、原文と照らしました。
 
 | 指摘 | 照合の結果 | 対応 |
