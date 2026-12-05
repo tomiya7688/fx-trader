@@ -2,7 +2,10 @@
 
 import datetime as dt
 import importlib.util
+import sys
 from pathlib import Path
+
+import pytest
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "worklog.py"
 T0 = dt.datetime(2026, 12, 3, 10, 0, tzinfo=dt.UTC)
@@ -48,3 +51,13 @@ def test_brief_section_lists_claims_and_recent_log(tmp_path):
     w.add(tmp_path, "xlag", "やった", "次", "注意あり", [], T0)
     section = "\n".join(w.brief_section(tmp_path, T0))
     assert "宣言中" in section and "xlag" in section and "注意あり" in section
+
+
+@pytest.mark.parametrize("argv", [["release"], ["claim"], ["add", "--area", "a"]])
+def test_missing_options_stop_with_usage_instead_of_a_traceback(argv, monkeypatch, capsys):
+    w = _module()
+    monkeypatch.setattr(sys, "argv", ["worklog.py", *argv])
+    with pytest.raises(SystemExit) as stop:
+        w.main()
+    assert stop.value.code == 2
+    assert "--" in capsys.readouterr().err

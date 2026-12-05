@@ -113,3 +113,13 @@ def test_adjusted_p_uses_max_over_variants():
     raw, adj = ra.p_values(observed, null)
     assert np.allclose(raw, [1 / 4, 1.0])
     assert np.allclose(adj, [2 / 4, 1.0])
+
+
+def test_skip_variant_min_days_sets_when_a_stream_is_dropped():
+    m, label = _data()
+    base = ra.weights("Fu", m, label)
+    never = ra.weights("V3", m, label, min_days=10**6)
+    assert np.array_equal(never[0], base[0])
+    assert np.array_equal(ra.weights("V3", m, label)[0], ra.weights("V3", m, label, min_days=30)[0])
+    few = ra.weights("V3", m, label, min_days=5)[0]
+    assert (few > 0).sum() <= (ra.weights("V3", m, label, min_days=60)[0] > 0).sum()

@@ -3,9 +3,9 @@
 ## 要約
 
 - 目的: 流れごとの得意と不得意の局面を、前の日までの成績だけで配分に使い、稼ぎが増えるかを測ります。
-- 方式: 5種類の局面の列と3つの使い方（15通り）を、基準の配分（Fu）と比べます。局面の列を円環でずらした帰無で、偶然を除きます。
-- 状態: 実装済み（研究用の測定。結果の記録は未作成）
-- 最終確認日: 2026-12-04
+- 方式: 5種類の局面の列と3つの使い方（15通り）を、基準の配分（Fu）と比べます。偶然は、局面の列を円環でずらす帰無により除きます。
+- 状態: 測定済み。主の版で合格がなく、不採用です。従の版で合格した L1-V3 は前向きの候補です（[R25](../reports/r25-regime-allocation.md)、[検証記録](../verification/20261205-regime-allocation.md)）
+- 最終確認日: 2026-12-05
 - 親ページ: [手法の信頼の軸](method-reliability-axes.md)
 - 関連: [流れの台帳](stream-admissibility.md)、[相場の広さと局面](breadth-and-regime.md)
 
@@ -63,14 +63,26 @@ flowchart LR
 
 - コア: `src/fx_trader/integration/regime_alloc.py`
 - 測定: `scripts/research/regime_alloc_run.py`（出力は `results/integration/regime_alloc_<版>.json` と `regime_bundles_<版>.csv`）
-- 束と局面の表は、評価の期間の全部を使う記述です。配分の根拠にしません。
+- 版の差の分解: `scripts/research/regime_attrib_run.py`（`src/fx_trader/integration/regime_attrib.py`）
+- 周辺の設定の確認（結果を見た後の確認）: `scripts/research/regime_neighbors_run.py`
+- 束×局面の上乗せと持ち越し: `scripts/research/regime_cells_run.py`
+- 束と局面の表は、評価の期間の全部を使う記述です。配分の根拠にしません。毎日同じ値の束は、`t`値を出しません。
+- 束×局面の`t`値は、局面の内と外の日平均の差を、日の順を保ったHACで検定します。全体の日平均を定数とみなすと、日数の多い局面で小さく出るためです。
 
 ## テスト
 
-`tests/integration/test_regime_alloc.py` が、未来を使わないこと、仕込んだ得意不得意を本物の局面でだけ使えること、不明の日の扱い、帰無のずれの条件を確かめます。
+`tests/integration/test_regime_alloc.py` が、次を確かめます。
+
+- 未来を使わないこと
+- 仕込んだ得意不得意を、本物の局面でだけ使えること
+- 不明の日の扱いと、帰無のずれの条件
+
+分解、束の表、持ち越しは `test_regime_attrib.py`、`test_regime_bundle_table.py`、`test_regime_cells.py` が確かめます。
 
 ## 制約と未決事項
 
 - FXCMのドル円は、2024年から2026年に欠けた日があります（評価の期間の平日で114日）。欠けた日は不明です。欠けの直後の日は、欠けの前の値で段階を決めます。
 - 帰無の差の最大値は、版ごとのばらつきの違いをそろえていません。
-- 採用した版はまだありません。本番の経路には入れていません。
+- 採用した版はありません。本番の経路には入れていません。
+- L1-V3 の前向きの確認には、流れの一覧の凍結と、翌日以後の同じ処理での作り直しが要ります。今は作り直せない束があります。
+- 束の等配分の升では、局面で使い分けて稼ぎが実質増える組はありません。次は、流れ1本ごとの費用の正本の後の値で測ります。

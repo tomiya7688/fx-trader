@@ -1,0 +1,60 @@
+{
+ "status": {
+  "days": 1,
+  "total_bp": 0.19903080427195777,
+  "t_hac": 0.0,
+  "legacy_total_bp": 8.081545823658645,
+  "top_total_bp": 5.15556132159404,
+  "slip_total_bp": -1.967635862394709,
+  "unresolved": 0,
+  "stop": false,
+  "pass": false
+ },
+ "rows": [
+  {
+   "day": "2026-12-03",
+   "group": "rule2",
+   "delay": 1,
+   "mean_bp": 2.9039689400484687,
+   "slip_mean_bp": 0.7373022733818004,
+   "gross_mean_bp": 2.9039689400484687,
+   "top_mean_bp": 8.69915747794763,
+   "legacy_mean_bp": 10.786483959435156,
+   "trades": 9,
+   "legacy_trades": 8,
+   "late_exits": 1,
+   "unresolved": 0,
+   "coverage": 0.42745535714285715
+  },
+  {
+   "day": "2026-12-03",
+   "group": "rule2",
+   "delay": 2,
+   "mean_bp": 0.19903080427195777,
+   "slip_mean_bp": -1.967635862394709,
+   "gross_mean_bp": 0.19903080427195777,
+   "top_mean_bp": 5.15556132159404,
+   "legacy_mean_bp": 8.081545823658645,
+   "trades": 9,
+   "legacy_trades": 8,
+   "late_exits": 1,
+   "unresolved": 0,
+   "coverage": 0.42745535714285715
+  },
+  {
+   "day": "2026-12-03",
+   "group": "rule2",
+   "delay": 5,
+   "mean_bp": -7.631860280030468,
+   "slip_mean_bp": -9.79852694669713,
+   "gross_mean_bp": -7.631860280030468,
+   "top_mean_bp": -6.1369604003575535,
+   "legacy_mean_bp": 0.25065473935621996,
+   "trades": 9,
+   "legacy_trades": 8,
+   "late_exits": 1,
+   "unresolved": 0,
+   "coverage": 0.42745535714285715
+  }
+ ]
+}

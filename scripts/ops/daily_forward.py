@@ -1,4 +1,4 @@
-"""前向きの確認を毎日1コマンドで回す(記録の稼働確認、入力の取り込み、3規則と判定、先行遅行の2本)。
+"""前向きの確認を毎日1コマンドで回す(記録の稼働と控えの確認、入力の取り込み、3規則と判定、先行遅行の2本)。
 
 手順は依存のグラフで、上流が失敗した手順は実行せず飛ばします(fx_trader/runtime/dag.py)。
 実行: 作業コピーではなく data/ のあるリポジトリの直下で `.venv/Scripts/python.exe scripts/ops/daily_forward.py`。
@@ -67,6 +67,8 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
     ratio = metrics_step(metrics, today)
     nodes = [
         dag.Node("記録の稼働", (), (PY, "scripts/ops/check_recorders.py"), 6),
+        # 控えそのものは別のタスクで取る(約11分かかり、この確認の時間の上限を食うため)
+        dag.Node("記録の控えの確認", (), (PY, "scripts/ops/backup_stores.py", "--check"), 3),
         dag.Node(BARS, (), (PY, "-m", "fx_trader", "backfill", "--days", str(LOOKBACK_DAYS)), 6),
         *([ratio] if ratio else []),
         dag.Node(

@@ -1,10 +1,10 @@
-"""流れのカードとリスク予算の配分器(R28、Issue #67)を、固定した合否で測り、分解する。
+"""流れのカードとリスク予算の配分器(R32、Issue #67)を、固定した合否で測り、分解する。
 
 固定値: config/risk_budget.toml(測る前に固定)。設計: docs/features/risk-budget-allocator.md
 入力: R16の2つの取引表(非公開)、GMOの1分足のDB、results/fx_em_carry/daily.csv、
 results/streams/flow_settlement.csv。
 前半でカードを作り、後半で固定の建て方と比べます。--cards-only は前半のカードだけを出します。
-半年ごとにカードを作り直す版は、結果を見た後に足した探索で、合否には使いません。
+名前が「探索」で始まる版は、結果を見た後に足したもので、合否には使いません。
 出力: 標準出力と results/allocation/cards.json、risk_budget.json(集計だけ)。投資の助言ではありません。
 """
 
@@ -86,6 +86,27 @@ def monthly_prices(db: Path, symbols, entry_ms) -> np.ndarray:
 
 
 # {
+#   "責務": {"last_closed_prices": "取引ごとに、建てる時刻より前に閉じた直近の1分足の価格を返す(価格の近似の確認用)"},
+#   "引数": {"db": "足のDB", "symbols": "銘柄の列", "entry_ms": "建てる時刻の列", "max_age_ms": "足の始まりをさかのぼる上限"},
+#   "戻り値": ["価格(円)の配列。閉じた足がないか古すぎればNaN"]
+# }
+def last_closed_prices(db: Path, symbols, entry_ms, max_age_ms: int) -> np.ndarray:
+    con = sqlite3.connect(f"file:{db.resolve().as_posix()}?mode=ro", uri=True)
+    query = (
+        "select close from bars where source='gmo_crypto' and symbol=? and timeframe='1m'"
+        " and price_type='trade' and start_ms<=? and start_ms>=? order by start_ms desc limit 1"
+    )
+    out = np.full(len(symbols), np.nan)
+    for i, (symbol, ms) in enumerate(zip(symbols, entry_ms, strict=True)):
+        closed = int(ms) - 60_000
+        row = con.execute(query, (symbol, closed, closed - max_age_ms)).fetchone()
+        if row is not None:
+            out[i] = float(row[0])
+    con.close()
+    return out
+
+
+# {
 #   "責務": {"prepare": "R16の取引表に、建てる時刻、正本の費用の格子、価格、最小の数量を付ける"},
 #   "処理": [
 #     "R16の仮定の年の円を再現する",
@@ -135,6 +156,7 @@ def prepare(cfg: dict, r27: dict, disc: Path, oos: Path, db: Path) -> dict:
         "grid": grid,
         "notional": float(notional),
         "price": monthly_prices(db, sym, entry),
+        "price_last": last_closed_prices(db, sym, entry, DAY_MS),
         "unit": np.array([units["min_units"][s] for s in sym], dtype=float),
         "再現": {"R16の表の仮定の年の円": again, "R16の1件の建玉の円": float(notional)},
     }
@@ -280,7 +302,7 @@ def decompose(data: dict, mask, built: dict, result: bg.Result, edge, years: flo
             k: {
                 "件数": int(m.sum()),
                 "費用の前bp": float(t["gross"][m].mean()) if m.any() else None,
-                "中央値の費用後bp": float(t["net"][m].mean()) if m.any() else None,
+                "費用が中央値の時の費用後の平均bp": float(t["net"][m].mean()) if m.any() else None,
             }
             for k, m in groups.items()
         },
@@ -320,6 +342,44 @@ def binding(t: bg.Trades, limits: bg.Limits, result: bg.Result) -> dict:
 
 
 # {
+#   "責務": {"open_usage": "建て方ごとの同時の建玉が、証拠金の上限(元手×倍率)をどれだけ超えるかを数える"},
+#   "引数": {"t": "配分器の入力", "notional": "取引ごとの建玉", "cap": "証拠金の上限の建玉(円)"},
+#   "戻り値": ["最大と中央の同時の建玉、上限を超える建ての割合"]
+# }
+def open_usage(t: bg.Trades, notional: np.ndarray, cap: float) -> dict:
+    taken = notional > 0
+    if not taken.any():
+        return {
+            "最大の同時の建玉円": 0.0,
+            "同時の建玉の中央値円": 0.0,
+            "上限を超える建ての割合": 0.0,
+        }
+    total = bg.open_notional(t, notional)[taken]
+    return {
+        "最大の同時の建玉円": float(total.max()),
+        "同時の建玉の中央値円": float(np.median(total)),
+        "上限を超える建ての割合": float((total > cap * (1 + 1e-9)).mean()),
+    }
+
+
+# {
+#   "責務": {"price_gap": "月の最初の足の価格が、建てる直前の価格からどれだけ離れるかをまとめる"},
+#   "引数": {"month": "月の最初の足の価格", "last": "直前の分足の価格"},
+#   "戻り値": ["比べた件数、比の分位、1割を超えて離れる割合"]
+# }
+def price_gap(month: np.ndarray, last: np.ndarray) -> dict:
+    both = np.isfinite(month) & np.isfinite(last)
+    ratio = month[both] / last[both]
+    points = (0.01, 0.05, 0.5, 0.95, 0.99)
+    return {
+        "比べた件数": int(both.sum()),
+        "直前の価格がない件数": int((~np.isfinite(last)).sum()),
+        "月の最初÷直前の分位": {str(q): float(np.quantile(ratio, q)) for q in points},
+        "1割を超えて離れる割合": float((np.abs(ratio - 1) > 0.1).mean()),
+    }
+
+
+# {
 #   "責務": {"three_rules": "前半のカードで後半を配分し、固定の建て方と現金と比べ、合否と分解を返す"},
 #   "引数": {"cfg": "固定値", "data": "prepareの結果", "built": "前半のカード"},
 #   "戻り値": ["結果の辞書"]
@@ -344,6 +404,15 @@ def three_rules(cfg: dict, data: dict, built: dict) -> dict:
     cheap = (part["sym"].isin(CHEAP) & part["rule"].isin(CARDED_RULES)).to_numpy()
     plain = replace(inputs, edge_gross_bp=np.where(cheap, ALWAYS_BP, 0.0))
     control = bg.run(plain, limits)
+    # 探索の対照: カードの値幅を使わず、カードのある流れを全部、同じ予算の決まりで建てる。
+    # カードのない流れは、不利な動きが下限の値になり建玉が膨らむので、入れません
+    known = (part["rule"] + "|" + part["sym"]).isin(list(built["cards"])).to_numpy()
+    every = replace(inputs, edge_gross_bp=np.where(known, ALWAYS_BP, 0.0))
+    no_card = bg.run(every, limits)
+    # 探索: 価格を、建てる直前の分足にした版(配分器と固定)
+    near = replace(inputs, price=data["price_last"][mask])
+    near_alloc = bg.run(near, limits)
+    near_fix = bg.fixed(near, data["notional"], limits, min_quantity=True)
     dear = data["cost"]["p75"][mask]
     as_is = np.full(len(part), data["notional"])
     versions = {
@@ -374,6 +443,17 @@ def three_rules(cfg: dict, data: dict, built: dict) -> dict:
             bg.reprice(walk, explore.notional, data["grid"], dear),
         ),
     }
+    for name, given, result in (
+        ("探索: 値幅を見ずにカードのある流れを全部", every, no_card),
+        ("探索: 直前の分足の価格の配分器", near, near_alloc),
+        ("探索: 直前の分足の価格の固定", near, near_fix),
+    ):
+        versions[name] = (
+            result.notional,
+            result.pnl,
+            bg.reprice(given, result.notional, data["grid"], dear),
+        )
+    cap = cfg["capital_jpy"] * c["leverage"]
     day = part["day"].to_numpy()
     money = {
         name: {
@@ -393,6 +473,11 @@ def three_rules(cfg: dict, data: dict, built: dict) -> dict:
         "建玉の合計の比": share,
         "合否": bg.verdict(mine, base["年の円"], mine["件数"], share, cfg["verdict"]),
         "版": money,
+        "同時の建玉": {
+            name: open_usage(inputs, size, cap) for name, (size, _, _) in versions.items()
+        },
+        "カードのある流れの取引": int(known.sum()),
+        "価格の近似": price_gap(data["price"][mask], data["price_last"][mask]),
         "見送りの理由": {"固定(最小の数量あり)": fix.reasons, "探索": explore.reasons},
         "建玉を決めた制約": binding(inputs, limits, alloc),
         "分解": decompose(data, mask, built, alloc, edge, years),
@@ -590,6 +675,8 @@ def main() -> None:
         print(key, json.dumps(result["分解"][key], ensure_ascii=False))
     funded = {k: v for k, v in result["分解"]["流れごと"].items() if v["縮めた費用後bp"] > 0}
     print("配る流れ", json.dumps(funded, ensure_ascii=False, indent=1))
+    for key in ("同時の建玉", "価格の近似"):
+        print(key, json.dumps(result[key], ensure_ascii=False))
     rest = {k: v for k, v in out["仮想の口座"].items() if k != "版"}
     print(json.dumps(rest, ensure_ascii=False))
 

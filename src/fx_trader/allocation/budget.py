@@ -74,14 +74,26 @@ class Result:
 # {
 #   "責務": {"floor_quantity": "建玉を数量の刻みへ切り下げる。最小の数量に届かなければ0"},
 #   "引数": {"notional": "建玉(円)", "price": "価格(円)", "min_unit": "最小の数量"},
-#   "戻り値": ["切り下げた建玉(円)"]
+#   "戻り値": ["切り下げた建玉(円)。値が有限の正でなければ0"]
 # }
 def floor_quantity(notional: float, price: float, min_unit: float) -> float:
-    if not (math.isfinite(price) and price > 0 and min_unit > 0 and notional > 0):
+    if not all(math.isfinite(x) and x > 0 for x in (notional, price, min_unit)):
         return 0.0
     # 浮動小数の誤差でちょうど1刻みが落ちないように、わずかに足してから切り下げる
     steps = math.floor(notional / (price * min_unit) + 1e-9)
     return steps * min_unit * price
+
+
+# {
+#   "責務": {"open_notional": "各取引を建てた直後の、開いている建玉の合計を返す"},
+#   "処理": ["建てる時刻までに決済した取引は外す"],
+#   "引数": {"t": "取引の列(建てる時刻の昇順)", "notional": "取引ごとの建玉(円)"},
+#   "戻り値": ["取引ごとの、開いている建玉の合計(円)"]
+# }
+def open_notional(t: Trades, notional: np.ndarray) -> np.ndarray:
+    order = np.argsort(t.exit, kind="stable")
+    released = np.concatenate([[0.0], np.cumsum(notional[order])])
+    return np.cumsum(notional) - released[np.searchsorted(t.exit[order], t.ts, side="right")]
 
 
 # {

@@ -17,7 +17,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from fx_trader.integration.admissibility import POOLS, keep_columns
+from fx_trader.integration.admissibility import POOLS, apply_pool
 
 WIN = 250
 MINP = 60
@@ -101,8 +101,6 @@ def main() -> None:
         m.to_pickle(args.cache)
     m = m.sort_index()
     total = m.shape[1]
-    m = m[keep_columns(m.columns, args.pool)]
-    print(f"流れの版 {args.pool}: {m.shape[1]} / {total} 本")
     if args.extra_cost > 0:  # 取引1回あたりの追加費用(bp)を、取引数に掛けて引く
         tc = args.cache.with_name(f"{args.cache.stem}_trades.pkl")
         if tc.exists():
@@ -112,6 +110,9 @@ def main() -> None:
             tr.to_pickle(tc)
         tr = tr.reindex(index=m.index, columns=m.columns)
         m = m - args.extra_cost * tr.fillna(0.0).where(m.notna())
+    # 追加の費用を引いた後に版を当てる(建玉を縮める流れは、費用も同じ割合で縮める)
+    m = apply_pool(m, args.pool)
+    print(f"流れの版 {args.pool}: {m.shape[1]} / {total} 本")
     if (
         args.shift_null is not None
     ):  # 各流れの稼働窓ごと日の並びをずらす。流れの周辺分布(選択の偏り)は残る

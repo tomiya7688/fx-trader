@@ -56,6 +56,8 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert nodes["局面仮説の判定"].deps == ("3規則の前向き",)
     assert nodes["先行遅行 rule2"].deps == ("約定の足の取り込み",)
     assert nodes["記録の稼働"].deps == ()
+    assert nodes["記録の控えの確認"].deps == ()
+    assert nodes["記録の控えの確認"].cmd[-1] == "--check"
 
 
 # {

@@ -246,3 +246,23 @@ def test_verdict_is_undecided_when_it_barely_trades():
     assert bg.verdict(worst, 10.0, trades=500, turnover=1.0, rules=rules) == "不合格"
     ruin = good | {"半分を割る確率": 0.02}
     assert bg.verdict(ruin, 10.0, trades=500, turnover=1.0, rules=rules) == "不合格"
+
+
+def test_floor_quantity_returns_zero_for_non_finite_unit_or_notional():
+    assert bg.floor_quantity(1000.0, 100.0, float("inf")) == 0.0
+    assert bg.floor_quantity(float("inf"), 100.0, 1.0) == 0.0
+
+
+def test_open_notional_counts_new_trade_and_releases_exits_at_entry():
+    t = make(3, gap=HOUR, hold=HOUR)  # 前の取引は、次の建てる時刻にちょうど決済する
+    held = make(3, gap=HOUR, hold=3 * HOUR)
+    sizes = np.array([100.0, 200.0, 400.0])
+    assert bg.open_notional(t, sizes).tolist() == [100.0, 200.0, 400.0]
+    assert bg.open_notional(held, sizes).tolist() == [100.0, 300.0, 700.0]
+
+
+def test_open_notional_handles_exits_out_of_entry_order():
+    t = make(3, gap=HOUR, hold=HOUR)
+    # 1件目が最後まで残り、2件目が3件目の建てる時刻より前に決済する
+    t.exit = np.array([t.ts[0] + 10 * HOUR, t.ts[1] + HOUR // 2, t.ts[2] + HOUR])
+    assert bg.open_notional(t, np.array([100.0, 200.0, 400.0])).tolist() == [100.0, 300.0, 500.0]

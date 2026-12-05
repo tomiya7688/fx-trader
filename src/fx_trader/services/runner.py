@@ -26,7 +26,7 @@ def snapshot(services: list[Service], data: Path, max_age_s: int = 300):
 
 # {
 #   "責務": {"act": "指定したサービス(空なら全部)に、start・stop・restart・watchを行う"},
-#   "処理": ["名前を選ぶ(未知の名前はエラー)", "actionごとに起動・終了を呼ぶ", "結果を1行ずつの文字列にする"],
+#   "処理": ["名前を選ぶ(未知の名前はエラー)", "プロセスの一覧が取れない時は何もしない", "actionごとに起動・終了を呼ぶ", "結果を1行ずつの文字列にする"],
 #   "引数": {"action": "start・stop・restart・watch", "names": "サービス名(空なら全部)", "services": "サービスの一覧", "root": "リポジトリの根", "data": "保存先"},
 #   "戻り値": ["結果の行のリスト"],
 #   "副作用": ["プロセスを起動・終了する"],
@@ -58,6 +58,10 @@ def act(
         ]
     for svc in chosen:
         procs = control.list_processes()
+        # 呼び出し元がpythonなので、空は取得の失敗です。動いている記録を見落として二重に起動しないようにします
+        if not procs:
+            lines.append(f"{svc.name}: プロセスの一覧が取れないため、何もしません")
+            continue
         pids = control.find_pids(svc, procs)
         if action in ("stop", "restart"):
             for pid in pids:

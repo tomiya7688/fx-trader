@@ -2,9 +2,12 @@
 
 from pathlib import Path
 
+import numpy as np
+import pandas as pd
 import pytest
 
 from fx_trader.integration import admissibility as ad
+from fx_trader.integration.streams import Stream
 
 _STREAMS = Path(__file__).resolve().parents[2] / "results" / "streams"
 
@@ -90,3 +93,80 @@ def test_keep_columns():
     assert ad.keep_columns(names, "all") == names
     assert ad.keep_columns(names, "known") == names[1:]
     assert ad.keep_columns(names, "clean") == names[2:]
+
+
+# {
+#   "責務": {"test_overlapping_model_streams_are_scaled": "30分ごとに建てる模型の流れの係数の検査"},
+#   "引数": {"name": "流れの名前", "factor": "1取引の大きさの係数"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("name", "factor"),
+    [
+        ("flow_pm_models|pm1:cr240m:ev:XRP", 1 / 8),
+        ("flow_pm_models|pm0:fx60m:logit:USD_JPY", 1 / 2),
+        ("base_cr_fx_20|fx240m:GBP_JPY", 1 / 8),
+        ("survey_all|fx60m:EUR_JPY", 1 / 2),
+        ("impA_60m_fx|fx60m_imp:base:p:AUD_JPY", 1 / 2),
+        ("flow_tech|tech:mom6:BTC", 1.0),
+        ("newC_xl|xl_XRP_bitbank_L60_th4_h30", 1.0),
+    ],
+)
+def test_overlapping_model_streams_are_scaled(name, factor):
+    assert ad.size_factor(name) == factor
+
+
+# {
+#   "責務": {"test_apply_pool_scales_only_executable_pools": "一部の版だけ係数を掛ける検査"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_apply_pool_scales_only_executable_pools():
+    frame = pd.DataFrame(
+        {
+            "base_cr_fx_20|fx240m:GBP_JPY": [8.0, np.nan],
+            "flow_pm_models|pm1:cr240m:ev:XRP": [16.0, 8.0],
+            "flow_tech|tech:mom6:BTC": [1.0, 2.0],
+        }
+    )
+    clean = ad.apply_pool(frame, "clean")
+    assert list(clean.columns) == ["base_cr_fx_20|fx240m:GBP_JPY", "flow_tech|tech:mom6:BTC"]
+    assert clean.iloc[0].tolist() == [1.0, 1.0]
+    assert np.isnan(clean.iloc[1, 0])
+    # 過去の記録の再現に使う版は、値を変えない
+    assert ad.apply_pool(frame, "all").equals(frame)
+    assert ad.apply_pool(frame, "known").equals(frame)
+    assert frame.iloc[0, 0] == 8.0
+
+
+# {
+#   "責務": {"test_model_crypto_spot_short_is_refused": "模型の暗号資産が現物の売りで外れる検査"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_model_crypto_spot_short_is_refused():
+    for name in ("flow_pm_models|pm0:cr60m:logit:BTC", "flow_pm_models|pm1:cr240m:ev_et:SOL"):
+        assert ad.refusal(name, "known") is None
+        assert ad.refusal(name, "clean") == "GMO現物の価格で売りを含む"
+    assert ad.refusal("flow_pm_models|pm0:fx60m:logit:USD_JPY", "clean") is None
+
+
+# {
+#   "責務": {"test_apply_pool_streams_scales_copies": "流れの一覧でも係数を掛け、元を変えない検査"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_apply_pool_streams_scales_copies():
+    days = np.array([1, 2])
+    model = Stream(
+        "base_cr_fx_20|fx240m:GBP_JPY", "g", days, np.array([8.0, -16.0]), np.array([9, 9])
+    )
+    spot = Stream(
+        "flow_pm_models|pm1:cr240m:ev:XRP", "g", days, np.array([1.0, 1.0]), np.array([1, 1])
+    )
+    out = ad.apply_pool_streams([model, spot], "clean")
+    assert [s.name for s in out] == [model.name]
+    assert out[0].pnl_bp.tolist() == [1.0, -2.0]
+    assert out[0].trades.tolist() == [9, 9]
+    assert model.pnl_bp.tolist() == [8.0, -16.0]
+    assert ad.apply_pool_streams([model, spot], "all") == [model, spot]

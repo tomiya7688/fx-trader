@@ -59,11 +59,12 @@ def overall_mean(m):
 #     "局面が不明の日は基準と同じにする"
 #   ],
 #   "引数": {"kind": "Fu、V1、V2、V3", "m": "日×流れの損益", "label": "日ごとの局面",
-#            "mean": "overall_meanの控え(省くと計算)", "stats": "group_statsの控え(省くと計算)"},
+#            "mean": "overall_meanの控え(省くと計算)", "stats": "group_statsの控え(省くと計算)",
+#            "min_days": "V1とV3で局面の成績を使う稼働日の下限"},
 #   "戻り値": {"w": "日×流れの重み(建てない日と流れは0)", "denom": "日ごとの分母"},
 #   "エラー": ["未知の版はValueError"]
 # }
-def weights(kind: str, m, label, mean=None, stats=None):
+def weights(kind: str, m, label, mean=None, stats=None, min_days: int = REGIME_MIN):
     m = np.asarray(m, dtype=float)
     label = np.asarray(label)
     active = np.isfinite(m)
@@ -77,10 +78,10 @@ def weights(kind: str, m, label, mean=None, stats=None):
     regime = total / np.maximum(count, 1)
     unknown = label == 0
     if kind == "V3":
-        bad = (count >= REGIME_MIN) & (regime <= 0.0) & ~unknown[:, None]
+        bad = (count >= min_days) & (regime <= 0.0) & ~unknown[:, None]
         return np.where(bad, 0.0, base), base.sum(axis=1)
     if kind == "V1":
-        score = np.where(count >= REGIME_MIN, np.clip(regime, 0.0, None), 0.0)
+        score = np.where(count >= min_days, np.clip(regime, 0.0, None), 0.0)
     else:
         score = np.clip((total + SHRINK * mean) / (count + SHRINK), 0.0, None)
         score = np.nan_to_num(score)

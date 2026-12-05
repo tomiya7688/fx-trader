@@ -1,4 +1,4 @@
-# 流れのカードとリスク予算の配分器(R28、Issue #67)。測る前に固定する。読み手: scripts/research/risk_budget_run.py
+# 流れのカードとリスク予算の配分器(R32、Issue #67)。測る前に固定する。読み手: scripts/research/risk_budget_run.py
 # 設計: docs/features/risk-budget-allocator.md
 version = 1
 registered = "2026-12-05"

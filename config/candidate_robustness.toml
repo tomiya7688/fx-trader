@@ -1,0 +1,21 @@
+# R27で残った2候補(ペソ円キャリー、決済日の仲値の後の売り)の選びの割引。DSRを計算する前に固定する。
+# 読み手: scripts/research/candidate_robustness_run.py。流れの作り方と費用は config/stream_money_table.toml のまま
+version = 1
+registered = "2026-12-05"
+level = 0.95
+# 検出に必要な観測数: 片側5%の検定で、検出力80%
+alpha = 0.05
+power = 0.80
+# 建て方を固定する。キャリーは1倍と2023年以降を含む2期間、決済日は10倍。合計の版は1倍と10倍
+carry_leverage = 1.0
+settlement_leverage = 10.0
+
+[trials]
+# 記録に残る試行数と、それを超える仮の本数を並べる。キャリー: 6本(v1)、9本(v2)。決済日: 時刻の流れの系統の34本
+carry = [9, 34, 100, 1000]
+settlement = [34, 100, 1000, 10000]
+
+[bootstrap]
+mean_block = 10.0
+draws = 10000
+seed = 1
