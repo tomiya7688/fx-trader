@@ -7,7 +7,13 @@ ASSETS と newc_slow_run.py の COST と同じです。設計は docs/features/r
 import re
 
 # 暗号資産の1往復の費用(bp)
-FEE_BP = {"BTC": 2.7, "ETH": 5.7, "XRP": 4.1, "SOL": 11.1, "DOGE": 8.1}
+FEE_BP = {
+    "BTC": 2.7,
+    "ETH": 5.7,
+    "XRP": 4.1,
+    "SOL": 11.1,
+    "DOGE": 8.1,
+}  # rules: R40の固定値(正本へは未移行)
 
 # 上の表がそのまま1取引の費用になる束。2銘柄の組、為替、銘柄の平均の束は入れない
 FAMILIES = frozenset(
