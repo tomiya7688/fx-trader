@@ -41,3 +41,27 @@ def test_late_entry_rules_are_preregistered() -> None:
         assert {k: v for k, v in late.items() if k not in skip} == {
             k: v for k, v in base.items() if k not in skip
         }
+
+
+# {
+#   "責務": {"test_early_entry_rules_are_preregistered": "早い版の登録と判定の設定を確かめる"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_early_entry_rules_are_preregistered() -> None:
+    root = Path(__file__).parents[2] / "config"
+    setup = tomllib.loads((root / "flow_frozen.toml").read_text(encoding="utf-8"))
+    rules = {r["name"]: r for r in setup["frozen"]}
+    base = rules["settle_fix_sell"]
+    skip = {"name", "registered", "entry_s", "latencies_ms"}
+    for name, entry in (("settle_fix_sell_m30s", -30), ("settle_fix_sell_m60s", -60)):
+        early = rules[name]
+        assert early["entry_s"] == entry
+        assert early["registered"] == "2026-12-06"
+        assert {k: v for k, v in early.items() if k not in skip} == {
+            k: v for k, v in base.items() if k not in skip
+        }
+    judge = tomllib.loads((root / "settle_early.toml").read_text(encoding="utf-8"))["judge"]
+    for key in ("early", "base", "late"):
+        assert judge["latency_ms"] in rules[judge[key]]["latencies_ms"]
+        assert rules[judge[key]]["pairs"] == judge["pairs"]
