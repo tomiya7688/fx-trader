@@ -107,11 +107,18 @@ def decompose(w, x) -> dict[str, np.ndarray]:
 # }
 def shift_null(w, x, min_shift: int = WIN) -> dict:
     wa = np.asarray(w, dtype=float)
-    shifts = range(min_shift, len(wa) - min_shift)
+    shifts = _shifts(len(wa), min_shift)
+    return _compare(portfolio(wa, x), [portfolio(np.roll(wa, k, axis=0), x) for k in shifts])
+
+
+def _shifts(days: int, min_shift: int) -> range:
+    shifts = range(min_shift, days - min_shift)
     if not shifts:
         raise ValueError("ずらす版がありません")
-    real = portfolio(wa, x)
-    null = [portfolio(np.roll(wa, k, axis=0), x) for k in shifts]
+    return shifts
+
+
+def _compare(real, null) -> dict:
     out = {"n_shifts": len(null)}
     for name, stat in (("sharpe", sharpe), ("mean", lambda p: float(np.mean(p)))):
         values = np.array([stat(p) for p in null])
@@ -119,6 +126,58 @@ def shift_null(w, x, min_shift: int = WIN) -> dict:
         out[f"null_{name}"] = [float(q) for q in np.quantile(values, [0.05, 0.5, 0.95])]
         out[f"p_{name}"] = float((1 + (values >= out[name]).sum()) / (1 + len(values)))
     return out
+
+
+# {
+#   "責務": {
+#     "score_shift_null":
+#     "点の行列を全流れ共通の日数ずらし、当日の稼働で重みを作り直した全部の版と、実際を比べる"
+#   },
+#   "処理": [
+#     "当日に稼働しない流れへ重みが乗らないので、ずらすのは直近の成績と当日の対応だけになる",
+#     "k の範囲と確率の作り方は shift_null と同じ"
+#   ],
+#   "引数": {"score": "評価の期間の点(稼働の有無を掛ける前)", "x": "同じ期間の損益", "min_shift": "最小のずらし"},
+#   "戻り値": {"result": "shift_null と同じ形"},
+#   "エラー": "期間が短くてずらす版がない場合は ValueError"
+# }
+def score_shift_null(score, x, min_shift: int = WIN) -> dict:
+    sa = np.nan_to_num(np.asarray(score, dtype=float))
+    act = ~np.isnan(np.asarray(x, dtype=float))
+
+    def run(k):
+        # portfolio が稼働する流れの中で合計1へ直す
+        return portfolio(np.roll(sa, k, axis=0), x)
+
+    null = [run(k) for k in _shifts(len(act), min_shift)]
+    return _compare(run(0), null)
+
+
+# {
+#   "責務": {"lost_mass": "重みをずらした版で、当日に稼働しない流れへ乗って捨てられる重みの割合"},
+#   "引数": {"w": "合計1に直した重み", "x": "同じ期間の損益", "min_shift": "最小のずらし"},
+#   "戻り値": {"share": "ずらす全部の版の、捨てた重み/元の重み"}
+# }
+def lost_mass(w, x, min_shift: int = WIN) -> float:
+    wa = np.asarray(w, dtype=float)
+    idle = np.isnan(np.asarray(x, dtype=float))
+    lost = [np.roll(wa, k, axis=0)[idle].sum() for k in _shifts(len(wa), min_shift)]
+    total = wa.sum()
+    return float(np.mean(lost) / total) if total > 0 else 0.0
+
+
+# {
+#   "責務": {"fixed_portfolio": "期間の平均の重みを持ち続けた場合の日の損益(当日に稼働する中で合計1)"},
+#   "引数": {"w": "合計1に直した重み", "x": "同じ期間の損益"},
+#   "戻り値": {"pnl": "日の損益(bp)"},
+#   "補足": "期間の全部を知ってから決まる重みで、記述に使う"
+# }
+def fixed_portfolio(w, x) -> np.ndarray:
+    act = ~np.isnan(np.asarray(x, dtype=float))
+    wa = np.where(act, np.asarray(w, dtype=float), 0.0)
+    days = act.sum(axis=0)
+    mean_w = np.divide(wa.sum(axis=0), days, out=np.zeros(wa.shape[1]), where=days > 0)
+    return portfolio(np.broadcast_to(mean_w, wa.shape), x)
 
 
 # {
