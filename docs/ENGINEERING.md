@@ -74,6 +74,7 @@ flowchart LR
   bars --> x2[先行遅行 rule2]
   bars --> x4[先行遅行 rule4]
   bars --> carry[ペソ円キャリーの記録]
+  bars --> xrpf[急落後の反発の前向き]
   vix[VIXの取り込み] --> carry
   rates[金利の取り込み] --> carry
   settle[決済日の前向き]
