@@ -70,6 +70,7 @@
 | `scripts/ops/backup_stores.py` | 記録の保存先を別の物理ディスクへ写して確かめる。最後の控えの検査 | [データ収集の記録の控え](features/data-collection.md#記録の控え) | [初回の実測](verification/20261205-store-backup.md) | `tests/ops/test_backup_stores.py` |
 | `scripts/sync_main.py` | 手元のmainを origin/main へ早送りし、ずれを警告する | [実装者間の作業共有](workflow/worklog.md) | なし（運用の道具） | `tests/test_sync_main_script.py` |
 | `scripts/worklog.py`、`config/roles.toml` | 担当と領域の宣言、依頼、作業ログ、報告番号の確保 | [担当と連携の決まり](workflow/roles.md) | なし（運用の道具） | `tests/test_worklog_script.py` |
+| `scripts/coord_inbox.py`、`.claude/settings.json` | 作業中のチャットへ、宛ての依頼・回答・重なりを入力のたびに届ける（UserPromptSubmit のフック） | [チャット間の届け方](workflow/roles.md#チャット間の届け方) | なし（運用の道具） | `tests/test_coord_inbox.py` |
 | `scripts/ops/daily_forward.py` | 前向きの確認の毎日の入口(依存のグラフ、状態の保存) | [ハーネス・ループ・グラフ](ENGINEERING.md)、[3規則の仮想取引](features/discovery-forward.md) | [前向きの入力の不具合](verification/20261204-forward-inputs.md) | `tests/ops/test_daily_forward.py` |
 | `src/fx_trader/runtime/dag.py` | 手順の依存の実行と引き継ぎの行 | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/runtime/test_dag.py` |
 | `scripts/ops/check_research_rules.py` | 調査の決まりの静的検査と依存の向き | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/ops/test_check_research_rules.py` |

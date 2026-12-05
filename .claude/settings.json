@@ -19,6 +19,11 @@
             "type": "command",
             "command": "python3 \"$CLAUDE_PROJECT_DIR/.claude/hooks/prompt_cloud.py\"; rc=$?; if [ $rc -eq 49 ] || [ $rc -eq 127 ]; then python \"$CLAUDE_PROJECT_DIR/.claude/hooks/prompt_cloud.py\"; rc=$?; fi; exit $rc",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "python3 \"$CLAUDE_PROJECT_DIR/scripts/coord_inbox.py\"; rc=$?; if [ $rc -eq 49 ] || [ $rc -eq 127 ]; then python \"$CLAUDE_PROJECT_DIR/scripts/coord_inbox.py\"; rc=$?; fi; exit 0",
+            "timeout": 15
           }
         ]
       }
