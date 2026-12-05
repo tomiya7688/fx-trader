@@ -53,6 +53,13 @@ def test_fill_uses_the_quote_standing_at_send_time(tmp_path):
     # 遅れ0は9:55より前の最後の気配、遅れ2秒は1.5秒後の気配で売ります
     assert np.isclose(by_latency["USD_JPY", 0]["net_bp"], (150.00 / 149.81 - 1) * 1e4 - 0.4)
     assert np.isclose(by_latency["USD_JPY", 2000]["net_bp"], (149.90 / 149.81 - 1) * 1e4 - 0.4)
+    # 信号の時点の気配で約定した場合との差が、遅れで増える滑りです
+    late = by_latency["USD_JPY", 2000]
+    assert np.isclose(late["slip_bp"], (150.00 / 149.81 - 149.90 / 149.81) * 1e4)
+    assert np.isclose(late["exec_cost_bp"], (150.005 / 149.805 - 149.90 / 149.81) * 1e4)
+    now = by_latency["USD_JPY", 0]
+    assert now["slip_bp"] == 0
+    assert np.isclose(now["exec_cost_bp"], now["spread_cost_bp"])
     # 記録の無い組は結果にしません
     assert ("EUR_JPY", 0) not in by_latency
 
@@ -104,6 +111,20 @@ def test_gross_and_cost_add_up(tmp_path):
     first = forward.evaluate(tmp_path / "q.sqlite3", SPEC, until=day)[0]
     assert np.isclose(first["gross_bp"], (150.01 / 149.81 - 1) * 1e4)
     assert np.isclose(first["net_bp"], first["gross_bp"] - first["spread_cost_bp"] - 0.4)
+
+
+def test_missing_signal_quote_keeps_the_row_without_slip(tmp_path):
+    day = dt.date(2026, 12, 4)
+    start = at(day, "09:55")
+    rows = [
+        ("USD_JPY", start + 1500, "149.90", "149.91"),
+        ("USD_JPY", start + 900_000, "149.80", "149.81"),
+    ]
+    make_db(tmp_path / "q.sqlite3", rows)
+    found = forward.evaluate(tmp_path / "q.sqlite3", SPEC, until=day)
+    assert [(r["latency_ms"], r["slip_bp"], r["exec_cost_bp"]) for r in found] == [
+        (2000, None, None)
+    ]
 
 
 def test_unknown_day_kind_is_rejected():
