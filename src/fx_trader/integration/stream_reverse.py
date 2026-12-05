@@ -80,3 +80,25 @@ def decode_signs(pnl, returns, cost_step: float, tol: float) -> Decoded:
         matched=matched,
         ambiguous=ok & ((gap <= tol).sum(axis=0) > 1),
     )
+
+
+# {
+#   "責務": {"closest_gap": "決めた数の銘柄を等配分で持つ全部の組のうち、流れの損益に一番近い値との差を日ごとに返す"},
+#   "処理": ["銘柄の選び方と向きの全部の組を作る", "費用は引かない。正しい作り方なら差が0に寄る",
+#     "値動きが欠ける日は nan"],
+#   "引数": {"pnl": "日の損益(bp)", "returns": "日×銘柄の値動き(bp)", "held": "持つ銘柄の数"},
+#   "戻り値": {"gap": "日ごとの差の最小値(bp)"}
+# }
+def closest_gap(pnl, returns, held: int) -> np.ndarray:
+    pnl = np.asarray(pnl, dtype=float)
+    returns = np.asarray(returns, dtype=float)
+    width = returns.shape[1]
+    weights = []
+    for chosen in itertools.combinations(range(width), held):
+        for signs in itertools.product((-1, 1), repeat=held):
+            w = np.zeros(width)
+            w[list(chosen)] = np.array(signs) / held
+            weights.append(w)
+    ok = np.isfinite(returns).all(axis=1) & np.isfinite(pnl)
+    made = np.array(weights) @ np.where(ok[:, None], returns, 0.0).T
+    return np.where(ok, np.abs(made - np.where(ok, pnl, 0.0)).min(axis=0), np.nan)

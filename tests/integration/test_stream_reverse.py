@@ -2,7 +2,7 @@
 
 import numpy as np
 
-from fx_trader.integration.stream_reverse import decode_signs, decode_with_holidays
+from fx_trader.integration.stream_reverse import closest_gap, decode_signs, decode_with_holidays
 
 
 # {
@@ -73,3 +73,19 @@ def test_holiday_days_use_open_markets_and_keep_positions():
     got = decode_with_holidays(pnl, returns, count, flip_cost=2.0, tol=1e-6)
     assert got.matched.all()
     assert (got.signs == pos).all()
+
+
+# {
+#   "責務": {"test_closest_gap_is_zero_only_for_the_right_markets":
+#     "作った組の中で一番近い値は、正しい値動きなら0、関係のない値動きなら0にならない"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_closest_gap_is_zero_only_for_the_right_markets():
+    rng = np.random.default_rng(6)
+    returns = rng.normal(0, 100, (200, 5))
+    pnl = (returns[:, 0] - returns[:, 2] + returns[:, 4]) / 3
+    assert np.allclose(closest_gap(pnl, returns, 3), 0)
+    assert np.median(closest_gap(pnl, rng.normal(0, 100, returns.shape), 3)) > 0.05
+    returns[3, 1] = np.nan
+    assert np.isnan(closest_gap(pnl, returns, 3)[3])
