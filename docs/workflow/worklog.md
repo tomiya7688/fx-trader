@@ -2,11 +2,11 @@
 
 ## 要約
 
-- 目的: 複数のチャット・クラウド・ローカルが並行して作業する時に、「誰が何をやったか」「次は何か」「落とし穴は何か」「今どこを触っているか」を、次の人が必ず最初に読める形にします。
-- 状態: 運用中（2026-12-03）
+- 目的: 複数のチャット・クラウド・ローカルが並行して作業する場面で、次の情報を共有します。「誰が何をやったか」「次は何か」「落とし穴は何か」「今どこを触っているか」です。次の人は、これを最初に読みます。
+- 状態: 運用中（2026-12-03から。2026-12-05に担当と拒否の決まりを追加）
 - 最終確認日: 2026-12-05
 - 親ページ: [設計書の目次](../README.md)
-- 関連: [クラウドとローカルの同期](cloud-local-sync.md)、[作業の宣言（旧）](ACTIVE_WORK.md)、[知見の積み上げ](knowledge.md)、[次の仕事](next.md)
+- 関連: [担当と連携の決まり](roles.md)、[クラウドとローカルの同期](cloud-local-sync.md)、[作業の宣言（旧）](ACTIVE_WORK.md)、[知見の積み上げ](knowledge.md)、[次の仕事](next.md)
 
 ## 背景
 
@@ -17,19 +17,23 @@
 | 部品 | 内容 | 衝突 |
 | --- | --- | --- |
 | 作業ログ `docs/workflow/log/*.md` | 1件1ファイル。日時・領域・やった・次・注意・場所 | ファイル名が時刻つきで重ならない |
-| 領域の宣言 `docs/workflow/claims/*.md` | 1名前1ファイル。目的・場所・開始日・状態。14日を過ぎると無効 | 別ファイルなので衝突しない |
-| 要約への表示 | `python scripts/knowledge.py brief`（セッション開始時にも出る）が、宣言中の領域・直近8件のログ・main未反映の枝を表示 | - |
+| 領域の宣言 `docs/workflow/claims/*.md` | 1名前1ファイル。担当・目的・場所・報告番号・枝・開始・更新（秒まで）・状態。14日を過ぎると無効 | 別ファイルなので衝突しない |
+| 依頼 `docs/workflow/requests/*.md` | 1件1ファイル。宛先の担当・差出・依頼・状態 | ファイル名が時刻つきで重ならない |
+| 担当と持ち場 [config/roles.toml](../../config/roles.toml) | 担当の名前、持つ場所、共有の表 | 品質・仕組みの担当が直す |
+| 要約への表示 | `python scripts/knowledge.py brief`（セッション開始時にも出る）が、宣言中の領域・未対応の依頼・直近8件のログ・main未反映の枝・宣言のない枝を表示 | - |
 
 ## 使い方
 
 ```powershell
 .venv/Scripts/python.exe scripts/worklog.py claims
-.venv/Scripts/python.exe scripts/worklog.py claim --name xlag --purpose "先行遅行の前向き" --files src/fx_trader/flows/
+.venv/Scripts/python.exe scripts/worklog.py claim --name xlag --role 研究 --purpose "先行遅行の前向き" --files src/fx_trader/flows/ --report
 .venv/Scripts/python.exe scripts/worklog.py add --area 先行遅行 --did "..." --next "..." --warn "..." --files <場所>
 .venv/Scripts/python.exe scripts/worklog.py release --name xlag
+.venv/Scripts/python.exe scripts/worklog.py request --role 運用 --purpose "毎日の確認へ結線" --area 配分・前向き
+.venv/Scripts/python.exe scripts/worklog.py answer --name <依頼の名前> --did "対応"
 ```
 
-1. **開始時**: `brief` の「他の実装者との共有」を読む。触る場所を `claim` する。他の宣言と重なると警告が出るので、分担を決めてから触る。
+1. **開始時**: `brief` の「他の実装者との共有」を読む。担当と触る場所を `claim` する。他の作業中の宣言との重なりや他の担当の持ち場は断られるので、分担を決めて `--agreed "理由"` を付ける。宣言だけを先に origin/main へ反映する（[担当と連携の決まり](roles.md)）。
 2. **区切りごと**（コミットの単位）: `add` で、やったこと・次・注意（未確認の前提、落とし穴、同じ測定を繰り返さないための結果の要点）を書く。結果の詳細は設計書へ、ここにはリンクか要点だけを置く。
 3. **終了時**: `release` で宣言を完了にし、最後の `add` を書く。ログと宣言のファイルもコミットして、origin/main へ反映する（反映しないと他のチャットから見えない）。
 
@@ -53,11 +57,24 @@
 
 ## テスト
 
-`tests/test_worklog_script.py`: 1件1ファイル、新しい順の表示、宣言の重なりの警告、完了で解除、14日で無効、要約への表示。
+`tests/test_worklog_script.py` が確かめることは次のとおりです。
+
+- 記録: 1件1ファイルと、新しい順の表示。
+- 宣言: 重なりと持ち場の拒否、担当の確認、別の作業コピーの宣言、報告番号の確保。
+- 終わり方: 引き継ぎ、依頼、完了での解除、14日での無効。
+- 要約: 表示、まとめた読み出し、壊れた宣言の知らせ、索引のロックを取らないこと。
+- 番号と依頼: 宣言に書いた番号を避けること、同じ秒の依頼を両方残すこと、閉じた依頼を上書きしないこと。
+- 同じ名前: 別の枝の宣言を上書きしないこと、同じ分のうちの直しが公開済みの写しに負けないこと。
+
+`tests/test_sync_script.py` は、開始時の同期の台本（クラウド版とWindows版）の表示と終了コードを確かめます。
 
 `tests/test_sync_main_script.py`: 早送り、重ならない未コミットの保持、重なる未コミットと直接のコミットでの停止、報告だけの指定、警告。
 
 無視指定の手元ファイルを上書きする取り込みは止まります（同じ名前、フォルダになる場所）。追っているファイルの形や綴りの変更では止まりません。
+
+## 速さ
+
+gitの起動は、このPCでは1回約0.5秒かかります。origin/main の記録はまとめて読み、作業コピーの状態は並べて調べます。2026-12-05の実測（作業コピー20個）で、要約の作成は約10秒です。
 
 ## 未決事項
 
