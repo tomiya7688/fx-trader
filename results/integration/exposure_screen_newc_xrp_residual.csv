@@ -1,0 +1,10 @@
+stream,days,ratio,ratio_after_trades,ratio_after_trades_spread,ratio_after_trades_range,ratio_after_trades_move
+newC_xl|xl_XRP_bybit_L600_th4_h30,335,1.448,1.274,1.267,1.191,1.272
+newC_xl|xl_XRP_bybit_L600_th8_h30,335,1.29,1.29,1.276,1.005,1.29
+newC_xl|xl_XRP_bybit_L60_th4_h120,335,1.573,1.573,1.531,1.291,1.573
+newC_xl|xl_XRP_bybitfx_L3600_th4_h30,335,1.426,1.313,1.289,1.101,1.312
+newC_xl|xl_XRP_bybitfx_L600_th4_h120,335,1.293,1.279,1.272,1.173,1.272
+newC_xl|xl_XRP_bybitfx_L600_th4_h30,335,1.5,1.405,1.351,1.142,1.403
+newC_xl|xl_XRP_bybitfx_L600_th8_h30,335,1.218,1.213,1.194,1.019,1.205
+newC_xl|xl_XRP_bybitfx_L60_th4_h120,335,1.311,1.31,1.295,1.065,1.31
+newC_xl|xl_XRP_bybitfx_L60_th4_h30,335,1.447,1.241,1.214,1.201,1.239

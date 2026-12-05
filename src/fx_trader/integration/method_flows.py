@@ -77,24 +77,34 @@ def hourly_to_stream(name, group, ts_ms, pnl, ntr, valid, start_day=None, end_da
 
 # {
 #   "責務": {"load_hourly": "1分足から、毎時の判断価格(H時点の直前の足の終値)と約定価格(H+1分の足の終値)の格子を作る"},
-#   "引数": {"con": "sqlite接続", "source": "bars.source", "symbol": "銘柄", "price_types": "価格の種類(為替はbidとask、暗号はtrade)", "since_ms": "開始", "ffill_min": "0超なら、足が無い分(取引の無い分)を直前の終値で最大この分数まで引き継ぐ(暗号資産用)"},
+#   "引数": {"con": "sqlite接続", "source": "bars.source", "symbol": "銘柄", "price_types": "価格の種類(為替はbidとask、暗号はtrade)", "since_ms": "開始", "ffill_min": "0超なら、足が無い分(取引の無い分)を直前の終値で最大この分数まで引き継ぐ(暗号資産用)", "until_ms": "指定すると、この時刻以後に始まる足を読まない"},
 #   "戻り値": {"s": "pandas.DataFrame(index=格子の時刻ms, 列 sig・ent)。価格が無い所はnan"}
 # }
 def load_hourly(
-    con, source: str, symbol: str, price_types: tuple[str, ...], since_ms: int, ffill_min: int = 0
+    con,
+    source: str,
+    symbol: str,
+    price_types: tuple[str, ...],
+    since_ms: int,
+    ffill_min: int = 0,
+    until_ms: int | None = None,
 ):
     cols = []
     for pt in price_types:
         q = (
             "select start_ms, close from bars where source=? and symbol=? and timeframe='1m' "
-            "and price_type=? and start_ms>=?"
+            "and price_type=? and start_ms>=? and start_ms<?"
         )
         if ffill_min == 0:
             q += " and (start_ms % 3600000) in (0, 3540000)"
-        rows = con.execute(q, (source, symbol, pt, since_ms)).fetchall()
+        upper = 2**62 if until_ms is None else until_ms
+        rows = con.execute(q, (source, symbol, pt, since_ms, upper)).fetchall()
         s = pd.Series({int(a): float(b) for a, b in rows}, dtype=float)
         cols.append(s)
     mid = sum(cols) / len(cols)
+    if mid.empty:
+        # 手元の価格がない銘柄は、空の格子にする(呼出し側の結合で全部が欠けになる)
+        return pd.DataFrame({"sig": [], "ent": []}, index=pd.Index([], dtype=np.int64), dtype=float)
     grid = np.arange((since_ms // HOUR_MS + 1) * HOUR_MS, int(mid.index.max()) + HOUR_MS, HOUR_MS)
     mid = mid.sort_index()
     if ffill_min > 0:

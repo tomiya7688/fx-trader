@@ -5,8 +5,10 @@ import pytest
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
+import shiboken6  # noqa: E402
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
+from fx_trader.services import gui  # noqa: E402
 from fx_trader.services.control import ServiceStatus  # noqa: E402
 from fx_trader.services.gui import ServicesPanel  # noqa: E402
 
@@ -32,3 +34,16 @@ def test_panel_shows_rows_and_selected_names(tmp_path):
         "service-restart",
         "service-watch",
     }
+
+
+# {
+#   "責務": {"test_job_finishing_after_panel_is_gone_is_silent": "受け手の消えた処理が黙る検査"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_job_finishing_after_panel_is_gone_is_silent():
+    QApplication.instance() or QApplication([])
+    signals = gui._Done()
+    job = gui._Job(lambda: "done", signals)
+    shiboken6.delete(signals)
+    job.run()

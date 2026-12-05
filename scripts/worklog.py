@@ -28,6 +28,9 @@ LOG, CLAIMS = Path("docs/workflow/log"), Path("docs/workflow/claims")
 REQUESTS, ROLES = Path("docs/workflow/requests"), Path("config/roles.toml")
 STALE_DAYS = 14
 QUIET_DAYS = 2
+# 宛先の担当に作業中の宣言がないまま、この時間を過ぎた依頼は統合・設計へ回す
+ROUTE_HOURS = 24
+DESIGN_ROLE = "統合・設計"
 
 
 # {
@@ -470,20 +473,37 @@ def release(root: Path, name: str, now: dt.datetime, to: str = "") -> None:
 
 
 # {
-#   "責務": {"request": "他の担当への依頼を1件のファイルにする"},
-#   "引数": {"root": "プロジェクト", "to": "宛先の担当", "what": "頼むこと", "sender": "差出の担当", "now": "時刻"},
+#   "責務": {"request": "他の担当か、他のチャットの宣言への依頼を1件のファイルにする"},
+#   "処理": ["宣言宛てなら、宣言が作業中かを確かめ、担当は宣言から取る", "差出の宣言があれば書き、回答がそのチャットへ戻るようにする"],
+#   "引数": {"root": "プロジェクト", "to": "宛先の担当(宣言宛てなら空でよい)", "what": "頼むこと", "sender": "差出の担当", "now": "時刻", "to_claim": "宛先の宣言の名前", "from_claim": "差出の宣言の名前"},
 #   "戻り値": ["書いたファイル"],
 #   "副作用": ["docs/workflow/requests/ にファイルを作る"],
-#   "エラー": ["知らない担当は Refused"]
+#   "エラー": ["知らない担当、作業中でない宛先の宣言は Refused"]
 # }
-def request(root: Path, to: str, what: str, sender: str, now: dt.datetime) -> Path:
+def request(
+    root: Path,
+    to: str,
+    what: str,
+    sender: str,
+    now: dt.datetime,
+    to_claim: str = "",
+    from_claim: str = "",
+) -> Path:
+    if to_claim:
+        target = _merged(root, CLAIMS).get(_slug(to_claim), {})
+        if target.get("状態") != "作業中":
+            raise Refused(f"作業中の宣言がありません: {to_claim} (担当宛てにしてください)")
+        # 宣言宛ての担当は、表示と届け先が食い違わないよう、いつも宣言の担当にする
+        to = target.get("担当", "") or to
     roles, _ = _roles(root)
     if roles and to not in roles:
         raise Refused(f"宛先の担当がありません: {to} ({'、'.join(roles)})")
     folder = root / REQUESTS
     folder.mkdir(parents=True, exist_ok=True)
     stem = f"{now:%Y%m%d-%H%M%S}-{_slug(to)}"
-    body = f"日時: {now:%Y-%m-%d %H:%M}\n宛先: {to}\n差出: {sender}\n依頼: {what}\n状態: 未対応\n"
+    rows = [("日時", f"{now:%Y-%m-%d %H:%M}"), ("宛先", to), ("宛先の宣言", to_claim)]
+    rows += [("差出", sender), ("差出の宣言", from_claim), ("依頼", what), ("状態", "未対応")]
+    body = "".join(f"{k}: {v}\n" for k, v in rows if v)
     path, n = folder / f"{stem}.md", 1
     # 同じ秒の同じ宛先の依頼は、番号を足して残す
     while True:
@@ -494,6 +514,47 @@ def request(root: Path, to: str, what: str, sender: str, now: dt.datetime) -> Pa
         except FileExistsError:
             n += 1
             path = folder / f"{stem}-{n}.md"
+
+
+# {
+#   "責務": {"_live": "宣言が、今も誰かが進めている(作業中で、2日以上止まっていない)か"},
+#   "引数": {"d": "宣言の辞書", "now": "時刻"},
+#   "戻り値": ["真偽"]
+# }
+def _live(d: dict, now: dt.datetime) -> bool:
+    return d.get("状態") == "作業中" and _age(d, now) < QUIET_DAYS
+
+
+# {
+#   "責務": {"route": "未対応の依頼を、今だれが受けるかを決める。受け手が止まっていれば統合・設計へ回す"},
+#   "処理": [
+#     "宛先の宣言があり、その宣言が動いていれば、その宣言のチャットが受ける",
+#     "宛先の宣言が完了・引き継ぎ・2日以上更新なしなら、統合・設計へ回す",
+#     "担当宛てで、その担当の動いている宣言がないまま24時間を過ぎたら、統合・設計へ回す"
+#   ],
+#   "引数": {"req": "依頼の辞書", "claims": "{名前: 宣言の辞書}(状態を問わない)", "now": "時刻"},
+#   "戻り値": ["(受ける担当, 受ける宣言の名前か空, 回した理由か空)"]
+# }
+def route(req: dict, claims: dict, now: dt.datetime) -> tuple[str, str, str]:
+    role, target = req.get("宛先", ""), req.get("宛先の宣言", "")
+    if target:
+        c = claims.get(_slug(target), {})
+        if _live(c, now):
+            return c.get("担当", "") or role, target, ""
+        state = (
+            "2日以上更新なし" if c.get("状態") == "作業中" else (c.get("状態") or "見つからない")
+        )
+        return DESIGN_ROLE, "", f"宛先の宣言 {target} が{state}"
+    if any(c.get("担当") == role and _live(c, now) for c in claims.values()):
+        return role, "", ""
+    try:
+        made = dt.datetime.strptime(req.get("日時", ""), "%Y-%m-%d %H:%M").replace(tzinfo=dt.UTC)
+    except ValueError:
+        # 日時が読めない依頼は、受け手のないまま埋もれないよう古いものとして扱う
+        made = now - dt.timedelta(hours=ROUTE_HOURS)
+    if role != DESIGN_ROLE and now - made >= dt.timedelta(hours=ROUTE_HOURS):
+        return DESIGN_ROLE, "", f"{role} の動いている宣言がない"
+    return role, "", ""
 
 
 # {
@@ -510,7 +571,7 @@ def answer(root: Path, name: str, did: str, now: dt.datetime) -> None:
     if d.get("状態") != "未対応":
         raise Refused(f"依頼は対応済みです({d.get('状態', '')}): {name}")
     d |= {"状態": f"完了 {now:%Y-%m-%d}", "更新": f"{now:%Y-%m-%d %H:%M:%S}", "対応": did}
-    keys = ("日時", "宛先", "差出", "依頼", "対応", "更新", "状態")
+    keys = ("日時", "宛先", "宛先の宣言", "差出", "差出の宣言", "依頼", "対応", "更新", "状態")
     folder = root / REQUESTS
     folder.mkdir(parents=True, exist_ok=True)
     text = "".join(f"{k}: {d[k]}\n" for k in keys if d.get(k))
@@ -609,10 +670,14 @@ def brief_section(root: Path, now: dt.datetime) -> list[str]:
     ]
     claims = active_claims(root, now)
     lines += [f"  宣言中: {_claim_line(c, now)}" for c in claims] or ["  宣言中: なし"]
+    every = _merged(root, CLAIMS)
     for name, d in _merged(root, REQUESTS).items():
         if d.get("状態") == "未対応":
+            role, _, why = route(d, every, now)
+            to = d.get("宛先の宣言") or d.get("宛先", "")
+            moved = f" → 回送 {role}({why})" if why else ""
             lines.append(
-                f"  依頼 {d.get('宛先', '')}: {d.get('依頼', '')} (差出 {d.get('差出', '')}、{name})"
+                f"  依頼 {to}{moved}: {d.get('依頼', '')} (差出 {d.get('差出', '')}、{name})"
             )
     trees = _worktrees(root)
     lines += [f"  読めない宣言: {x} (持ち主が直す)" for x in _unreadable(trees)]
@@ -654,13 +719,15 @@ def main() -> None:
     ap.add_argument("--agreed", default="")
     ap.add_argument("--report", action="store_true", help="報告番号(R)を確保する")
     ap.add_argument("--to", default="", help="releaseの引き継ぎ先")
+    ap.add_argument("--for", dest="for_claim", default="", help="requestの宛先の宣言")
+    ap.add_argument("--from-claim", default="", help="requestの差出の宣言(省略時は今の枝の宣言)")
     a = ap.parse_args()
     # 欠けた指定は、途中の例外でなく使い方の表示で止める
     required = {
         "add": ("area", "did"),
         "claim": ("name",),
         "release": ("name",),
-        "request": ("role", "purpose"),
+        "request": ("purpose",),
         "answer": ("name", "did"),
     }
     missing = [f"--{k}" for k in required.get(a.cmd, ()) if not getattr(a, k)]
@@ -687,7 +754,12 @@ def main() -> None:
         elif a.cmd == "release":
             release(ROOT, a.name, now, a.to)
         elif a.cmd == "request":
-            print(request(ROOT, a.role, a.purpose, a.area, now))
+            if not (a.role or a.for_claim):
+                ap.error("request には --role か --for が要ります")
+            branch = _git(ROOT, "branch", "--show-current").strip()
+            mine = [c["名前"] for c in active_claims(ROOT, now) if branch and c["枝"] == branch]
+            sender = a.from_claim or (mine[0] if mine else "")
+            print(request(ROOT, a.role, a.purpose, a.area, now, a.for_claim, sender))
         elif a.cmd == "answer":
             answer(ROOT, a.name, a.did, now)
         else:

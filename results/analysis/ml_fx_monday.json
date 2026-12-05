@@ -1,0 +1,217 @@
+{
+ "days": 3784,
+ "day_start_hours": 0,
+ "sunday_rows": {
+  "daylight": {
+   "sundays": 458,
+   "with_row": 438
+  },
+  "standard": {
+   "sundays": 236,
+   "with_row": 0
+  }
+ },
+ "reconstruct": {
+  "close_to_close": {
+   "days": 2527,
+   "median_gap_bp": 0.308,
+   "within_0.01bp": 0.0245,
+   "shuffled_median_gap_bp": 0.339,
+   "shuffled_within_0.01bp": 0.0194
+  },
+  "open_to_close": {
+   "days": 2530,
+   "median_gap_bp": 0.305,
+   "within_0.01bp": 0.0245,
+   "shuffled_median_gap_bp": 0.375,
+   "shuffled_within_0.01bp": 0.0213
+  },
+  "open_to_next_open": {
+   "days": 2525,
+   "median_gap_bp": 0.312,
+   "within_0.01bp": 0.0253,
+   "shuffled_median_gap_bp": 0.358,
+   "shuffled_within_0.01bp": 0.0198
+  },
+  "next_close_to_close": {
+   "days": 2525,
+   "median_gap_bp": 0.335,
+   "within_0.01bp": 0.0265,
+   "shuffled_median_gap_bp": 0.358,
+   "shuffled_within_0.01bp": 0.0194
+  }
+ },
+ "full": {
+  "monday": {
+   "days": 607,
+   "mean_bp": 10.28,
+   "std_bp": 22.38,
+   "win_rate": 0.69,
+   "yen": 62416
+  },
+  "tuesday_to_friday": {
+   "days": 2438,
+   "mean_bp": -0.57,
+   "std_bp": 17.67,
+   "win_rate": 0.488,
+   "yen": -13874
+  },
+  "monday_after_sunday_row": {
+   "days": 396,
+   "mean_bp": 14.43,
+   "std_bp": 24.75,
+   "win_rate": 0.747,
+   "yen": 57132
+  },
+  "monday_after_friday_row": {
+   "days": 202,
+   "mean_bp": 2.09,
+   "std_bp": 13.14,
+   "win_rate": 0.584,
+   "yen": 4224
+  }
+ },
+ "eval": {
+  "monday": {
+   "days": 134,
+   "mean_bp": 12.29,
+   "std_bp": 20.25,
+   "win_rate": 0.784,
+   "yen": 16471
+  },
+  "tuesday_to_friday": {
+   "days": 541,
+   "mean_bp": -0.36,
+   "std_bp": 15.88,
+   "win_rate": 0.492,
+   "yen": -1973
+  },
+  "monday_after_sunday_row": {
+   "days": 83,
+   "mean_bp": 18.16,
+   "std_bp": 20.0,
+   "win_rate": 0.88,
+   "yen": 15077
+  },
+  "monday_after_friday_row": {
+   "days": 50,
+   "mean_bp": 1.34,
+   "std_bp": 13.75,
+   "win_rate": 0.62,
+   "yen": 668
+  }
+ },
+ "monday_by_year": {
+  "2014": {
+   "days": 26,
+   "mean_bp": 1.93,
+   "std_bp": 11.61,
+   "win_rate": 0.5,
+   "yen": 503
+  },
+  "2015": {
+   "days": 52,
+   "mean_bp": 5.7,
+   "std_bp": 26.42,
+   "win_rate": 0.635,
+   "yen": 2965
+  },
+  "2016": {
+   "days": 51,
+   "mean_bp": 11.84,
+   "std_bp": 27.83,
+   "win_rate": 0.706,
+   "yen": 6038
+  },
+  "2017": {
+   "days": 50,
+   "mean_bp": 6.91,
+   "std_bp": 16.03,
+   "win_rate": 0.66,
+   "yen": 3454
+  },
+  "2018": {
+   "days": 52,
+   "mean_bp": 5.8,
+   "std_bp": 18.83,
+   "win_rate": 0.577,
+   "yen": 3014
+  },
+  "2019": {
+   "days": 52,
+   "mean_bp": 5.19,
+   "std_bp": 17.4,
+   "win_rate": 0.596,
+   "yen": 2700
+  },
+  "2020": {
+   "days": 52,
+   "mean_bp": 15.7,
+   "std_bp": 30.52,
+   "win_rate": 0.692,
+   "yen": 8164
+  },
+  "2021": {
+   "days": 52,
+   "mean_bp": 9.48,
+   "std_bp": 15.6,
+   "win_rate": 0.769,
+   "yen": 4932
+  },
+  "2022": {
+   "days": 52,
+   "mean_bp": 18.46,
+   "std_bp": 27.78,
+   "win_rate": 0.673,
+   "yen": 9599
+  },
+  "2023": {
+   "days": 51,
+   "mean_bp": 10.71,
+   "std_bp": 18.06,
+   "win_rate": 0.765,
+   "yen": 5464
+  },
+  "2024": {
+   "days": 48,
+   "mean_bp": 15.32,
+   "std_bp": 18.66,
+   "win_rate": 0.875,
+   "yen": 7355
+  },
+  "2025": {
+   "days": 49,
+   "mean_bp": 11.95,
+   "std_bp": 24.1,
+   "win_rate": 0.735,
+   "yen": 5856
+  },
+  "2026": {
+   "days": 20,
+   "mean_bp": 11.86,
+   "std_bp": 19.67,
+   "win_rate": 0.75,
+   "yen": 2372
+  }
+ },
+ "monday_size_correlation": {
+  "friday_close_to_sunday_close": 0.27,
+  "sunday_close_to_monday_close": 0.622
+ },
+ "gap_rules": {
+  "follow_gap_from_friday_close": {
+   "days": 396,
+   "mean_bp": 16.65,
+   "std_bp": 37.41,
+   "win_rate": 0.689,
+   "yen": 65933
+  },
+  "follow_gap_from_sunday_close": {
+   "days": 396,
+   "mean_bp": 0.79,
+   "std_bp": 34.27,
+   "win_rate": 0.518,
+   "yen": 3138
+  }
+ }
+}

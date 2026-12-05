@@ -204,6 +204,7 @@
 ## 7. 再現
 
 - 流れの作成: `nice -n 10 .venv/bin/python scripts/research/method_flows_run.py <作業フォルダ> <tech|season|rel|grp|pred|gap|macro|minll>`
+- 後の期間への延長: 同じ台本に `--db`、`--aux-db`、`--end-day`、`--out` を付けます。照合と測定は [流れの延長](stream-extension.md) です。
 - 統合: `nice -n 10 .venv/bin/python scripts/research/inventory_integrate.py <作業フォルダ> <出力json>`（`<作業フォルダ>/panel.npz` が要ります。流れの作成で作られます）
 - 補い合い: `nice -n 10 .venv/bin/python scripts/research/inventory_complement.py <作業フォルダ> <出力json>`
 - テスト: `.venv/bin/python -m pytest tests/integration/test_method_flows.py --basetemp=/tmp/pt-inv -p no:cacheprovider`

@@ -1,5 +1,7 @@
 # ruff: noqa: E501
 # method_flows(未流れ化の手法を日損益の流れにする部品)のテスト
+import sqlite3
+
 import numpy as np
 
 from fx_trader.integration.method_flows import (
@@ -8,6 +10,7 @@ from fx_trader.integration.method_flows import (
     forward_ret_bp,
     hourly_to_stream,
     hysteresis_position,
+    load_hourly,
     position_pnl,
     ridge_walk_forward,
     tech_positions,
@@ -114,3 +117,34 @@ def test_hourly_to_stream_groups_by_jst_7am_day():
     assert s.pnl_bp.tolist() == [1.0, 2.0]
     assert s.days[1] - s.days[0] == 1
     assert hourly_to_stream("a", "g", ts, np.zeros(3), np.zeros(3), np.zeros(3, dtype=bool)) is None
+
+
+# {
+#   "責務": {"test_load_hourly_without_bars_returns_empty": "足のない銘柄は空の格子を返す検査"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_load_hourly_without_bars_returns_empty():
+    con = sqlite3.connect(":memory:")
+    con.execute("create table bars(source, symbol, timeframe, price_type, start_ms, close)")
+    out = load_hourly(con, "fxcm", "NZD_JPY", ("bid", "ask"), 0)
+    assert out.empty and list(out.columns) == ["sig", "ent"]
+
+
+# {
+#   "責務": {"test_load_hourly_ignores_bars_from_upper_bound":
+#     "上限の時刻以後の足を読まないことの検査"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_load_hourly_ignores_bars_from_upper_bound():
+    con = sqlite3.connect(":memory:")
+    con.execute("create table bars(source, symbol, timeframe, price_type, start_ms, close)")
+    for k in range(5):
+        con.execute(
+            "insert into bars values ('gmo_crypto', 'BTC_JPY', '1m', 'trade', ?, ?)",
+            (k * HOUR, 100.0 + k),
+        )
+    out = load_hourly(con, "gmo_crypto", "BTC_JPY", ("trade",), 0, until_ms=2 * HOUR + 60_000)
+    assert out.index.max() == 2 * HOUR
+    assert out.ent.iloc[-1] == 102.0
