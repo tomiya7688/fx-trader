@@ -25,6 +25,7 @@ from fx_trader.flows.carry_gates import asof, shift_p  # noqa: E402
 from fx_trader.flows.settle_sizing import (  # noqa: E402
     day_group,
     group_p,
+    group_t,
     lot_leverage,
     size_weights,
     vol_and_target,
@@ -248,10 +249,16 @@ def main() -> None:
     group = day_group(dom, tuple(kind["edges"]))
     out["日の種類ごと"] = by_group(events, group, kind["names"], vol, periods)
     out["日の種類の並べ替えの確率"] = {}
+    out["日の種類の円環の確率"] = {}
     for period in ("all", "discovery", "later"):
         pick = periods[period][events.at] & finite
         out["日の種類の並べ替えの確率"][period] = group_p(
             one[pick] / vol[pick], group[pick], kind["paths"], kind["seed"]
+        )
+        # 札を円環でずらす版は、組の並びの順序を保つ
+        x = one[pick] / vol[pick]
+        out["日の種類の円環の確率"][period] = shift_p(
+            group[pick], lambda g, x=x: group_t(x, g), verdict["min_shift"]
         )
     late = cfg["explore"]["publication"]["lag"]
     out["公表の遅れに合わせた版"] = {"遅れの日数": late}

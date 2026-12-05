@@ -63,23 +63,31 @@ def day_group(dom: np.ndarray, edges: tuple[int, ...]) -> np.ndarray:
 
 
 # {
-#   "責務": {"group_p": "組とほかの平均の差の最大が、組の札を並べ替えても出る確率を返す"},
+#   "責務": {"group_t": "組とほかの平均の差のt値の、全部の組の最大を返す"},
+#   "引数": {"x": "値", "group": "組の番号"},
+#   "戻り値": {"out": "t値の絶対値の最大"},
+#   "エラー": "組かほかが2件未満、または標準誤差が0か非数の時は ValueError"
+# }
+def group_t(x: np.ndarray, group: np.ndarray) -> float:
+    out = 0.0
+    for name in np.unique(group):
+        a, b = x[group == name], x[group != name]
+        if len(a) < 2 or len(b) < 2:
+            raise ValueError("組とほかは、どちらも2件以上が必要です")
+        se = np.sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b))
+        if not se > 0:
+            raise ValueError("標準誤差が計算できない組があります")
+        out = max(out, abs(a.mean() - b.mean()) / se)
+    return float(out)
+
+
+# {
+#   "責務": {"group_p": "組の差の最大が、組の札を並べ替えても出る確率を返す"},
 #   "引数": {"x": "値", "group": "組の番号", "paths": "並べ替えの回数", "seed": "乱数の種"},
 #   "戻り値": {"p": "全部の組の最大で数えた確率"}
 # }
 def group_p(x: np.ndarray, group: np.ndarray, paths: int, seed: int) -> float:
-    names = np.unique(group)
-
-    # {"責務": {"worst": "札のt値の最大を返す"}, "引数": {"g": "札"}, "戻り値": ["値"]}
-    def worst(g: np.ndarray) -> float:
-        out = 0.0
-        for name in names:
-            a, b = x[g == name], x[g != name]
-            se = np.sqrt(a.var(ddof=1) / len(a) + b.var(ddof=1) / len(b))
-            out = max(out, abs(a.mean() - b.mean()) / se)
-        return out
-
     rng = np.random.default_rng(seed)
-    real = worst(group)
-    hits = sum(worst(rng.permutation(group)) >= real for _ in range(paths))
+    real = group_t(x, group)
+    hits = sum(group_t(x, rng.permutation(group)) >= real for _ in range(paths))
     return float((1 + hits) / (1 + paths))
