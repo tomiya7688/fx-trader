@@ -1,0 +1,72 @@
+"""キャリーを持たない局面の印を、前の日までの値で作る部品と、印をずらす帰無です。"""
+
+from collections.abc import Callable
+
+import numpy as np
+
+
+# {
+#   "責務": {"below_mean": "遅れの日の値が、その日までのwindow行の平均より下かを返す"},
+#   "引数": {"values": "日の順の値", "window": "平均の行数", "lag": "使う値の遅れの行数"},
+#   "戻り値": {"flag": "下ならTrue。値が足りない日はFalse"}
+# }
+def below_mean(values: np.ndarray, window: int, lag: int) -> np.ndarray:
+    flag = np.zeros(len(values), dtype=bool)
+    for t in range(window - 1 + lag, len(values)):
+        past = values[t - lag - window + 1 : t - lag + 1]
+        flag[t] = past[-1] < past.mean()
+    return flag
+
+
+# {
+#   "責務": {"jump_top": "change行の上げ幅が、直前のwindow行の上げ幅の上位にある日の印を返す"},
+#   "引数": {
+#     "values": "日の順の値", "change": "上げ幅を測る行数", "window": "比べる過去の行数",
+#     "quantile": "しきいの分位", "lag": "使う値の遅れの行数"
+#   },
+#   "戻り値": {"flag": "上位ならTrue。値が足りない日はFalse"}
+# }
+def jump_top(values: np.ndarray, change: int, window: int, quantile: float, lag: int) -> np.ndarray:
+    delta = np.full(len(values), np.nan)
+    delta[change:] = values[change:] - values[:-change]
+    flag = np.zeros(len(values), dtype=bool)
+    for t in range(change + window + lag, len(values)):
+        now = delta[t - lag]
+        past = delta[t - lag - window : t - lag]
+        flag[t] = now > 0 and now >= np.nanquantile(past, quantile)
+    return flag
+
+
+# {
+#   "責務": {"asof": "指定の日以前の最後の値を返す"},
+#   "引数": {"days": "値のある日番号(昇順)", "values": "値", "query": "知りたい日番号"},
+#   "戻り値": {"out": "値の配列。以前の値が無い日はNaN"}
+# }
+def asof(days: np.ndarray, values: np.ndarray, query: np.ndarray) -> np.ndarray:
+    pos = np.searchsorted(days, query, side="right") - 1
+    return np.where(pos >= 0, values[np.maximum(pos, 0)], np.nan)
+
+
+# {
+#   "責務": {"shift_p": "印を円環でずらした全部の版のうち、得が実際以上になる割合を返す"},
+#   "引数": {
+#     "off": "持たない日の印", "gain": "印を受けて得を返す関数", "min_shift": "最小のずれの行数"
+#   },
+#   "戻り値": {"p": "片側の確率(実際の版を分子と分母に1つ足す)"}
+# }
+def shift_p(off: np.ndarray, gain: Callable[[np.ndarray], float], min_shift: int) -> float:
+    real = gain(off)
+    null = [gain(np.roll(off, k)) for k in range(min_shift, len(off) - min_shift + 1)]
+    return float((1 + sum(g >= real for g in null)) / (1 + len(null)))
+
+
+# {
+#   "引数": {"flag": "局面の印", "event": "建てる日の印", "ratio": "印の日の大きさの比"},
+#   "処理": ["平均は期間の全体でそろえるので、探索の比較だけに使う(その時点では分からない)"],
+#   "引数": {"flag": "局面の印", "event": "建てる日の印", "ratio": "印の日/他の日の大きさの比"},
+#   "戻り値": {"w": "日ごとの大きさの倍率"}
+# }
+def tilt_weights(flag: np.ndarray, event: np.ndarray, ratio: float) -> np.ndarray:
+    w = np.where(flag, ratio, 1.0)
+    mean = w[event].mean() if event.any() else 0.0
+    return w / mean if mean > 0 else np.ones(len(w))
