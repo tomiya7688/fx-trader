@@ -85,14 +85,34 @@ def find_pids(service: Service, procs: list[dict]) -> list[int]:
     )
 
 
+# 先方の停止とみなすのは、この秒数までです。超えたら固まりとして起動し直します(気づかない固まりを残さないため)
+QUIET_LIMIT_S = 6 * 3600
+
+
 # {
-#   "責務": {"status": "各サービスを、稼働・停止・固まりに分ける"},
-#   "処理": ["プロセスが無ければ停止", "保存を見る行の1つでも止まっていれば固まり", "それ以外は稼働"],
-#   "引数": {"services": "サービスの一覧", "procs": "プロセスの一覧", "fresh": "保存の新しさの行"},
+#   "責務": {"_venue_quiet": "止まっている保存の行が、取引所の側の停止によるものかを判定する"},
+#   "処理": ["照合の組が無い行は違う", "止まりが上限を超えたら違う", "別の記録の同じ取得元も同じ上限を超えて古ければ先方の停止"],
+#   "引数": {"svc": "サービス", "row": "止まっている行", "by_name": "名前ごとの行", "max_age_s": "古いとみなす秒数"},
+#   "戻り値": ["真偽"]
+# }
+def _venue_quiet(svc: Service, row: Freshness, by_name: dict, max_age_s: int) -> bool:
+    for own, target, source in svc.quiet_with:
+        if own != row.name or row.age_s is None or row.age_s > QUIET_LIMIT_S:
+            continue
+        peer = by_name.get(target)
+        age = peer.groups.get((source,)) if peer else None
+        return age is not None and age > max_age_s
+    return False
+
+
+# {
+#   "責務": {"status": "各サービスを、稼働・停止・固まり・先方停止に分ける"},
+#   "処理": ["プロセスが無ければ停止", "止まった行が全部先方の停止なら先方停止", "ほかに止まった行があれば固まり", "それ以外は稼働"],
+#   "引数": {"services": "サービスの一覧", "procs": "プロセスの一覧", "fresh": "保存の新しさの行", "max_age_s": "古いとみなす秒数"},
 #   "戻り値": ["ServiceStatusのリスト(一覧の順)"]
 # }
 def status(
-    services: list[Service], procs: list[dict], fresh: list[Freshness]
+    services: list[Service], procs: list[dict], fresh: list[Freshness], max_age_s: int = 300
 ) -> list[ServiceStatus]:
     by_name = {row.name: row for row in fresh}
     out = []
@@ -102,8 +122,9 @@ def status(
         ages = [r.age_s for r in rows if r.age_s is not None]
         if not pids:
             state = "停止"
-        elif any(r.stopped for r in rows):
-            state = "固まり"
+        elif stalled := [r for r in rows if r.stopped]:
+            quiet = all(_venue_quiet(svc, r, by_name, max_age_s) for r in stalled)
+            state = "先方停止" if quiet else "固まり"
         else:
             state = "稼働"
         out.append(ServiceStatus(svc.name, svc.title, state, pids, max(ages) if ages else None))
@@ -181,7 +202,7 @@ def watch_once(
     by_name = {s.name: s for s in services}
     acts = []
     for row in status(services, procs, fresh):
-        if row.state == "稼働":
+        if row.state in ("稼働", "先方停止"):
             continue
         for pid in row.pids:
             kill(pid)
