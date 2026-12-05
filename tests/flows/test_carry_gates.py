@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 
 from fx_trader.flows.carry_gates import (
+    after_strong,
     asof,
     below_mean,
     granted_yen,
@@ -174,3 +175,20 @@ def test_window_rank_places_latest_window():
     }
     with pytest.raises(ValueError):
         window_rank(day, x, 7)
+
+
+# {
+#   "責務": {"test_after_strong_looks_at_following_window": "同じ以上に強い窓の次の窓を集める"},
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_after_strong_looks_at_following_window():
+    day = np.arange(10)
+    x = np.array([3.0, 3.0, -1.0, -1.0, 0.0, 0.0, 4.0, 4.0, 2.0, 2.0])
+    # 終わりが日1から9の合計は 6,2,-2,-1,0,4,8,6,4。次の窓があり4以上なのは日1、6、7
+    out = after_strong(day, x, 2)
+    # それぞれの次の窓(重ならない)は -2、6、4
+    assert np.isclose(out.pop("次の窓の平均"), 8 / 3)
+    assert np.isclose(out.pop("次の窓が負の割合"), 1 / 3)
+    assert out == {"回数": 3, "別々のまとまり": 2}
+    assert after_strong(day, np.r_[np.zeros(9), 9.0], 2)["回数"] == 0

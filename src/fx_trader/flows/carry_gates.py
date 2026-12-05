@@ -142,19 +142,30 @@ def granted_yen(buy: np.ndarray, price: np.ndarray, stake: float) -> float:
 
 
 # {
-#   "責務": {"window_rank": "最後の暦日の窓の合計が、同じ長さの全部の窓のどこにあるかを返す"},
+#   "責務": {"_window_sums": "暦日の長さの満の窓の合計を、終わりの日の順に返す"},
 #   "引数": {"day": "日番号(昇順、飛びがあってよい)", "x": "日の値", "length": "窓の暦日の長さ"},
-#   "戻り値": {"out": "最後の合計、窓の数、下回る割合、負の割合、重ならない窓の数"},
+#   "戻り値": {"sums": "合計の配列"},
 #   "エラー": "データが窓より短い時は ValueError"
 # }
-def window_rank(day: np.ndarray, x: np.ndarray, length: int) -> dict:
+def _window_sums(day: np.ndarray, x: np.ndarray, length: int) -> np.ndarray:
     span = int(day[-1] - day[0]) + 1
     if span < length:
         raise ValueError("データが窓の長さに足りません")
     daily = np.zeros(span)
     daily[day - day[0]] = x
     total = np.r_[0.0, np.cumsum(daily)]
-    sums = total[length:] - total[:-length]
+    return total[length:] - total[:-length]
+
+
+# {
+#   "責務": {"window_rank": "最後の暦日の窓の合計が、同じ長さの全部の窓のどこにあるかを返す"},
+#   "引数": {"day": "日番号(昇順、飛びがあってよい)", "x": "日の値", "length": "窓の暦日の長さ"},
+#   "戻り値": {"out": "最後の合計、窓の数、下回る割合、負の割合、重ならない窓の数"},
+#   "エラー": "データが窓より短い時は ValueError"
+# }
+def window_rank(day: np.ndarray, x: np.ndarray, length: int) -> dict:
+    sums = _window_sums(day, x, length)
+    span = len(sums) + length - 1
     last = sums[-1]
     return {
         "最後の合計": float(last),
@@ -162,4 +173,26 @@ def window_rank(day: np.ndarray, x: np.ndarray, length: int) -> dict:
         "下回る割合": float((sums < last - 1e-12).mean()),
         "負の割合": float((sums < 0).mean()),
         "重ならない窓の数": span // length,
+    }
+
+
+# {
+#   "責務": {"after_strong": "最後の窓以上に強かった過去の窓の、次の同じ長さの窓を集める"},
+#   "引数": {"day": "日番号(昇順、飛びがあってよい)", "x": "日の値", "length": "窓の暦日の長さ"},
+#   "戻り値": {"out": "回数、次の窓の平均、負の割合、長さより離れて始まる別々のまとまりの数"},
+#   "エラー": "データが窓より短い時は ValueError"
+# }
+def after_strong(day: np.ndarray, x: np.ndarray, length: int) -> dict:
+    sums = _window_sums(day, x, length)
+    # 次の窓がデータの中に収まる終わりだけを数える。最後の窓そのものは入らない
+    head = sums[: max(len(sums) - length, 0)]
+    pick = np.flatnonzero(head >= sums[-1] - 1e-12)
+    if len(pick) == 0:
+        return {"回数": 0, "次の窓の平均": None, "次の窓が負の割合": None, "別々のまとまり": 0}
+    after = sums[pick + length]
+    return {
+        "回数": len(pick),
+        "次の窓の平均": float(after.mean()),
+        "次の窓が負の割合": float((after < 0).mean()),
+        "別々のまとまり": int(1 + (np.diff(pick) > length).sum()),
     }
