@@ -33,9 +33,11 @@ VARIANTS = [(-1, 16, -1), (0, 15, -1), (1, 14, -1)]
 #   "責務": {"period_matrix": "1期間の決済日の、日×(早い, 元, 遅い)の費用後bpを作る"},
 #   "処理": ["組ごとに3つの版を出し、全部の組と版がそろう日だけを残して組の平均にします"],
 #   "引数": {"db": "足の保存先", "period": "期間の定義", "anchor": "基準の時刻", "fee": "往復の手数料bp"},
-#   "戻り値": {"matrix": "日×3", "years": "期間の年数", "settle": "決済日の数"}
+#   "戻り値": {"matrix": "日×3", "years": "期間の年数", "settle": "決済日の数", "days": "表の行の日"}
 # }
-def period_matrix(db: Path, period: dict, anchor: str, fee: float) -> tuple[np.ndarray, float, int]:
+def period_matrix(
+    db: Path, period: dict, anchor: str, fee: float
+) -> tuple[np.ndarray, float, int, list]:
     start, end = (dt.date.fromisoformat(period[k]) for k in ("after", "before"))
     _, settle = r43.days_of(start, end)
     anchors = calendar.local_ms(sorted(settle), anchor, "Asia/Tokyo")
@@ -52,7 +54,41 @@ def period_matrix(db: Path, period: dict, anchor: str, fee: float) -> tuple[np.n
         each.append(sn.variant_matrix({pair: books}, anchors, VARIANTS, fee))
     stacked = np.array(each)
     whole = np.isfinite(stacked).all(axis=(0, 2))
-    return stacked[:, whole].mean(axis=0), (end - start).days / 365.25, len(settle)
+    days = [d for d, ok in zip(sorted(settle), whole, strict=True) if ok]
+    return stacked[:, whole].mean(axis=0), (end - start).days / 365.25, len(settle), days
+
+
+# {
+#   "責務": {"breakdown": "年と日の種類(月末か、ほかの五十日か)ごとの3版の平均と、建玉を元手に合わせた複利を返す"},
+#   "処理": ["結果を見る前の登録に含まない探索の集計です", "複利は毎回の元手に倍率をかけて建てる版です"],
+#   "引数": {"matrix": "日×3", "days": "行の日", "years": "期間の年数", "leverage": "倍率", "slips": "足す往復の滑りbpの列"},
+#   "戻り値": {"found": "年ごと、種類ごと、滑りごとの複利の年率と最大の落ち込み"}
+# }
+def breakdown(
+    matrix: np.ndarray, days: list, years: float, leverage: float, slips=(0.0, 1.0, 2.0)
+) -> dict:
+    ends = calendar.month_end_days(days[0], days[-1], "JP")
+    groups = {str(y): [d.year == y for d in days] for y in sorted({d.year for d in days})}
+    groups["月末"] = [d in ends for d in days]
+    groups["月末以外の五十日"] = [d not in ends for d in days]
+    found: dict = {"groups": {}, "compound": {}}
+    for name, mask in groups.items():
+        part = matrix[np.array(mask)]
+        if len(part):
+            found["groups"][name] = {
+                "days": int(len(part)),
+                "mean_bp": [round(float(v), 3) for v in part.mean(axis=0)],
+            }
+    for slip in slips:
+        row = {}
+        for label, column in zip(("early", "base", "late"), matrix.T, strict=True):
+            curve = np.concatenate([[1.0], np.cumprod(1 + leverage * (column - slip) / 1e4)])
+            row[label] = {
+                "annual_growth": round(float(curve[-1] ** (1 / years) - 1), 4),
+                "max_drawdown": round(float((1 - curve / np.maximum.accumulate(curve)).max()), 4),
+            }
+        found["compound"][str(slip)] = row
+    return found
 
 
 # {
@@ -71,7 +107,7 @@ def history(db: Path, cfg: dict, base: dict) -> dict:
     }
     found: dict = {}
     for name in hist["db_periods"]:
-        matrix, years, settle = period_matrix(
+        matrix, years, settle, days = period_matrix(
             db, base["periods"][name], base["anchor"], base["fee_roundtrip_bp"]
         )
         early, on_time, late = matrix.T
@@ -86,6 +122,7 @@ def history(db: Path, cfg: dict, base: dict) -> dict:
             "early_minus_base": r32.describe(early - on_time, years, money),
             "gap_sd_bp": round(float((early - late).std(ddof=1)), 3),
             "break_even_late_share": settle_early.break_even_late_share(*means),
+            "posthoc": breakdown(matrix, days, years, cfg["money"]["leverage"]),
             "operating": settle_early.operating(
                 matrix, cfg["judge"], hist["scales"], hist["draws"], hist["seed"]
             ),

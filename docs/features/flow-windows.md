@@ -185,7 +185,7 @@ BTC、ETH、XRPの日ごとの平均です。発見は2021年4月〜2023年、�
 
 ## 前向きの確認
 
-`config/flow_frozen.toml` の2つの決まりを、2026-12-01に固定しました。決済日の売りの建てを30秒と60秒遅らせた版（`settle_fix_sell_30s`、`settle_fix_sell_60s`）は、[R32](../reports/r32-gotobi-execution.md)の後、2026-12-05に足しました。元の版の判定は変えません。次の決済日は12月4日、10日、15日です。次の1行で、記録のある日の結果を作り直します（記録のDBは手元の保存先を指定します）。
+`config/flow_frozen.toml` の2つの決まりを、2026-12-01に固定しました。決済日の売りの建てを30秒と60秒遅らせた版（`settle_fix_sell_30s`、`settle_fix_sell_60s`）は、[R32](../reports/r32-gotobi-execution.md)の後、2026-12-05に足しました。元の版の判定は変えません。建てを30秒と60秒早くした版（`settle_fix_sell_m30s`、`settle_fix_sell_m60s`）は、2026-12-10の前に足しました。1分早い版と1分遅い版は、40回の決済日で1回だけ判定します（`config/settle_early.toml`、[R47](../reports/r47-settle-early.md)）。次の決済日は12月10日、15日、18日です。次の1行で、記録のある日の結果を作り直します（記録のDBは手元の保存先を指定します）。
 
 ```powershell
 .venv/Scripts/python.exe scripts/research/flow_forward_run.py --db data/fx_trader.sqlite3
