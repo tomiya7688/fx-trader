@@ -33,7 +33,9 @@
 
 ## 方法
 
-- コード: `src/fx_trader/flows/settlement_null.py`（試験 `tests/flows/test_settlement_null.py`）と `scripts/research/settlement_null_run.py` です。
+- 部品: `src/fx_trader/flows/settlement_null.py`
+- 試験: `tests/flows/test_settlement_null.py`
+- 台本: `scripts/research/settlement_null_run.py`
 - 固定値: `config/settlement_null.toml`。結果: `results/analysis/audit/settlement_null.json`。
 - 約定は分の始値です。売りは買値で建てて売値で返します。手数料は往復0.4bpです。
 - 暦の帰無は5,000回、乱数の種43です。日の数を月ごとに保ちます。224通りの最大のt値の分布と比べるため、設定どうしの相関は保たれます。
@@ -86,4 +88,16 @@
 
 ## 外部レビュー
 
-未実施です。実施の後にこの節へ書きます。
+2026-12-05に、コミット `d703c3f` の抜粋を1回依頼しました。資料のSHA256は `44D1C28E` で始まる値です。抜粋は部品と台本の主な行で、共通の統計部品の中身は含みません。
+
+| 担当 | 結果 |
+| --- | --- |
+| Codex（gpt-6-luna） | 完了。指摘なし |
+| Ori（nvidia/nemotron-3.5-lightning:free） | 完了。指摘なし |
+| Continue | 省略。提供元がHTTP 404を返しました |
+| Qwen Code | 省略。無料の経路が未設定です |
+| Antigravity | 省略。応答の流れが失敗の状態で終わりました |
+| Grok | 省略。応答の流れが規約違反の状態で終わりました |
+| Jules | 省略。このリポジトリが接続されていないという返答でした |
+
+指摘が無いことは、誤りが無いことの確認ではありません。
