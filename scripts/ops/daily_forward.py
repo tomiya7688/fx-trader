@@ -136,6 +136,8 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             (PY, "scripts/ops/allocator_forward.py"),
             9,
         ),
+        # 固定した模型を学び直して照合し、終わった取引だけを台帳へ足す(R44)
+        dag.Node("急落後の反発の前向き", (BARS,), (PY, "scripts/research/xrp_forward_run.py"), 9),
     ]
     for r, out in XLAG.items():
         cmd = (
