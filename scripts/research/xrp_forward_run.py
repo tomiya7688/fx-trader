@@ -366,6 +366,22 @@ def summarize(rows: list[dict], rule: dict) -> dict:
 
 
 # {
+#   "責務": {"ledger_diff": "台帳と作り直した合図の食い違いを数える"},
+#   "処理": ["台帳は足すだけなので、食い違いは直さずに知らせます"],
+#   "引数": {"have": "{台帳の時刻: 向き}", "done": "作り直した(時刻、向き)の一覧"},
+#   "戻り値": ["向きが違う行、作り直しに無い行、末尾より前に後から現れた合図の数"]
+# }
+def ledger_diff(have: dict, done: list) -> dict:
+    last = max(have, default=-1)
+    made = {when for when, _ in done}
+    return {
+        "changed_sides": sum(1 for when, side in done if when in have and have[when] != side),
+        "vanished_rows": len(set(have) - made),
+        "late_rows": sum(1 for when in made if when < last and when not in have),
+    }
+
+
+# {
 #   "責務": {"record": "開始以後の合図を作り、終わった取引を台帳へ足して、まとめを返す"},
 #   "処理": [
 #     "同時に1本で合図を選ぶ。出の時刻の後の気配と足がそろった合図だけを足す",
@@ -395,10 +411,10 @@ def record(args, rule: dict, manifest: dict) -> dict:
     have = {int(r["ts_ms"]): r for r in rows}
     # 出の時刻の後、比べる足の待ち時間までがそろった合図だけを数える
     done = [i for i in at if ts[i] + hold + rule["bar_wait_min"] * MIN_MS <= ready]
-    changed = sum(
-        1 for i in done if int(ts[i]) in have and int(have[int(ts[i])]["side"]) != int(side[i])
+    found = ledger_diff(
+        {when: int(r["side"]) for when, r in have.items()},
+        [(int(ts[i]), int(side[i])) for i in done],
     )
-    vanished = len(set(have) - {int(ts[i]) for i in done})
     added = []
     with closing(sqlite3.connect(f"file:{args.db.resolve().as_posix()}?mode=ro", uri=True)) as link:
         last = max(have, default=-1)
@@ -417,15 +433,17 @@ def record(args, rule: dict, manifest: dict) -> dict:
             if fresh:
                 writer.writeheader()
             writer.writerows(added)
-    return {
-        "state": "記録中",
-        "start": rule["start"],
-        "bars_ready_ms": ready,
-        "decisions": int(len(ts)),
-        "added": len(added),
-        "changed_sides": changed,
-        "vanished_rows": vanished,
-    } | summarize(read_ledger(ledger), rule)
+    return (
+        {
+            "state": "記録中",
+            "start": rule["start"],
+            "bars_ready_ms": ready,
+            "decisions": int(len(ts)),
+            "added": len(added),
+        }
+        | found
+        | summarize(read_ledger(ledger), rule)
+    )
 
 
 # {
@@ -462,7 +480,7 @@ def main() -> None:
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(result, ensure_ascii=False))
-    if result.get("changed_sides") or result.get("vanished_rows"):
+    if any(result.get(k) for k in ("changed_sides", "vanished_rows", "late_rows")):
         raise SystemExit("台帳の行と作り直した合図が合いません")
 
 

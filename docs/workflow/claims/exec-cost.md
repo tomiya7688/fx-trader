@@ -4,5 +4,5 @@
 場所: src/fx_trader/flows/forward.py tests/flows/test_forward.py docs/features/flow-windows.md
 枝: coord-2
 開始: 2026-12-05
-更新: 2026-12-05 16:24:35
-状態: 作業中
+更新: 2026-12-05 16:38:44
+状態: 完了 2026-12-05
