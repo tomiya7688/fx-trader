@@ -102,6 +102,19 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             ),
             9,
         ),
+        # 40日に届くまでは日数だけを出し、最初の確定した判定は保存して固定する(R47)
+        dag.Node(
+            "決済日の早い版の日数",
+            ("決済日の前向き",),
+            (
+                PY,
+                "scripts/research/settle_early_run.py",
+                "judge",
+                "--records",
+                "results/flows/forward_daily.jsonl",
+            ),
+            3,
+        ),
         dag.Node(
             VIX,
             (),
@@ -136,6 +149,8 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             (PY, "scripts/ops/allocator_forward.py"),
             9,
         ),
+        # 固定した模型を学び直して照合し、終わった取引だけを台帳へ足す(R44)
+        dag.Node("急落後の反発の前向き", (BARS,), (PY, "scripts/research/xrp_forward_run.py"), 9),
     ]
     for r, out in XLAG.items():
         cmd = (

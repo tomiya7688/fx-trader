@@ -82,11 +82,16 @@ def _standing(link: sqlite3.Connection, pair: str, at_ms: int) -> tuple[float, f
 #     "入りと出の時刻に遅れを足し、その時刻の気配で約定する",
 #     "買いは売値で建てて買値で閉じる。売りは逆にする",
 #     "中値の損益を粗利にし、約定の損益との差を価格差の費用にする",
-#     "片道の手数料の2回分を引く。気配が無ければ数えない"
+#     "片道の手数料の2回分を引く。気配が無ければ数えない",
+#     "信号の時点(遅れ0)の仲値との差をexec_cost_bpにする",
+#     "信号の時点の気配で約定した場合との差をslip_bpにする。信号の気配が無ければ2つはNone"
 #   ],
 #   "引数": {"db": "気配の保存先", "spec": "Frozen", "until": "最後の日(含む)"},
 #   "戻り値": {
-#     "found": "name、day、pair、latency_ms、gross_bp、spread_cost_bp、net_bp、入りのspread_bp"
+#     "found": [
+#       "name、day、pair、latency_ms、gross_bp、spread_cost_bp、net_bp",
+#       "exec_cost_bp、slip_bp、入りのspread_bp"
+#     ]
 #   }
 # }
 def evaluate(db: Path, spec: Frozen, until: dt.date) -> list[dict]:
@@ -101,6 +106,9 @@ def evaluate(db: Path, spec: Frozen, until: dt.date) -> list[dict]:
                 for late in spec.latencies_ms:
                     enter = _standing(link, pair, anchor + spec.entry_s * 1000 + late)
                     leave = _standing(link, pair, anchor + spec.exit_s * 1000 + late)
+                    # 信号の時点(遅れ0)の気配。遅れで増える費用の基準にします
+                    seen_in = _standing(link, pair, anchor + spec.entry_s * 1000)
+                    seen_out = _standing(link, pair, anchor + spec.exit_s * 1000)
                     if enter is None or leave is None:
                         continue
                     mid_in, mid_out = sum(enter) / 2, sum(leave) / 2
@@ -110,6 +118,17 @@ def evaluate(db: Path, spec: Frozen, until: dt.date) -> list[dict]:
                     else:
                         gross = mid_in / mid_out - 1
                         done = enter[0] / leave[1] - 1
+                    exec_cost = slip = None
+                    if seen_in is not None and seen_out is not None:
+                        seen_mid_in, seen_mid_out = sum(seen_in) / 2, sum(seen_out) / 2
+                        if spec.side > 0:
+                            seen_gross = seen_mid_out / seen_mid_in - 1
+                            seen_done = seen_out[0] / seen_in[1] - 1
+                        else:
+                            seen_gross = seen_mid_in / seen_mid_out - 1
+                            seen_done = seen_in[0] / seen_out[1] - 1
+                        exec_cost = (seen_gross - done) * 1e4
+                        slip = (seen_done - done) * 1e4
                     found.append(
                         {
                             "name": spec.name,
@@ -119,6 +138,8 @@ def evaluate(db: Path, spec: Frozen, until: dt.date) -> list[dict]:
                             "gross_bp": gross * 1e4,
                             "spread_cost_bp": (gross - done) * 1e4,
                             "net_bp": done * 1e4 - 2 * spec.fee_bp,
+                            "exec_cost_bp": exec_cost,
+                            "slip_bp": slip,
                             "spread_bp": (enter[1] - enter[0]) / enter[0] * 1e4,
                         }
                     )

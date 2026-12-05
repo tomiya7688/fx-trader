@@ -62,6 +62,11 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert settle.deps == ()
     assert "scripts/research/flow_forward_run.py" in settle.cmd
     assert settle.cmd[settle.cmd.index("--out") + 1] == "results/flows/forward_daily.jsonl"
+    early = nodes["決済日の早い版の日数"]
+    # 前向きの記録が失敗した日は、古い記録で固定の判定を作らない
+    assert early.deps == ("決済日の前向き",)
+    assert early.cmd[1:3] == ("scripts/research/settle_early_run.py", "judge")
+    assert early.cmd[-1] == "results/flows/forward_daily.jsonl"
     carry = nodes["ペソ円キャリーの記録"]
     assert set(carry.deps) == {"約定の足の取り込み", "VIXの取り込み", "金利の取り込み"}
     assert "carry-forward" in carry.cmd
@@ -73,6 +78,10 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert allocator.cmd[1:] == ("scripts/ops/allocator_forward.py",)
     order = list(nodes)
     assert all(order.index(d) < order.index("配分器の前向き") for d in allocator.deps)
+    rebound = nodes["急落後の反発の前向き"]
+    # 足の取り込みが失敗した日は、足りない足で合図を作らない
+    assert rebound.deps == ("約定の足の取り込み",)
+    assert rebound.cmd[1:] == ("scripts/research/xrp_forward_run.py",)
 
 
 # {

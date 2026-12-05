@@ -1,0 +1,646 @@
+{
+ "gmo": {
+  "settlement_days": 234,
+  "used_days": 231,
+  "early": {
+   "events": 231,
+   "mean_bp": 1.868,
+   "ci_bp": [
+    0.836,
+    2.931
+   ],
+   "hac_t": 3.86,
+   "win_rate": 0.558,
+   "yen_per_year": 13946,
+   "yen_per_year_ci": [
+    6245,
+    21885
+   ],
+   "worst_day_jpy": -2491,
+   "max_drawdown_jpy": 3933
+  },
+  "base": {
+   "events": 231,
+   "mean_bp": 2.063,
+   "ci_bp": [
+    0.995,
+    3.133
+   ],
+   "hac_t": 4.22,
+   "win_rate": 0.623,
+   "yen_per_year": 15400,
+   "yen_per_year_ci": [
+    7429,
+    23396
+   ],
+   "worst_day_jpy": -2079,
+   "max_drawdown_jpy": 4512
+  },
+  "late": {
+   "events": 231,
+   "mean_bp": 0.761,
+   "ci_bp": [
+    -0.188,
+    1.731
+   ],
+   "hac_t": 1.68,
+   "win_rate": 0.498,
+   "yen_per_year": 5686,
+   "yen_per_year_ci": [
+    -1404,
+    12926
+   ],
+   "worst_day_jpy": -2167,
+   "max_drawdown_jpy": 9047
+  },
+  "early_minus_late": {
+   "events": 231,
+   "mean_bp": 1.106,
+   "ci_bp": [
+    0.667,
+    1.535
+   ],
+   "hac_t": 4.92,
+   "win_rate": 0.623,
+   "yen_per_year": 8260,
+   "yen_per_year_ci": [
+    4983,
+    11464
+   ],
+   "worst_day_jpy": -1459,
+   "max_drawdown_jpy": 2544
+  },
+  "early_minus_base": {
+   "events": 231,
+   "mean_bp": -0.195,
+   "ci_bp": [
+    -0.551,
+    0.146
+   ],
+   "hac_t": -1.13,
+   "win_rate": 0.433,
+   "yen_per_year": -1454,
+   "yen_per_year_ci": [
+    -4111,
+    1092
+   ],
+   "worst_day_jpy": -1075,
+   "max_drawdown_jpy": 7487
+  },
+  "gap_sd_bp": 3.476,
+  "break_even_late_share": 0.14966921481055315,
+  "posthoc": {
+   "groups": {
+    "2023": {
+     "days": 13,
+     "mean_bp": [
+      2.733,
+      4.865,
+      2.2
+     ]
+    },
+    "2024": {
+     "days": 75,
+     "mean_bp": [
+      1.763,
+      2.358,
+      1.039
+     ]
+    },
+    "2025": {
+     "days": 74,
+     "mean_bp": [
+      2.693,
+      2.683,
+      1.403
+     ]
+    },
+    "2026": {
+     "days": 69,
+     "mean_bp": [
+      0.934,
+      0.548,
+      -0.499
+     ]
+    },
+    "月末": {
+     "days": 38,
+     "mean_bp": [
+      2.163,
+      2.548,
+      1.1
+     ]
+    },
+    "月末以外の五十日": {
+     "days": 193,
+     "mean_bp": [
+      1.81,
+      1.967,
+      0.695
+     ]
+    }
+   },
+   "compound": {
+    "0.0": {
+     "early": {
+      "annual_growth": 0.1471,
+      "max_drawdown": 0.0391
+     },
+     "base": {
+      "annual_growth": 0.1643,
+      "max_drawdown": 0.0446
+     },
+     "late": {
+      "annual_growth": 0.0568,
+      "max_drawdown": 0.087
+     }
+    },
+    "1.0": {
+     "early": {
+      "annual_growth": 0.0647,
+      "max_drawdown": 0.0807
+     },
+     "base": {
+      "annual_growth": 0.0806,
+      "max_drawdown": 0.0908
+     },
+     "late": {
+      "annual_growth": -0.0192,
+      "max_drawdown": 0.15
+     }
+    },
+    "2.0": {
+     "early": {
+      "annual_growth": -0.0119,
+      "max_drawdown": 0.1406
+     },
+     "base": {
+      "annual_growth": 0.0029,
+      "max_drawdown": 0.1397
+     },
+     "late": {
+      "annual_growth": -0.0898,
+      "max_drawdown": 0.2724
+     }
+    }
+   }
+  },
+  "operating": {
+   "no_difference": {
+    "通過": 0.0456,
+    "棄却": 0.50895,
+    "確かめられない": 0.44545
+   },
+   "scale_1.0": {
+    "通過": 0.63345,
+    "棄却": 0.0682,
+    "確かめられない": 0.29835
+   },
+   "scale_0.5": {
+    "通過": 0.25515,
+    "棄却": 0.18015,
+    "確かめられない": 0.5647
+   }
+  }
+ },
+ "fxcm_later": {
+  "settlement_days": 365,
+  "used_days": 362,
+  "early": {
+   "events": 362,
+   "mean_bp": 0.544,
+   "ci_bp": [
+    -0.046,
+    1.123
+   ],
+   "hac_t": 1.71,
+   "win_rate": 0.55,
+   "yen_per_year": 4082,
+   "yen_per_year_ci": [
+    -342,
+    8435
+   ],
+   "worst_day_jpy": -3097,
+   "max_drawdown_jpy": 7031
+  },
+  "base": {
+   "events": 362,
+   "mean_bp": 0.735,
+   "ci_bp": [
+    0.181,
+    1.283
+   ],
+   "hac_t": 2.49,
+   "win_rate": 0.564,
+   "yen_per_year": 5515,
+   "yen_per_year_ci": [
+    1357,
+    9633
+   ],
+   "worst_day_jpy": -2739,
+   "max_drawdown_jpy": 5156
+  },
+  "late": {
+   "events": 362,
+   "mean_bp": 0.049,
+   "ci_bp": [
+    -0.435,
+    0.516
+   ],
+   "hac_t": 0.19,
+   "win_rate": 0.506,
+   "yen_per_year": 367,
+   "yen_per_year_ci": [
+    -3266,
+    3873
+   ],
+   "worst_day_jpy": -2066,
+   "max_drawdown_jpy": 7287
+  },
+  "early_minus_late": {
+   "events": 362,
+   "mean_bp": 0.495,
+   "ci_bp": [
+    0.067,
+    0.912
+   ],
+   "hac_t": 2.3,
+   "win_rate": 0.575,
+   "yen_per_year": 3715,
+   "yen_per_year_ci": [
+    504,
+    6851
+   ],
+   "worst_day_jpy": -1909,
+   "max_drawdown_jpy": 4742
+  },
+  "early_minus_base": {
+   "events": 362,
+   "mean_bp": -0.191,
+   "ci_bp": [
+    -0.565,
+    0.165
+   ],
+   "hac_t": -1.01,
+   "win_rate": 0.503,
+   "yen_per_year": -1433,
+   "yen_per_year_ci": [
+    -4240,
+    1239
+   ],
+   "worst_day_jpy": -2356,
+   "max_drawdown_jpy": 8082
+  },
+  "gap_sd_bp": 3.57,
+  "break_even_late_share": 0.27836294767658415,
+  "posthoc": {
+   "groups": {
+    "2019": {
+     "days": 74,
+     "mean_bp": [
+      0.447,
+      0.682,
+      0.009
+     ]
+    },
+    "2020": {
+     "days": 74,
+     "mean_bp": [
+      0.001,
+      0.389,
+      -0.228
+     ]
+    },
+    "2021": {
+     "days": 74,
+     "mean_bp": [
+      1.561,
+      1.226,
+      0.867
+     ]
+    },
+    "2022": {
+     "days": 77,
+     "mean_bp": [
+      0.566,
+      0.641,
+      -0.391
+     ]
+    },
+    "2023": {
+     "days": 63,
+     "mean_bp": [
+      0.073,
+      0.739,
+      -0.001
+     ]
+    },
+    "月末": {
+     "days": 57,
+     "mean_bp": [
+      1.472,
+      0.796,
+      -0.246
+     ]
+    },
+    "月末以外の五十日": {
+     "days": 305,
+     "mean_bp": [
+      0.37,
+      0.723,
+      0.104
+     ]
+    }
+   },
+   "compound": {
+    "0.0": {
+     "early": {
+      "annual_growth": 0.0402,
+      "max_drawdown": 0.0688
+     },
+     "base": {
+      "annual_growth": 0.0554,
+      "max_drawdown": 0.0507
+     },
+     "late": {
+      "annual_growth": 0.0028,
+      "max_drawdown": 0.0711
+     }
+    },
+    "1.0": {
+     "early": {
+      "annual_growth": -0.035,
+      "max_drawdown": 0.1853
+     },
+     "base": {
+      "annual_growth": -0.021,
+      "max_drawdown": 0.1418
+     },
+     "late": {
+      "annual_growth": -0.0698,
+      "max_drawdown": 0.3043
+     }
+    },
+    "2.0": {
+     "early": {
+      "annual_growth": -0.1049,
+      "max_drawdown": 0.4289
+     },
+     "base": {
+      "annual_growth": -0.0918,
+      "max_drawdown": 0.3846
+     },
+     "late": {
+      "annual_growth": -0.1372,
+      "max_drawdown": 0.5146
+     }
+    }
+   }
+  },
+  "operating": {
+   "no_difference": {
+    "通過": 0.0543,
+    "棄却": 0.5499,
+    "確かめられない": 0.3958
+   },
+   "scale_1.0": {
+    "通過": 0.22805,
+    "棄却": 0.3518,
+    "確かめられない": 0.42015
+   },
+   "scale_0.5": {
+    "通過": 0.12355,
+    "棄却": 0.43415,
+    "確かめられない": 0.4423
+   }
+  }
+ },
+ "fxcm_selection": {
+  "settlement_days": 534,
+  "used_days": 528,
+  "early": {
+   "events": 528,
+   "mean_bp": 0.558,
+   "ci_bp": [
+    -0.313,
+    1.588
+   ],
+   "hac_t": 1.17,
+   "win_rate": 0.506,
+   "yen_per_year": 4209,
+   "yen_per_year_ci": [
+    -2361,
+    11979
+   ],
+   "worst_day_jpy": -3576,
+   "max_drawdown_jpy": 16555
+  },
+  "base": {
+   "events": 528,
+   "mean_bp": 0.834,
+   "ci_bp": [
+    -0.084,
+    1.929
+   ],
+   "hac_t": 1.61,
+   "win_rate": 0.515,
+   "yen_per_year": 6287,
+   "yen_per_year_ci": [
+    -637,
+    14551
+   ],
+   "worst_day_jpy": -3788,
+   "max_drawdown_jpy": 14373
+  },
+  "late": {
+   "events": 528,
+   "mean_bp": 0.433,
+   "ci_bp": [
+    -0.358,
+    1.382
+   ],
+   "hac_t": 0.98,
+   "win_rate": 0.536,
+   "yen_per_year": 3267,
+   "yen_per_year_ci": [
+    -2698,
+    10424
+   ],
+   "worst_day_jpy": -3613,
+   "max_drawdown_jpy": 17617
+  },
+  "early_minus_late": {
+   "events": 528,
+   "mean_bp": 0.125,
+   "ci_bp": [
+    -0.163,
+    0.41
+   ],
+   "hac_t": 0.85,
+   "win_rate": 0.5,
+   "yen_per_year": 942,
+   "yen_per_year_ci": [
+    -1231,
+    3089
+   ],
+   "worst_day_jpy": -1860,
+   "max_drawdown_jpy": 9250
+  },
+  "early_minus_base": {
+   "events": 528,
+   "mean_bp": -0.276,
+   "ci_bp": [
+    -0.559,
+    0.004
+   ],
+   "hac_t": -1.87,
+   "win_rate": 0.46,
+   "yen_per_year": -2078,
+   "yen_per_year_ci": [
+    -4217,
+    33
+   ],
+   "worst_day_jpy": -2665,
+   "max_drawdown_jpy": 19482
+  },
+  "gap_sd_bp": 3.495,
+  "break_even_late_share": 0.6881731644473883,
+  "posthoc": {
+   "groups": {
+    "2012": {
+     "days": 76,
+     "mean_bp": [
+      0.192,
+      -0.079,
+      -0.393
+     ]
+    },
+    "2013": {
+     "days": 75,
+     "mean_bp": [
+      -0.156,
+      -0.16,
+      -0.576
+     ]
+    },
+    "2014": {
+     "days": 74,
+     "mean_bp": [
+      0.045,
+      -0.027,
+      0.172
+     ]
+    },
+    "2015": {
+     "days": 74,
+     "mean_bp": [
+      -1.089,
+      -0.344,
+      -0.542
+     ]
+    },
+    "2016": {
+     "days": 76,
+     "mean_bp": [
+      3.049,
+      4.564,
+      3.345
+     ]
+    },
+    "2017": {
+     "days": 77,
+     "mean_bp": [
+      1.185,
+      1.306,
+      0.835
+     ]
+    },
+    "2018": {
+     "days": 76,
+     "mean_bp": [
+      0.606,
+      0.501,
+      0.141
+     ]
+    },
+    "月末": {
+     "days": 84,
+     "mean_bp": [
+      -0.375,
+      -0.79,
+      -1.108
+     ]
+    },
+    "月末以外の五十日": {
+     "days": 444,
+     "mean_bp": [
+      0.735,
+      1.141,
+      0.725
+     ]
+    }
+   },
+   "compound": {
+    "0.0": {
+     "early": {
+      "annual_growth": 0.039,
+      "max_drawdown": 0.1582
+     },
+     "base": {
+      "annual_growth": 0.0603,
+      "max_drawdown": 0.1365
+     },
+     "late": {
+      "annual_growth": 0.0297,
+      "max_drawdown": 0.1638
+     }
+    },
+    "1.0": {
+     "early": {
+      "annual_growth": -0.0365,
+      "max_drawdown": 0.3492
+     },
+     "base": {
+      "annual_growth": -0.0167,
+      "max_drawdown": 0.3159
+     },
+     "late": {
+      "annual_growth": -0.0452,
+      "max_drawdown": 0.3365
+     }
+    },
+    "2.0": {
+     "early": {
+      "annual_growth": -0.1066,
+      "max_drawdown": 0.5475
+     },
+     "base": {
+      "annual_growth": -0.0882,
+      "max_drawdown": 0.4852
+     },
+     "late": {
+      "annual_growth": -0.1146,
+      "max_drawdown": 0.575
+     }
+    }
+   }
+  },
+  "operating": {
+   "no_difference": {
+    "通過": 0.04395,
+    "棄却": 0.6174,
+    "確かめられない": 0.33865
+   },
+   "scale_1.0": {
+    "通過": 0.06835,
+    "棄却": 0.5634,
+    "確かめられない": 0.36825
+   },
+   "scale_0.5": {
+    "通過": 0.05605,
+    "棄却": 0.58965,
+    "確かめられない": 0.3543
+   }
+  }
+ }
+}
