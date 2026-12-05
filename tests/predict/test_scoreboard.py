@@ -155,6 +155,30 @@ def test_run_market_gives_every_variant_the_same_test_rows():
     assert summary["rows"] == len(base.ts_ms)
 
 
+# {
+#   "責務": {"test_empty_symbol_changes_nothing": "行が0本の銘柄を足しても予想が変わらない"},
+#   "処理": ["足が短く行ができない銘柄を足して、版ごとに同じ予想になるかを比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_empty_symbol_changes_nothing():
+    full = sb.make_rows(_series(160_000, seed=3), 240, 60, (), "crypto", 0)
+    empty = sb.make_rows(_series(600, seed=4), 240, 60, (), "crypto", 1)
+    folds = sb.FoldConfig(train_days=40, calibrate_days=15, test_days=15)
+    end_ms = int(full.ts_ms[-1]) + MINUTE_MS
+    learner = sb.Learner(device="cpu", trees=20)
+    cost = sb.CostConfig(fee_per_side=0.0, slippage_spreads=0.25, holding_per_day=0.0)
+    assert len(empty.ts_ms) == 0
+
+    for variant in (sb.Variant("v0"), sb.Variant("v3", scale=True, vol_features=True, pooled=True)):
+        alone = sb.run_market([full], variant, folds, end_ms, cost, learner)
+        mixed = sb.run_market([full, empty], variant, folds, end_ms, cost, learner)
+
+        np.testing.assert_array_equal(alone.ts_ms, mixed.ts_ms)
+        np.testing.assert_array_equal(alone.p_up, mixed.p_up)
+        np.testing.assert_array_equal(alone.size, mixed.size)
+
+
 def test_confidence_calibration_matches_a_calibrated_and_an_overconfident_forecast():
     rng = np.random.default_rng(1)
     p = rng.uniform(0.3, 0.7, 20_000)

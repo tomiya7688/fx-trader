@@ -46,7 +46,7 @@
 
 ## テストと再現
 
-- `tests/predict/test_monday_rows.py`（18件合格）と `tests/predict/test_scoreboard.py`（9件合格）です。
+- `tests/predict/test_monday_rows.py`（18件合格）と `tests/predict/test_scoreboard.py`（10件合格）です。
 - 判定: `python scripts/research/scoreboard_run.py --db <保存データ> --cache <作業フォルダ> --coverage v5_monday`
 - 円と分解: `python scripts/research/r51_monday_report.py --cache <作業フォルダ>`
 
@@ -57,3 +57,4 @@
 - 週末の長さ、行の突き合わせ、指標の符号、区間の端の指摘は、登録した決まりと実データで確かめて採用しませんでした。
 - 掛け目の窓の指摘は、日が昇順であること、目的の値が最長4時間で確定することを実測しました。昇順でない入力を拒否する検査とテストを足しました。
 - 「悪化なし」の意味は、報告に書き足しました。
+- 行の検査の直しの資料は、LunaとOriが返しました。行が0本の銘柄が学習を壊さないことは、テストを足して確かめました。
