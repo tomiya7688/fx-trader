@@ -8,6 +8,7 @@
 - 最終確認日: 2026-12-05
 - 親ページ: [手法の信頼の軸](method-reliability-axes.md)
 - 関連: [台帳の版の測定](../verification/20261204-stream-admissibility.md)、[建玉の重なりの確認](../verification/20261205-stream-sizing.md)、[R24](../reports/r24-stream-pool-earnings.md)、[円の天井の統合設計](yen-ceiling-architecture.md)（Issue #67 の流れの札の始まりです）
+- 延長: 打ち切られた流れの続きの確かめは [流れの延長](stream-extension.md) です。
 
 ## 問題
 

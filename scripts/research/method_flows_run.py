@@ -1,8 +1,9 @@
 # ruff: noqa: E501
 # {
 #   "責務": {"method_flows_run": "未流れ化の手法を、未来を使わない毎時格子の日損益の流れにして results/streams/<群>.csv.gz に保存する"},
-#   "補足": ["使い方: nice -n 10 python scripts/research/method_flows_run.py 作業フォルダ 群名(tech|season|rel|pred|gap|macro|minll)", "格子は fx_trader.integration.method_flows 参照。出力は2024-01-01〜2025-12-01の取引日"]
+#   "補足": ["使い方: python scripts/research/method_flows_run.py 作業フォルダ 群名(tech|season|rel|grp|pred|gap|macro|minll) [--db --aux-db --end-day --out]", "格子は fx_trader.integration.method_flows 参照。出力は既定で2024-01-01〜2025-12-01の取引日"]
 # }
+import argparse
 import gzip
 import sqlite3
 import sys
@@ -27,6 +28,7 @@ from fx_trader.integration.method_flows import (
 from fx_trader.integration.streams import Stream, trading_day
 
 DB = "/home/user/fx-trader/data/fx_trader.sqlite3"
+AUX_DB = "/home/user/fx-trader/data/yahoo_aux.sqlite3"
 START_DAY, END_DAY = 19723, 20423  # 2024-01-01 .. 2025-12-01
 FX = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "NZD_JPY", "CAD_JPY"]
 CR = {"BTC": "BTC_JPY", "ETH": "ETH_JPY", "XRP": "XRP", "SOL": "SOL", "DOGE": "DOGE", "LTC": "LTC"}
@@ -44,11 +46,15 @@ def panel(work: Path):
         z = np.load(f, allow_pickle=True)
         return z["ts"], z["sig"].item(), z["ent"].item()
     con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    # 終わりの取引日より後の価格は読まない(最後の1時間の収益に要る境の足だけを含める)
+    until = (END_DAY + 1) * 86_400_000 - 2 * HOUR_MS + 60_000
     frames = {}
     for s in FX:
-        frames[s] = load_hourly(con, "fxcm", s, ("bid", "ask"), SINCE)
+        frames[s] = load_hourly(con, "fxcm", s, ("bid", "ask"), SINCE, until_ms=until)
     for k, v in CR.items():
-        frames[k] = load_hourly(con, "gmo_crypto", v, ("trade",), SINCE, ffill_min=120)
+        frames[k] = load_hourly(
+            con, "gmo_crypto", v, ("trade",), SINCE, ffill_min=120, until_ms=until
+        )
     idx = frames["BTC"].index
     for d in frames.values():
         idx = idx.union(d.index)
@@ -311,7 +317,7 @@ def fam_gap(ts, sig, ent):
 
 
 def fam_macro(ts, sig, ent):
-    con = sqlite3.connect("file:/home/user/fx-trader/data/yahoo_aux.sqlite3?mode=ro", uri=True)
+    con = sqlite3.connect(f"file:{AUX_DB}?mode=ro", uri=True)
     series = ["^GSPC", "^IXIC", "^N225", "^VIX", "^TNX", "DX-Y.NYB", "GC=F", "CL=F"]
     tgt = FX + ["BTC", "ETH", "SOL", "XRP"]
     d0 = int(trading_day(ts[0])) + 1
@@ -321,8 +327,9 @@ def fam_macro(ts, sig, ent):
     out = []
     for sname in series:
         rows = con.execute(
-            "select start_ms, close from bars where source='yahoo_1d' and symbol=? order by start_ms",
-            (sname,),
+            "select start_ms, close from bars where source='yahoo_1d' and symbol=? "
+            "and start_ms<? order by start_ms",
+            (sname, (END_DAY + 1) * 86_400_000),
         ).fetchall()
         s = pd.Series({int(a) // 86_400_000: float(b) for a, b in rows})
         xr = np.log(s).diff()
@@ -455,18 +462,32 @@ FAMS = {
 }
 
 
+# {
+#   "責務": {"main": "価格の置き場、終わりの日、出力先を受けて、1つの群の流れを作って保存する"},
+#   "引数": [],
+#   "戻り値": [],
+#   "副作用": ["流れのファイルと作業フォルダの控えを書きます"]
+# }
 def main():
-    work = Path(sys.argv[1])
-    work.mkdir(parents=True, exist_ok=True)
-    fam = sys.argv[2]
-    outdir = Path("/home/user/fx-trader/results/streams")
-    if fam == "minll":
-        res = fam_minll(work)
+    global DB, AUX_DB, END_DAY
+    ap = argparse.ArgumentParser(description="未流れ化の手法を流れにする")
+    ap.add_argument("work", type=Path)
+    ap.add_argument("family", choices=[*FAMS, "minll"])
+    ap.add_argument("--db", default=DB)
+    ap.add_argument("--aux-db", default=AUX_DB)
+    ap.add_argument("--end-day", type=int, default=END_DAY)
+    ap.add_argument("--out", type=Path, default=Path("/home/user/fx-trader/results/streams"))
+    args = ap.parse_args()
+    DB, AUX_DB, END_DAY = args.db, args.aux_db, args.end_day
+    args.work.mkdir(parents=True, exist_ok=True)
+    args.out.mkdir(parents=True, exist_ok=True)
+    if args.family == "minll":
+        res = fam_minll(args.work)
     else:
-        ts, sig, ent = panel(work)
-        res = FAMS[fam](ts, sig, ent)
-    save(res, outdir / f"flow_{fam}.csv.gz")
-    print(fam, len(res), "本", sum(len(s.days) for s in res), "行")
+        ts, sig, ent = panel(args.work)
+        res = FAMS[args.family](ts, sig, ent)
+    save(res, args.out / f"flow_{args.family}.csv.gz")
+    print(args.family, len(res), "本", sum(len(s.days) for s in res), "行")
 
 
 if __name__ == "__main__":
