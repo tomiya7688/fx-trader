@@ -192,7 +192,8 @@ def volatility_columns(
 #   "処理": ["今の特徴を作る", "正解が作れる行だけを残す", "荒さの目安と材料を付ける"],
 #   "引数": {
 #     "series": "1分足", "horizon_min": "時間幅(分)", "step_min": "予測の間隔(分)",
-#     "groups": "追加の特徴の群", "market": "fxかcrypto", "symbol": "銘柄の番号"
+#     "groups": "追加の特徴の群", "market": "fxかcrypto", "symbol": "銘柄の番号",
+#     "weekend_closed": "指標の条件で為替の週末を数えないか"
 #   },
 #   "戻り値": {"rows": "行"}
 # }
@@ -203,8 +204,11 @@ def make_rows(
     groups: Sequence[str],
     market: str,
     symbol: int,
+    weekend_closed: bool = False,
 ) -> Rows:
-    features = build_features(series, step_min=step_min, others={}, groups=groups)
+    features = build_features(
+        series, step_min=step_min, others={}, groups=groups, weekend_closed=weekend_closed
+    )
     labels = make_labels(series, features.index, horizon_min, market=market)
     keep = labels.valid
     index = features.index[keep]
@@ -751,6 +755,98 @@ def decide(by_market: dict, targets: Sequence[str]) -> tuple[bool, list[str]]:
         reasons.append(f"改善した指標: {', '.join(won)}")
         return True, reasons
     return False, reasons
+
+
+# {
+#   "責務": {"_subset": "予想の指定の行を取り出す"},
+#   "引数": {"p": "予想", "mask": "残す行はTrue"},
+#   "戻り値": {"part": "残した行の予想"}
+# }
+def _subset(p: Predictions, mask: np.ndarray) -> Predictions:
+    arrays = {f.name: getattr(p, f.name)[mask] for f in fields(p) if f.name != "overlap"}
+    return Predictions(**arrays, overlap=p.overlap)
+
+
+# {
+#   "責務": {"split_added": "候補の予想を、今の版にもある行と足した行に分ける"},
+#   "処理": ["時刻と銘柄の組が同じ行を、同じ行とする"],
+#   "引数": {"base": "今の版の予想(時刻と銘柄の順)", "candidate": "候補の予想(同じ順)"},
+#   "戻り値": ["両方にある行の今の版", "両方にある行の候補", "候補だけの行"]
+# }
+def split_added(base: Predictions, candidate: Predictions):
+    kind = [("t", np.int64), ("s", np.int64)]
+
+    def keys(p: Predictions) -> np.ndarray:
+        found = np.empty(len(p.ts_ms), dtype=kind)
+        found["t"], found["s"] = p.ts_ms, p.symbol
+        return found
+
+    old, new = keys(base), keys(candidate)
+    shared = np.isin(new, old)
+    return _subset(base, np.isin(old, new)), _subset(candidate, shared), _subset(candidate, ~shared)
+
+
+# {
+#   "責務": {"_interval": "日ごとの差の平均と95%区間を辞書にする"},
+#   "引数": {"diff": "日ごとの差(正なら良い)"},
+#   "戻り値": {"found": "mean、low、high"}
+# }
+def _interval(diff: np.ndarray) -> dict:
+    mean, low, high = paired_block_interval(diff)
+    return {"mean": mean, "low": low, "high": high}
+
+
+# {
+#   "責務": {"coverage_report": "行を足す直しを、設計書の「週明けの行」の決まりで判定する"},
+#   "処理": [
+#     "両方にある行で、主な指標の差の区間(全期間と直近365日)が、全体で悪化側にないことを求める",
+#     "足した行は、大きさの誤差が基準より小さく、ブライアが半々の予想より悪くないことを求める",
+#     "足した行で建てるのは、上を満たし、日の損益の区間の下限が0より大きい時だけにする"
+#   ],
+#   "引数": {"base": "今の版の予想", "candidate": "行を足した候補の予想"},
+#   "戻り値": {"report": "rows、common、added、add_rows、trade_added、reasons"},
+#   "エラー": {"ValueError": "足した行がない"}
+# }
+def coverage_report(base: Predictions, candidate: Predictions) -> dict:
+    old, common, added = split_added(base, candidate)
+    if not len(added.ts_ms) or not len(old.ts_ms):
+        raise ValueError("共通の行か足した行がありません")
+    before, after = daily_metrics(old), daily_metrics(common)
+    table = compare(before, after)
+    recent = before["day"] > before["day"][-1] - 365
+    reasons = []
+    for name in PRIMARY:
+        diff = before[name] - after[name]
+        if name == "money":
+            diff = -diff
+        table[name]["recent_interval"] = _interval(diff[recent])
+        if table[name]["high"] < 0:
+            reasons.append(f"共通の行の{name}が悪化しました")
+        if table[name]["recent_interval"]["high"] < 0:
+            reasons.append(f"直近365日の共通の行の{name}が悪化しました")
+    daily = daily_metrics(added)
+    found = {
+        "size_vs_base": _interval(daily["base_err"] - daily["size_err"]),
+        "brier_vs_half": _interval(0.25 - daily["brier"]),
+        "money": _interval(daily["money"]),
+    }
+    if not found["size_vs_base"]["low"] > 0:
+        reasons.append("足した行の大きさの誤差が、基準より小さいと言えません")
+    if found["brier_vs_half"]["high"] < 0:
+        reasons.append("足した行のブライアが、半々の予想より悪いです")
+    ok = not reasons
+    return {
+        "rows": {
+            "common": len(common.ts_ms),
+            "added": len(added.ts_ms),
+            "dropped": len(base.ts_ms) - len(old.ts_ms),
+        },
+        "common": table,
+        "added": found,
+        "add_rows": ok,
+        "trade_added": bool(ok and found["money"]["low"] > 0),
+        "reasons": reasons,
+    }
 
 
 # {
