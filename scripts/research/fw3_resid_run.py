@@ -109,6 +109,11 @@ def signals(p0: np.ndarray, p1: np.ndarray, rule: dict, spec: dict):
     e = cr.residuals(r, a)
     sigma = cr.trailing_std(e, rule["std_window"], rule["std_min_count"])
     z = e / sigma
+    # 通貨が1つの組にしか現れない組は、強さがその組を完全に当てはめて残りが0になる。
+    # 標準偏差が小さい行の比は丸めの誤差なので、建てる対象から外す(設定にある時だけ)
+    floor = rule.get("min_std_bp", 0.0)
+    if floor > 0:
+        z = np.where(sigma > floor, z, np.nan)
     move = np.log(shift_ahead(p1, hold) / p1) * 1e4
     return z, move
 

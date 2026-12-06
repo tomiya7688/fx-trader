@@ -93,3 +93,19 @@ def test_placebo_p_is_small_when_actual_is_far_above_random():
     out = run.placebo(gross, eligible, actual=5.0, draws=50)
     assert out["p"] == 1 / 51
     assert abs(out["random_mean_bp"]) < 0.5
+
+
+def test_degenerate_pairs_are_excluded_when_floor_is_set():
+    """通貨が1つの組にしか現れない組(残りが常に0)は、下限を置くとzがNaNになります。"""
+    run, rule = _load(), _rule()
+    rule["std_window"], rule["std_min_count"] = 40, 20
+    p0, p1 = _prices(300, len(rule["symbols"]), 2)
+    spec = rule["variants"]["h1"]
+    leaf = [rule["symbols"].index(s) for s in ("CAD_JPY", "CHF_JPY")]
+    without, _ = run.signals(p0, p1, rule, spec)
+    rule["min_std_bp"] = 1e-6
+    with_floor, _ = run.signals(p0, p1, rule, spec)
+    assert np.isnan(with_floor[:, leaf]).all()
+    other = [i for i in range(len(rule["symbols"])) if i not in leaf]
+    assert np.isfinite(with_floor[100:, other]).all()
+    assert np.array_equal(with_floor[:, other], without[:, other], equal_nan=True)

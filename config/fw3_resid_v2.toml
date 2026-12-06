@@ -1,0 +1,56 @@
+# 通貨の強弱の残り(固有の動き)の戻り(R56、FW3)の版2。版1(fw3_resid.toml)の結果を見た後の2026-12-07、版2の結果を見る前に固定。
+# 版1では、CAD_JPYとCHF_JPYが残り0の組(通貨が1つの組にしか現れない)で、丸めの誤差が選ばれていると分かった。版2は、標準偏差が下限以下の組を建てる対象から外す。他は版1と同じ。
+source = "gmo_fx"
+price_type = "bid"
+# 1分足がそろう組(2023-10-30から)。EUR_GBP・AUD_NZD・AUD_CAD・NZD_CADは2026-05からしかないので使わない
+symbols = [
+  "USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "NZD_JPY", "CAD_JPY", "CHF_JPY",
+  "EUR_USD", "GBP_USD", "AUD_USD", "NZD_USD",
+]
+currencies = ["USD", "EUR", "GBP", "AUD", "NZD", "CAD", "CHF", "JPY"]
+first = "2023-10-30"
+last = "2026-11-30"
+split_date = "2025-05-01"
+capital_jpy = 100000
+# 倍率1倍。1回に1組だけ建て、建玉は元手と同じ
+notional_jpy = 100000
+max_wait_min = 3
+# 標準偏差(bp)の下限。残りが0の組(丸めの誤差だけの組)を外す
+min_std_bp = 1e-6
+# 標準化の分母は、その組の残りの直前までの本数(1時間おきの行)の標準偏差
+std_window = 500
+std_min_count = 250
+# 建てる時刻(UTC)。日本時間5時から8時(UTC 20時から23時)は価格差が6から8bpに開くので、建ても返しも入れない
+# 建ては時の0分の次の1分の始値、返しは保有の後の時の0分の次の1分の始値
+
+[variants.h1]
+# 直前1時間の残りが最大の組を、逆向きに建てて1時間持つ。UTC 0時から18時の毎時
+window_min = 60
+hold_min = 60
+threshold = 0.0
+anchor_hours = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+
+[variants.h1_z3]
+# 上と同じで、標準化した残りが3以上の時だけ建てる
+window_min = 60
+hold_min = 60
+threshold = 3.0
+anchor_hours = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+
+[variants.h4]
+# 直前4時間の残りが最大の組を、逆向きに建てて4時間持つ。UTC 0時・4時・8時・12時
+window_min = 240
+hold_min = 240
+threshold = 0.0
+anchor_hours = [0, 4, 8, 12]
+
+[cost]
+# 主は価格差の中央値と滑り0(費用の正本の既定)。辛い版は75%点と往復の滑り1bp
+harsh_slip_roundtrip_bp = 1.0
+
+[gate]
+# 全部で合格。1つでも外れれば不合格
+p_romano_wolf = 0.05
+gross_over_cost = 3.0
+recent_days = 365
+placebo_draws = 500

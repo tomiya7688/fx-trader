@@ -1,0 +1,419 @@
+{
+ "first": "2023-10-30",
+ "last": "2026-11-30",
+ "days": 1128,
+ "variants": {
+  "h1": {
+   "n_trades": 14994,
+   "trades_per_day": 13.292553191489361,
+   "gross_mean_bp": 0.08306740857484844,
+   "cost_mean_bp": 1.0374645858343339,
+   "net_mean_bp": -0.9543971772594853,
+   "net_harsh_mean_bp": -2.0629416617199365,
+   "hit_rate": 0.4523809523809524,
+   "gross_over_cost": 0.08006770516223959,
+   "placebo_random_pair": {
+    "random_mean_bp": -0.0032915847989188358,
+    "random_p95_bp": 0.14358099847813388,
+    "p": 0.17764471057884232
+   },
+   "fade_gross_by_abs_z": {
+    "0-1": {
+     "n": 149214,
+     "mean_fade_gross_bp": 5.588584046175594e-05
+    },
+    "1-2": {
+     "n": 9989,
+     "mean_fade_gross_bp": -0.16051988341224105
+    },
+    "2-3": {
+     "n": 3315,
+     "mean_fade_gross_bp": 0.04387482959118231
+    },
+    "3-99": {
+     "n": 2416,
+     "mean_fade_gross_bp": -0.06939400054151261
+    }
+   },
+   "fade_all_pairs_mean_bp_per_day": -1.4337810379607623,
+   "by_pair": {
+    "USD_JPY": {
+     "n": 263,
+     "mean_gross_bp": 0.7246621368043326,
+     "mean_cost_bp": 0.6001064638783271
+    },
+    "EUR_JPY": {
+     "n": 658,
+     "mean_gross_bp": 0.5719028411710594,
+     "mean_cost_bp": 0.6711367781155014
+    },
+    "GBP_JPY": {
+     "n": 583,
+     "mean_gross_bp": 0.5588108955676316,
+     "mean_cost_bp": 0.8327770154373928
+    },
+    "AUD_JPY": {
+     "n": 870,
+     "mean_gross_bp": 0.28066311916986225,
+     "mean_cost_bp": 0.9704574712643678
+    },
+    "NZD_JPY": {
+     "n": 469,
+     "mean_gross_bp": 0.48761715368502295,
+     "mean_cost_bp": 2.908358208955224
+    },
+    "CAD_JPY": {
+     "n": 4527,
+     "mean_gross_bp": -0.1431271068562322,
+     "mean_cost_bp": 0.9481605920035344
+    },
+    "CHF_JPY": {
+     "n": 5060,
+     "mean_gross_bp": 0.04101770690386367,
+     "mean_cost_bp": 0.8305239130434781
+    },
+    "EUR_USD": {
+     "n": 486,
+     "mean_gross_bp": 0.0460415544438752,
+     "mean_cost_bp": 0.7201234567901235
+    },
+    "GBP_USD": {
+     "n": 769,
+     "mean_gross_bp": 0.4047119546776919,
+     "mean_cost_bp": 1.0749297789336802
+    },
+    "AUD_USD": {
+     "n": 824,
+     "mean_gross_bp": -0.038911061387760515,
+     "mean_cost_bp": 0.9329417475728156
+    },
+    "NZD_USD": {
+     "n": 485,
+     "mean_gross_bp": 0.038779883732895634,
+     "mean_cost_bp": 3.7574474226804124
+    }
+   },
+   "n_days": 1128,
+   "mean_bp_per_day": -12.686375244529009,
+   "yen_per_year": -46336.9855806422,
+   "compound_per_year": -0.37306737965197334,
+   "max_drawdown_yen": 76353.97853523275,
+   "worst_day_yen": -2074.000589509713,
+   "sharpe": -5.751854687471628,
+   "p_lose_20pct_1y": 0.9994,
+   "windows": {
+    "90": {
+     "n_days": 90,
+     "mean_bp_per_day": -12.90013411509304,
+     "total_yen": -11610.120703583736
+    },
+    "180": {
+     "n_days": 180,
+     "mean_bp_per_day": -12.497526194680924,
+     "total_yen": -22495.547150425664
+    },
+    "365": {
+     "n_days": 365,
+     "mean_bp_per_day": -11.17216195373146,
+     "total_yen": -40778.391131119824
+    }
+   },
+   "hac_daily": {
+    "mean": -12.686375244529009,
+    "t": -9.951104809533552,
+    "p": 2.4939887009391844e-23,
+    "p_one_sided": 1.0
+   },
+   "romano_wolf_adj_p": 1.0,
+   "mean_before_split_bp_per_day": -12.824786119015108,
+   "mean_after_split_bp_per_day": -12.555135917943746,
+   "gate": {
+    "romano_wolf": false,
+    "both_halves": false,
+    "recent": false,
+    "gross_over_cost": false,
+    "harsh_cost_positive": false
+   },
+   "passed": false
+  },
+  "h1_z3": {
+   "n_trades": 846,
+   "trades_per_day": 0.75,
+   "gross_mean_bp": -0.26402217838949366,
+   "cost_mean_bp": 0.8636950354609929,
+   "net_mean_bp": -1.1277172138504867,
+   "net_harsh_mean_bp": -2.2326663864273186,
+   "hit_rate": 0.4397163120567376,
+   "gross_over_cost": -0.30568912353255934,
+   "placebo_random_pair": {
+    "random_mean_bp": 0.06300319781974559,
+    "random_p95_bp": 0.6580409848210307,
+    "p": 0.8203592814371258
+   },
+   "fade_gross_by_abs_z": {
+    "0-1": {
+     "n": 149214,
+     "mean_fade_gross_bp": 5.588584046175594e-05
+    },
+    "1-2": {
+     "n": 9989,
+     "mean_fade_gross_bp": -0.16051988341224105
+    },
+    "2-3": {
+     "n": 3315,
+     "mean_fade_gross_bp": 0.04387482959118231
+    },
+    "3-99": {
+     "n": 2416,
+     "mean_fade_gross_bp": -0.06939400054151261
+    }
+   },
+   "fade_all_pairs_mean_bp_per_day": -1.4337810379607623,
+   "by_pair": {
+    "USD_JPY": {
+     "n": 225,
+     "mean_gross_bp": 0.7018530985724742,
+     "mean_cost_bp": 0.6027555555555556
+    },
+    "EUR_JPY": {
+     "n": 131,
+     "mean_gross_bp": -0.36966648932317525,
+     "mean_cost_bp": 0.6718931297709922
+    },
+    "GBP_JPY": {
+     "n": 33,
+     "mean_gross_bp": -0.9037359969511142,
+     "mean_cost_bp": 0.8356666666666667
+    },
+    "AUD_JPY": {
+     "n": 27,
+     "mean_gross_bp": -4.017547879437261,
+     "mean_cost_bp": 1.0098518518518518
+    },
+    "NZD_JPY": {
+     "n": 12,
+     "mean_gross_bp": 6.953763503146583,
+     "mean_cost_bp": 1.7382500000000005
+    },
+    "CAD_JPY": {
+     "n": 127,
+     "mean_gross_bp": -1.64708597385593,
+     "mean_cost_bp": 0.9636456692913387
+    },
+    "CHF_JPY": {
+     "n": 150,
+     "mean_gross_bp": -0.2746737414150371,
+     "mean_cost_bp": 0.8360266666666666
+    },
+    "EUR_USD": {
+     "n": 52,
+     "mean_gross_bp": 0.004797200309012053,
+     "mean_cost_bp": 0.6890000000000001
+    },
+    "GBP_USD": {
+     "n": 50,
+     "mean_gross_bp": -0.5316284067731926,
+     "mean_cost_bp": 1.0743
+    },
+    "AUD_USD": {
+     "n": 27,
+     "mean_gross_bp": -0.4325261923393918,
+     "mean_cost_bp": 0.9877037037037039
+    },
+    "NZD_USD": {
+     "n": 12,
+     "mean_gross_bp": 0.8658059682637168,
+     "mean_cost_bp": 5.612333333333333
+    }
+   },
+   "n_days": 1128,
+   "mean_bp_per_day": -0.845787910387865,
+   "yen_per_year": -3089.2403426916767,
+   "compound_per_year": -0.03067485504729972,
+   "max_drawdown_yen": 10741.305438863288,
+   "worst_day_yen": -824.7937460794861,
+   "sharpe": -1.3506134462044554,
+   "p_lose_20pct_1y": 0.0,
+   "windows": {
+    "90": {
+     "n_days": 90,
+     "mean_bp_per_day": 0.3423061457118422,
+     "total_yen": 308.075531140658
+    },
+    "180": {
+     "n_days": 180,
+     "mean_bp_per_day": -0.29506335902791603,
+     "total_yen": -531.1140462502487
+    },
+    "365": {
+     "n_days": 365,
+     "mean_bp_per_day": -0.7542561253824466,
+     "total_yen": -2753.03485764593
+    }
+   },
+   "hac_daily": {
+    "mean": -0.845787910387865,
+    "t": -2.449002537495437,
+    "p": 0.014325243892952505,
+    "p_one_sided": 0.9928373780535238
+   },
+   "romano_wolf_adj_p": 0.9996,
+   "mean_before_split_bp_per_day": -0.8044574893969969,
+   "mean_after_split_bp_per_day": -0.8849768587885326,
+   "gate": {
+    "romano_wolf": false,
+    "both_halves": false,
+    "recent": false,
+    "gross_over_cost": false,
+    "harsh_cost_positive": false
+   },
+   "passed": false
+  },
+  "h4": {
+   "n_trades": 2991,
+   "trades_per_day": 2.651595744680851,
+   "gross_mean_bp": 0.4630648237243827,
+   "cost_mean_bp": 0.9920274155800736,
+   "net_mean_bp": -0.528962591855691,
+   "net_harsh_mean_bp": -1.6352277205751826,
+   "hit_rate": 0.48278167836843866,
+   "gross_over_cost": 0.46678631704307516,
+   "placebo_random_pair": {
+    "random_mean_bp": -0.06408425252946584,
+    "random_p95_bp": 0.632530182557291,
+    "p": 0.1157684630738523
+   },
+   "fade_gross_by_abs_z": {
+    "0-1": {
+     "n": 27744,
+     "mean_fade_gross_bp": -0.05293961805734158
+    },
+    "1-2": {
+     "n": 4122,
+     "mean_fade_gross_bp": -0.2679924293858814
+    },
+    "2-3": {
+     "n": 689,
+     "mean_fade_gross_bp": 0.5800256414616365
+    },
+    "3-99": {
+     "n": 346,
+     "mean_fade_gross_bp": 0.6527711182388589
+    }
+   },
+   "fade_all_pairs_mean_bp_per_day": -1.726883939214338,
+   "by_pair": {
+    "USD_JPY": {
+     "n": 146,
+     "mean_gross_bp": 1.8344135889965978,
+     "mean_cost_bp": 0.5690205479452055
+    },
+    "EUR_JPY": {
+     "n": 62,
+     "mean_gross_bp": 1.2949252668546711,
+     "mean_cost_bp": 0.6699032258064512
+    },
+    "GBP_JPY": {
+     "n": 98,
+     "mean_gross_bp": 5.596506870568264,
+     "mean_cost_bp": 0.8318877551020407
+    },
+    "AUD_JPY": {
+     "n": 154,
+     "mean_gross_bp": -0.42150914528163197,
+     "mean_cost_bp": 0.955012987012987
+    },
+    "NZD_JPY": {
+     "n": 271,
+     "mean_gross_bp": 2.3555207516995416,
+     "mean_cost_bp": 1.2266789667896678
+    },
+    "CAD_JPY": {
+     "n": 842,
+     "mean_gross_bp": -0.5279338127551398,
+     "mean_cost_bp": 0.9655415676959621
+    },
+    "CHF_JPY": {
+     "n": 793,
+     "mean_gross_bp": 0.30720576062668725,
+     "mean_cost_bp": 0.8376986128625472
+    },
+    "EUR_USD": {
+     "n": 69,
+     "mean_gross_bp": -1.0293813949424295,
+     "mean_cost_bp": 0.7339275362318842
+    },
+    "GBP_USD": {
+     "n": 97,
+     "mean_gross_bp": 1.480482557638674,
+     "mean_cost_bp": 1.074041237113402
+    },
+    "AUD_USD": {
+     "n": 174,
+     "mean_gross_bp": 0.8829490286984639,
+     "mean_cost_bp": 0.9077011494252873
+    },
+    "NZD_USD": {
+     "n": 285,
+     "mean_gross_bp": -0.38695007755210553,
+     "mean_cost_bp": 1.724463157894737
+    }
+   },
+   "n_days": 1128,
+   "mean_bp_per_day": -1.4025949576599037,
+   "yen_per_year": -5122.978082852798,
+   "compound_per_year": -0.052880287457525044,
+   "max_drawdown_yen": 20576.638463730065,
+   "worst_day_yen": -2324.106907514419,
+   "sharpe": -0.6509127051812426,
+   "p_lose_20pct_1y": 0.0198,
+   "windows": {
+    "90": {
+     "n_days": 90,
+     "mean_bp_per_day": 0.45973613719811524,
+     "total_yen": 413.76252347830376
+    },
+    "180": {
+     "n_days": 180,
+     "mean_bp_per_day": -1.346447742821876,
+     "total_yen": -2423.6059370793764
+    },
+    "365": {
+     "n_days": 365,
+     "mean_bp_per_day": -1.3465208633675216,
+     "total_yen": -4914.801151291454
+    }
+   },
+   "hac_daily": {
+    "mean": -1.4025949576599037,
+    "t": -1.2041321911349996,
+    "p": 0.2285384895083017,
+    "p_one_sided": 0.8857307552458491
+   },
+   "romano_wolf_adj_p": 0.9973,
+   "mean_before_split_bp_per_day": -0.3802256513334013,
+   "mean_after_split_bp_per_day": -2.3719917610679344,
+   "gate": {
+    "romano_wolf": false,
+    "both_halves": false,
+    "recent": false,
+    "gross_over_cost": false,
+    "harsh_cost_positive": false
+   },
+   "passed": false
+  }
+ },
+ "bars": {
+  "USD_JPY": 38170,
+  "EUR_JPY": 38170,
+  "GBP_JPY": 38170,
+  "AUD_JPY": 38170,
+  "NZD_JPY": 38170,
+  "CAD_JPY": 38170,
+  "CHF_JPY": 38170,
+  "EUR_USD": 38170,
+  "GBP_USD": 38170,
+  "AUD_USD": 38170,
+  "NZD_USD": 38170
+ }
+}
