@@ -10,6 +10,10 @@
 # }
 import datetime as dt
 import lzma
+import os
+import uuid
+import zipfile
+import zlib
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
@@ -30,6 +34,10 @@ _ROW = np.dtype(
 )
 _DAY_MS = 86_400_000
 _FIELDS = ("open", "high", "low", "close")
+# 月の控えに入る配列の名前(時刻と、買値・売値の4価格)
+_EXPECTED_KEYS = frozenset(
+    {"ts"} | {f"{side}_{name}" for side in ("bid", "ask") for name in _FIELDS}
+)
 
 
 # {
@@ -145,7 +153,11 @@ def download_month(
 ) -> int:
     path = month_path(root, pair, year, month)
     if path.exists() and not overwrite:
-        return -1
+        if _readable(path):
+            return -1
+        # 途中で切れた控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
+        # 並行の呼出しが先に消していても、再取得へ進む
+        path.unlink(missing_ok=True)
     first = dt.date(year, month, 1)
     following = dt.date(year + month // 12, month % 12 + 1, 1)
     if first >= today:
@@ -162,8 +174,34 @@ def download_month(
     if following > today:
         return -1
     path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(path, **merged)
+    # 書き手ごとに一意な一時ファイルに書いてから置き換え、並行や中断でも完全な控えだけを残す
+    temporary = path.with_name(f"{path.name}.{uuid.uuid4().hex}.tmp")
+    try:
+        with open(temporary, "wb") as handle:
+            np.savez_compressed(handle, **merged)
+        os.replace(temporary, path)
+    except BaseException:
+        # 失敗した一時ファイルは残さない
+        temporary.unlink(missing_ok=True)
+        raise
     return int(merged["ts"].size) if merged else 0
+
+
+# {
+#   "責務": {"_readable": "控えのnpzが読めて、時刻の配列があるかを返す"},
+#   "処理": ["開いて時刻の配列を読む。読めなければ偽"],
+#   "引数": {"path": "控えのパス"},
+#   "戻り値": {"readable": "読めて時刻があれば真"}
+# }
+def _readable(path: Path) -> bool:
+    try:
+        with np.load(path) as saved:
+            # 保存するキーがすべてあり、どれも1次元で読めるかを確かめる(一部の欠けた控えを通さない)
+            if not _EXPECTED_KEYS <= set(saved.files):
+                return False
+            return all(saved[key].ndim == 1 for key in _EXPECTED_KEYS)
+    except OSError, ValueError, EOFError, zipfile.BadZipFile, zlib.error:
+        return False
 
 
 # {
