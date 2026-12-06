@@ -67,6 +67,10 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert early.deps == ("決済日の前向き",)
     assert early.cmd[1:3] == ("scripts/research/settle_early_run.py", "judge")
     assert early.cmd[-1] == "results/flows/forward_daily.jsonl"
+    cost = nodes["決済日の執行の費用の日数"]
+    assert cost.deps == ("決済日の前向き",)
+    assert cost.cmd[1] == "scripts/ops/settle_cost_judge.py"
+    assert cost.cmd[-1] == "results/flows/forward_daily.jsonl"
     carry = nodes["ペソ円キャリーの記録"]
     assert set(carry.deps) == {"約定の足の取り込み", "VIXの取り込み", "金利の取り込み"}
     assert "carry-forward" in carry.cmd
@@ -118,3 +122,23 @@ def test_slow_node_is_failed(monkeypatch):
     node = run.dag.Node("遅い", (), (run.PY, "-c", "import time; time.sleep(30)"), 3)
     assert run.run_node(node, record) != 0
     assert "時間切れ" in record["遅い"]["tail"][-1]
+
+
+# {
+#   "責務": {"test_fixed_judgements_are_listed": "固定する判定の状態を一覧に出し、変化を知らせる"},
+#   "引数": {"tmp_path": "一時の置き場", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_fixed_judgements_are_listed(tmp_path, monkeypatch):
+    run = _daily()
+    monkeypatch.chdir(tmp_path)
+    folder = tmp_path / "results" / "flows"
+    folder.mkdir(parents=True)
+    saved = folder / "settle_cost_judge.json"
+    saved.write_text('{"state": "未判定"}', "utf-8")
+    before = run.verdicts()
+    assert before == {"決済日の執行の費用": "未判定"}
+    saved.write_text('{"state": "外す"}', "utf-8")
+    assert run.dag.alerts({}, before, run.verdicts()) == [
+        "判定の変化: 決済日の執行の費用 未判定→外す"
+    ]

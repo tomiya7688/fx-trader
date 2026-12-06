@@ -86,15 +86,15 @@ def judge(records: list[dict], cfg: dict) -> dict:
 # {
 #   "責務": {"keep_first": "最初の確定した判定を保存し、後の作り直しでは保存した値を返す"},
 #   "処理": ["保存に確定した判定があれば、それを返して書き換えません", "無ければ今の結果を書いて返します"],
-#   "引数": {"path": "判定の保存先", "found": "judgeの結果"},
+#   "引数": {"path": "判定の保存先", "found": "judgeの結果", "states": "確定とみなす状態の組"},
 #   "戻り値": {"kept": "固定された判定、まだ確定が無ければfound"},
 #   "副作用": ["保存先を書きます"],
 #   "エラー": {"ValueError": "保存が読めないか知らない状態の時は上書きしません"}
 # }
-def keep_first(path: Path, found: dict) -> dict:
+def keep_first(path: Path, found: dict, states: tuple = STATES) -> dict:
     if path.exists():
         saved = json.loads(path.read_text(encoding="utf-8"))
-        if saved.get("state") in STATES:
+        if saved.get("state") in states:
             return saved
         if saved.get("state") != "未判定":
             raise ValueError(f"知らない状態の判定の保存は上書きしません: {path}")

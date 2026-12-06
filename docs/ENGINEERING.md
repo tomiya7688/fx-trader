@@ -34,6 +34,8 @@
 
 - 文書: [AGENTS.md](../AGENTS.md) のリンク集、開始時の要約（`scripts/knowledge.py brief`）。
 - 検査: `scripts/check.ps1`（整形、静的検査、テスト）、`scripts/ops/check_code_doc_map.py`（対応表）。
+- `scripts/check.ps1` は失敗した段と終了コードを表示します。テストの終了の直前からは `scripts/ops/exit_crash_probe.py` が監視し、ネイティブコードで落ちた場所を `data/exit_crash.txt` に残します（Windowsのエラー報告が無効なPCのため）。
+- 作業コピーでは、先に `pwsh -NoProfile -File scripts/setup-worktree.ps1` を実行します。本体の部品を参照する `.venv` を作り、`ruff.exe` を写して版を確かめます。
 - 制限: 危険な操作はフックが拒みます。実注文の経路は無効です。
 
 加えた仕組みは次のとおりです。
@@ -79,6 +81,7 @@ flowchart LR
   rates[金利の取り込み] --> carry
   settle[決済日の前向き]
   settle --> early[決済日の早い版の日数]
+    settle --> cost[決済日の執行の費用の日数]
 ```
 
 - 実装は `src/fx_trader/runtime/dag.py` と `scripts/ops/daily_forward.py` です。標準ライブラリの `graphlib` を使います。理由は [ADR-0007](decisions/0007-daily-graph.md) です。

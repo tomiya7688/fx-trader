@@ -110,7 +110,7 @@ def manifest_days(ticks_dir: Path = TICKS_DIR) -> dict[str, set[str]]:
     out: dict[str, set[str]] = {}
     for f in sorted(ticks_dir.glob("manifest_*.jsonl")):
         src = f.stem.split("_", 1)[1]
-        for line in f.read_text().splitlines():
+        for line in f.read_text(encoding="utf-8").splitlines():
             if line.strip():
                 r = json.loads(line)
                 out.setdefault(f"{src}:{r['sym']}", set()).add(r["day"])
@@ -161,7 +161,7 @@ def data_state(exp: str, days: dict[str, set[str]], stream_last: int) -> dict:
 def read_runs(path: Path = RUNS_PATH) -> list[dict]:
     if not path.exists():
         return []
-    return [json.loads(x) for x in path.read_text().splitlines() if x.strip()]
+    return [json.loads(x) for x in path.read_text(encoding="utf-8").splitlines() if x.strip()]
 
 
 # {
@@ -286,7 +286,7 @@ def export_json(ideas: list[dict], prereg: dict, runs: list[dict], path: Path = 
         "prereg": prereg,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(doc, ensure_ascii=False, indent=1))
+    path.write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
     return doc
 
 

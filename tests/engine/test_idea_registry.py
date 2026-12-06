@@ -103,4 +103,21 @@ def test_export_status(tmp_path):
     assert doc["ideas"][0]["status"] == "再検討済み"
     doc = R.export_json([_idea("A")], _pre(), [], tmp_path / "i.json")
     assert doc["ideas"][0]["status"] == "未再検討"
-    assert json.loads((tmp_path / "i.json").read_text())["n_ideas"] == 1
+    assert json.loads((tmp_path / "i.json").read_text(encoding="utf-8"))["n_ideas"] == 1
+
+
+# {
+#   "責務": {"test_read_runs_reads_utf8": "日本語の記録を、端末の既定の文字コードに頼らず読む"},
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "既定の文字コードを差し替える道具"},
+#   "戻り値": []
+# }
+def test_read_runs_reads_utf8(tmp_path, monkeypatch):
+    f = tmp_path / "r.jsonl"
+    f.write_text('{"exp": "T1", "note": "再検定の記録"}', encoding="utf-8")
+    original = type(f).read_text
+
+    def cp932_default(self, encoding=None, errors=None, newline=None):
+        return original(self, encoding=encoding or "cp932", errors=errors)
+
+    monkeypatch.setattr(type(f), "read_text", cp932_default)
+    assert R.read_runs(f)[0]["note"] == "再検定の記録"

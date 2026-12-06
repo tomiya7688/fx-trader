@@ -2,6 +2,8 @@
 
 import os
 import shutil
+import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -11,6 +13,7 @@ _GPU_TESTS = Path(__file__).parent / "gpu"
 _TMP_ROOT = Path(__file__).parent.parent / ".pytest-tmp"
 # 失敗した回の作業フォルダを残す秒数
 _KEEP_S = 2 * 24 * 3600
+_CRASH_PROBE = Path(__file__).parent.parent / "scripts" / "ops" / "exit_crash_probe.py"
 
 
 # {
@@ -46,6 +49,8 @@ def own_basetemp(root: Path, pid: int, now: float) -> Path:
 # }
 @pytest.hookimpl(tryfirst=True)
 def pytest_configure(config) -> None:
+    # 終了の監視は一番外の実行だけで使う。テストが起動する子のpytestには渡さない
+    config._crash_probe = os.environ.pop("FX_TRADER_CRASH_PROBE", None)
     if config.option.basetemp is None:
         config.option.basetemp = str(own_basetemp(_TMP_ROOT, os.getpid(), time.time()))
         config._own_basetemp = Path(config.option.basetemp)
@@ -66,3 +71,23 @@ def pytest_sessionfinish(session, exitstatus) -> None:
     own = getattr(session.config, "_own_basetemp", None)
     if own is not None and exitstatus == 0:
         shutil.rmtree(own, ignore_errors=True)
+
+
+# {
+#   "責務": {"pytest_unconfigure": "指定があれば、終了の直前に監視を付け、強制終了の場所を残す"},
+#   "処理": ["全部合格の後にネイティブコードで落ちる原因を調べる。テストの実行中は付けない"],
+#   "引数": {"config": "pytestの設定"},
+#   "戻り値": [],
+#   "副作用": ["監視の子プロセスを起動します。子はこのプロセスの終了と一緒に終わります"]
+# }
+@pytest.hookimpl(trylast=True)
+def pytest_unconfigure(config) -> None:
+    out = getattr(config, "_crash_probe", None)
+    if not out or sys.platform != "win32":
+        return
+    probe = subprocess.Popen(
+        [sys.executable, str(_CRASH_PROBE), str(os.getpid()), out],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.DEVNULL,
+    )
+    probe.stdout.readline()  # 付け終わるまで待つ。付けられなければ空行で先へ進む
