@@ -379,7 +379,16 @@ def main() -> None:
         run["markets"][name] = entry
     champion = config["variants"][0]["name"]
     for spec in config["variants"][1:]:
-        by_market = {m: sb.compare(daily[champion][m], daily[spec["name"]][m]) for m in names}
+        try:
+            by_market = {m: sb.compare(daily[champion][m], daily[spec["name"]][m]) for m in names}
+        except ValueError as error:
+            # 版どうしで取引日がそろわない時は、採否を出さず理由を記録して続ける(円と区間は出る)
+            run["decisions"].append(
+                {"variant": spec["name"], "against": champion, "adopted": False,
+                 "reasons": [f"比べられません: {error}"], "difference": {}}
+            )  # fmt: skip
+            print(f"判定 {spec['name']} 対 {champion}: 比べられません", flush=True)
+            continue
         adopted, reasons = sb.decide(by_market, spec["targets"])
         run["decisions"].append(
             {"variant": spec["name"], "against": champion, "adopted": adopted,
