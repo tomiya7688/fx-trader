@@ -60,7 +60,7 @@
 - テストは次の3つが合格しました。
   - `tests/predict/test_monday_rows.py`（18件）
   - `tests/predict/test_scoreboard.py`（10件）
-  - `tests/predict/test_scoreboard_seeds.py`（4件）
+  - `tests/predict/test_scoreboard_seeds.py`（5件）
 - 種の揺れは、次の形で実行します。
 
 ```powershell

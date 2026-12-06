@@ -47,9 +47,13 @@ def summary(by_seed: Sequence[dict], targets: Sequence[str]) -> dict:
 #     "組の差を束ね、版の判定と同じdecideで決める"
 #   ],
 #   "引数": {"records": "市場ごとのこの道具の記録", "targets": "狙う指標"},
-#   "戻り値": {"found": "市場の名前、組の数、採用の数、不採用の組の種の番号"}
+#   "戻り値": {"found": "市場の名前、組の数、採用の数、不採用の組の種の番号"},
+#   "エラー": ["種が無い記録はValueError"]
 # }
 def adoption(records: Sequence[dict], targets: Sequence[str]) -> dict:
+    empty = [record.get("market") for record in records if not record["by_seed"]]
+    if empty:
+        raise ValueError(f"種がありません: {empty}")
     markets = [next(iter(record["by_seed"][0])) for record in records]
     combos = list(itertools.product(*(range(len(record["by_seed"])) for record in records)))
     rejected = []

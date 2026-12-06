@@ -95,3 +95,13 @@ def test_seeds_must_be_positive():
     assert seeds.positive("3") == 3
     with pytest.raises(argparse.ArgumentTypeError):
         seeds.positive("0")
+
+
+# {
+#   "責務": {"test_adoption_rejects_a_record_without_seeds": "種が無い記録を理由つきで拒むこと"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_adoption_rejects_a_record_without_seeds():
+    with pytest.raises(ValueError, match="種がありません"):
+        seeds.adoption([{"market": "fx", "by_seed": []}], ["brier"])
