@@ -1,0 +1,1 @@
+{"logged_at": "2026-12-06 12:36 UTC", "version": 4, "commit": "2409c0e", "device": "sklearn-cpu", "champion": "v0_current", "run": "runs/20261206T123616Z.json", "full": false, "decisions": [{"variant": "v3_pooled", "against": "v0_current", "adopted": false}]}
