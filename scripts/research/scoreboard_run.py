@@ -30,6 +30,7 @@ from fx_trader.storage import Store
 
 ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "features" / "prediction-scoreboard.md"
+DEFAULT_CONFIG = ROOT / "config" / "scoreboard.toml"
 BEGIN, END = "<!-- scoreboard:begin -->", "<!-- scoreboard:end -->"
 _ARRAYS = [f.name for f in fields(sb.Rows) if f.name not in ("horizon_min", "step_min")]
 
@@ -44,7 +45,31 @@ def _ms(day: str) -> int:
 
 
 # {
-#   "責務": {"_require_bars": "銘柄の足が1本もなければ止める(保存データの欠けで組が抜けたまま測らない)"},
+#   "責務": {"money_interval": "日の損益(bp)の平均と95%区間を、かたまりの再標本化で出す"},
+#   "処理": ["有限の日が無ければ空の辞書を返す"],
+#   "引数": {"money": "日ごとの損益(bp)"},
+#   "戻り値": {"interval": "mean、low、high。日が無ければ空"}
+# }
+def money_interval(money) -> dict:
+    try:
+        mean, low, high = sb.paired_block_interval(money)
+    except ValueError:
+        return {}
+    return {"mean": mean, "low": low, "high": high}
+
+
+# {
+#   "責務": {"updates_doc": "実行の結果で、設計書の表と今の版の記録を更新してよいかを返す"},
+#   "処理": ["全市場を測り、かつ既定の設定(版の正本)で実行した時だけ更新する。時間幅などの別の設定の比較は、表を上書きしない"],
+#   "引数": {"names": "測った市場", "config": "設定", "path": "使った設定のファイル"},
+#   "戻り値": {"update": "更新してよければTrue"}
+# }
+def updates_doc(names: list[str], config: dict, path: Path) -> bool:
+    return names == list(config["markets"]) and path.resolve() == DEFAULT_CONFIG.resolve()
+
+
+# {
+#   "責務": {"_require_bars":"銘柄の足が1本もなければ止める(保存データの欠けで組が抜けたまま測らない)"},
 #   "引数": {"series": "1分足", "symbol": "銘柄"},
 #   "戻り値": {"series": "同じ1分足"},
 #   "エラー": ["足がなければValueError"],
@@ -263,7 +288,7 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=ROOT / "config" / "scoreboard.toml")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
     parser.add_argument("--markets", default="")
     parser.add_argument("--coverage", default="", help="登録した行を足す直しだけを実行する")
@@ -336,6 +361,9 @@ def main() -> None:
             entry["variants"][variant.name]["yen"] = sb.yen_windows(
                 daily[variant.name][name], config["capital_jpy"], market["leverage_limit"]
             )
+            entry["variants"][variant.name]["money_interval"] = money_interval(
+                daily[variant.name][name]["money"]
+            )
             span = [
                 str(np.datetime64(int(t), "ms").astype("datetime64[D]"))
                 for t in found.ts_ms[[0, -1]]
@@ -362,7 +390,7 @@ def main() -> None:
             champion = spec["name"]
     run["champion"] = champion
     # 記録は追記だけ。市場を絞った実行は、表と今の版を更新しない
-    full = names == list(config["markets"])
+    full = updates_doc(names, config, args.config)
     stamp = dt.datetime.now(dt.UTC).strftime("%Y%m%dT%H%M%SZ")
     (args.out / "runs").mkdir(parents=True, exist_ok=True)
     (args.out / "runs" / f"{stamp}.json").write_text(

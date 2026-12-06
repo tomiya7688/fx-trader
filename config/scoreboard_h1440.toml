@@ -1,0 +1,57 @@
+# 予想の物差し: 時間幅を1日にした比較(研究)。版の正本は config/scoreboard.toml(版4)で、この設定は表と今の版を更新しない。
+# 結果を見る前に登録した(設計書「時間幅を1日にした比較」)。変えるときは名前を変える。
+# 版4との違いは、時間幅 horizon_min=1440、予測の間隔 step_min=240、版を v0_current と v3_pooled の2つにしたことだけ。
+# 学習の道具、種、期間、費用、倍率の上限、判定の単位は版4と同じ。
+version = 4
+registered = "2026-12-06"
+# v4: 学習の道具をXGBoost(CUDA)に固定し、未使用の種100〜104の予想を平均してから指標を出す。データ、期間、版の一覧、判定は版3と同じ。結果を見る前に登録した(設計書の版4)。
+learner = "xgboost-cuda"
+seeds = [100, 101, 102, 103, 104]
+# v3: 版の一覧の条件は版2と同じ。週明けの行を足す直し([[coverage]])と、その判定を結果を見る前に登録した。
+# v2: クラウドの保存データに暗号資産の気配の記録とXRP_JPY・SOL_JPYの足が無いため、暗号資産の入力だけを直した(銘柄をXRP・SOLへ、スプレッドを価格の3bpの仮定へ)。
+# 為替の条件、版、判定の基準はv1と同じ。暗号資産の結果を見る前に登録した。
+horizon_min = 1440
+step_min = 240
+end = "2026-12-01"
+groups = ["trend", "levels", "round", "events"]
+# 円の報告の前提(判定には使わない)。元手と倍率の上限は恒常の指示22
+capital_jpy = 100000
+
+[markets.fx]
+source = "fxcm"
+symbols = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "EUR_USD"]
+start = "2012-01-01"
+train_days = 1460
+calibrate_days = 90
+test_days = 90
+fee_per_side = 0.00002
+slippage_spreads = 0.25
+holding_per_day = 0.0
+leverage_limit = 20.0
+spread_percentile = 0  # 0なら足の買値と売値を使う
+
+[markets.crypto]
+source = "gmo_crypto"
+symbols = ["BTC_JPY", "ETH_JPY", "XRP", "SOL"]
+start = "2021-04-15"
+train_days = 730
+calibrate_days = 90
+test_days = 90
+fee_per_side = 0.0
+slippage_spreads = 0.25
+holding_per_day = 0.0004
+leverage_limit = 2.0
+spread_percentile = 0
+assumed_spread_rate = 0.0003  # 気配の記録が無いので、価格に対する割合で仮定する
+
+# 版は上から順に、その時点の今の版と比べる。この比較の主役は版ごとの円と日の損益の区間で、採否は使わない
+[[variants]]
+name = "v0_current"
+targets = []
+
+[[variants]]
+name = "v3_pooled"
+scale = true
+vol_features = true
+pooled = true
+targets = ["size_err", "pinball", "brier"]
