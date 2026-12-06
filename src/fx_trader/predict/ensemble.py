@@ -5,6 +5,7 @@ from dataclasses import fields, replace
 
 import numpy as np
 
+from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.scoreboard import Predictions
 
 # 模型の出力。これ以外の列はデータから決まるので、種の間で同じでなければならない
@@ -43,3 +44,24 @@ def average(predictions: Sequence[Predictions]) -> Predictions:
 def require_backend(used: str, required: str) -> None:
     if used != required:
         raise ValueError(f"学習の道具が固定条件と違います: {used}(固定は{required})")
+
+
+# {
+#   "責務": {"run_averaged": "固定した道具で、種ごとに市場を学び、予想を平均して返す"},
+#   "処理": [
+#     "全部の学習器が固定した道具であることを学ぶ前に確かめる",
+#     "種ごとにrun_marketで予想を作る", "averageで平均する"
+#   ],
+#   "引数": {
+#     "parts": "銘柄ごとの行", "variant": "版", "folds": "分割の条件", "end_ms": "検証の終わり",
+#     "cost": "費用の条件", "learners": "種ごとの学習器", "required": "固定した道具の名前"
+#   },
+#   "戻り値": {"mean": "種の平均の予想"},
+#   "エラー": ["学習器が無い、または道具が違う時はValueError"]
+# }
+def run_averaged(parts, variant, folds, end_ms, cost, learners, required: str) -> Predictions:
+    if not learners:
+        raise ValueError("学習器がありません")
+    for learner in learners:
+        require_backend(learner.used, required)
+    return average([sb.run_market(parts, variant, folds, end_ms, cost, one) for one in learners])

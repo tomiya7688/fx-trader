@@ -136,7 +136,7 @@
 
 - 為替の学習は版と種の25組です。版3の種の実行の実測から、3時間から4時間と見込みます。
 - 版4の実行が終わるまで、今の版は版3の `v0_current` のままです。版3の記録は残します。
-- 部品は `src/fx_trader/predict/ensemble.py`（平均と道具の確認）です。実行の道具への結線は、実行の前に行います。
+- 部品は `src/fx_trader/predict/ensemble.py`（平均、道具の確認、種ごとに学んで平均する `run_averaged`）です。実行の道具 `scoreboard_run.py` は、`config/scoreboard.toml`（版4）に `learner` と `seeds` があると `run_averaged` で学びます。平均した予想の控えは `pred-ens-` で始まり、1回の学習の控えと混ざりません。
 
 ## 構成
 
