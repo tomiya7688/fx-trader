@@ -234,11 +234,22 @@ class Learner:
     # {
     #   "責務": {"__init__": "装置と本数を決める"},
     #   "処理": ["装置の指定がcudaでXGBoostがあればXGBoostを使う"],
-    #   "引数": {"device": "cudaかcpu", "trees": "木の本数", "depth": "深さ", "rate": "効き"},
+    #   "引数": {
+    #     "device": "cudaかcpu", "trees": "木の本数", "depth": "深さ", "rate": "効き",
+    #     "seed": "乱数の種"
+    #   },
     #   "戻り値": []
     # }
-    def __init__(self, device: str = "cuda", trees: int = 300, depth: int = 4, rate: float = 0.03):
+    def __init__(
+        self,
+        device: str = "cuda",
+        trees: int = 300,
+        depth: int = 4,
+        rate: float = 0.03,
+        seed: int = 0,
+    ):
         self.device, self.trees, self.depth, self.rate = device, trees, depth, rate
+        self.seed = seed
         self._xgb = None
         if device == "cuda":
             try:
@@ -259,7 +270,7 @@ class Learner:
         params = {
             "device": "cuda", "tree_method": "hist", "max_depth": self.depth, "eta": self.rate,
             "min_child_weight": leaf, "subsample": 0.8, "colsample_bytree": 0.8,
-            "lambda": 5.0, "seed": 0, **objective,
+            "lambda": 5.0, "seed": self.seed, **objective,
         }  # fmt: skip
         model = self._xgb.train(params, self._xgb.QuantileDMatrix(x, y), self.trees)
         return lambda rows: np.asarray(model.inplace_predict(rows), dtype=np.float64)
@@ -273,7 +284,7 @@ class Learner:
         return {
             "max_iter": self.trees, "max_depth": self.depth, "learning_rate": self.rate,
             "min_samples_leaf": max(20, rows // 400), "l2_regularization": 5.0,
-            "early_stopping": False, "random_state": 0,
+            "early_stopping": False, "random_state": self.seed,
         }  # fmt: skip
 
     # {
