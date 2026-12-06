@@ -109,6 +109,9 @@ def world(tmp_path: Path, monkeypatch):
 
     def run(*extra: str, patch=None) -> tuple[dict, list[int]]:
         module = _load()
+        # 前日の範囲が閉じた後の時刻に固定する。UTCの0時から1時10分は前日がまだ保存されないため
+        late = _epoch(today) + 7200
+        module.time = type("Clock", (), {"time": staticmethod(lambda: late)})
         if patch:
             patch(module)
         reads: list[int] = []
