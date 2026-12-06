@@ -67,3 +67,30 @@ def test_require_backend_refuses_another_learner():
     ensemble.require_backend("xgboost-cuda", "xgboost-cuda")
     with pytest.raises(ValueError, match="sklearn-cpu"):
         ensemble.require_backend("sklearn-cpu", "xgboost-cuda")
+
+
+# {
+#   "責務": {"test_run_averaged_checks_backend_and_means_seeds": "道具を確かめて平均すること"},
+#   "引数": {"monkeypatch": "run_marketの差し替え"},
+#   "戻り値": []
+# }
+def test_run_averaged_checks_backend_and_means_seeds(monkeypatch):
+    class Fake:
+        used = "xgboost-cuda"
+
+        def __init__(self, seed: int):
+            self.seed = seed
+
+    def fake_run(parts, variant, folds, end_ms, cost, learner):
+        return _pred(0.2 * learner.seed, float(learner.seed))
+
+    monkeypatch.setattr(sb, "run_market", fake_run)
+    learners = [Fake(1), Fake(3)]
+
+    found = ensemble.run_averaged([], None, None, 0, None, learners, "xgboost-cuda")
+
+    assert found.p_up.tolist() == pytest.approx([0.4, 0.4])
+    assert found.size.tolist() == [2.0, 2.0]
+    learners[1].used = "sklearn-cpu"
+    with pytest.raises(ValueError, match="固定"):
+        ensemble.run_averaged([], None, None, 0, None, learners, "xgboost-cuda")

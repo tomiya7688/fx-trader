@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from fx_trader.predict import ensemble
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.series import (
     Series,
@@ -274,6 +275,9 @@ def main() -> None:
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
     names = [m for m in args.markets.split(",") if m] or list(config["markets"])
     learner = sb.Learner(device=args.device)
+    # 版4: 学習の道具を固定し、登録した種の予想を平均する(設計書の版4)
+    seeds = config.get("seeds", [])
+    learners = [sb.Learner(device=args.device, seed=seed) for seed in seeds]
     commit = subprocess.run(
         ["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True, text=True
     ).stdout.strip()
@@ -284,6 +288,7 @@ def main() -> None:
         "config_sha256": hashlib.sha256(args.config.read_bytes()).hexdigest(),
         "commit": commit,
         "device": learner.used,
+        "seeds": seeds,
         "markets": {},
         "decisions": [],
     }
@@ -312,14 +317,20 @@ def main() -> None:
         for spec in config["variants"]:
             variant = sb.Variant(**{k: v for k, v in spec.items() if k != "targets"})
             started = time.time()
-            kept = args.cache / f"pred-{name}-{variant.name}.npz"
+            # 平均した予想は、1回の学習の控えと混ぜない
+            prefix = "pred-ens" if learners else "pred"
+            kept = args.cache / f"{prefix}-{name}-{variant.name}.npz"
             if args.reuse and kept.exists():
                 found = sb.load_predictions(kept)
+            elif learners:
+                found = ensemble.run_averaged(
+                    parts, variant, folds, _ms(config["end"]), cost, learners, config["learner"]
+                )
             else:
                 found = sb.run_market(parts, variant, folds, _ms(config["end"]), cost, learner)
             entry["variants"][variant.name] = sb.summarize(found)
             # 分解(恒常の指示21)のために、予想そのものを作業フォルダへ控える
-            sb.save_predictions(args.cache / f"pred-{name}-{variant.name}.npz", found)
+            sb.save_predictions(kept, found)
             daily.setdefault(variant.name, {})[name] = sb.daily_metrics(found)
             # 元手10万円の円。倍率は上限いっぱい(為替20倍、暗号資産2倍。恒常の指示22)
             entry["variants"][variant.name]["yen"] = sb.yen_windows(

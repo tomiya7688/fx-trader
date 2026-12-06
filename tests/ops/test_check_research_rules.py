@@ -99,3 +99,18 @@ def test_hardcoded_cost_constant():
     assert _rules("COST_BP = 2.0  # rules: 固定した前向きの条件\n") == []
     inside = _mod().check_source("COST_BP = 2.0\n", "src/fx_trader/costs/x.py")
     assert inside == []
+
+
+# {
+#   "責務": {"test_design_gate_needs_yen": "合否の節に円の指標が無い設計書を指摘する"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_design_gate_needs_yen():
+    mod = _mod()
+    bad = "# 設計\n\n## 合否\n\n- 大きさの誤差が基準より小さいこと。\n\n## 次\n\n- 元手10万円。\n"
+    good = "# 設計\n\n## 合否\n\n- 元手10万円の全期間で、終わりの円が正です。\n\n## 次\n"
+    no_gate = "# 設計\n\n## 構成\n\n- 円の話はここ。\n"
+    assert [f.rule for f in mod.check_design(bad, "d.md")] == ["design-earnings-gate"]
+    assert mod.check_design(good, "d.md") == []
+    assert mod.check_design(no_gate, "d.md") == []

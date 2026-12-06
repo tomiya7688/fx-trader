@@ -4,6 +4,8 @@
 - multiple-testing-key: 多重検定の戻り値(辞書)を、鍵("reject" など)を取らずに使う。
 - hardcoded-cost: 費用の定数(名前が _BP で終わり COST・SPREAD・FEE・SLIP を含む大文字の名前)に数を直接書く。
   費用は正本の fx_trader.costs から引きます(その部品の中は対象外)。
+- design-earnings-gate: docs/features の設計書で、見出しが「合否」の節に「円」の指標が無い
+  (予想の精度は稼ぎの精度と別物。合否の主役は円で測る稼ぎ。恒常の指示13、30)。
 - 依存の向き: src/fx_trader は scripts/ のモジュールを読み込まない。
 既存の指摘は config/research_rules_baseline.txt に数で残し、増えた分だけを失敗にします。
 理由がある行は `# rules: ...` の印を書きます。設計は docs/ENGINEERING.md。
@@ -131,6 +133,34 @@ def check_source(source: str, path: str) -> list[Finding]:
     return sorted(out, key=lambda f: f.line)
 
 
+GATE = re.compile(r"^(#+)\s*合否")
+HEADING = re.compile(r"^(#+)\s")
+
+
+# {
+#   "責務": {"check_design": "設計書の「合否」の節に、円で測る稼ぎの指標があるかを検査する"},
+#   "処理": ["見出しが「合否」の節を取り出す", "節の中に「円」が無ければ指摘する"],
+#   "引数": {"text": "設計書の本文", "path": "表示する名前"},
+#   "戻り値": ["指摘の一覧。合否の節が無ければ空"]
+# }
+def check_design(text: str, path: str) -> list[Finding]:
+    lines = text.splitlines()
+    out = []
+    for i, line in enumerate(lines):
+        gate = GATE.match(line)
+        if not gate:
+            continue
+        end = len(lines)
+        for j in range(i + 1, len(lines)):
+            head = HEADING.match(lines[j])
+            if head and len(head.group(1)) <= len(gate.group(1)):
+                end = j
+                break
+        if not any("円" in line for line in lines[i + 1 : end]):
+            out.append(Finding(path, "design-earnings-gate", i + 1))
+    return out
+
+
 # {
 #   "責務": {"new_findings": "基準の数を超えた指摘を返す"},
 #   "引数": {"found": "指摘", "baseline": "(ファイル, 決まり)ごとの許す数"},
@@ -181,6 +211,8 @@ def scan(root: Path) -> list[Finding]:
     for folder in ("src", "scripts"):
         for p in sorted((root / folder).rglob("*.py")):
             out += check_source(p.read_text(encoding="utf-8"), p.relative_to(root).as_posix())
+    for p in sorted((root / "docs" / "features").glob("*.md")):
+        out += check_design(p.read_text(encoding="utf-8"), p.relative_to(root).as_posix())
     return out
 
 

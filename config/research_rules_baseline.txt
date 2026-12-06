@@ -1,3 +1,8 @@
+docs/features/capitulation-leadlag.md	design-earnings-gate	1
+docs/features/expiry-flow.md	design-earnings-gate	1
+docs/features/fx-factors.md	design-earnings-gate	1
+docs/features/fx-stage2-flows.md	design-earnings-gate	1
+docs/features/fx-swaps.md	design-earnings-gate	1
 scripts/research/baseline.py	hardcoded-cost	1
 scripts/research/disc3_margin_alloc.py	hardcoded-cost	4
 scripts/research/disc3_yen_compound.py	hardcoded-cost	2
