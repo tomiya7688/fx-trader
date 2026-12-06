@@ -4,5 +4,5 @@
 場所: config/judge_integrator.toml src/fx_trader/integration/judge_integrator.py tests/integration/test_judge_integrator.py scripts/research/judge_integrator_run.py docs/features/method-reliability-axes.md results/discovery/judge_integrator.json
 枝: reliability-axes
 開始: 2026-12-06
-更新: 2026-12-06 01:58:38
-状態: 作業中
+更新: 2026-12-06 03:17:53
+状態: 完了 2026-12-06
