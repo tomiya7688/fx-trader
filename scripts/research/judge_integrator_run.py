@@ -84,14 +84,11 @@ def evaluate(t: pd.DataFrame, use: np.ndarray, net: np.ndarray, k: int, lev: flo
 
 
 # {
-#   "責務": {"by_cost_group": "費用の水準の群と半年ごとに、費用の前の値と日でまとめたt値を出す(結果の後の記述)"},
-#   "引数": {"e": "評価の期間の判断の表(gross, cost, ts, day)"},
-#   "戻り値": ["群から、全期間と半年ごとの件数・費用の前bp・費用bp・t値への辞書"]
+#   "責務": {"by_group": "群と半年ごとに、費用の前の値と日でまとめた検定統計量を出す(結果の後の記述)"},
+#   "引数": {"e": "評価の期間の判断の表(gross, cost, ts, day, sym)", "group": "行ごとの群の名前"},
+#   "戻り値": ["群から、全期間と半年ごとの件数・銘柄の数・費用の前bp・費用bp・検定統計量への辞書"]
 # }
-def by_cost_group(e: pd.DataFrame) -> dict:
-    group = pd.cut(
-        e["cost"], [-np.inf, 6.0, 15.0, np.inf], labels=["6bp以下", "6から15bp", "15bp超"]
-    )
+def by_group(e: pd.DataFrame, group: np.ndarray) -> dict:
     half = ji.halfyear_starts(e["ts"])
 
     def row(g: pd.DataFrame) -> dict:
@@ -102,14 +99,15 @@ def by_cost_group(e: pd.DataFrame) -> dict:
         se = np.sqrt(newey_west_variance(dev) / len(dev)) * len(dev) / len(g)
         return {
             "件数": len(g),
+            "銘柄の数": int(g["sym"].nunique()),
             "費用の前bp": round(mean, 2),
-            "費用の前のt値": round(mean / se, 2),
+            "費用の前の検定統計量": round(float(mean / se), 2),
             "費用bp": round(float(g["cost"].mean()), 2),
         }
 
     out = {}
-    for name in group.cat.categories:
-        m = (group == name).to_numpy()
+    for name in sorted(set(group)):
+        m = group == name
         out[str(name)] = {
             "全期間": row(e[m]),
             "半年": {
@@ -302,7 +300,30 @@ def main() -> None:
         t["sym"].to_numpy(), t["ts"].to_numpy() + DELAY_MS, hold, notional, quantile="median"
     )
     no_spread = (t["gross"] - (t["cost"] - parts["spread_bp"].to_numpy())).to_numpy()
-    res["費用の群ごとの費用の前の値"] = by_cost_group(e)
+    band = np.select([e["cost"] <= 6, e["cost"] <= 15], ["6bp以下", "6から15bp"], "15bp超")
+    res["費用の群ごとの費用の前の値"] = by_group(e, band)
+    # 銘柄の顔ぶれを固定して時期を比べるため、1つ目の入力の表の銘柄とそれ以外に分けます
+    first_syms = set(pd.read_csv(args.disc[0], usecols=["sym"])["sym"])
+    source = np.where(e["sym"].isin(first_syms), "1つ目の表の銘柄", "他の銘柄")
+    res["入力の表ごとの費用の前の値"] = by_group(e, source)
+    res["全部の判断の費用の前の値"] = by_group(e, np.full(len(e), "全部"))
+    # 規則 crowd240 の判断は途中の年から増えるので、顔ぶれを固定した比較は他の2規則で見ます
+    two = np.where(e["rule"] == "disc_crowd240", "disc_crowd240", "spike60とbounce60")
+    res["規則の群ごとの費用の前の値"] = by_group(e, two)
+    res["規則ごと・半年ごとの判断の件数"] = (
+        pd.crosstab(ji.halfyear_starts(e["ts"]), e["rule"])
+        .rename(index=lambda h: str(pd.Timestamp(h, unit="ms").date()))
+        .to_dict(orient="index")
+    )
+    res["軸の効き(軸ありと軸なしの日の円の差)"] = {}
+    for name in MODELS:
+        d = daily[name] - daily[name + "(軸なし)"]
+        low, up = np.percentile(boot_means(d, cfg["judge"]), [2.5, 97.5])
+        res["軸の効き(軸ありと軸なしの日の円の差)"][name] = {
+            "平均円": round(float(d.mean()), 2),
+            "95%区間": [round(float(low), 2), round(float(up), 2)],
+            "直近365日の合計円": round(float(d[days > cut_day - 365].sum())),
+        }
     res["価格差を払わない場合の上限"] = {}
     for name, use in uses.items():
         v, daily_ns = evaluate(e, use[span], no_spread[span], k, lev, days)
@@ -333,12 +354,16 @@ def main() -> None:
         )
     for name, v in res["合否"].items():
         print(name, v)
-    for name, v in res["費用の群ごとの費用の前の値"].items():
-        print(
-            name,
-            v["全期間"],
-            {h: (r["費用の前bp"], r["費用の前のt値"]) for h, r in v["半年"].items()},
-        )
+    for key in (
+        "全部の判断の費用の前の値",
+        "入力の表ごとの費用の前の値",
+        "費用の群ごとの費用の前の値",
+    ):
+        for name, v in res[key].items():
+            print(name, v["全期間"])
+            for h, r in v["半年"].items():
+                print(" ", h, r)
+    print(res["軸の効き(軸ありと軸なしの日の円の差)"])
     for name, v in res["価格差を払わない場合の上限"].items():
         print("上限", name, v)
 
