@@ -21,6 +21,7 @@ CONTEXT_SIZE, FLAGS_AT, RSP_AT, RIP_AT = 1232, 0x30, 0x98, 0xF8
 CONTEXT_CONTROL = 0x100001
 # 呼び出し元の候補を探すスタックの読み取りの上限と、記録する行の上限
 STACK_BYTES, STACK_LINES = 256 * 1024, 60
+PAGE = 4096
 
 
 # {
@@ -114,10 +115,14 @@ def stack(k, process, tid: int, found: list[tuple[int, int, str]]) -> list[str]:
         return []
     top = ctypes.c_uint64.from_address(at + RSP_AT).value
     lines = [place(found, ctypes.c_uint64.from_address(at + RIP_AT).value) or "?"]
-    chunk = (ctypes.c_uint64 * 512)()
-    for offset in range(0, STACK_BYTES, ctypes.sizeof(chunk)):
-        if not k.ReadProcessMemory(process, top + offset, chunk, ctypes.sizeof(chunk), None):
+    # ページの境界までずつ読む。浅いスタックは底の先が読めず、まとめて読むと1件も取れないため
+    at_byte = top
+    while at_byte < top + STACK_BYTES:
+        size = PAGE - at_byte % PAGE
+        chunk = (ctypes.c_uint64 * (size // 8))()
+        if not k.ReadProcessMemory(process, at_byte, chunk, size, None):
             break
+        at_byte += size
         for value in chunk:
             name = place(found, value)
             if name and name not in lines:

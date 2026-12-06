@@ -19,6 +19,13 @@ probe = subprocess.Popen(
 assert probe.stdout.readline().strip() == b"ready"
 if sys.argv[3] == "abort":
     ctypes.CDLL("ucrtbase").abort()
+if sys.argv[3] == "native-thread":
+    # abortだけを実行する素のスレッド。スタックが浅く、読み取りがページの境界を越えやすい
+    k = ctypes.WinDLL("kernel32")
+    k.CreateThread.restype = ctypes.c_void_p
+    abort = ctypes.cast(ctypes.CDLL("ucrtbase").abort, ctypes.c_void_p)
+    thread = k.CreateThread(None, 0, abort, None, 0, None)
+    k.WaitForSingleObject(ctypes.c_void_p(thread), 30000)
 """
 
 
@@ -57,3 +64,9 @@ def test_normal_exit_records_only_the_exit_code(tmp_path):
     assert code == 0
     assert "exception" not in text
     assert "exit code=0x00000000" in text
+
+
+def test_shallow_thread_stack_still_lists_the_callers(tmp_path):
+    _, text = report(tmp_path, "native-thread")
+    line = next(x for x in text.splitlines() if x.startswith("stack:"))
+    assert "ntdll" in line.lower()
