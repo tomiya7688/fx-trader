@@ -2,9 +2,13 @@
 
 python scripts/research/scoreboard_seeds.py --db <保存データ> --cache <作業フォルダ> \
     --variant v3_pooled --market crypto --seeds 10 --out <結果のJSON>
+python scripts/research/scoreboard_seeds.py --combine <市場ごとの結果> --out <採否のJSON>
+
+基準の版と候補は同じ種で学び、種ごとに対にして比べます(版の表の実行もどちらも種0です)。
 """
 
 import argparse
+import itertools
 import json
 import tomllib
 from collections.abc import Sequence
@@ -37,23 +41,99 @@ def summary(by_seed: Sequence[dict], targets: Sequence[str]) -> dict:
 
 
 # {
-#   "責務": {"main": "種を変えて基準の版と候補を学び直し、差と合格数をJSONに書く"},
+#   "責務": {"adoption": "市場ごとの種の全部の組にdecideを当て、採用になる組の数を数える"},
+#   "処理": [
+#     "市場ごとに種を1つ選ぶ全部の組を作る",
+#     "組の差を束ね、版の判定と同じdecideで決める"
+#   ],
+#   "引数": {"records": "市場ごとのこの道具の記録", "targets": "狙う指標"},
+#   "戻り値": {"found": "市場の名前、組の数、採用の数、不採用の組の種の番号"}
+# }
+def adoption(records: Sequence[dict], targets: Sequence[str]) -> dict:
+    markets = [next(iter(record["by_seed"][0])) for record in records]
+    combos = list(itertools.product(*(range(len(record["by_seed"])) for record in records)))
+    rejected = []
+    for combo in combos:
+        by_market = {
+            market: record["by_seed"][seed][market]
+            for market, record, seed in zip(markets, records, combo, strict=True)
+        }
+        if not sb.decide(by_market, targets)[0]:
+            rejected.append(list(combo))
+    return {
+        "markets": markets,
+        "combinations": len(combos),
+        "adopted": len(combos) - len(rejected),
+        "rejected": rejected,
+    }
+
+
+# {
+#   "責務": {"positive": "1以上の整数の引数を読む"},
+#   "引数": {"text": "引数の文字列"},
+#   "戻り値": {"value": "整数"},
+#   "エラー": ["1未満はArgumentTypeError"]
+# }
+def positive(text: str) -> int:
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError(f"1以上にしてください: {text}")
+    return value
+
+
+# {
+#   "責務": {"combine": "市場ごとの記録を束ね、種の組ごとの採否をJSONに書く"},
+#   "処理": ["比べた版と相手の版と狙いが同じ記録だけを束ねる", "市場の重なりを拒む"],
+#   "引数": {"paths": "市場ごとの記録のパス", "out": "結果のJSON"},
+#   "戻り値": [],
+#   "副作用": ["outのファイルを書く"],
+#   "エラー": ["版か狙いが違う記録、同じ市場の記録はValueError"]
+# }
+def combine(paths: Sequence[Path], out: Path) -> None:
+    records = [json.loads(path.read_text(encoding="utf-8")) for path in paths]
+    same = {(r["variant"], r["against"], tuple(r["targets"])) for r in records}
+    if len(same) != 1:
+        raise ValueError(f"版か狙いが違う記録は束ねられません: {sorted(same)}")
+    variant, against, targets = same.pop()
+    found = adoption(records, targets)
+    if len(set(found["markets"])) != len(records):
+        raise ValueError(f"同じ市場の記録があります: {found['markets']}")
+    record = {
+        "variant": variant, "against": against, "targets": list(targets),
+        "sources": [path.name for path in paths], **found,
+    }  # fmt: skip
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(json.dumps(record, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    print(json.dumps({k: record[k] for k in ("markets", "combinations", "adopted")}))
+
+
+# {
+#   "責務": {"main": "種を変えて基準の版と候補を学び直すか、記録を束ねて採否を数え、JSONに書く"},
 #   "引数": {},
 #   "戻り値": [],
 #   "副作用": ["--outのファイルを書く"]
 # }
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--db", type=Path, required=True)
-    parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument(
+        "--combine", type=Path, nargs="+", help="市場ごとの記録。採否を数えて終わる"
+    )
+    parser.add_argument("--db", type=Path)
+    parser.add_argument("--cache", type=Path)
     parser.add_argument("--config", type=Path, default=ROOT / "config" / "scoreboard.toml")
-    parser.add_argument("--market", required=True)
-    parser.add_argument("--variant", required=True)
+    parser.add_argument("--market")
+    parser.add_argument("--variant")
     parser.add_argument("--against", help="比べる相手の版。省くと版の一覧の最初の版")
-    parser.add_argument("--seeds", type=int, default=10)
+    parser.add_argument("--seeds", type=positive, default=10)
     parser.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    if args.combine:
+        combine(args.combine, args.out)
+        return
+    missing = [n for n in ("db", "cache", "market", "variant") if getattr(args, n) is None]
+    if missing:
+        parser.error(f"必要な引数がありません: {', '.join('--' + n for n in missing)}")
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
     market = config["markets"][args.market]
     specs = {spec["name"]: spec for spec in config["variants"]}

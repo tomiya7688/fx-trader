@@ -1,7 +1,10 @@
 """版の判定が学習の乱数の種でどれだけ揺れるかを測る道具のテスト。docs/features/prediction-scoreboard.md。"""
 
+import argparse
 import sys
 from pathlib import Path
+
+import pytest
 
 from fx_trader.predict import scoreboard as sb
 
@@ -60,3 +63,35 @@ def test_summary_counts_passes_and_worsenings():
 
     assert found == {"crypto": {"seeds": 3, "passed": {"brier": 1}, "worsened": {
         name: 1 for name in sb.PRIMARY}}}  # fmt: skip
+
+
+# {
+#   "責務": {
+#     "test_adoption_applies_decide_to_every_seed_combination": "全部の種の組に決まりを当てること"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_adoption_applies_decide_to_every_seed_combination():
+    crypto = {"by_seed": [{"crypto": _diff(0.1, 0.3, 0.2)}, {"crypto": _diff(-0.1, 0.3, 0.2)}]}
+    fx = {"by_seed": [{"fx": _diff(0.1, 0.3, 0.2)} for _ in range(3)]}
+
+    found = seeds.adoption([crypto, fx], ["brier"])
+
+    assert found == {
+        "markets": ["crypto", "fx"],
+        "combinations": 6,
+        "adopted": 3,
+        "rejected": [[1, 0], [1, 1], [1, 2]],
+    }
+
+
+# {
+#   "責務": {"test_seeds_must_be_positive": "種の数が1未満の指定を拒むこと"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_seeds_must_be_positive():
+    assert seeds.positive("3") == 3
+    with pytest.raises(argparse.ArgumentTypeError):
+        seeds.positive("0")

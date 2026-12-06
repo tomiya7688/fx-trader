@@ -1,0 +1,33 @@
+{
+ "variant": "v3_pooled",
+ "against": "v0_current",
+ "targets": [
+  "size_err",
+  "pinball",
+  "brier"
+ ],
+ "sources": [
+  "seeds-crypto-v3_pooled.json",
+  "seeds-fx-v3_pooled.json"
+ ],
+ "markets": [
+  "crypto",
+  "fx"
+ ],
+ "combinations": 30,
+ "adopted": 27,
+ "rejected": [
+  [
+   0,
+   0
+  ],
+  [
+   0,
+   1
+  ],
+  [
+   0,
+   2
+  ]
+ ]
+}
