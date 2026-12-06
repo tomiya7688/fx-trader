@@ -49,6 +49,7 @@ def main() -> None:
     parser.add_argument("--config", type=Path, default=ROOT / "config" / "scoreboard.toml")
     parser.add_argument("--market", required=True)
     parser.add_argument("--variant", required=True)
+    parser.add_argument("--against", help="比べる相手の版。省くと版の一覧の最初の版")
     parser.add_argument("--seeds", type=int, default=10)
     parser.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
     parser.add_argument("--out", type=Path, required=True)
@@ -56,7 +57,8 @@ def main() -> None:
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
     market = config["markets"][args.market]
     specs = {spec["name"]: spec for spec in config["variants"]}
-    base_spec, spec = config["variants"][0], specs[args.variant]
+    base_spec = specs[args.against] if args.against else config["variants"][0]
+    spec = specs[args.variant]
     parts = [
         load_rows(config, args.market, i, args.db, args.cache)
         for i in range(len(market["symbols"]))
