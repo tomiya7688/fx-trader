@@ -37,7 +37,18 @@
 - ドル円の行を比べました。公開時のコードと今のコードで、時刻と特徴が一致します。
 - 足が1本も無い組を見つけたら止まるように、道具を直しました。足があって行が作れない銘柄は止めず、銘柄ごとの行の数を記録と表に出します。
 
-<!-- rows-rerun -->
+## 版の表の実行し直しと種の揺れ
+
+直した道具で、版の表を両市場で実行し直しました（記録 `results/scoreboard/runs/20261205T235052Z.json`、版3、コミット `4d0fe39`、XGBoost、CUDA）。
+
+- 4つの版は全部不採用で、今の版は `v0_current` になりました。
+- `--reuse` を使いました。為替の予想はコミット `b7ff059` で学んだ控えです。`v3_pooled` は、同じ行を別に学んだ控えと全部の項目が一致しました。
+- コミット `4d0fe39` の暗号資産だけをCPUで学ぶと、版2の公開値（`v3_pooled` のブライア0.2651など）と一致し、`v3_pooled` は採用になりました。違いは学習の道具です。
+- 種を変えた学び直し（`results/scoreboard/seeds-*.json`）: 暗号資産の10の種の合格は、範囲の損失が9、ブライアが1です。悪化した指標はありません。為替の3種は、範囲の損失とブライアがすべて合格しました。`v3_pooled` が採用の決まりを通らないのは、暗号資産の種0（登録した実行）だけです。
+<!-- seeds-others -->
+- 考え: 版3の「不採用」は、`v3_pooled` が悪いという結果ではありません。1回の学習と少ない暗号資産の行で採否を決める物差しの作りの欠陥です。決まりは結果を見た後に変えず、版4の登録を次の仕事にしました。
+
+分解は、版3の予想の控えから作り直しました（`results/scoreboard/decompose-*.json`）。以前の4組の分解は上書きしました。
 
 ## 言えないこと
 
@@ -46,7 +57,16 @@
 
 ## テストと再現
 
-- `tests/predict/test_monday_rows.py`（18件合格）と `tests/predict/test_scoreboard.py`（10件合格）です。
+- テストは次の3つが合格しました。
+  - `tests/predict/test_monday_rows.py`（18件）
+  - `tests/predict/test_scoreboard.py`（10件）
+  - `tests/predict/test_scoreboard_seeds.py`（2件）
+- 種の揺れは、次の形で実行します。
+
+```powershell
+python scripts/research/scoreboard_seeds.py --db <保存データ> --cache <作業フォルダ> --market crypto --variant v3_pooled --seeds 10 --out <結果のJSON>
+```
+
 - 判定: `python scripts/research/scoreboard_run.py --db <保存データ> --cache <作業フォルダ> --coverage v5_monday`
 - 円と分解: `python scripts/research/r51_monday_report.py --cache <作業フォルダ>`
 
