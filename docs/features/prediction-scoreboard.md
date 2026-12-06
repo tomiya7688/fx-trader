@@ -112,6 +112,32 @@
 
 大きさの模型は2乗誤差（平均）で学び、物差しは絶対誤差（中央値で最小）で測ります。この食い違いは今の版の行にもあります。数値、元手10万円の円、分解は[R51の報告](../reports/r51-monday-rows.md)にあります。生の判定は `results/scoreboard/coverage/`、分解は `results/analysis/r51_monday_rows.json` です。
 
+## 版4の事前登録（実行の前に固定）
+
+### 直す問題
+
+版3は学習の道具と乱数の種を固定条件にせず、1回の学習で採否を決めます。道具か種を変えると、`v3_pooled` の採否が入れ替わりました。
+
+### 固定する条件
+
+- 学習の道具はXGBoost（CUDA）です。違う道具になる時は、実行を止めます。
+- どの版も、乱数の種100、101、102、103、104の5つで学びます。行ごとに、上がる確率、予想の大きさ、範囲の両端を平均してから指標を計算します。
+- この5つの種は、まだ使っていない番号です。
+- データ、期間、版の一覧、指標、[採否の決まり](#採用の判定)は版3と同じです。
+- 検証の行が少ない市場を、採否の条件から外す決まりは入れません。結果を見た後に市場を外すと、採用に有利な向きの変更になるためです。
+
+### 読み方の限界
+
+- 同じデータで種0から9の結果を見た後の登録です。`v3_pooled` と `v0_current` の判定は、独立の確認ではありません。見込みは採用です。
+- 平均は学習の乱数の揺れを減らします。データの少なさと、見たデータを使い直すことは直しません。
+- どの版も損益は負でした。版4で今の版が変わっても、稼げることは意味しません。
+
+### 実行の見込みと切り替え
+
+- 為替の学習は版と種の25組です。版3の種の実行の実測から、3時間から4時間と見込みます。
+- 版4の実行が終わるまで、今の版は版3の `v0_current` のままです。版3の記録は残します。
+- 部品は `src/fx_trader/predict/ensemble.py`（平均と道具の確認）です。実行の道具への結線は、実行の前に行います。
+
 ## 構成
 
 | 部品 | ファイル | 責務 |
@@ -120,6 +146,7 @@
 | 実行 | `scripts/research/scoreboard_run.py` | データの読み込み、版の実行、結果の保存、この文書の表の更新。`--coverage` は行を足す直しの判定 |
 | 条件 | `config/scoreboard.toml` | 固定する条件と版の事前登録 |
 | 種の揺れ | `scripts/research/scoreboard_seeds.py` | 種を変えて学び直し、合格と悪化の数を数える |
+| 版4の部品 | `src/fx_trader/predict/ensemble.py` | 種の予想の平均と、学習の道具の固定の確認 |
 | 分解 | `scripts/research/scoreboard_decompose.py`、`scoreboard.decompose` | 建てた行を、費用の前後、時刻、曜日、荒さ、建てる条件、年、銘柄に分ける |
 | 結果 | `results/scoreboard/history.jsonl`（追記だけ）、`results/scoreboard/runs/`、`results/scoreboard/decompose-*.json`、`results/scoreboard/seeds-*.json` | 全部の実行の記録 |
 
@@ -138,6 +165,7 @@ python scripts/research/scoreboard_seeds.py --combine <市場ごとの種の結�
 ## 検証
 
 - `tests/predict/test_scoreboard_seeds.py`: 種が両方の学習の道具へ渡ることと、種ごとの合格と悪化の数え方、種の組ごとの採否、種の数の指定を確かめます。
+- `tests/predict/test_scoreboard_ensemble.py`: 平均が模型の出力だけを変えること、行がそろわない予想と違う道具を拒むことを確かめます。
 - `tests/predict/test_scoreboard.py`: 荒さと特徴が未来の足を使わないこと、価格の水準が変わる合成データで割った目的が生の価格差に勝つこと、差の区間と判定の動き、自信の較正、元手10万円の円への換算、分解の集計を確かめます。
 
 - `tests/predict/test_monday_rows.py` が確かめることは次です。

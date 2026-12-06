@@ -138,6 +138,8 @@
 | `scripts/research/macro_axes.py` | 外部要因が向き・荒さ・値幅・連動に効くかの多軸の測定 | [継続的な調整](features/continuous-adjustment.md) | [外部要因の多軸](verification/20261203-macro-axes.md) | |
 | `scripts/research/macro_factory.py` | 外部要因と価格の状態の661指標を8軸で測る（帰無の循環ずらしつき） | [継続的な調整](features/continuous-adjustment.md) | [661指標の多軸](verification/20261203-macro-factory.md) | |
 | `scripts/research/r51_monday_report.py` | 週明けの行の判定の予想から、元手10万円の円と分解を作る | [予想の物差し](features/prediction-scoreboard.md) | [週明けの行](verification/20261206-monday-rows.md) | `tests/predict/test_monday_rows.py` |
+| `scripts/research/scoreboard_seeds.py` | 版の採否が学習の乱数の種で揺れるかの測定と、種の組ごとの採否 | [予想の物差し](features/prediction-scoreboard.md) | [週明けの行](verification/20261206-monday-rows.md) | `tests/predict/test_scoreboard_seeds.py` |
+| `src/fx_trader/predict/ensemble.py` | 版4の部品。種の予想の平均と、学習の道具の固定の確認 | [予想の物差し](features/prediction-scoreboard.md) | [週明けの行](verification/20261206-monday-rows.md) | `tests/predict/test_scoreboard_ensemble.py` |
 | `scripts/research/macro_gate.py` | 予想した値幅の三分位で価格だけの信号を分ける | [継続的な調整](features/continuous-adjustment.md) | [661指標の多軸](verification/20261203-macro-factory.md) | |
 | `scripts/research/macro_size.py` | 予想した荒さで建玉を変えた版を一定の建玉と比べる | [継続的な調整](features/continuous-adjustment.md) | [荒さの予想と建玉](verification/20261203-macro-size.md) | |
 | `scripts/research/macro_intraday.py` | 1時間足の逆張り・順張りを荒さの予想の三分位で分けて測る | [継続的な調整](features/continuous-adjustment.md) | [荒さの予想と1時間足](verification/20261203-macro-intraday.md) | |
