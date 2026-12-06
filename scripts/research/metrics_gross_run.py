@@ -26,6 +26,7 @@ from judge_integrator_run import boot_means, evaluate  # noqa: E402
 from fx_trader.analysis.inference_overfit import holm  # noqa: E402
 from fx_trader.costs import canonical_net_bp, load_cost_model  # noqa: E402
 from fx_trader.discovery.forward3 import trailing_z  # noqa: E402
+from fx_trader.integration import judge_integrator as ji  # noqa: E402
 from fx_trader.integration import metrics_features as mf  # noqa: E402
 
 
@@ -109,6 +110,55 @@ def placebo_rate(tables: dict, rows: pd.DataFrame, sym_idx: dict, cfg: dict, spl
         "特徴ごとの回数": hits,
         "置き換えの数": test["placebo_paths"],
     }
+
+
+# {
+#   "責務": {"monthly_walk": "月ごとに、月の初めより前に確定した行だけで学び、その月の費用の前の値を予想する(結果の後の追試)"},
+#   "引数": {"X": "入力の表", "gross": "費用の前のbp", "ts": "判断の時刻", "end": "確定の時刻", "first": "最初に予想する月の始め(ms)", "kind": "ridgeかgbm", "params": "学習器の値", "min_train": "学習の最小の件数"},
+#   "戻り値": ["予想(bp)。予想しない行はNaN"]
+# }
+def monthly_walk(X, gross, ts, end, first: int, kind: str, params: dict, min_train: int = 2000):
+    month = pd.to_datetime(ts, unit="ms", utc=True).tz_localize(None).to_period("M")
+    starts = month.to_timestamp().to_numpy().astype("datetime64[ms]").astype(np.int64)
+    values = pd.DataFrame(X.to_numpy(float), columns=[f"f{i}" for i in range(X.shape[1])])
+    pred = np.full(len(gross), np.nan)
+    for edge in np.unique(starts[starts >= first]):
+        train = end < edge
+        if train.sum() < min_train:
+            continue
+        lo, hi = np.quantile(gross[train], (0.005, 0.995))
+        model = ji.make_model(kind, dict(params))
+        model.fit(values[train], np.clip(gross[train], lo, hi))
+        now = starts == edge
+        pred[now] = model.predict(values[now])
+    return pred
+
+
+# {
+#   "責務": {"post_hoc": "結果の後の分解: 全期間の傾きの区間、必要な傾き、十分位の表(合否に使わない)"},
+#   "引数": {"rows": "群の判断の表", "xs": "特徴の名前からdir*特徴", "cfg": "設定"},
+#   "戻り値": ["分解の辞書"]
+# }
+def post_hoc(rows: pd.DataFrame, xs: dict, cfg: dict) -> dict:
+    y, day = rows["gross"].to_numpy(), rows["day"].to_numpy()
+    gap = float(rows["cost"].mean() - rows["gross"].mean())
+    out = {"費用bpと費用の前bpの差": round(gap, 2), "特徴": {}}
+    for name, x in xs.items():
+        ok = np.isfinite(x)
+        c = mf.cluster_slope(y[ok], x[ok], day[ok])
+        half = 1.96 * c["se"]
+        top = x[ok & (x >= np.nanquantile(x[ok], cfg["test"]["top_quantile"]))]
+        need = gap / float(top.mean()) if top.mean() > 0 else None
+        bins = pd.qcut(pd.Series(x[ok]).rank(method="first"), 10, labels=False)
+        out["特徴"][name] = {
+            "全期間の傾き(bp/標準偏差)": round(c["slope"], 2),
+            "95%区間": [round(c["slope"] - half, 2), round(c["slope"] + half, 2)],
+            "上位2割のdir*特徴の平均": round(float(top.mean()), 2),
+            "差を埋めるのに要る傾き": None if need is None else round(need, 2),
+            "区間の上限が要る傾きに届く": None if need is None else bool(c["slope"] + half >= need),
+            "十分位ごとの費用の前bp": [round(float(y[ok][bins == i].mean()), 1) for i in range(10)],
+        }
+    return out
 
 
 def main() -> None:
@@ -202,6 +252,7 @@ def main() -> None:
                 and entry["上位の部分(確認)"]["お金の検定を通った"]
             )
             out["特徴"][name] = entry
+        out["結果の後の分解"] = post_hoc(rows, xs, cfg)
         if gname == "主":
             # 検定の較正: 置き換えで誤って通る割合
             sym_idx = {s: np.flatnonzero((rows["sym"] == s).to_numpy()) for s in tables}
@@ -225,6 +276,43 @@ def main() -> None:
                 if len(both) > 100:
                     corr.append(float(both["c"].corr(both["top_trader_ls"])))
             out["上位トレーダー比と規則の入力zの相関(銘柄の平均)"] = round(float(np.mean(corr)), 3)
+        if gname == "主":
+            # 結果の後の追試(探索・合否に使わない): 6特徴を入れた学習器が、入れない学習器より費用の前の値を当てるか
+            end_ms = (
+                rows["ts"].to_numpy() + DELAY_MS + (rows["rule"].map(HOLD_MIN) * 60_000).to_numpy()
+            )
+            base = ji.design_matrix(rows, None)
+            withf = base.copy()
+            for n, x in xs.items():
+                withf[n] = np.nan_to_num(x)
+                withf[n + "_欠け"] = np.isnan(x).astype(float)
+            mcfg = tomllib.loads(Path("config/judge_integrator.toml").read_text(encoding="utf-8"))[
+                "models"
+            ]
+            first = split
+            follow = {}
+            g_all, e_all = rows["gross"].to_numpy(), rows
+            for kind in ("ridge", "gbm"):
+                for label, X in (("特徴なし", base), ("特徴あり", withf)):
+                    p = monthly_walk(
+                        X, g_all, rows["ts"].to_numpy(), end_ms, first, kind, mcfg[kind]
+                    )
+                    m = np.isfinite(p)
+                    take = m & (p - rows["cost"].to_numpy() > 0)
+                    follow[f"{kind}/{label}"] = {
+                        "予想した件数": int(m.sum()),
+                        "予想と実績の順位相関": round(
+                            float(pd.Series(p[m]).corr(pd.Series(g_all[m]), method="spearman")), 4
+                        ),
+                        "建てた件数": int(take.sum()),
+                        "建てた部分の費用の前bp": round(float(g_all[take].mean()), 2)
+                        if take.any()
+                        else None,
+                        "建てた部分の費用bp": round(float(rows["cost"].to_numpy()[take].mean()), 2)
+                        if take.any()
+                        else None,
+                    }
+            out["6特徴を入れた学習器の追試(確認の期間、月ごとに学び直し)"] = follow
         res["群"][gname] = out
     res["主の群で予想できる特徴"] = [
         n for n, v in res["群"]["主"]["特徴"].items() if v["予想できる"]
