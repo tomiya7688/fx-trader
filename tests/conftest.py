@@ -91,3 +91,29 @@ def pytest_unconfigure(config) -> None:
         stderr=subprocess.DEVNULL,
     )
     probe.stdout.readline()  # 付け終わるまで待つ。付けられなければ空行で先へ進む
+
+
+# {
+#   "責務": {"_qt_cleanup": "Qtの窓を使うテストごとに、作った窓とタイマーをその場で片付ける"},
+#   "処理": [
+#     "テストの後に、親のない窓を閉じて、遅延削除を実行する",
+#     "プロセス終了時の解体順で落ちるのを避ける"
+#   ],
+#   "引数": [],
+#   "戻り値": [],
+#   "副作用": ["PySide6が読み込まれている時だけ、親のない窓を削除します"]
+# }
+@pytest.fixture(autouse=True)
+def _qt_cleanup():
+    yield
+    if "PySide6.QtWidgets" not in sys.modules:
+        return
+    from PySide6.QtCore import QCoreApplication, QEvent
+    from PySide6.QtWidgets import QApplication
+
+    if QApplication.instance() is None:
+        return
+    for widget in QApplication.topLevelWidgets():
+        widget.close()
+        widget.deleteLater()
+    QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
