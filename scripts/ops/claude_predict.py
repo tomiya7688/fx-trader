@@ -1,0 +1,154 @@
+# {
+#   "責務": {"claude_predict": "決めた時刻までの日足だけを見せて、Claudeに方向を予想させ、検査してから記録する"},
+#   "処理": [
+#     "予想の入力は data_through より後の値を含めない(先読みの防止)",
+#     "モデルの答えは up か down の JSON だけを受け付け、他は記録しない(既定の値で埋めない)",
+#     "記録は claude_arm.add_record を通すので、建てる日の前の時刻を検査する"
+#   ],
+#   "補足": [
+#     "既定のモデルは haiku。呼び出しは claude CLI(-p)で、認証が必要",
+#     "使い方: python scripts/ops/claude_predict.py --symbol SPY --day 2026-12-08"
+#   ]
+# }
+import argparse
+import json
+import shutil
+import subprocess
+from datetime import UTC, datetime
+from pathlib import Path
+
+import importlib.util
+
+ROOT = Path(__file__).resolve().parents[2]
+_spec = importlib.util.spec_from_file_location(
+    "claude_arm", ROOT / "scripts" / "ops" / "claude_arm.py"
+)
+claude_arm = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(claude_arm)
+
+MODEL = "haiku"
+LOOKBACK_DAYS = 20
+# 利用者の指示(2026-12-08)で、予想のための検索をHaikuに許可する。
+# 検索結果に決めた時刻より後の記事が混ざる危険があるため、記録に検索の有無を残す。
+SEARCH_ALLOWED = True
+SEARCH_TOOLS = "WebSearch,WebFetch"
+
+
+# {
+#   "責務": {"history_before": "日足のうち、data_through の日までの最後の LOOKBACK_DAYS 本を取る"},
+#   "引数": {"bars": "日付→{open, close}", "data_through": "使ってよい最後の日(YYYY-MM-DD)"},
+#   "戻り値": {"rows": "日付・始値・終値の一覧(古い順)"}
+# }
+def history_before(bars: dict[str, dict[str, float]], data_through: str) -> list[tuple]:
+    days = sorted(d for d in bars if d <= data_through)[-LOOKBACK_DAYS:]
+    return [(d, bars[d]["open"], bars[d]["close"]) for d in days]
+
+
+# {
+#   "責務": {"build_prompt": "予想の依頼文を作る。決めた時刻より後の値は入れない"},
+#   "引数": {"symbol": "銘柄", "day": "建てる日", "rows": "history_before の結果"},
+#   "戻り値": {"prompt": "依頼文(日本語)"}
+# }
+def build_prompt(symbol: str, day: str, rows: list[tuple]) -> str:
+    lines = [f"{d} 始値 {o:.4f} 終値 {c:.4f}" for d, o, c in rows]
+    return (
+        f"銘柄 {symbol} の {day} の寄り付きから終値までの方向を予想してください。"
+        "与えるのは下の日足だけです。ほかの情報は使わないでください。\n"
+        + "\n".join(lines)
+        + '\n答えは次のJSONだけで返してください: {"direction": "up" または "down", "reason": "1文の根拠"}'
+    )
+
+
+# {
+#   "責務": {"parse_answer": "モデルの答えから方向と根拠を取り出す。合わなければ例外"},
+#   "引数": {"text": "モデルの答え"},
+#   "戻り値": {"answer": "direction と reason"},
+#   "エラー": "JSONでない、方向が up/down でない場合は ValueError"
+# }
+def parse_answer(text: str) -> dict:
+    start, end = text.find("{"), text.rfind("}")
+    if start < 0 or end < start:
+        raise ValueError("JSONが見つからない")
+    ans = json.loads(text[start : end + 1])
+    if ans.get("direction") not in ("up", "down"):
+        raise ValueError(f"方向が不正: {ans.get('direction')}")
+    return {"direction": ans["direction"], "reason": str(ans.get("reason", ""))[:200]}
+
+
+# {
+#   "責務": {"claude_command": "PATH上のclaude実行ファイルの呼び出し列を返す。Windowsの.cmdはcmd /c経由にする"},
+#   "戻り値": {"argv": "先頭に実行ファイルを持つ呼び出し列"},
+#   "エラー": "claudeが見つからない場合は RuntimeError"
+# }
+def claude_command() -> list[str]:
+    # shutil.which は PATHEXT を見て .CMD を見つける。subprocess は .cmd を直接起動できないため cmd /c を挟む
+    path = shutil.which("claude")
+    if path is None:
+        raise RuntimeError("claude が PATH にない")
+    if path.lower().endswith((".cmd", ".bat")):
+        return ["cmd", "/c", path]
+    return [path]
+
+
+# {
+#   "責務": {"call_claude": "claude CLI の haiku に依頼文を渡し、答えの文字列を返す"},
+#   "引数": {"prompt": "依頼文"},
+#   "戻り値": {"text": "モデルの答え"},
+#   "エラー": "CLIが失敗、または認証が切れている場合は RuntimeError"
+# }
+def call_claude(prompt: str) -> str:
+    argv = claude_command() + ["-p", "--model", MODEL]
+    if SEARCH_ALLOWED:
+        argv += ["--allowedTools", SEARCH_TOOLS]
+    proc = subprocess.run(
+        argv,
+        input=prompt,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+    )
+    if proc.returncode != 0:
+        raise RuntimeError(f"claude CLI が失敗: rc={proc.returncode} {proc.stdout[:200]}")
+    return proc.stdout
+
+
+# {
+#   "責務": {"predict_and_record": "予想を1回作り、検査して記録する。答えが不正なら記録しない"},
+#   "引数": {"symbol": "銘柄", "day": "建てる日", "bars": "日足", "call_model": "依頼を送る関数"},
+#   "戻り値": {"rec": "記録した予想"},
+#   "エラー": "答えが不正、または先読みの検査に失敗した場合は記録せず例外"
+# }
+def predict_and_record(symbol: str, day: str, bars: dict, call_model=call_claude) -> dict:
+    past = [d for d in bars if d < day]
+    if not past:
+        # 入力がなければモデルを呼ばず止める(空の入力で予想しない)
+        raise ValueError(f"{day} より前の日足がありません")
+    data_through = max(past)
+    rows = history_before(bars, data_through)
+    answer = parse_answer(call_model(build_prompt(symbol, day, rows)))
+    rec = {
+        "made_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "symbol": symbol,
+        "day": day,
+        "direction": answer["direction"],
+        "data_through": data_through,
+        "basis": f"Claude({MODEL}): {answer['reason']}",
+        "search": SEARCH_TOOLS if SEARCH_ALLOWED else "none",
+    }
+    claude_arm.add_record(rec)
+    return rec
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    p.add_argument("--symbol", required=True)
+    p.add_argument("--day", required=True)
+    args = p.parse_args()
+    bars = claude_arm.load_daily_bars(args.symbol)
+    rec = predict_and_record(args.symbol, args.day, bars)
+    print("記録しました", rec)
+
+
+if __name__ == "__main__":
+    main()

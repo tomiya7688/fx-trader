@@ -1,0 +1,186 @@
+# {
+#   "責務": {"claude_arm": "Claudeの日々の方向の予想を、決めた時刻に記録し、寄り付きから引けまでの値で後から費用の後の円で評価する"},
+#   "処理": [
+#     "予想は建てる日の寄り付きより前に、使った価格の最後の日が建てる日より前だと確かめて記録する(先読みの防止)",
+#     "評価は建てる日の始値で建て、同じ日の終値で決済し、往復の費用を引く",
+#     "判定は件数が120件に届くまで出さない。届いたら平均の費用後が正で t>=2 を合格とする"
+#   ],
+#   "補足": [
+#     "記録: results/forward/claude_arm_predictions.jsonl(追記のみ)",
+#     "結果: results/forward/claude_arm.json",
+#     "使い方: python scripts/ops/claude_arm.py add --symbol SPY --day 2026-12-08 --direction up --data-through 2026-12-04 --basis '...'",
+#     "使い方: python scripts/ops/claude_arm.py evaluate"
+#   ]
+# }
+import argparse
+import json
+import math
+import sqlite3
+from datetime import UTC, datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+AUX_DB = ROOT / "data" / "yahoo_aux.sqlite3"
+PREDICTIONS = ROOT / "results" / "forward" / "claude_arm_predictions.jsonl"
+OUT = ROOT / "results" / "forward" / "claude_arm.json"
+COST_BP = 10.0
+MIN_TRADES = 120
+
+
+# {
+#   "責務": {"validate_record": "予想の記録が先読みなしで作られたかを確かめる"},
+#   "引数": {"rec": "予想の記録(made_at, symbol, day, direction, data_through, basis)"},
+#   "戻り値": {"rec": "検査を通った記録"},
+#   "エラー": "期限の前後が矛盾する記録、方向が up/down 以外の記録は ValueError"
+# }
+def validate_record(rec: dict) -> dict:
+    made = datetime.fromisoformat(rec["made_at"].replace("Z", "+00:00"))
+    day = datetime.fromisoformat(rec["day"]).replace(tzinfo=UTC)
+    through = datetime.fromisoformat(rec["data_through"]).replace(tzinfo=UTC)
+    if rec["direction"] not in ("up", "down"):
+        raise ValueError(f"方向は up か down: {rec['direction']}")
+    # 寄り付き(14:30 UTC 前後)より前に記録されたことを確かめるため、建てる日の0時より前を要求する
+    if made >= day:
+        raise ValueError(
+            f"記録の時刻が建てる日の前ではない: made_at={rec['made_at']} day={rec['day']}"
+        )
+    if through >= day:
+        raise ValueError(
+            f"使った価格が建てる日より後: data_through={rec['data_through']} day={rec['day']}"
+        )
+    return rec
+
+
+# {
+#   "責務": {"add_record": "検査した予想を1行ずつ追記する。同じ銘柄・同じ日の二重記録は拒む"},
+#   "引数": {"rec": "予想の記録"},
+#   "戻り値": [],
+#   "エラー": "検査に通らない、または同じ銘柄・同じ日の記録が既にある場合は ValueError"
+# }
+def add_record(rec: dict) -> None:
+    validate_record(rec)
+    if PREDICTIONS.exists():
+        # 既存の行を見て、同じ銘柄・同じ日を二重に数えないようにする
+        for line in PREDICTIONS.read_text(encoding="utf-8").splitlines():
+            old = json.loads(line) if line.strip() else {}
+            if old.get("symbol") == rec["symbol"] and old.get("day") == rec["day"]:
+                raise ValueError(
+                    f"同じ銘柄・同じ日の予想が既にあります: {rec['symbol']} {rec['day']}"
+                )
+    PREDICTIONS.parent.mkdir(parents=True, exist_ok=True)
+    with PREDICTIONS.open("a", encoding="utf-8") as f:
+        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+
+
+# {
+#   "責務": {"load_daily_bars": "補助DBの日足(yahoo_1d)を、日付ごとの始値と終値にする"},
+#   "引数": {"symbol": "銘柄", "db_path": "補助DBの場所"},
+#   "戻り値": {"bars": "日付(YYYY-MM-DD)→{open, close}"}
+# }
+def load_daily_bars(symbol: str, db_path: Path = AUX_DB) -> dict[str, dict[str, float]]:
+    con = sqlite3.connect(db_path)
+    try:
+        rows = con.execute(
+            "select start_ms, open, close from bars where source='yahoo_1d' and symbol=? "
+            "order by start_ms",
+            (symbol,),
+        ).fetchall()
+    finally:
+        con.close()
+    bars = {}
+    for ms, o, c in rows:
+        day = datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%d")
+        bars[day] = {"open": float(o), "close": float(c)}
+    return bars
+
+
+# {
+#   "責務": {"score": "1件の予想を、建てる日の始値から終値までの費用の後の値(bp)にする"},
+#   "引数": {"rec": "予想の記録", "bar": "建てる日の始値と終値", "cost_bp": "往復の費用(bp)"},
+#   "戻り値": {"net_bp": "費用の後の値(bp)。向きが当たれば正"}
+# }
+def score(rec: dict, bar: dict[str, float], cost_bp: float = COST_BP) -> float:
+    ret_bp = (bar["close"] - bar["open"]) / bar["open"] * 1e4
+    sign = 1.0 if rec["direction"] == "up" else -1.0
+    return sign * ret_bp - cost_bp
+
+
+# {
+#   "責務": {"summarize": "評価済みの予想を、件数・平均・t値と判定にまとめる"},
+#   "引数": {"nets": "費用の後の値(bp)の一覧"},
+#   "戻り値": {"summary": "件数、平均、t値、判定(判定待ち/合格/不合格)"}
+# }
+def summarize(nets: list[float]) -> dict:
+    n = len(nets)
+    if n < 2:
+        return {"n": n, "mean_net_bp": None, "t": None, "judgment": "判定待ち"}
+    mean = sum(nets) / n
+    var = sum((x - mean) ** 2 for x in nets) / (n - 1)
+    t = mean / math.sqrt(var / n) if var > 0 else 0.0
+    if n < MIN_TRADES:
+        judgment = "判定待ち"
+    else:
+        judgment = "合格" if mean > 0 and t >= 2 else "不合格"
+    return {"n": n, "mean_net_bp": mean, "t": t, "judgment": judgment}
+
+
+# {
+#   "責務": {"evaluate": "記録を読み、建てる日の値が揃ったものを評価して結果を書く"},
+#   "引数": {},
+#   "戻り値": {"summary": "件数、平均、t値、判定"}
+# }
+def evaluate() -> dict:
+    recs = []
+    if PREDICTIONS.exists():
+        recs = [json.loads(x) for x in PREDICTIONS.read_text(encoding="utf-8").splitlines() if x]
+    cache: dict[str, dict] = {}
+    nets, rows = [], []
+    for rec in recs:
+        validate_record(rec)
+        bars = cache.setdefault(rec["symbol"], load_daily_bars(rec["symbol"]))
+        bar = bars.get(rec["day"])
+        if bar is None:
+            rows.append({**rec, "status": "未決済"})
+            continue
+        net = score(rec, bar)
+        nets.append(net)
+        rows.append({**rec, "status": "決済", "net_bp": net})
+    summary = summarize(nets)
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    OUT.write_text(
+        json.dumps(
+            {"cost_bp": COST_BP, "summary": summary, "rows": rows}, ensure_ascii=False, indent=1
+        ),
+        encoding="utf-8",
+    )
+    return summary
+
+
+def main() -> None:
+    p = argparse.ArgumentParser()
+    sub = p.add_subparsers(dest="cmd", required=True)
+    a = sub.add_parser("add")
+    a.add_argument("--symbol", required=True)
+    a.add_argument("--day", required=True)
+    a.add_argument("--direction", required=True, choices=["up", "down"])
+    a.add_argument("--data-through", required=True)
+    a.add_argument("--basis", required=True)
+    sub.add_parser("evaluate")
+    args = p.parse_args()
+    if args.cmd == "add":
+        rec = {
+            "made_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "symbol": args.symbol,
+            "day": args.day,
+            "direction": args.direction,
+            "data_through": args.data_through,
+            "basis": args.basis,
+        }
+        add_record(rec)
+        print("記録しました", rec)
+    else:
+        print(evaluate())
+
+
+if __name__ == "__main__":
+    main()
