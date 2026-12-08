@@ -179,6 +179,7 @@ fx_traderは、FXと暗号資産の自動売買を目標にするアプリです
 - [注文の往復時間の測り方](features/order-latency.md): 約定しない指値の発注→取消で、GMOの実際の注文の遅れを測る道具と手順（実行は利用者）。
 - [ハーネス・ループ・グラフの整備](ENGINEERING.md): 機械で止める検査、定期の前向きの確認、手順と依存のグラフ。
 - [実装者間の作業共有](workflow/worklog.md): 作業ログ（やった・次・注意）と領域の宣言。開始時に `knowledge.py brief` で読み、区切りごとに `worklog.py add` で書く。
+- [エンジニアリング分析の手順](workflow/engineering-review.md): 運用・保全・検査・構成の点検と報告の毎回の順番。スキル `engineering-review` の正本。
 
 ## 判断記録
 
