@@ -19,6 +19,27 @@ import numpy as np
 # 取引日の境界(日本時間7:00)を、UTCの+2時間ずらして日に割る時の値
 _DAY_SHIFT_MS = 2 * 3_600_000
 _DAY_MS = 86_400_000
+# 1本の流れの1日の損益の上限(bp)。超える値は価格か単位の欠陥として読み込みを止める。
+# 保存済みの実在の急変の最大は19,477bp(2023-07-13のXRP)、過去の分割の欠陥は95,000bp以上。
+# これより小さい欠陥(分割の日の-90%など)は大きさでは見分けられない
+STREAM_DAY_CAP_BP = 30_000.0
+
+
+# {
+#   "責務": {"check_day_pnl": "日の損益に、数でない値と上限を超える値がないことを確かめる"},
+#   "引数": {"source": "読んだ場所の名前", "names": "行ごとの流れ名", "days": "行ごとの日の番号", "pnl_bp": "行ごとの日の損益(bp)"},
+#   "戻り値": [],
+#   "エラー": {"ValueError": "数でないか、絶対値がSTREAM_DAY_CAP_BPを超える行がある時"}
+# }
+def check_day_pnl(source: str, names, days, pnl_bp) -> None:
+    value = np.asarray(pnl_bp, dtype=float)
+    bad = np.flatnonzero(~(np.abs(value) <= STREAM_DAY_CAP_BP))
+    if len(bad):
+        i = int(bad[0])
+        raise ValueError(
+            f"流れの日の損益が壊れています({source}): {np.asarray(names)[i]} 日{int(np.asarray(days)[i])} "
+            f"{value[i]:.0f}bp、上限{STREAM_DAY_CAP_BP:.0f}bp、該当{len(bad)}行"
+        )
 
 
 # {
@@ -129,7 +150,7 @@ def save_streams(streams: Sequence[Stream], path: Path) -> None:
 #   "責務": {"load_streams": "CSV(.gz圧縮も可)から流れを読む"},
 #   "引数": {"path": "CSVのパス"},
 #   "戻り値": {"streams": "Streamの一覧(出現順)"},
-#   "エラー": {"ValueError": "列が足りない時"}
+#   "エラー": {"ValueError": "列が足りない時と、日の損益が壊れている時"}
 # }
 def load_streams(path: Path) -> list[Stream]:
     rows: dict[str, tuple[str, list]] = {}
@@ -151,6 +172,7 @@ def load_streams(path: Path) -> list[Stream]:
         a = np.array(items, dtype=float)
         days, inv = np.unique(a[:, 0].astype(np.int64), return_inverse=True)
         pnl, trades = np.bincount(inv, a[:, 1]), np.bincount(inv, a[:, 2]).astype(np.int64)
+        check_day_pnl(path.name, [name] * len(days), days, pnl)
         out.append(Stream(name, group, days, pnl, trades))
     return out
 

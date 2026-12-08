@@ -75,6 +75,7 @@
 | `scripts/ops/daily_forward.py` | 前向きの確認の毎日の入口(依存のグラフ、状態の保存) | [ハーネス・ループ・グラフ](ENGINEERING.md)、[3規則の仮想取引](features/discovery-forward.md) | [前向きの入力の不具合](verification/20261204-forward-inputs.md) | `tests/ops/test_daily_forward.py` |
 | `src/fx_trader/runtime/dag.py` | 手順の依存の実行と引き継ぎの行 | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/runtime/test_dag.py` |
 | `scripts/ops/check_research_rules.py` | 調査の決まりの静的検査と依存の向き | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/ops/test_check_research_rules.py` |
+| `scripts/research/stats_gate.py` | 合否の決まりが結果より前に固定されたかと、検証記録の抜けの検査 | [統計分析の作業手順](workflow/statistician.md) | なし（手順の道具） | `tests/analysis/test_stats_gate.py` |
 | `scripts/register-backup.ps1` | 記録の控えの定期実行の登録 | [データ収集の記録の控え](features/data-collection.md#記録の控え) | | |
 | `scripts/register-daily-forward.ps1` | 毎日の前向きの確認の定期実行の登録 | [ハーネス・ループ・グラフ](ENGINEERING.md) | | |
 | `scripts/research/disc3_forward_run.py` | 3規則の仮想取引と局面別の表 | [3規則の仮想取引](features/discovery-forward.md) | [再計算](verification/20261203-disc3-recompute.md)、[入力の不具合](verification/20261204-forward-inputs.md) | `tests/discovery/test_forward3.py` |

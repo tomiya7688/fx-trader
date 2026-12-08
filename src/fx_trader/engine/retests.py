@@ -21,6 +21,7 @@ from fx_trader.engine.registry import (
     one_sided_p,
     retest,
 )
+from fx_trader.integration.streams import check_day_pnl
 
 FOLLOWERS = ("BTC", "ETH", "DOGE", "XRP")
 MONTHS = ("2025-01", "2025-02", "2025-03", "2025-04", "2025-05")
@@ -617,7 +618,8 @@ def meta_label(
 # {
 #   "責務": {"load_streams": "results/streams の全流れCSV(列 stream,day,pnl_bp,trades)を、日×流れの表(損益・取引数)にする。無い日はNaN"},
 #   "引数": {"stream_dir": "流れのフォルダ", "exclude": "除くファイル名の接頭辞(全期間で選んだ流れ=後知恵を含むものを除く時)"},
-#   "戻り値": {"(X, N)": "損益と取引数のDataFrame(index=連続した日, columns=流れ名)"}
+#   "戻り値": {"(X, N)": "損益と取引数のDataFrame(index=連続した日, columns=流れ名)"},
+#   "エラー": {"ValueError": "日の損益が壊れている時"}
 # }
 def load_streams(
     stream_dir: Path = STREAM_DIR, exclude: tuple = ()
@@ -634,7 +636,15 @@ def load_streams(
         parts.append(d)
     d = pd.concat(parts, ignore_index=True)
     g = d.groupby(["day", "stream"])
-    X, N = g["pnl_bp"].sum().unstack("stream"), g["trades"].sum().unstack("stream")
+    # 全部が欠けた日を0にせず、検査で止める
+    pnl = g["pnl_bp"].sum(min_count=1)
+    check_day_pnl(
+        stream_dir.name,
+        pnl.index.get_level_values("stream"),
+        pnl.index.get_level_values("day"),
+        pnl.to_numpy(),
+    )
+    X, N = pnl.unstack("stream"), g["trades"].sum().unstack("stream")
     ix = np.arange(X.index.min(), X.index.max() + 1)
     return X.reindex(ix), N.reindex(ix)
 

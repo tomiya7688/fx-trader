@@ -83,7 +83,16 @@ clean と strict は、重なる作りの流れの1取引を「行の間隔（30
   - 局面別の配分: `regime_alloc_run.py` と `regime_attrib_run.py`
   - 揺れの洗い出し: `stream_exposure_screen.py`
 - 出力: all 以外の統合の日の表は `results/streams/pool_<版>/` に分けて置きます。上書きで版が混ざらないようにするためです。
-- 要約: `scripts/research/pool_yen_summary.py` が版ごとの円と、流れごとに独立に日をずらした対照の比べ方を表示します。この対照は時期の力の検定ではありません。時期の力は `scripts/research/alloc_timing_run.py`（[R39](../reports/r39-allocation-timing.md)）で調べます。
+- 要約: `scripts/research/pool_yen_summary.py` が版ごとの円と、流れごとの独立な日ずらしの対照との比べ方を表示します。この対照は時期の力の検定ではありません。時期の力は `scripts/research/alloc_timing_run.py`（[R39](../reports/r39-allocation-timing.md)）で調べます。
+
+## 読み込みの検査
+
+統合の読み込み（`integration/streams.py`）と順位の読み込み（`engine/retests.py`）は、次の値があると止まります。台帳の版に関係なく働きます。
+
+- 1本の流れの1日の損益が数でない値です。
+- 絶対値が30,000bp（建玉の3倍）を超えます。
+
+上限の根拠は、保存済みの4,539本の実在の最大が19,477bp、過去の分割の欠陥が95,000bp以上だったことです（[検証記録](../verification/20261208-stream-day-cap.md)）。上限より小さい欠陥は止まりません。研究の道具の独自の読み込みには、この検査はありません。
 
 ## 新しい束を足す時
 
