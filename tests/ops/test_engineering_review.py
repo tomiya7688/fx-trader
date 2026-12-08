@@ -64,6 +64,21 @@ def test_changes_lists_only_flipped_and_new_failures():
     assert mod.changes(before, after) == {"悪化": ["a", "d"], "改善": ["b"]}
 
 
+def test_daily_status_from_the_future_is_a_failure(tmp_path):
+    _status(tmp_path, "2026-12-09T00:00:00+00:00", [])
+    assert _tool().daily_status(tmp_path, NOW)["ok"] is False
+
+
+def test_broken_previous_report_is_treated_as_first_run(tmp_path, monkeypatch):
+    mod = _tool()
+    monkeypatch.setattr(mod, "CHECKS", {})
+    _status(tmp_path, dt.datetime.now(dt.UTC).isoformat(), [])
+    out = tmp_path / "results" / "ops" / "engineering_review.json"
+    for broken in ('{"items": null}', '{"items": {"a": 1}}', "[]", "{"):
+        out.write_text(broken, encoding="utf-8")
+        assert mod.main(["--root", str(tmp_path)]) == 0
+
+
 def test_main_writes_report_and_exits_nonzero_on_failure(tmp_path, monkeypatch, capsys):
     mod = _tool()
     monkeypatch.setattr(mod, "CHECKS", {"通る": ("-c", "pass"), "落ちる": ("-c", "exit(1)")})

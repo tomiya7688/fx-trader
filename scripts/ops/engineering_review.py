@@ -66,9 +66,11 @@ def daily_status(root: Path, now: dt.datetime) -> dict:
         alerts = list(body["alerts"])
     except (OSError, ValueError, KeyError, TypeError) as error:
         return {"ok": False, "exit": None, "detail": [f"読めません: {type(error).__name__}"]}
-    old = now - ran_at > dt.timedelta(hours=MAX_AGE_H)
+    # 未来の時刻は時計か書き込みの誤りなので、新しい記録とは数えません(数分のずれは許します)。
+    age = now - ran_at
+    wrong = not dt.timedelta(minutes=-5) <= age <= dt.timedelta(hours=MAX_AGE_H)
     detail = [f"実行 {body['ran_at']}", *alerts]
-    return {"ok": not old and not alerts, "exit": None, "detail": detail}
+    return {"ok": not wrong and not alerts, "exit": None, "detail": detail}
 
 
 # {
@@ -110,9 +112,10 @@ def main(argv: list | None = None) -> int:
 
     out = root / OUT
     try:
-        before = json.loads(out.read_text(encoding="utf-8"))["items"]
-    except OSError, ValueError, KeyError:
-        before = {}
+        saved = json.loads(out.read_text(encoding="utf-8"))["items"]
+        before = {k: v for k, v in saved.items() if isinstance(v, dict) and "ok" in v}
+    except OSError, ValueError, KeyError, TypeError, AttributeError:
+        before = {}  # 壊れた前回の結果は、初回と同じに扱います
     diff = changes(before, items)
     body = {
         "measured_at": now.isoformat(timespec="seconds"),
