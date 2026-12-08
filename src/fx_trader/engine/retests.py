@@ -635,9 +635,10 @@ def load_streams(
         d["stream"] = f.name.split(".")[0] + "|" + d["stream"].astype(str)
         parts.append(d)
     d = pd.concat(parts, ignore_index=True)
+    # 足すと打ち消し合う壊れた行と欠けた値を逃さないように、行ごとにも確かめる
+    check_day_pnl(stream_dir.name, d["stream"], d["day"], d["pnl_bp"])
     g = d.groupby(["day", "stream"])
-    # 全部が欠けた日を0にせず、検査で止める
-    pnl = g["pnl_bp"].sum(min_count=1)
+    pnl = g["pnl_bp"].sum()
     check_day_pnl(
         stream_dir.name,
         pnl.index.get_level_values("stream"),

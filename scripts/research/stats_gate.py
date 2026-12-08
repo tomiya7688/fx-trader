@@ -31,6 +31,19 @@ EMPTY_FIELD = re.compile(r"^(\s*)- .*[:：]\s*$")
 
 
 # {
+#   "責務": "表の行に空欄のセルがあるかを返す",
+#   "処理": "区切りの直前の見出しの行は対象外にし、それ以外は行を区切ってどれかが空かを見る",
+#   "引数": {"lines": "本文の行", "i": "表の行の位置"},
+#   "戻り値": ["空欄があれば真"]
+# }
+def _has_empty_cell(lines: list[str], i: int) -> bool:
+    below = lines[i + 1] if i + 1 < len(lines) else ""
+    if below.startswith("|") and set(below) <= set("|-: "):
+        return False
+    return any(not cell.strip() for cell in lines[i].strip().strip("|").split("|"))
+
+
+# {
 #   "責務": "検証記録の抜けを返す",
 #   "処理": "必要な節、必要な話題、型のまま残った項目と表の空欄、ポータルの掲載を順に調べる",
 #   "引数": {"path": "検証記録", "portal": "検証のポータル"},
@@ -53,7 +66,7 @@ def check_record(path: Path, portal: Path) -> list[str]:
             below = lines[i + 1] if i + 1 < len(lines) else ""
             if len(below) - len(below.lstrip()) <= len(field.group(1)):
                 found.append(f"{i + 1}行目が未記入です: {line.strip()}")
-        elif line.startswith("|") and re.search(r"\|\s+\|\s*$", line):
+        elif line.startswith("|") and _has_empty_cell(lines, i):
             found.append(f"{i + 1}行目の表が空欄です: {line.strip()}")
         elif "<検証名>" in line or "（1〜2文" in line:
             found.append(f"{i + 1}行目が型のままです")
@@ -112,6 +125,9 @@ def check_order(repo: Path, preregs: list[str], results: list[str]) -> list[str]
             found.append(f"決まりがコミットされていません: {rule}")
             continue
         for result in results:
+            if not (repo / result).exists():
+                found.append(f"結果のファイルがありません: {result}")
+                continue
             added = _git(repo, "log", "--diff-filter=A", "--format=%H", "--", result).stdout.split()
             if not added:
                 if _git(repo, "diff", "--quiet", "HEAD", "--", rule).returncode:

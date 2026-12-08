@@ -74,6 +74,13 @@ def test_topics_accept_other_wording(tmp_path):
     assert record(tmp_path, text) == []
 
 
+def test_empty_cell_in_the_middle_of_a_row(tmp_path):
+    table = "| 取得元 | 記録した気配 |"
+    assert record(tmp_path, GOOD.replace(table, "| 取得元 |  | 備考 |"))
+    # 見出しの行の左上の空欄は、記入漏れではない
+    assert record(tmp_path, GOOD.replace("| 項目 | 内容 |", "|  | 内容 |")) == []
+
+
 def test_required_topics(tmp_path):
     found = record(tmp_path, GOOD.replace("帰無分布（順列）での位置: 41%点", "特になし"))
     assert any("帰無" in f for f in found)
@@ -154,6 +161,9 @@ def test_command_exit_code(tmp_path, capsys):
     repo = init(tmp_path)
     commit(repo, {"rule.toml": "a = 1\n"})
     args = ["order", "--repo", str(repo), "--prereg", "rule.toml", "--result", "out.json"]
+    # 結果のファイルが無ければ、名前の打ち間違いとして止める
+    assert gate.main(args) == 1
+    (repo / "out.json").write_text("{}\n", encoding="utf-8")
     assert gate.main(args) == 0
     args[4] = "none.toml"
     assert gate.main(args) == 1

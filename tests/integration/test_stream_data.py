@@ -54,6 +54,8 @@ def _table(folder: Path, rows: list[tuple[int, str]]) -> Path:
         [(100, "nan")],
         [(100, "inf")],
         [(100, "16000"), (100, "16000")],
+        # 足すと打ち消し合う行も、行ごとに止める
+        [(100, "40000"), (100, "-40000")],
     ],
 )
 def test_loaders_reject_broken_days(tmp_path, loader, rows):

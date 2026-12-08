@@ -170,6 +170,8 @@ def load_streams(path: Path) -> list[Stream]:
     for name, (group, items) in rows.items():
         items.sort()
         a = np.array(items, dtype=float)
+        # 足すと打ち消し合う壊れた行を逃さないように、行ごとにも確かめる
+        check_day_pnl(path.name, [name] * len(a), a[:, 0], a[:, 1])
         days, inv = np.unique(a[:, 0].astype(np.int64), return_inverse=True)
         pnl, trades = np.bincount(inv, a[:, 1]), np.bincount(inv, a[:, 2]).astype(np.int64)
         check_day_pnl(path.name, [name] * len(days), days, pnl)

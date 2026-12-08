@@ -2,7 +2,7 @@
 
 ## 要約
 
-- 結論: 流れの読み込みに上限30,000bpの検査を入れました。保存済みの4,539本は全部通り、過去の分割の欠陥の大きさは止まります。
+- 結論: 流れの読み込みに上限30,000bpの検査を入れました。足す前の行と、足した後の日の両方を調べます。保存済みの4,539本は全部通り、過去の分割の欠陥の大きさは止まります。
 - 実施日: 2026-12-08
 - 状態: 完了
 - 最終確認日: 2026-12-08
@@ -13,7 +13,7 @@
 
 - 確かめたいこと: 本物の急変を残し、壊れた値を止める上限があるかを調べます。
 - 仮説: 実在の最大と過去の欠陥の間に空きがあれば、その中に上限を置けます。空きがなければ、大きさの検査は入れません。
-- 先に固定した合否の基準（見る前に決めたもの）: 保存済みの全部の流れが通り、分割の欠陥の+950%（95,000bp）が止まることです。
+- 合否の基準（上限の値は、分布を測った後に選びました。事前の固定ではありません）: 保存済みの全部の流れが通り、分割の欠陥の+950%（95,000bp）が止まることです。
 
 ## データ
 
@@ -66,4 +66,29 @@
 
 ## 再現手順
 
-- `.venv/Scripts/python.exe -m pytest tests/integration/test_stream_data.py`
+- 検査の動きは `.venv/Scripts/python.exe -m pytest tests/integration/test_stream_data.py` で確かめます。
+- 結果の表の値は、リポジトリの直下で次を実行します。
+
+```python
+from datetime import date, timedelta
+from pathlib import Path
+
+import numpy as np
+
+from fx_trader.integration.streams import load_streams
+
+streams = [
+    s
+    for f in sorted(Path("results/streams").glob("*.csv*"))
+    if f.name != "integration_daily.csv"
+    for s in load_streams(f)
+]
+value = np.abs(np.concatenate([s.pnl_bp for s in streams]))
+value = value[value > 0]
+print(len(streams), len(value), np.quantile(value, [0.5, 0.999]))
+for limit in (10_000, 30_000):
+    print(limit, sum(bool((np.abs(s.pnl_bp) > limit).any()) for s in streams))
+top = max(streams, key=lambda s: np.abs(s.pnl_bp).max())
+i = int(np.argmax(np.abs(top.pnl_bp)))
+print(top.name, date(1970, 1, 1) + timedelta(int(top.days[i])), top.pnl_bp[i])
+```
