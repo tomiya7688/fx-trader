@@ -58,6 +58,9 @@ foreach ($sourceName in $Source) {
             }
             $watch.Stop()
             $code = $process.ExitCode
+            # 75は協調中断の完了（要求に応じてチェックポイントを保存して止まった）。失敗にせず、
+            # 残りの時間幅は走らせず75のまま返し、共通キューが再開できるようにする
+            if ($code -eq 75) { exit 75 }
             if ($code -ne 0) { $failed++ }
             "{0}: exit={1} 秒={2:N0} 最大メモリ={3:N0}MB" -f $name, $code, $watch.Elapsed.TotalSeconds, ($peak / 1KB)
         }

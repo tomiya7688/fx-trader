@@ -39,6 +39,8 @@ foreach ($symbolName in $Symbol) {
     if ($PSBoundParameters.ContainsKey("Priority")) { $given = @("-Priority", $Priority) }
     pwsh -NoProfile -File $queue -Resource gpu-training -Project fx_trader -WorkDir $root `
         @given -Command $command
+    # 75は協調中断の完了。失敗にせず、残りは登録せず75のまま返す
+    if ($LASTEXITCODE -eq 75) { exit 75 }
     if ($LASTEXITCODE -ne 0) {
         $failed++
         # 待ちの期限切れは再投入せず、残りも登録しない
