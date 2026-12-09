@@ -50,6 +50,8 @@
 
 定期の入口は、米国の休場日（NYSE）を建てる日から除き、結果を `results/ops/claude_arm_daily.log` に追記します。同じ銘柄・同じ日の記録は二重に拒みます。`results/forward/claude_arm_manual_record.jsonl` は、Haiku導入前に手で書いたClaude自身の判断の記録で、Haikuの腕には含めません。
 
+評価は銘柄ごとに別々に判定し、銘柄をまたいで合算しません（`results/forward/claude_arm.json` の `by_symbol`）。取り込みの失敗は理由（終了コードと標準エラーの末尾、または打ち切り）をログに残し、予想は出しません。
+
 ## 未決定・未確認
 
 - 定期実行の時刻: 日本時間07:30（米国株の終値の後、次の取引日の00:00 UTCより前）。
