@@ -1,4 +1,4 @@
-# Haiku の予想(scripts/ops/claude_arm_daily.py)を、毎日1回動かすタスク fx_trader-claude-arm を登録する。
+﻿# Haiku の予想(scripts/ops/claude_arm_daily.py)を、毎日1回動かすタスク fx_trader-claude-arm を登録する。
 # 既定の 07:30(日本時間)は、米国株の終値(日本時間の朝6時ごろ)のあと、次の取引日の 00:00 UTC(日本時間9時)より前。
 # 例: pwsh -File scripts/register-claude-arm-daily.ps1            (登録。時刻は -At で変える)
 #     pwsh -File scripts/register-claude-arm-daily.ps1 -DryRun    (登録せず、内容だけを表示)
