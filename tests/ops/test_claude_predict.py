@@ -205,3 +205,12 @@ def test_refresh_failure_returns_reason(monkeypatch):
     ok, reason = daily.refresh_bars()
     assert ok is False
     assert "600秒" in reason
+
+
+def test_already_recorded_ignores_partial_last_line(tmp_path):
+    # 途中で切れた最後の行があっても、既存の記録の確認が止まらないことを確かめる
+    daily = _load_daily()
+    path = tmp_path / "p.jsonl"
+    path.write_bytes(b'{"symbol": "SPY", "day": "2026-12-09"}\n{"symbol": "QQ')
+    assert daily.already_recorded(path, "SPY", "2026-12-09")
+    assert not daily.already_recorded(path, "SPY", "2026-12-10")

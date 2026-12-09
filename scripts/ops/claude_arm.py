@@ -15,8 +15,11 @@
 import argparse
 import json
 import math
+import os
 import re
 import sqlite3
+import time
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -57,24 +60,87 @@ def validate_record(rec: dict) -> dict:
 
 
 # {
-#   "責務": {"add_record": "検査した予想を1行ずつ追記する。同じ銘柄・同じ日の二重記録は拒む"},
+#   "責務": {"ledger_lock": "予想の記録への書き込みを1つずつにする。ロックファイルを作れた者だけが進む"},
+#   "引数": {"timeout_s": "待つ最大の秒数"},
+#   "戻り値": [],
+#   "エラー": "待ち時間を過ぎてもロックが取れない場合は TimeoutError"
+# }
+@contextmanager
+def ledger_lock(timeout_s: float = 30.0):
+    lock = PREDICTIONS.with_name(PREDICTIONS.name + ".lock")
+    lock.parent.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + timeout_s
+    while True:
+        try:
+            fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError:
+            if time.monotonic() > deadline:
+                raise TimeoutError(f"記録のロックが取れません: {lock}") from None
+            time.sleep(0.2)
+    try:
+        os.write(fd, str(os.getpid()).encode("ascii"))
+        os.close(fd)
+        yield
+    finally:
+        os.remove(lock)
+
+
+# {
+#   "責務": {"read_ledger": "予想の記録を読む。書き込みの途中で切れた最後の行は無視し、途中の壊れた行は拒む"},
+#   "引数": {"path": "予想の記録ファイル"},
+#   "戻り値": {"records": "読んだ記録の一覧", "partial_tail": "途中で切れた最後の行があれば True"},
+#   "エラー": "途中の行が壊れている場合は ValueError"
+# }
+def read_ledger(path: Path | None = None) -> tuple[list[dict], bool]:
+    path = PREDICTIONS if path is None else path
+    if not path.exists():
+        return [], False
+    raw = path.read_bytes()
+    # 改行で終わらない最後の行は、追記が途中で切れた痕跡として扱う
+    partial_tail = raw != b"" and not raw.endswith(b"\n")
+    lines = raw.decode("utf-8").split("\n")
+    records = []
+    for i, line in enumerate(lines):
+        if not line.strip():
+            continue
+        is_last = i == len(lines) - 1
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            if is_last and partial_tail:
+                break
+            raise ValueError(f"記録の{i + 1}行目が壊れています: {path}") from None
+    return records, partial_tail
+
+
+# {
+#   "責務": {"add_record": "検査した予想を1行ずつ追記する。ロック内で二重記録を確かめ、途中で切れた行は直してから書く"},
 #   "引数": {"rec": "予想の記録"},
 #   "戻り値": [],
 #   "エラー": "検査に通らない、または同じ銘柄・同じ日の記録が既にある場合は ValueError"
 # }
 def add_record(rec: dict) -> None:
     validate_record(rec)
-    if PREDICTIONS.exists():
-        # 既存の行を見て、同じ銘柄・同じ日を二重に数えないようにする
-        for line in PREDICTIONS.read_text(encoding="utf-8").splitlines():
-            old = json.loads(line) if line.strip() else {}
+    PREDICTIONS.parent.mkdir(parents=True, exist_ok=True)
+    with ledger_lock():
+        records, partial_tail = read_ledger()
+        for old in records:
             if old.get("symbol") == rec["symbol"] and old.get("day") == rec["day"]:
                 raise ValueError(
                     f"同じ銘柄・同じ日の予想が既にあります: {rec['symbol']} {rec['day']}"
                 )
-    PREDICTIONS.parent.mkdir(parents=True, exist_ok=True)
-    with PREDICTIONS.open("a", encoding="utf-8") as f:
-        f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        if partial_tail:
+            # 途中で切れた行を取り除く（改行の直後まで戻す）。完全な行は残る
+            raw = PREDICTIONS.read_bytes()
+            cut = raw.rfind(b"\n") + 1
+            with PREDICTIONS.open("r+b") as f:
+                f.truncate(cut)
+        line = (json.dumps(rec, ensure_ascii=False) + "\n").encode("utf-8")
+        with PREDICTIONS.open("ab") as f:
+            f.write(line)
+            f.flush()
+            os.fsync(f.fileno())
 
 
 # {
@@ -142,9 +208,7 @@ def summarize(nets: list[float]) -> dict:
 #   "戻り値": {"by_symbol": "銘柄→件数、平均、t値、判定"}
 # }
 def evaluate() -> dict:
-    recs = []
-    if PREDICTIONS.exists():
-        recs = [json.loads(x) for x in PREDICTIONS.read_text(encoding="utf-8").splitlines() if x]
+    recs, _ = read_ledger()
     bars_by_symbol: dict[str, dict] = {}
     nets_by_symbol: dict[str, list[float]] = {}
     rows = []

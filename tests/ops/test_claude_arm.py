@@ -167,3 +167,52 @@ def test_evaluate_splits_symbols_and_reads_each_symbol_once(tmp_path, monkeypatc
     assert sorted(calls) == ["QQQ", "SPY"]
     assert set(result["by_symbol"]) == {"QQQ", "SPY"}
     assert result["by_symbol"]["SPY"]["n"] == 1
+
+
+def _ledger(tmp_path, monkeypatch):
+    # 記録先を一時フォルダに替える
+    path = tmp_path / "p.jsonl"
+    monkeypatch.setattr(claude_arm, "PREDICTIONS", path)
+    return path
+
+
+def test_partial_last_line_is_ignored_and_repaired_on_add(tmp_path, monkeypatch):
+    # 追記が途中で切れた最後の行は無視し、次の記録の前に取り除くことを確かめる
+    path = _ledger(tmp_path, monkeypatch)
+    good = _rec(day="2026-12-08", symbol="SPY")
+    path.write_bytes(
+        (__import__("json").dumps(good) + "\n").encode("utf-8") + b'{"made_at": "2026-12'
+    )
+    records, partial = claude_arm.read_ledger()
+    assert [r["symbol"] for r in records] == ["SPY"]
+    assert partial is True
+    claude_arm.add_record(_rec(day="2026-12-09", symbol="SPY"))
+    records, partial = claude_arm.read_ledger()
+    assert [r["day"] for r in records] == ["2026-12-08", "2026-12-09"]
+    assert partial is False
+
+
+def test_corrupt_middle_line_is_refused(tmp_path, monkeypatch):
+    # 途中の行が壊れている場合は黙って飛ばさず止める
+    path = _ledger(tmp_path, monkeypatch)
+    path.write_text("not json\n" + __import__("json").dumps(_rec()) + "\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        claude_arm.read_ledger()
+
+
+def test_duplicate_is_refused_inside_lock(tmp_path, monkeypatch):
+    _ledger(tmp_path, monkeypatch)
+    claude_arm.add_record(_rec(day="2026-12-08", symbol="SPY"))
+    with pytest.raises(ValueError):
+        claude_arm.add_record(_rec(day="2026-12-08", symbol="SPY"))
+    assert len(claude_arm.read_ledger()[0]) == 1
+
+
+def test_lock_times_out_when_held(tmp_path, monkeypatch):
+    path = _ledger(tmp_path, monkeypatch)
+    lock = path.with_name(path.name + ".lock")
+    lock.write_text("held", encoding="utf-8")
+    with pytest.raises(TimeoutError):
+        with claude_arm.ledger_lock(timeout_s=0.3):
+            pass
+    lock.unlink()
