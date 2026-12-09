@@ -13,8 +13,8 @@ param(
 $ErrorActionPreference = "Stop"
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $root = Split-Path -Parent $PSScriptRoot
-# 共通の学習キューは、この作業フォルダと同じ階層に置いてある別の道具です
-$queue = Join-Path $root "../small_projects/shared-queue/Invoke-SharedQueue.ps1"
+# 共通の学習キューの場所: 環境変数 SHARED_QUEUE_HOME を優先し、無ければ同じ階層の既定の場所（道具の場所を決める唯一の入口）
+$queue = if (-not [string]::IsNullOrWhiteSpace($env:SHARED_QUEUE_HOME)) { Join-Path $env:SHARED_QUEUE_HOME "Invoke-SharedQueue.ps1" } else { Join-Path $root "../small_projects/shared-queue/Invoke-SharedQueue.ps1" }
 if (-not (Test-Path $queue)) {
     Write-Output "共通の学習キューがありません: $queue"
     exit 1
@@ -39,6 +39,8 @@ foreach ($symbolName in $Symbol) {
     if ($PSBoundParameters.ContainsKey("Priority")) { $given = @("-Priority", $Priority) }
     pwsh -NoProfile -File $queue -Resource gpu-training -Project fx_trader -WorkDir $root `
         @given -Command $command
+    # 75は協調中断の完了。失敗にせず、残りは登録せず75のまま返す
+    if ($LASTEXITCODE -eq 75) { exit 75 }
     if ($LASTEXITCODE -ne 0) {
         $failed++
         # 待ちの期限切れは再投入せず、残りも登録しない

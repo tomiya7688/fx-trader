@@ -1,6 +1,6 @@
 # 設計書
 
-> 状態: 承認（新しい提案を一部含む） / 最終確認日: 2026-12-04 / 正本: このディレクトリ（日本語）
+> 状態: 承認（新しい提案を一部含む） / 最終確認日: 2026-12-09 / 正本: このディレクトリ（日本語）
 
 fx_traderは、FXと暗号資産の自動売買を目標にするアプリです。作者はTomiyaです。
 
@@ -185,6 +185,7 @@ fx_traderは、FXと暗号資産の自動売買を目標にするアプリです
 ## 判断記録
 
 - [ADR一覧](decisions/README.md)
+- [ADR-0009 共通キューとの接点](decisions/0009-shared-queue-contract.md)（学習の起動と共通キューの呼び出し規約）
 - [Issueの監査（全項目の吟味とクローズ可否）](features/issue-audit.md)
 - [関係の事前登録（前向きの確認用）](features/prereg-relations.md)
 - [継続調整と複数の仮想口座の運用設計](features/continuous-adjustment.md)
