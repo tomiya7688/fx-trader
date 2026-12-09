@@ -26,6 +26,10 @@ _VENV: Path | None = None
 @pytest.fixture(scope="session", autouse=True)
 def _base_venv(tmp_path_factory):
     global _VENV
+    if sys.platform != "win32":
+        # 試験の起動役は Windows の Scripts/python.exe を前提にするため、他のOSでは作らない
+        yield None
+        return
     venv = tmp_path_factory.mktemp("venv") / "venv"
     subprocess.run(
         [sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True, timeout=120

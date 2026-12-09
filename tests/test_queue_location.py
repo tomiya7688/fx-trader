@@ -123,3 +123,18 @@ def test_env_overrides_default_and_missing_fails(tmp_path):
 
     assert _run(root, {"SHARED_QUEUE_HOME": str(tmp_path / "nowhere")}) == 1
     assert not (root / "queue_used.txt").exists()
+
+
+# {
+#   "責務": "空白だけの環境変数は未設定と同じく既定の場所へ戻ることを確かめる",
+#   "処理": ["既定の場所に仮のキューを置き、空白だけのSHARED_QUEUE_HOMEで起動して印を見る"],
+#   "引数": ["tmp_path: 作業フォルダ"],
+#   "戻り値": []
+# }
+@_NEEDS_PWSH
+def test_blank_env_falls_back_to_default(tmp_path):
+    root = _project(tmp_path / "work")
+    _queue_at(tmp_path / "work" / "small_projects" / "shared-queue")
+
+    assert _run(root, {"SHARED_QUEUE_HOME": "   "}) == 0
+    assert (root / "queue_used.txt").exists()
