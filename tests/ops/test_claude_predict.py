@@ -214,3 +214,29 @@ def test_already_recorded_ignores_partial_last_line(tmp_path):
     path.write_bytes(b'{"symbol": "SPY", "day": "2026-12-09"}\n{"symbol": "QQ')
     assert daily.already_recorded(path, "SPY", "2026-12-09")
     assert not daily.already_recorded(path, "SPY", "2026-12-10")
+
+
+def test_record_keeps_prompt_hash_and_raw_answer(tmp_path, monkeypatch):
+    # 後で予想を検算できるよう、依頼文の指紋と答えの原文が記録に残ることを確かめる
+    import hashlib
+    import json
+
+    out = tmp_path / "p.jsonl"
+    monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", out)
+    # 建てる日は未来の日にして、記録時刻の検査を通す(今日の日付に依存させない)
+    bars = {
+        "2029-12-29": {"open": 100.0, "close": 101.0},
+        "2029-12-31": {"open": 101.0, "close": 102.0},
+    }
+    prompts = []
+
+    def fake(prompt, model=None):
+        prompts.append(prompt)
+        return '{"direction": "up", "reason": "テスト"}'
+
+    rec = claude_predict.predict_and_record("SPY", "2030-01-02", bars, call_model=fake)
+    assert rec["prompt_sha256"] == hashlib.sha256(prompts[0].encode("utf-8")).hexdigest()
+    assert rec["raw_answer"] == '{"direction": "up", "reason": "テスト"}'
+    assert rec["model_alias"] == "haiku"
+    saved = json.loads(out.read_text(encoding="utf-8").splitlines()[0])
+    assert saved["prompt_sha256"] == rec["prompt_sha256"]

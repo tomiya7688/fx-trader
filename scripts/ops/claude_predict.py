@@ -11,6 +11,7 @@
 #   ]
 # }
 import argparse
+import hashlib
 import json
 import shutil
 import subprocess
@@ -126,7 +127,9 @@ def predict_and_record(symbol: str, day: str, bars: dict, call_model=call_claude
         raise ValueError(f"{day} より前の日足がありません")
     data_through = max(past)
     rows = history_before(bars, data_through)
-    answer = parse_answer(call_model(build_prompt(symbol, day, rows)))
+    prompt = build_prompt(symbol, day, rows)
+    raw = call_model(prompt)
+    answer = parse_answer(raw)
     rec = {
         "made_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "symbol": symbol,
@@ -135,6 +138,10 @@ def predict_and_record(symbol: str, day: str, bars: dict, call_model=call_claude
         "data_through": data_through,
         "basis": f"Claude({MODEL}): {answer['reason']}",
         "search": SEARCH_TOOLS if SEARCH_ALLOWED else "none",
+        # 後から同じ予想を検算できるよう、依頼文の指紋・モデルの答えの原文・モデルの別名を残す
+        "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
+        "raw_answer": raw[:4000],
+        "model_alias": MODEL,
     }
     claude_arm.add_record(rec)
     return rec
