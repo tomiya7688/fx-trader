@@ -121,3 +121,11 @@ def test_day_with_time_is_rejected():
     # 建てる日は日付だけを受け付け、時刻つきの値は拒む
     with pytest.raises(ValueError):
         claude_arm.validate_record(_rec(day="2030-01-02T00:00"))
+
+
+def test_data_through_with_time_or_invalid_date_is_rejected():
+    # 入力の終わりも日付だけを受け付け、実在しない日付は拒む
+    with pytest.raises(ValueError):
+        claude_arm.validate_record(_rec(data_through="2030-01-01T00:00"))
+    with pytest.raises(ValueError):
+        claude_arm.validate_record(_rec(data_through="2030-02-30"))
