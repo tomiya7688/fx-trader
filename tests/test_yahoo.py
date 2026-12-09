@@ -425,3 +425,23 @@ def test_parse_chart_keeps_already_adjusted_split():
     chart = parse_chart(split_payload(closes, (2, 10, 1)), "1306.T", "1d")
     assert [bar.close for bar in chart.bars] == [c.quantize(D("0.0001")) for c in closes]
     assert max(abs(move) for move in day_moves(chart)) < 0.02
+
+
+def test_settled_hours_makes_a_closed_daily_bar_usable_before_24_hours(store):
+    # 米国株の日足は引け(21:00 UTC)で確定とみなす。
+    # 24時間待たずに、引けた日の足が保存されることを確かめる
+    fetch = fixture_fetch("spy_1d.json")
+    close = utc(11, 24, 21, 0)
+    result = backfill_yahoo(
+        fetch, store, "SPY", close, interval="1d", settled_ms=int(6.5 * 3_600_000)
+    )
+    assert result.bars == 2
+    assert len(store.bars("yahoo_1d", "SPY", "trade", 0, 10**15)) == 2
+
+
+def test_default_settlement_still_waits_24_hours(store):
+    # 省略時は従来どおり足の長さ(24時間)の後だけ確定とみなす
+    fetch = fixture_fetch("spy_1d.json")
+    close = utc(11, 24, 21, 0)
+    result = backfill_yahoo(fetch, store, "SPY", close, interval="1d")
+    assert result.bars == 1

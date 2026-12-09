@@ -21,6 +21,8 @@ import holidays
 
 ROOT = Path(__file__).resolve().parents[2]
 SYMBOL = "SPY"
+# 米国株の通常取引時間(9:30〜16:00 ET = 6.5時間)。日足はこの後に確定したとみなす
+US_SESSION_HOURS = 6.5
 # 実行の結果を残す場所。pythonw はコンソールを持たないため、タスク側の出力は見えない
 LOG = ROOT / "results" / "ops" / "claude_arm_daily.log"
 PY = str(ROOT / ".venv" / "Scripts" / "python.exe")
@@ -84,7 +86,19 @@ def already_recorded(path: Path, symbol: str, day: str) -> bool:
 def refresh_bars() -> tuple[bool, str]:
     try:
         proc = subprocess.run(
-            [PY, "-m", "fx_trader", "backfill-yahoo", "--interval", "1d", "--symbol", SYMBOL],
+            [
+                PY,
+                "-m",
+                "fx_trader",
+                "backfill-yahoo",
+                "--interval",
+                "1d",
+                "--symbol",
+                SYMBOL,
+                # 米国株の日足は引け(6.5時間)で確定とみなす。24時間待つと直前の取引日が入らない
+                "--settled-hours",
+                str(US_SESSION_HOURS),
+            ],
             cwd=ROOT,
             capture_output=True,
             text=True,
@@ -134,8 +148,8 @@ def main() -> int:
         note(f"記録済みのため何もしません: {SYMBOL} {day}")
         return 0
     bars = claude_arm.load_daily_bars(SYMBOL)
-    # 終了コードが0でも、直前の取引日の足が入っていなければ古い入力として止める
-    need = last_trading_day_before(today)
+    # 終了コードが0でも、建てる日の直前の取引日の足が入っていなければ古い入力として止める
+    need = last_trading_day_before(dt.date.fromisoformat(day))
     latest = max(bars) if bars else ""
     if latest < need:
         note(f"失敗: 日足が古いため予想しません（最新 {latest or 'なし'}、必要 {need} 以降）")

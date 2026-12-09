@@ -653,6 +653,16 @@ def _backfill(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_settled_ms": "--settled-hours を確定までのミリ秒にする。指定がなければ None"},
+#   "引数": {"args": "取り込みの引数"},
+#   "戻り値": {"ms": "確定までのミリ秒、または None"}
+# }
+def _settled_ms(args: argparse.Namespace) -> int | None:
+    hours = getattr(args, "settled_hours", None)
+    return None if hours is None else int(hours * 3_600_000)
+
+
+# {
 #   "責務": {"_backfill_yahoo": "Yahoo Financeの株式とETFの足を取り込む"},
 #   "処理": [
 #     "排他ロックを取る", "1分足は足の保存先、補助の5分足と日足は別の保存先を開く",
@@ -702,7 +712,12 @@ def _backfill_yahoo(context: Context, args: argparse.Namespace) -> int:
             for symbol in symbols:
                 try:
                     result = backfill_yahoo(
-                        fetch, store, symbol, context.now_ms(), interval=args.interval
+                        fetch,
+                        store,
+                        symbol,
+                        context.now_ms(),
+                        interval=args.interval,
+                        settled_ms=_settled_ms(args),
                     )
                 except YahooThrottled as error:
                     print(f"429が続くため止めます: {error}", file=sys.stderr, flush=True)
@@ -2323,6 +2338,12 @@ def build_parser() -> argparse.ArgumentParser:
     stocks = commands.add_parser("backfill-yahoo", help="Yahoo Financeの株式とETFの足を取り込む")
     stocks.add_argument("--interval", choices=_YAHOO_INTERVALS, default="1m", help="足の長さ")
     stocks.add_argument("--symbol", action="append", help="銘柄(複数回指定できる。省略は全部)")
+    stocks.add_argument(
+        "--settled-hours",
+        type=float,
+        default=None,
+        help="日足を確定とみなすまでの時間(省略は足の長さ24時間。米国株は引けの6.5時間)",
+    )
     stocks.set_defaults(run=_backfill_yahoo)
     positions = commands.add_parser("fetch-cot", help="CFTCの通貨先物の建玉を取得する")
     positions.add_argument(
