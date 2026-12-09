@@ -105,7 +105,10 @@ def test_search_is_allowed_and_recorded(tmp_path, monkeypatch):
 
     class Done:
         returncode = 0
-        stdout = '{"direction": "up", "reason": "テスト"}'
+        stdout = (
+            '{"type":"result","subtype":"success","is_error":false,'
+            '"result":"{\\"direction\\": \\"up\\", \\"reason\\": \\"テスト\\"}"}'
+        )
 
     def fake_run(argv, **kw):
         captured["argv"] = argv
@@ -117,7 +120,9 @@ def test_search_is_allowed_and_recorded(tmp_path, monkeypatch):
     rec = claude_predict.predict_and_record("SPY", "2030-01-02", BARS)
     assert "--allowedTools" in captured["argv"]
     assert "WebSearch,WebFetch" in captured["argv"]
-    assert rec["search"] == "WebSearch,WebFetch"
+    assert "stream-json" in captured["argv"]
+    # 使ったツールの行が無いので、許可したが使わなかったと記録する
+    assert rec["search"] == "allowed_unused"
 
 
 def test_claude_command_wraps_cmd_shim(monkeypatch):
@@ -240,3 +245,38 @@ def test_record_keeps_prompt_hash_and_raw_answer(tmp_path, monkeypatch):
     assert rec["model_alias"] == "haiku"
     saved = json.loads(out.read_text(encoding="utf-8").splitlines()[0])
     assert saved["prompt_sha256"] == rec["prompt_sha256"]
+
+
+# {
+#   "責務": {
+#     "test_parse_stream_and_search_label": "stream-json の答えと使ったツールを読み、記録表示を作る"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_parse_stream_and_search_label():
+    events = [
+        '{"type":"system","subtype":"init"}',
+        '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"WebSearch","input":{}}]}}',
+        '{"type":"assistant","message":{"content":[{"type":"text","text":"途中"}]}}',
+        '{"type":"result","subtype":"success","is_error":false,"result":"最後の答え"}',
+    ]
+    reply = claude_predict.parse_stream(chr(10).join(events))
+    assert reply.text == "最後の答え"
+    assert reply.tools == ("WebSearch",)
+    assert claude_predict.search_label(reply.tools) == "used:WebSearch"
+    assert claude_predict.search_label(()) == "allowed_unused"
+    # 依頼関数が文字列だけを返した場合は、使用0ではなく観測できないと記録する
+    assert claude_predict.search_label(None) == "unobserved"
+
+
+# {
+#   "責務": {"test_parse_stream_refuses_error": "失敗の結果や結果の無い出力を記録せず止める"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_parse_stream_refuses_error_and_missing_result():
+    with pytest.raises(RuntimeError):
+        claude_predict.parse_stream('{"type":"result","is_error":true,"result":"認証が切れた"}')
+    with pytest.raises(RuntimeError):
+        claude_predict.parse_stream('{"type":"system","subtype":"init"}')

@@ -17,6 +17,7 @@ import shutil
 import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import NamedTuple
 
 import importlib.util
 
@@ -92,13 +93,59 @@ def claude_command() -> list[str]:
 
 
 # {
-#   "責務": {"call_claude": "claude CLI の haiku に依頼文を渡し、答えの文字列を返す"},
+#   "責務": {"Reply": "モデルの答えの本文と、実際に使った検索ツールの名前"},
+#   "フィールド": {"text": "最後の答えの本文", "tools": "使ったツールの名前(重複あり)"}
+# }
+class Reply(NamedTuple):
+    text: str
+    tools: tuple[str, ...]
+
+
+# {
+#   "責務": {"parse_stream": "claude の stream-json の出力から、答えの本文と使ったツールを取り出す"},
+#   "引数": {"output": "stream-json の全文"},
+#   "戻り値": {"reply": "答えと使ったツール"},
+#   "エラー": "結果の行がない、または is_error の場合は RuntimeError"
+# }
+def parse_stream(output: str) -> Reply:
+    text = None
+    tools: list[str] = []
+    for line in output.splitlines():
+        if not line.strip():
+            continue
+        try:
+            event = json.loads(line)
+        except json.JSONDecodeError:
+            # CLI が出す途中のテキスト行は読み飛ばす(答えは result の行にある)
+            continue
+        if event.get("type") == "assistant":
+            for block in event.get("message", {}).get("content", []):
+                if block.get("type") == "tool_use":
+                    tools.append(str(block.get("name", "")))
+        elif event.get("type") == "result":
+            if event.get("is_error"):
+                raise RuntimeError(f"claude が失敗を返した: {str(event.get('result'))[:200]}")
+            text = event.get("result")
+    if text is None:
+        raise RuntimeError("claude の出力に結果の行がない")
+    return Reply(str(text), tuple(tools))
+
+
+# {
+#   "責務": {"call_claude": "claude CLI の haiku に依頼文を渡し、答えと使った検索ツールを返す"},
 #   "引数": {"prompt": "依頼文"},
-#   "戻り値": {"text": "モデルの答え"},
+#   "戻り値": {"reply": "モデルの答えと使ったツール"},
 #   "エラー": "CLIが失敗、または認証が切れている場合は RuntimeError"
 # }
-def call_claude(prompt: str) -> str:
-    argv = claude_command() + ["-p", "--model", MODEL]
+def call_claude(prompt: str) -> Reply:
+    argv = claude_command() + [
+        "-p",
+        "--model",
+        MODEL,
+        "--output-format",
+        "stream-json",
+        "--verbose",
+    ]
     if SEARCH_ALLOWED:
         argv += ["--allowedTools", SEARCH_TOOLS]
     proc = subprocess.run(
@@ -111,7 +158,24 @@ def call_claude(prompt: str) -> str:
     )
     if proc.returncode != 0:
         raise RuntimeError(f"claude CLI が失敗: rc={proc.returncode} {proc.stdout[:200]}")
-    return proc.stdout
+    return parse_stream(proc.stdout)
+
+
+# {
+#   "責務": {"search_label": "検索の許可と実際の使用を、記録に残す1つの文字列にする"},
+#   "引数": {"tools": "使ったツール(None は使用を観測できなかった場合)"},
+#   "戻り値": {"label": "none、unobserved、allowed_unused、used:<ツール>のいずれか"},
+#   "補足": ["検索を許可していない時は none。観測できない依頼文の形は unobserved と記録し、使用0とは扱わない"]
+# }
+def search_label(tools) -> str:
+    if not SEARCH_ALLOWED:
+        return "none"
+    if tools is None:
+        return "unobserved"
+    used = sorted({t for t in tools if t in SEARCH_TOOLS.split(",")})
+    if not used:
+        return "allowed_unused"
+    return "used:" + ",".join(used)
 
 
 # {
@@ -128,7 +192,12 @@ def predict_and_record(symbol: str, day: str, bars: dict, call_model=call_claude
     data_through = max(past)
     rows = history_before(bars, data_through)
     prompt = build_prompt(symbol, day, rows)
-    raw = call_model(prompt)
+    reply = call_model(prompt)
+    if isinstance(reply, Reply):
+        raw, tools = reply.text, reply.tools
+    else:
+        # 文字列だけを返す依頼関数は、使ったツールを観測できない
+        raw, tools = str(reply), None
     answer = parse_answer(raw)
     rec = {
         "made_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -137,7 +206,7 @@ def predict_and_record(symbol: str, day: str, bars: dict, call_model=call_claude
         "direction": answer["direction"],
         "data_through": data_through,
         "basis": f"Claude({MODEL}): {answer['reason']}",
-        "search": SEARCH_TOOLS if SEARCH_ALLOWED else "none",
+        "search": search_label(tools),
         # 後から同じ予想を検算できるよう、依頼文の指紋・モデルの答えの原文・モデルの別名を残す
         "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         "raw_answer": raw[:4000],
