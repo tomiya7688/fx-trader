@@ -216,3 +216,19 @@ def test_lock_times_out_when_held(tmp_path, monkeypatch):
         with claude_arm.ledger_lock(timeout_s=0.3):
             pass
     lock.unlink()
+
+
+# {
+#   "責務": {
+#     "test_judgment_uses_dependence_aware_t": "同じ符号が続く損益を独立の t で合格にしない"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_judgment_uses_dependence_aware_t():
+    # 5 と -3 が60日ずつ続く列は、独立の t が2.7 でも Newey-West の t は1.25 で、不合格になる
+    nets = [5.0] * 60 + [-3.0] * 60
+    s = claude_arm.summarize(nets)
+    assert s["t"] >= 2
+    assert s["t_hac"] < 2
+    assert s["judgment"] == "不合格"

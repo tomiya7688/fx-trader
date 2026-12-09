@@ -3,7 +3,7 @@
 #   "処理": [
 #     "予想は建てる日の寄り付きより前に、使った価格の最後の日が建てる日より前だと確かめて記録する(先読みの防止)",
 #     "評価は建てる日の始値で建て、同じ日の終値で決済し、往復の費用を引く",
-#     "判定は件数が120件に届くまで出さない。届いたら平均の費用後が正で t>=2 を合格とする"
+#     "判定は件数が120件に届くまで出さない。届いたら平均の費用後が正で、依存を考えた t(Newey-West)が2以上なら合格とする"
 #   ],
 #   "補足": [
 #     "記録: results/forward/claude_arm_predictions.jsonl(追記のみ)",
@@ -22,6 +22,8 @@ import time
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
+
+from fx_trader.analysis.inference_overfit import hac_tstat
 
 ROOT = Path(__file__).resolve().parents[2]
 AUX_DB = ROOT / "data" / "yahoo_aux.sqlite3"
@@ -187,15 +189,17 @@ def score(rec: dict, bar: dict[str, float], cost_bp: float = COST_BP) -> float:
 def summarize(nets: list[float]) -> dict:
     n = len(nets)
     if n < 2:
-        return {"n": n, "mean_net_bp": None, "t": None, "judgment": "判定待ち"}
+        return {"n": n, "mean_net_bp": None, "t": None, "t_hac": None, "judgment": "判定待ち"}
     mean = sum(nets) / n
     var = sum((x - mean) ** 2 for x in nets) / (n - 1)
     t = mean / math.sqrt(var / n) if var > 0 else 0.0
+    # 判定は依存を考えた t(Newey-West)で行う。日々の損益は独立とは限らないため
+    t_hac = float(hac_tstat(nets)["t"])
     if n < MIN_TRADES:
         judgment = "判定待ち"
     else:
-        judgment = "合格" if mean > 0 and t >= 2 else "不合格"
-    return {"n": n, "mean_net_bp": mean, "t": t, "judgment": judgment}
+        judgment = "合格" if mean > 0 and t_hac >= 2 else "不合格"
+    return {"n": n, "mean_net_bp": mean, "t": t, "t_hac": t_hac, "judgment": judgment}
 
 
 # {
