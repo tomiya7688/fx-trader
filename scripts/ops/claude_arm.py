@@ -133,35 +133,45 @@ def summarize(nets: list[float]) -> dict:
 
 
 # {
-#   "責務": {"evaluate": "記録を読み、建てる日の値が揃ったものを評価して結果を書く"},
+#   "責務": {"evaluate": "記録を読み、建てる日の値が揃ったものを銘柄ごとに評価して結果を書く"},
+#   "処理": [
+#     "銘柄ごとに日足を1回だけ読み、同じ評価の中で同じ値を使う",
+#     "銘柄ごとに別々に件数・平均・t値・判定を出し、銘柄をまたいで合算しない"
+#   ],
 #   "引数": {},
-#   "戻り値": {"summary": "件数、平均、t値、判定"}
+#   "戻り値": {"by_symbol": "銘柄→件数、平均、t値、判定"}
 # }
 def evaluate() -> dict:
     recs = []
     if PREDICTIONS.exists():
         recs = [json.loads(x) for x in PREDICTIONS.read_text(encoding="utf-8").splitlines() if x]
-    cache: dict[str, dict] = {}
-    nets, rows = [], []
+    bars_by_symbol: dict[str, dict] = {}
+    nets_by_symbol: dict[str, list[float]] = {}
+    rows = []
     for rec in recs:
         validate_record(rec)
-        bars = cache.setdefault(rec["symbol"], load_daily_bars(rec["symbol"]))
-        bar = bars.get(rec["day"])
+        symbol = rec["symbol"]
+        # 銘柄の日足は初めて使う時だけ読む(以前は既定値を毎回評価して読み直していた)
+        if symbol not in bars_by_symbol:
+            bars_by_symbol[symbol] = load_daily_bars(symbol)
+        bar = bars_by_symbol[symbol].get(rec["day"])
         if bar is None:
             rows.append({**rec, "status": "未決済"})
             continue
         net = score(rec, bar)
-        nets.append(net)
+        nets_by_symbol.setdefault(symbol, []).append(net)
         rows.append({**rec, "status": "決済", "net_bp": net})
-    summary = summarize(nets)
+    by_symbol = {sym: summarize(nets) for sym, nets in sorted(nets_by_symbol.items())}
     OUT.parent.mkdir(parents=True, exist_ok=True)
     OUT.write_text(
         json.dumps(
-            {"cost_bp": COST_BP, "summary": summary, "rows": rows}, ensure_ascii=False, indent=1
+            {"cost_bp": COST_BP, "by_symbol": by_symbol, "rows": rows},
+            ensure_ascii=False,
+            indent=1,
         ),
         encoding="utf-8",
     )
-    return summary
+    return {"by_symbol": by_symbol}
 
 
 def main() -> None:

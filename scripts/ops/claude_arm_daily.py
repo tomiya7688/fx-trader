@@ -70,27 +70,35 @@ def already_recorded(path: Path, symbol: str, day: str) -> bool:
 
 
 # {
-#   "責務": {"refresh_bars": "SPY の日足を取り直す。失敗した時は止められるよう結果を返す"},
-#   "戻り値": {"ok": "取り込みが終了コード0で終わったら True"}
+#   "責務": {"refresh_bars": "SPY の日足を取り直す。失敗した時は理由を返し、予想を止められるようにする"},
+#   "戻り値": {"result": "成功なら (True, 空の文字列)。失敗なら (False, 理由。終了コードと標準エラーの末尾)"}
 # }
-def refresh_bars() -> bool:
-    proc = subprocess.run(
-        [PY, "-m", "fx_trader", "backfill-yahoo", "--interval", "1d", "--symbol", SYMBOL],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        timeout=600,
-    )
-    return proc.returncode == 0
+def refresh_bars() -> tuple[bool, str]:
+    try:
+        proc = subprocess.run(
+            [PY, "-m", "fx_trader", "backfill-yahoo", "--interval", "1d", "--symbol", SYMBOL],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=600,
+        )
+    except subprocess.TimeoutExpired:
+        return False, "取り込みが600秒を超えたため打ち切りました"
+    except OSError as exc:
+        return False, f"取り込みを起動できません: {exc}"
+    if proc.returncode != 0:
+        tail = (proc.stderr or proc.stdout or "").strip().splitlines()[-3:]
+        return False, f"終了コード {proc.returncode}: {' / '.join(tail)}"
+    return True, ""
 
 
 # {
-#   "責務": {"main": "取り直し、重複の確認、予想と記録を順に行う"},
-#   "戻り値": {"exit": "成功0、取り込み失敗・予想失敗は1"}
+#   "責務": {"note": "時刻つきで1行をログに追記し、同じ内容を標準出力にも出す"},
+#   "引数": {"message": "残す内容"},
+#   "戻り値": []
 # }
 def note(message: str) -> None:
-    # 時刻つきで1行をログに追記し、同じ内容を標準出力にも出す
     stamp = dt.datetime.now(dt.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     line = f"{stamp} {message}"
     LOG.parent.mkdir(parents=True, exist_ok=True)
@@ -99,13 +107,18 @@ def note(message: str) -> None:
     print(line)
 
 
+# {
+#   "責務": {"main": "取り直し、重複の確認、鮮度の確認、予想と記録を順に行う"},
+#   "戻り値": {"exit": "成功0、取り込み失敗・予想失敗は1"}
+# }
 def main() -> int:
     sys.path.insert(0, str(ROOT / "scripts" / "ops"))
     import claude_arm
     import claude_predict
 
-    if not refresh_bars():
-        note("失敗: 日足の取り込みが失敗したため予想しません（古い入力では予想しない）")
+    ok, reason = refresh_bars()
+    if not ok:
+        note(f"失敗: 日足の取り込みが失敗したため予想しません（古い入力では予想しない）: {reason}")
         return 1
     today = dt.datetime.now(dt.UTC).date()
     day = next_entry_day(today)

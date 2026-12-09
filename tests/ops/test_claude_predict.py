@@ -192,3 +192,16 @@ def test_next_entry_day_skips_nyse_holiday():
     daily = _load_daily()
     # 2026-12-24(木)の次は、2026-12-25(クリスマス休場)を飛ばして 12-28(月)
     assert daily.next_entry_day(dt.date(2026, 12, 24)) == "2026-12-28"
+
+
+def test_refresh_failure_returns_reason(monkeypatch):
+    # 取り込みが失敗した時は理由を返し、予想を止められることを確かめる
+    daily = _load_daily()
+
+    def boom(*args, **kwargs):
+        raise daily.subprocess.TimeoutExpired(cmd="x", timeout=600)
+
+    monkeypatch.setattr(daily.subprocess, "run", boom)
+    ok, reason = daily.refresh_bars()
+    assert ok is False
+    assert "600秒" in reason

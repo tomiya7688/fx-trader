@@ -129,3 +129,41 @@ def test_data_through_with_time_or_invalid_date_is_rejected():
         claude_arm.validate_record(_rec(data_through="2030-01-01T00:00"))
     with pytest.raises(ValueError):
         claude_arm.validate_record(_rec(data_through="2030-02-30"))
+
+
+def test_evaluate_splits_symbols_and_reads_each_symbol_once(tmp_path, monkeypatch):
+    # 銘柄ごとに別々に判定し、日足は銘柄につき1回だけ読むことを確かめる
+    pred = tmp_path / "p.jsonl"
+    out = tmp_path / "o.json"
+    monkeypatch.setattr(claude_arm, "PREDICTIONS", pred)
+    monkeypatch.setattr(claude_arm, "OUT", out)
+    rows = [
+        {
+            "made_at": "2026-12-01T00:00:00Z",
+            "symbol": "SPY",
+            "day": "2026-12-02",
+            "direction": "up",
+            "data_through": "2026-12-01",
+            "basis": "x",
+        },
+        {
+            "made_at": "2026-12-01T00:00:00Z",
+            "symbol": "QQQ",
+            "day": "2026-12-02",
+            "direction": "down",
+            "data_through": "2026-12-01",
+            "basis": "x",
+        },
+    ]
+    pred.write_text("\n".join(__import__("json").dumps(r) for r in rows) + "\n", encoding="utf-8")
+    calls = []
+
+    def fake_load(symbol, db_path=None):
+        calls.append(symbol)
+        return {"2026-12-02": {"open": 100.0, "close": 101.0}}
+
+    monkeypatch.setattr(claude_arm, "load_daily_bars", fake_load)
+    result = claude_arm.evaluate()
+    assert sorted(calls) == ["QQQ", "SPY"]
+    assert set(result["by_symbol"]) == {"QQQ", "SPY"}
+    assert result["by_symbol"]["SPY"]["n"] == 1
