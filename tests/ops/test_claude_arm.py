@@ -84,3 +84,40 @@ def test_judgment_waits_until_enough_trades():
     assert claude_arm.summarize(alt)["judgment"] == "合格"
     # 平均が負なら不合格
     assert claude_arm.summarize([-40.0, -60.0] * 60)["judgment"] == "不合格"
+
+
+def test_duplicate_daily_bar_is_rejected(tmp_path):
+    # 同じ日の日足が2行あると、評価が黙って変わるため読み込みで止める
+    import sqlite3
+    from datetime import UTC, datetime
+
+    db = tmp_path / "bars.sqlite3"
+    con = sqlite3.connect(db)
+    con.execute("create table bars (source text, symbol text, start_ms int, open real, close real)")
+    ms = int(datetime(2026, 12, 8, tzinfo=UTC).timestamp() * 1000)
+    con.executemany("insert into bars values ('yahoo_1d', 'SPY', ?, 1, 1)", [(ms,), (ms,)])
+    con.commit()
+    con.close()
+    with pytest.raises(ValueError):
+        claude_arm.load_daily_bars("SPY", db)
+
+
+def test_last_trading_day_before_skips_weekend_and_holiday():
+    import datetime as dt
+
+    _daily = importlib.util.spec_from_file_location(
+        "claude_arm_daily", ROOT / "scripts" / "ops" / "claude_arm_daily.py"
+    )
+    claude_arm_daily = importlib.util.module_from_spec(_daily)
+    _daily.loader.exec_module(claude_arm_daily)
+
+    # 2026-12-28(月)の前の取引日は、12-25(休場)と12-26・27(週末)を飛ばした 12-24
+    assert claude_arm_daily.last_trading_day_before(dt.date(2026, 12, 28)) == "2026-12-24"
+    # 2026-12-09(水)の前は 12-08(火)
+    assert claude_arm_daily.last_trading_day_before(dt.date(2026, 12, 9)) == "2026-12-08"
+
+
+def test_day_with_time_is_rejected():
+    # 建てる日は日付だけを受け付け、時刻つきの値は拒む
+    with pytest.raises(ValueError):
+        claude_arm.validate_record(_rec(day="2030-01-02T00:00"))

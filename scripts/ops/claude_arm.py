@@ -15,6 +15,7 @@
 import argparse
 import json
 import math
+import re
 import sqlite3
 from datetime import UTC, datetime
 from pathlib import Path
@@ -35,6 +36,10 @@ MIN_TRADES = 120
 # }
 def validate_record(rec: dict) -> dict:
     made = datetime.fromisoformat(rec["made_at"].replace("Z", "+00:00"))
+    # 建てる日と入力の終わりは日付だけ(YYYY-MM-DD)を受け付け、時刻つきの値は拒む
+    for key in ("day", "data_through"):
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(rec[key])):
+            raise ValueError(f"{key} は YYYY-MM-DD の日付: {rec[key]}")
     day = datetime.fromisoformat(rec["day"]).replace(tzinfo=UTC)
     through = datetime.fromisoformat(rec["data_through"]).replace(tzinfo=UTC)
     if rec["direction"] not in ("up", "down"):
@@ -90,6 +95,9 @@ def load_daily_bars(symbol: str, db_path: Path = AUX_DB) -> dict[str, dict[str, 
     bars = {}
     for ms, o, c in rows:
         day = datetime.fromtimestamp(ms / 1000, UTC).strftime("%Y-%m-%d")
+        # 同じ日の行が2つあると、後の行で黙って上書きされ評価が変わるため止める
+        if day in bars:
+            raise ValueError(f"日足が重複しています: {symbol} {day}")
         bars[day] = {"open": float(o), "close": float(c)}
     return bars
 

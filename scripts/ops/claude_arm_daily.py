@@ -40,6 +40,19 @@ def next_entry_day(today: dt.date) -> str:
 
 
 # {
+#   "責務": {"last_trading_day_before": "指定日より前で最も近い米国株の取引日を返す(土日と NYSE 休場日を除く)。日足の鮮度の基準にする"},
+#   "引数": {"today": "UTCの今日の日付"},
+#   "戻り値": {"day": "YYYY-MM-DD の取引日"}
+# }
+def last_trading_day_before(today: dt.date) -> str:
+    day = today - dt.timedelta(days=1)
+    closed = holidays.NYSE(years=range(today.year - 1, today.year + 1))
+    while day.weekday() >= 5 or day in closed:
+        day -= dt.timedelta(days=1)
+    return day.isoformat()
+
+
+# {
 #   "責務": {"already_recorded": "同じ銘柄・同じ建てる日の予想が既に記録されているかを見る"},
 #   "引数": {"path": "予想の記録ファイル", "symbol": "銘柄", "day": "建てる日"},
 #   "戻り値": {"found": "あれば True"}
@@ -100,6 +113,12 @@ def main() -> int:
         note(f"記録済みのため何もしません: {SYMBOL} {day}")
         return 0
     bars = claude_arm.load_daily_bars(SYMBOL)
+    # 終了コードが0でも、直前の取引日の足が入っていなければ古い入力として止める
+    need = last_trading_day_before(today)
+    latest = max(bars) if bars else ""
+    if latest < need:
+        note(f"失敗: 日足が古いため予想しません（最新 {latest or 'なし'}、必要 {need} 以降）")
+        return 1
     try:
         rec = claude_predict.predict_and_record(SYMBOL, day, bars)
     except Exception as exc:  # 予想の失敗は理由を残して終了コード1
