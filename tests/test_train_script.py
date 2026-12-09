@@ -13,6 +13,26 @@ PWSH = shutil.which("pwsh")
 
 # 学習の代わりに、受け取った引数を1行で出す
 _FAKE_MAIN = "import json, sys\nprint(json.dumps(sys.argv[1:]))\n"
+# 試験用の仮想環境の場所。_base_venv が1回だけ作って入れる
+_VENV: Path | None = None
+
+
+# {
+#   "責務": "試験の全体で1回だけ、pipなしの仮想環境を作る",
+#   "処理": ["tmp_path_factoryの下にvenvを作り、_fake_projectが写す場所として覚える"],
+#   "引数": ["tmp_path_factory: 試験用の一時フォルダの作成役"],
+#   "戻り値": []
+# }
+@pytest.fixture(scope="session", autouse=True)
+def _base_venv(tmp_path_factory):
+    global _VENV
+    venv = tmp_path_factory.mktemp("venv") / "venv"
+    subprocess.run(
+        [sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True, timeout=120
+    )
+    _VENV = venv
+    yield venv
+    _VENV = None
 
 
 # {
@@ -25,7 +45,8 @@ def _fake_project(root: Path) -> Path:
     scripts = root / "scripts"
     scripts.mkdir(parents=True)
     shutil.copy(ROOT / "scripts" / "train-all.ps1", scripts)
-    venv = Path(sys.prefix)
+    # 実行中のPythonが仮想環境とは限らないため、試験用の仮想環境から写す
+    venv = _VENV
     (root / ".venv" / "Scripts").mkdir(parents=True)
     shutil.copy(venv / "pyvenv.cfg", root / ".venv")
     shutil.copy(venv / "Scripts" / "python.exe", root / ".venv" / "Scripts")
