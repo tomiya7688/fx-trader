@@ -38,7 +38,10 @@ metrics = ["daily_win_rate", "cost_after_yen_per_year"]
 [multiple_testing]
 method = "bonferroni"
 alpha = 0.05                 # 補正の前の有意水準（片側）
-trials = 7                   # 補正の分母。形や閾値を変えて試し直した分も1つずつ足し、version を上げる
+# 試した数の単位: 保留で成績を見る「提案の形と設定の組」1つを1回と数える。基準2つは数えない。
+# 記録の方法: 形や閾値を変えて試し直す時は、測る前に別の名前（例 cost_abstain_q75）で
+# judge.proposals と judge.layer に足し、trials を提案の数にそろえて version を上げる。捨てた形も消さない。
+trials = 7                   # 補正の分母 = judge.proposals の数（テストで一致を検査する）
 test = "paired_block_bootstrap"  # 同じ日の円の差（提案 − 基準）を、連続する日のまとまりで再抽出する
 block_days = 5
 runs = 10000
