@@ -29,6 +29,15 @@
 | 1321は100分割し、売買単位10口、12月11日の終値599.9円 | [分割のお知らせ](https://nextfunds.jp/news/2026/pd_261006a.html) |
 | IGは日本の口座にAPIを提供しない | [よくある質問](https://www.ig.com/jp/help-and-support/articles/838654-api%E3%82%A2%E3%82%AF%E3%82%BB%E3%82%B9%E3%81%AF%E6%8F%90%E4%BE%9B%E3%81%97%E3%81%A6%E3%81%84%E3%81%BE%E3%81%99%E3%81%8B) |
 
+## 追加の確認（2026-12-12、Codex CLI で公式ページを読んだ結果）
+
+- OANDA: 日経225の最小数量は1、NASDAQ100は0.1、S&P500は1単位（[銘柄一覧](https://www.oanda.jp/indices/lineup/)）。持ち越しの金利相当額は清算価格×割合×日数÷360（[取引概要](https://www.oanda.jp/indices/about/)）。
+- フィリップ: 日経225の取引単位はCFD価格の1倍（[銘柄一覧](https://www.phillip.co.jp/cfd/lineup/)）。取引時間は月〜金8:00〜翌6:50。別の比較ページは終了時刻を6:15と書き、食い違う。
+- 楽天MT4: 終了時の建玉に金利。土日分は金曜から月曜への持ち越しとして原則月曜に付与（[金利](https://www.rakuten-sec.co.jp/web/cfd/financing/interest/)）。配当相当額は買いが受取、売りが支払（[配当](https://www.rakuten-sec.co.jp/web/cfd/financing/dividend/)）。
+- サクソ: 現行の限月ありの商品は確認できたが、最小数量は公式ページから見つからず。
+
+確かめられなかった点: OANDAの注文刻み、日経225の具体的スプレッド幅、金利の割合が年率か、サクソの最小数量、フィリップの最小数量とスプレッド幅。
+
 ## 未確認の点
 
 - 5社のCFDの時間帯ごとのスプレッド。公開の実績がありません。デモ口座で測ります。
