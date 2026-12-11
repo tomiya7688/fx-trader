@@ -1,0 +1,39 @@
+# 良い部分だけを組む手法の組み合わせの物差し（結果を見る前に固定する）。
+# 設計: docs/features/good-part-combination.md
+# 変える時は version を上げ、理由を設計書に書く。
+
+version = 1
+
+# 期間。保留（holdout）は 2026-08-29 以降で、発見・確認の結果を見るまで使わない。
+[periods]
+discovery_end = "2026-08-28"   # 場面の表を作ってよい最後の日（この日まで）
+holdout_start = "2026-08-29"   # 保留の最初の日。一度だけ測る
+
+# 比べる3つ。順番と名前はこの通り。
+[compare]
+candidates = ["best_single", "equal_weight", "meta_label", "shrunk_weight", "scene_gate", "veto_agree", "cost_abstain", "scene_size", "day_loss_cap"]
+# best_single: 発見期間の成績だけで選んだ単体の最良
+# equal_weight: 等配分の平均（rank_average / equal_blend と同じ物差し）
+# meta_label: 一次の向きは変えず、二次の判定（その取引を採るか、大きさをどうするか）を歩進で学ぶ。
+#   選定の根拠: 文献調査（Codex CLI、2026-12-10）と、既存の記録（型(d)）。平均を使わない。
+# shrunk_weight: 残りの候補の結合を、縮小付きのウェイトで行う（文献の推奨）。平均の一種。等配分より良いかを物差しで測る。
+# scene_gate: 各手法は、過去（発見期間）に費用の後で勝った場面だけで建てる。場面の外では建てない。平均しない。
+# veto_agree: 手法の向きが一致した時だけ建てる。片方でも反対を出したら建てない。重みを使わない。
+# cost_abstain（勝ち方）: 費用（スプレッド・滑り）が発見期間の中央値より高い時間帯は建てない。予想は変えない。
+# scene_size（勝ち方）: 同じ向きでも、発見期間に費用の後で勝った場面だけ大きく建て、それ以外は小さく建てる。
+# day_loss_cap（勝ち方）: 1日の損失が上限に達したら、その日は建てない。上限は発見期間の最悪の日の分位で決める。
+#   ウェイトは発見期間の過去だけで推定し、縮小の強さも発見期間で決める。平均で混ぜる結合なので、物差しに通った時だけ採る。
+
+# 合否の判定。提案は meta_label と shrunk_weight の2つ。各提案は、両方の比較対象に勝った時だけ採る。
+[judge]
+must_beat = ["best_single", "equal_weight"]
+proposals = ["meta_label", "shrunk_weight", "scene_gate", "veto_agree", "cost_abstain", "scene_size", "day_loss_cap"]
+# layer: 提案の層。prediction=予想の層、winning=勝ち方の層（建てる・見送る・大きさ・出口）。
+layer = { meta_label = "prediction", shrunk_weight = "prediction", scene_gate = "prediction", veto_agree = "prediction", cost_abstain = "winning", scene_size = "winning", day_loss_cap = "winning" }
+metrics = ["daily_win_rate", "cost_after_yen_per_year"]
+# 両方の指標で、両方の比較対象を上回った時だけ採用する。どちらか1つでも負けたら不採用。
+# 提案が7つなので、多重検定の補正（bonferroni）は試した提案の数（7）で行う。合否の主役は費用の後の円。
+
+# 試した数の補正（多重検定）。試した組み合わせの数で補正する。
+[multiple_testing]
+method = "bonferroni"
