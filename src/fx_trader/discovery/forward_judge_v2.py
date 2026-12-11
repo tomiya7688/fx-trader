@@ -14,10 +14,11 @@ import pandas as pd
 from scipy import stats
 
 from fx_trader.costs.canonical import canonical_net_bp, load_cost_model
+from fx_trader.discovery.forward3 import COST_BP
 from fx_trader.discovery.forward_judge import HYPOTHESES, MIN_GROUP_N, MIN_RULE_N
 
 HOLD_MIN = {"disc_spike60": 60, "disc_bounce60": 60, "disc_crowd240": 240}
-TABLE_COST_BP = 2.0  # 取引表が引いている往復の費用
+TABLE_COST_BP = COST_BP  # 取引表が引いている往復の費用(取引表の作成元の定数)
 NOTIONAL_JPY = 10_000.0
 
 
