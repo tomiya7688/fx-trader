@@ -158,21 +158,37 @@ def pass_days(s: dict, rule: dict, alpha: float, need_better: bool = True) -> np
 #   "処理": [
 #     "開始日より前の取引を捨てる",
 #     "仮説の局面の取引がある日がGに届き、その後の日の取引がある時だけ、G日目までの値で1回見る",
-#     "前に見た結果は書き換えない",
-#     "合格が出れば合格、最後の見る日でも出なければ不合格、それ以外は継続"
+#     "前に見た結果は書き換えない。前の結果があるのに、前の条件(開始日・alpha・見る日)と今の条件が違えば、読み直さずエラーにする",
+#     "合格が出れば合格、最後の見る日でも出なければ不合格、それ以外は継続",
+#     "戻り値に、今回使った条件を「条件」として入れる(次回の照合に使う)"
 #   ],
-#   "引数": {"fwd": "前向きの取引(rule, net, day, 局面の列)", "rule": "規則名", "cfg": "{start_day, alpha, rule}", "previous": "前回の同じ規則の結果"},
-#   "戻り値": ["判定の辞書"],
-#   "エラー": ["候補の種類がlooksでない時(ValueError)"]
+#   "引数": {"fwd": "前向きの取引(rule, net, day, 局面の列)", "rule": "規則名", "cfg": "{start_day, alpha, rule}", "previous": "前回の同じ規則の結果(条件を含む)"},
+#   "戻り値": ["判定の辞書(条件を含む)"],
+#   "エラー": [
+#     "候補の種類がlooksでない時(ValueError)",
+#     "前の結果が空でなく、前の条件が無い、または今の条件と違う時(ValueError、新しい出力ファイルが必要)"
+#   ]
 # }
 def judge_v2(fwd: pd.DataFrame, rule: str, cfg: dict, previous: dict | None = None) -> dict:
     if cfg["rule"]["kind"] != "looks":
         raise ValueError("版2の判定は、固定の見る日(looks)だけに対応します")
+    cond = {
+        "start_day": cfg["start_day"],
+        "alpha": cfg["alpha"],
+        "days": list(cfg["rule"]["days"]),
+    }
+    stored = (previous or {}).get("見た結果", [])
+    # 前の結果を流用するのは、事前に固定した条件が同じ時だけにする
+    if stored and (previous or {}).get("条件") != cond:
+        raise ValueError(
+            "事前に固定した条件(開始日・alpha・見る日)が変わったため、前の結果は使えません。"
+            "新しい出力ファイルが必要です"
+        )
     name, col, vals = HYPOTHESES[rule]
     g = fwd[(fwd["rule"] == rule) & (fwd["day"] >= cfg["start_day"])]
     inside = g[col].astype(str).isin(vals).to_numpy()
     in_days = np.unique(g["day"].to_numpy()[inside])
-    seen = {r["取引日"]: r for r in (previous or {}).get("見た結果", [])}
+    seen = {r["取引日"]: r for r in stored}
     results = []
     for d in cfg["rule"]["days"]:
         if d in seen:
@@ -204,5 +220,6 @@ def judge_v2(fwd: pd.DataFrame, rule: str, cfg: dict, previous: dict | None = No
         "仮説の局面の取引日": int(len(in_days)),
         "次に見る取引日": nxt,
         "見た結果": results,
+        "条件": cond,
         "state": "合格" if passed else "不合格" if done else "継続",
     }

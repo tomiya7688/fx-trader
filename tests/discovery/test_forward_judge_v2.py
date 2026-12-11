@@ -1,5 +1,6 @@
 """前向き判定の版2と、見直しの模擬の部品の検査。"""
 
+import json
 from pathlib import Path
 
 import numpy as np
@@ -142,6 +143,50 @@ def test_judge_v2_keeps_the_first_result_of_a_look():
     assert first["state"] == "不合格"
     again = v2.judge_v2(_forward(11, 70, 200.0, 1000), "disc_spike60", cfg, previous=first)
     assert again["state"] == "不合格" and again["見た結果"] == first["見た結果"]
+
+
+def test_judge_v2_reuses_stored_result_under_same_conditions_after_json_round_trip():
+    cfg = {"start_day": 1000, "alpha": 0.05 / 3, "rule": {"kind": "looks", "days": [60]}}
+    first = v2.judge_v2(_forward(12, 70, -50.0, 1000), "disc_spike60", cfg)
+    assert first["条件"] == {"start_day": 1000, "alpha": 0.05 / 3, "days": [60]}
+    stored = json.loads(json.dumps(first, ensure_ascii=False))
+    again = v2.judge_v2(_forward(12, 70, 200.0, 1000), "disc_spike60", cfg, previous=stored)
+    assert again["見た結果"] == first["見た結果"]
+    assert again["state"] == first["state"] == "不合格"
+
+
+def test_judge_v2_rejects_changed_alpha_when_a_result_is_stored():
+    cfg = {"start_day": 1000, "alpha": 0.05 / 3, "rule": {"kind": "looks", "days": [60]}}
+    first = v2.judge_v2(_forward(13, 70, -50.0, 1000), "disc_spike60", cfg)
+    changed = {**cfg, "alpha": 0.05}
+    with pytest.raises(ValueError, match="条件"):
+        v2.judge_v2(_forward(13, 70, -50.0, 1000), "disc_spike60", changed, previous=first)
+
+
+def test_judge_v2_rejects_changed_start_day_or_look_days_when_a_result_is_stored():
+    cfg = {"start_day": 1000, "alpha": 0.05 / 3, "rule": {"kind": "looks", "days": [60]}}
+    first = v2.judge_v2(_forward(14, 70, -50.0, 1000), "disc_spike60", cfg)
+    moved = {**cfg, "start_day": 999}
+    with pytest.raises(ValueError, match="条件"):
+        v2.judge_v2(_forward(14, 70, -50.0, 1000), "disc_spike60", moved, previous=first)
+    relooked = {**cfg, "rule": {"kind": "looks", "days": [61]}}
+    with pytest.raises(ValueError, match="条件"):
+        v2.judge_v2(_forward(14, 70, -50.0, 1000), "disc_spike60", relooked, previous=first)
+
+
+def test_judge_v2_rejects_stored_result_without_conditions():
+    cfg = {"start_day": 1000, "alpha": 0.05 / 3, "rule": {"kind": "looks", "days": [60]}}
+    first = v2.judge_v2(_forward(15, 70, -50.0, 1000), "disc_spike60", cfg)
+    legacy = {k: v for k, v in first.items() if k != "条件"}
+    with pytest.raises(ValueError, match="条件"):
+        v2.judge_v2(_forward(15, 70, -50.0, 1000), "disc_spike60", cfg, previous=legacy)
+
+
+def test_judge_v2_allows_changed_conditions_when_nothing_was_seen():
+    cfg = {"start_day": 1000, "alpha": 0.05 / 3, "rule": {"kind": "looks", "days": [60]}}
+    empty = {"見た結果": [], "条件": {"start_day": 1, "alpha": 0.5, "days": [9]}}
+    r = v2.judge_v2(_forward(16, 40, 200.0, 1000), "disc_spike60", cfg, previous=empty)
+    assert r["state"] == "継続" and r["見た結果"] == []
 
 
 def test_with_canonical_replaces_the_table_cost():
