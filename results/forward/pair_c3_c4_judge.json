@@ -1,0 +1,25 @@
+{
+ "holdout_start": "2026-08-29",
+ "last_price_date": "2026-12-10",
+ "last_day_used": "2026-12-03",
+ "n_days": 69,
+ "C3": {
+  "trade_days": 23,
+  "win_rate": 0.391304347826087,
+  "yen_per_year": -4167.867012094417
+ },
+ "C4": {
+  "trade_days": 69,
+  "win_rate": 0.4927536231884058,
+  "yen_per_year": -4556.052023950654
+ },
+ "pair": {
+  "trade_days": 69,
+  "win_rate": 0.4492753623188406,
+  "yen_per_year": -4361.959518022533
+ },
+ "p_pair_minus_C4": 0.5195,
+ "p_pair_minus_C3": 0.4805,
+ "decision": "not adopt",
+ "beats_all_four": false
+}
