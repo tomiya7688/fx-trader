@@ -84,33 +84,41 @@ def test_stop_paper_script_matches_only_paper():
 
 # {
 #   "責務": {
-#     "test_autostart_registers_four_tasks":
-#       "自動起動が4つのタスク(記録3つと見張り)を登録し、解除も同じ一覧を使うことを確かめる"
+#     "test_autostart_registers_five_tasks":
+#       "自動起動が5つのタスクを登録し、解除も同じ一覧を使うことを確かめる"
 #   },
 #   "処理": [
-#     "タスクの一覧の名前とコマンドを読む(見張りの対象は記録の3つで、仮想取引は含まない)",
+#     "タスクの一覧の名前とコマンドを読む(見張りの対象は記録の4つで、仮想取引は含まない)",
 #     "解除の部分と登録の部分が、同じ一覧を順に処理することを調べる",
-#     "見張りだけを登録する指定が、解除の後で一覧を絞ることを調べる"
+#     "見張りだけを登録する指定が、解除の後で一覧を絞ることを調べる",
+#     "-Only の指定が、解除の前に一覧を絞り、登録の後で開始することを調べる"
 #   ],
 #   "引数": [],
 #   "戻り値": []
 # }
-def test_autostart_registers_four_tasks():
+def test_autostart_registers_five_tasks():
     text = read_script("register-autostart.ps1")
     assert re.findall(r"@\{ Name = '([^']+)'; Command = '([^']+)'", text) == [
         ("fx_trader-recorder", "record"),
         ("fx_trader-book", "record-book"),
+        ("fx_trader-leadlag", "record-leadlag"),
         ("fx_trader-paper", "paper"),
         ("fx_trader-watch", "services watch price book leadlag --loop 60"),
     ]
-    # 一覧の定義は1つ。2つ目の代入は、同じ一覧を絞る -WatchOnly だけ
-    assert re.findall(r"\$tasks\s*=\s*(\S+)", text) == ["@(", "$tasks"]
-    remove, register = text.split("if ($Remove) {")[1].split("exit 0", 1)
+    # 一覧の定義は1つ。後の代入は、同じ一覧を絞る -WatchOnly と -Only だけ
+    assert re.findall(r"\$tasks\s*=\s*(\S+)", text) == ["@(", "$tasks", "$tasks"]
+    assert "[string[]]$Only" in text.split("$ErrorActionPreference")[0]
+    head, rest = text.split("if ($Remove) {", 1)
+    assert "if ($Only) { $tasks = $tasks | Where-Object { $_.Name -in $Only } }" in head
+    remove, register = rest.split("exit 0", 1)
     for part, call in ((remove, "Unregister-ScheduledTask"), (register, "Register-ScheduledTask")):
         assert part.count("foreach ($task in $tasks) {") == 1
         assert call in part.split("foreach ($task in $tasks) {")[1]
     assert '-Argument "-m fx_trader $($task.Command)"' in register
     assert "if ($WatchOnly) { $tasks = $tasks | Where-Object" in register
+    assert "if ($name -eq 'fx_trader-watch' -or $Only) { Start-ScheduledTask -TaskName $name }" in (
+        register
+    )
 
 
 # {

@@ -19,8 +19,10 @@ import numpy as np
 from fx_trader import respawn
 from fx_trader.leadlag.feeds import DEFAULT_PAIRS
 from fx_trader.leadlag.recorder import run_recorder
+from fx_trader.leadlag.resources import limit_to_one_core_low_priority
 from fx_trader.leadlag.sim import PairResult, Summary, build_market, evaluate_pair
 from fx_trader.leadlag.store import LeadLagStore
+from fx_trader.locks import AlreadyRunning, single_instance
 
 # 記録の保存先の既定。足の保存先とは別のファイル
 DEFAULT_DB = Path("data/leadlag.sqlite3")
@@ -124,25 +126,36 @@ def _setup_log(path: Path) -> None:
 # {
 #   "責務": {"_record": "先行遅行の記録を動かす"},
 #   "処理": [
-#     "保存先の横にもログを残す", "保存先を開く", "指定の時間か止めるまで記録する",
-#     "最後の数を表示する", "保存先が壊れて止まった場合は、新しいプロセスに入れ替える"
+#     "保存先の横にもログを残す", "資源を1コア・優先度を低くする", "同じ記録の鍵を取る",
+#     "保存先を開く", "指定の時間か止めるまで記録する",
+#     "最後の数を表示する", "保存先が壊れて止まった場合は、鍵を放してから新しいプロセスに入れ替える"
 #   ],
 #   "引数": {"context": "実行の情報(入れ替えに引数を使う)", "args": "引数"},
-#   "戻り値": {"code": "0"},
-#   "副作用": {"保存先": "行を足す", "通信": "公開の配信へつなぐ"}
+#   "戻り値": {"code": "0。二重起動は2"},
+#   "副作用": {"保存先": "行を足す", "通信": "公開の配信へつなぐ", "ロック": "leadlag.lockを取る"},
+#   "エラー": {"AlreadyRunning": "同じ記録が実行中(画面に出して2を返す)"}
 # }
 def _record(context: Any, args: argparse.Namespace) -> int:
     pairs = _pairs(args.pairs)
     duration = None if args.hours is None else args.hours * 3600
     _setup_log(args.db.parent / "logs" / "leadlag-run.log")
+    limit_to_one_core_low_priority()
     log = logging.getLogger("fx_trader.leadlag")
     try:
-        with LeadLagStore(args.db) as store:
-            stats = asyncio.run(
-                run_recorder(
-                    store, pairs, duration_s=duration, bucket_ms=args.bucket_ms, progress=log.info
+        with single_instance(args.db.parent / "leadlag.lock"):
+            with LeadLagStore(args.db) as store:
+                stats = asyncio.run(
+                    run_recorder(
+                        store,
+                        pairs,
+                        duration_s=duration,
+                        bucket_ms=args.bucket_ms,
+                        progress=log.info,
+                    )
                 )
-            )
+    except AlreadyRunning:
+        print("先行遅行の記録は既に実行中です")
+        return 2
     except KeyboardInterrupt:
         print("止めました")
         return 0
