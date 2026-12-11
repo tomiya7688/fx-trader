@@ -10,6 +10,7 @@
 - 恒常の指示: [目標と恒常の指示](docs/requirements.md)
 - 予想を変える時: [予想の物差し](docs/features/prediction-scoreboard.md)（手順は [prediction-work](.claude/skills/prediction-work/SKILL.md)）
 - 次の仕事: [次の仕事](docs/workflow/next.md)
+- 設計の毎回の手順（「次」のたび）: [設計の毎回の手順](docs/workflow/designer.md)
 - 担当と連携: [担当と連携の決まり](docs/workflow/roles.md)（作業の前に担当と場所を宣言）
 - 設計書の入口: [docs/README.md](docs/README.md)（変更対象の行の設計書を読む）
 - 設計書の検査: [docs/README.md の検証](docs/README.md#検証)
@@ -23,3 +24,12 @@
 - 手法を作る・測る前: [研究の基準](docs/features/research-standards.md)（手順は [quant-research](.claude/skills/quant-research/SKILL.md)）
 
 - [ハーネス・ループ・グラフ整備](docs/ENGINEERING.md): 検証コマンド・完了条件・依存方向
+
+## サブエージェントの使い方
+
+- 方針の正本: `~/.claude/CLAUDE.md` の「サブエージェントは全体の使用量が減るなら積極的に使ってよい」。
+- 広範囲のファイル検索・コード調査、長いログやテスト出力・差分の要約、複数ファイルの棚卸しは、読み取り専用のサブエージェントに分け、結論だけを受け取る。
+- 数回のツール呼び出しで済む作業、同じファイルを複数のエージェントが同時に編集する作業は、サブエージェントに分けない。
+- サブエージェントから別のサブエージェントを起動しない（入れ子禁止）。
+- 返ってきた結果は、重要な点だけ主担当が原典で確認する。
+

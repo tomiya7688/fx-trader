@@ -69,3 +69,25 @@ def test_guard_checks_japanese_commands(text):
     done = run_hook("guard_cloud.py", {"tool_name": "Bash", "tool_input": {"command": command}})
     assert done.returncode == 2, done.stderr.decode("utf-8", "replace")
     assert "絶対パス" in done.stderr.decode("utf-8")
+
+
+@pytest.mark.parametrize("prompt", ["次", "次\n追加の指示", "設計者\n続き", "続き"])
+def test_every_continuation_runs_the_designer_cycle(prompt):
+    done = run_hook("prompt_cloud.py", {"prompt": prompt})
+    text = json.loads(done.stdout.decode("utf-8"))["hookSpecificOutput"]["additionalContext"]
+    for word in ("designer-cycle", "docs/workflow/designer.md", "haiku", "提案"):
+        assert word in text
+
+
+def test_designer_agents_declare_their_models():
+    root = HOOKS.parent
+    for name, model in (
+        ("design-scout", "haiku"),
+        ("design-proposer", "sonnet"),
+        ("design-critic", "opus"),
+    ):
+        head = (root / "agents" / f"{name}.md").read_text(encoding="utf-8").split("---")[1]
+        assert f"name: {name}" in head and f"model: {model}" in head
+        # 設計の下働きは読み取りだけ(編集と入れ子の起動をさせない)
+        tools = next(line for line in head.splitlines() if line.startswith("tools:"))
+        assert not any(t in tools for t in ("Edit", "Write", "Bash", "Agent"))

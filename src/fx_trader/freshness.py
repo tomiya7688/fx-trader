@@ -20,6 +20,9 @@ TARGETS = (
     ("leadlag-follow", "leadlag.sqlite3", "tops", ("symbol",), "recv_ms"),
 )
 
+# 24時間配信の記録。どの取引所も止まれば記録の止まりとします。FXの価格は週末に止まるため含めません
+ALWAYS_LIVE = ("book",)
+
 # 保存があるはずの銘柄。記録の既定の組から作ります。週末も配信がある暗号資産の記録だけに指定します
 EXPECTED: dict[str, tuple[str, ...]] = {
     "leadlag-lead": tuple(DEFAULT_PAIRS.values()),
@@ -33,7 +36,8 @@ EXPECTED: dict[str, tuple[str, ...]] = {
 #     "name": "表示名", "age_s": "最も新しい行の経過秒。読めないか行がなければNone",
 #     "groups": "最初の列の値ごとの経過秒", "stopped": "止まっていると見るか",
 #     "error": "読めない理由、または保存がない銘柄の説明",
-#     "missing": "期待する銘柄のうち、行がないか経過が上限を超えるもの"
+#     "missing": "期待する銘柄のうち、行がないか経過が上限を超えるもの",
+#     "stale": "24時間配信の記録で、経過が上限を超えた取引所(組)"
 #   }
 # }
 @dataclass(frozen=True)
@@ -44,6 +48,7 @@ class Status:
     stopped: bool
     error: str = ""
     missing: tuple[str, ...] = ()
+    stale: tuple[str, ...] = ()
 
 
 # {
@@ -115,6 +120,12 @@ def check(
             age = (now_ms - value) // 1000
             firsts[group[:1]] = min(age, firsts.get(group[:1], age))
         age = min(firsts.values())
+        # 24時間配信の記録は、取引所ごとに古さを見ます。1つでも止まれば記録の止まりです
+        stale = (
+            tuple(sorted(group[0] for group, old in firsts.items() if old > max_age_s))
+            if name in ALWAYS_LIVE
+            else ()
+        )
         missing = tuple(
             sorted(
                 symbol
@@ -122,7 +133,13 @@ def check(
                 if firsts.get((symbol,), max_age_s + 1) > max_age_s
             )
         )
-        error = f"保存がない銘柄: {' '.join(missing)}" if missing else ""
+        parts = []
+        if missing:
+            parts.append(f"保存がない銘柄: {' '.join(missing)}")
+        if stale:
+            parts.append(f"止まっている取引所: {' '.join(stale)}")
+        error = " / ".join(parts)
         # 欠けは止まりに含めません。見張り(services watch)が、起動し直しを繰り返すためです
-        found.append(Status(name, age, firsts, age > max_age_s, error, missing))
+        stopped = age > max_age_s or bool(stale)
+        found.append(Status(name, age, firsts, stopped, error, missing, stale))
     return found
