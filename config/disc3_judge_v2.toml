@@ -1,0 +1,11 @@
+# 3規則の局面の仮説の判定の版2(2026-12-11に固定。見た後に変えません)。
+# 版1(forward_judge.py)の判定は変えず、版2は start_date 以後の取引だけに当てます。
+# 選び方と模擬: config/disc3_judge_null.toml、docs/verification/20261211-forward-judge-peeking.md
+registered = "2026-12-11"
+start_date = "2026-12-14"      # 取引表の日(UTCの22時区切り)。この日より前は使いません
+alpha = 0.016666666666666666   # 片側。3規則で0.05をBonferroni
+cost = "canonical"             # 正本の費用の後の値(建玉1万円、価格差は中央値)
+
+[rule]
+kind = "looks"
+days = [120]                   # 仮説の局面の取引がある日。ここで1回だけ見ます

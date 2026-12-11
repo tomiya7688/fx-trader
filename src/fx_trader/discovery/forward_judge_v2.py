@@ -6,11 +6,56 @@
 
 from __future__ import annotations
 
+import tomllib
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 from scipy import stats
 
+from fx_trader.costs.canonical import canonical_net_bp, load_cost_model
 from fx_trader.discovery.forward_judge import HYPOTHESES, MIN_GROUP_N, MIN_RULE_N
+
+HOLD_MIN = {"disc_spike60": 60, "disc_bounce60": 60, "disc_crowd240": 240}
+TABLE_COST_BP = 2.0  # 取引表が引いている往復の費用
+NOTIONAL_JPY = 10_000.0
+
+
+# {
+#   "責務": {"with_canonical": "取引表に、正本の費用の後の損益(net_canonical)の列を足す"},
+#   "処理": ["銘柄・時刻・保有から正本の費用を引き、表が引いていた往復2bpと置き換える"],
+#   "引数": {"t": "取引表(sym, ts, rule, net)"},
+#   "戻り値": ["列を足した写し"]
+# }
+def with_canonical(t: pd.DataFrame) -> pd.DataFrame:
+    out = t.reset_index(drop=True).copy()
+    if out.empty:
+        out["net_canonical"] = pd.Series(dtype=float)
+        return out
+    cost = load_cost_model().table(
+        out["sym"].tolist(),
+        out["ts"].to_numpy(),
+        out["rule"].map(HOLD_MIN).to_numpy() * 60_000,
+        NOTIONAL_JPY,
+    )
+    out["net_canonical"] = canonical_net_bp(out["net"], TABLE_COST_BP, cost["total_bp"])
+    return out
+
+
+# {
+#   "責務": {"load_config": "版2の固定の設定を読み、開始日を日の番号にする"},
+#   "処理": ["TOMLを読み、開始日(UTC)をエポックからの日数にする"],
+#   "引数": {"path": "config/disc3_judge_v2.toml"},
+#   "戻り値": ["{start_day, alpha, rule}"]
+# }
+def load_config(path: Path) -> dict:
+    cfg = tomllib.loads(path.read_text(encoding="utf-8"))
+    start = pd.Timestamp(cfg["start_date"], tz="UTC")
+    return {
+        "start_day": int(start.timestamp()) // 86_400,
+        "alpha": float(cfg["alpha"]),
+        "rule": dict(cfg["rule"]),
+    }
 
 
 # {

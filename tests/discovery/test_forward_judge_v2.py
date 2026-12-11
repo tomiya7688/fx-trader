@@ -1,5 +1,7 @@
 """前向き判定の版2と、見直しの模擬の部品の検査。"""
 
+from pathlib import Path
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -140,3 +142,25 @@ def test_judge_v2_keeps_the_first_result_of_a_look():
     assert first["state"] == "不合格"
     again = v2.judge_v2(_forward(11, 70, 200.0, 1000), "disc_spike60", cfg, previous=first)
     assert again["state"] == "不合格" and again["見た結果"] == first["見た結果"]
+
+
+def test_with_canonical_replaces_the_table_cost():
+    t = pd.DataFrame(
+        {
+            "sym": ["BTC", "SOL"],
+            "ts": [1_796_900_000_000] * 2,
+            "rule": ["disc_spike60"] * 2,
+            "net": [10.0, 10.0],
+        }
+    )
+    out = v2.with_canonical(t)
+    assert (out["net"] == t["net"]).all()
+    total = 10.0 + v2.TABLE_COST_BP - out["net_canonical"]
+    assert (total > 0).all() and total.iloc[1] > total.iloc[0]  # SOLは手数料がある
+
+
+def test_registered_config_is_a_single_future_look():
+    cfg = v2.load_config(Path("config/disc3_judge_v2.toml"))
+    assert cfg["rule"] == {"kind": "looks", "days": [120]}
+    assert cfg["alpha"] == pytest.approx(0.05 / 3)
+    assert cfg["start_day"] == int(pd.Timestamp("2026-12-14", tz="UTC").timestamp()) // 86_400

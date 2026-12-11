@@ -17,14 +17,12 @@ import pandas as pd
 
 from fx_trader.analysis import judge_null as jn
 from fx_trader.analysis.audit import _pool_paths
-from fx_trader.costs.canonical import canonical_net_bp, load_cost_model
 from fx_trader.discovery.forward_judge import HYPOTHESES
-from fx_trader.discovery.forward_judge_v2 import daily_arrays
+from fx_trader.discovery.forward_judge_v2 import daily_arrays, with_canonical
 
 RULES = list(HYPOTHESES)
-HOLD_MIN = {"disc_spike60": 60, "disc_bounce60": 60, "disc_crowd240": 240}
-TABLE_COST_BP = 2.0
-NOTIONAL_JPY = 10_000.0
+# 前向き(2026-12-03〜12-10)の1日の件数。件数だけを使い、損益は使いません
+FORWARD_PER_DAY = {"disc_spike60": 18.6, "disc_bounce60": 10.7, "disc_crowd240": 56.1}
 DAY_MS = 86_400_000
 NUMBER_OF_LOOKS = {
     "daily_min30": 336,
@@ -54,14 +52,7 @@ def load(path: Path, cfg: dict) -> pd.DataFrame:
     t = pd.read_csv(path)
     end_ms = day_number(cfg["data_end"]) * DAY_MS
     t = t[(t["delay"] == cfg["delay"]) & (t["ts"] < end_ms)].reset_index(drop=True)
-    cost = load_cost_model().table(
-        t["sym"].tolist(),
-        t["ts"].to_numpy(),
-        t["rule"].map(HOLD_MIN).to_numpy() * 60_000,
-        NOTIONAL_JPY,
-    )
-    t["net_canonical"] = canonical_net_bp(t["net"], TABLE_COST_BP, cost["total_bp"])
-    return t
+    return with_canonical(t)
 
 
 # {
@@ -178,6 +169,18 @@ def main() -> None:
             "null": jn.simulate([jn.shift_effect(a, 0.0)], cands, horizons, **run),
             "past": jn.simulate([a], cands, horizons, **run),
         }
+    # 事後の感度(選び方には使わない): 規則ごとに、前向きの件数の密度まで活発な日だけにした優位なし
+    dense = {}
+    for r in RULES:
+        a = pool(t, r, int(t[t["rule"] == r]["day"].min()), last, "net")
+        days = jn.busy_days(a[:, 0] + a[:, 2], FORWARD_PER_DAY[r])
+        b = jn.shift_effect(a[days], 0.0)
+        shown = {k: cands[k] for k in ("v1", "look120")}
+        dense[r] = {
+            "元の日": int(len(days)),
+            "1日の件数": float((b[:, 0] + b[:, 2]).mean()),
+            "null": jn.simulate([b], shown, horizons, **run),
+        }
     selection = select(res, cfg["fwer_target"], 365)
     out = {
         "config": str(args.config.as_posix()),
@@ -186,6 +189,7 @@ def main() -> None:
         "info": info,
         "joint": res,
         "long_pool": long_pool,
+        "事後_規則ごとの前向きの密度": dense,
         "selection": selection,
     }
     args.out.parent.mkdir(parents=True, exist_ok=True)
@@ -203,6 +207,10 @@ def main() -> None:
         for effect in ("null", "past"):
             line = " ".join(f"{n}={h[365]['any']:.3f}" for n, h in v[effect].items())
             print("long", r, v["元の日"], effect, line)
+    for r, v in dense.items():
+        for n, h in v["null"].items():
+            shown = {d: x["any"] for d, x in h.items()}
+            print("dense", r, v["元の日"], round(v["1日の件数"], 1), n, shown)
     print(json.dumps(selection, ensure_ascii=False, indent=1))
 
 
