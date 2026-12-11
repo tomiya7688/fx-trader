@@ -68,6 +68,7 @@
 | `src/fx_trader/streams.py` | 起動の方法に関係なく、出力を日本語で残せるようにする |  | | |
 | `src/fx_trader/trading/` |  | [fx-pro-review](features/fx-pro-review.md)、[2026-11-29-accounts-and-risk](plans/2026-11-29-accounts-and-risk.md) | | |
 | `scripts/ops/backup_stores.py` | 記録の保存先を別の物理ディスクへ写して確かめる。最後の控えの検査 | [データ収集の記録の控え](features/data-collection.md#記録の控え) | [初回の実測](verification/20261205-store-backup.md) | `tests/ops/test_backup_stores.py` |
+| `.claude/hooks/prompt_cloud.py` | 「次」の入力に、一巡の指示と毎回の設計の手順を添える | [設計の毎回の手順](workflow/designer.md) | `tests/test_cloud_hooks.py` |
 | `scripts/ops/engineering_review.py` | エンジニアリング分析で毎回見る検査をまとめて実行し、前回との違いを出す | [エンジニアリング分析の手順](workflow/engineering-review.md) | なし（運用の道具） | `tests/ops/test_engineering_review.py` |
 | `scripts/sync_main.py` | 手元のmainを origin/main へ早送りし、ずれを警告する | [実装者間の作業共有](workflow/worklog.md) | なし（運用の道具） | `tests/test_sync_main_script.py` |
 | `scripts/worklog.py`、`config/roles.toml` | 担当と領域の宣言、依頼、作業ログ、報告番号の確保 | [担当と連携の決まり](workflow/roles.md) | なし（運用の道具） | `tests/test_worklog_script.py` |
