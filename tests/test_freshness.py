@@ -1,6 +1,7 @@
 """記録が止まっていないかを、保存先の最後の時刻で確かめる部品を調べます。"""
 
 import sqlite3
+from contextlib import closing
 
 from fx_trader import freshness
 from fx_trader.leadlag.feeds import DEFAULT_PAIRS
@@ -83,7 +84,7 @@ def test_default_expectation_is_the_recorder_pairs():
 #   "戻り値": []
 # }
 def _book(directory, times: dict[str, int]) -> None:
-    with sqlite3.connect(directory / "book.sqlite3") as db:
+    with closing(sqlite3.connect(directory / "book.sqlite3")) as db:
         db.execute(
             "CREATE TABLE book_rows (source TEXT, symbol TEXT, ts_ms INTEGER, "
             "PRIMARY KEY (source, symbol, ts_ms)) WITHOUT ROWID"
@@ -92,7 +93,7 @@ def _book(directory, times: dict[str, int]) -> None:
             "INSERT INTO book_rows VALUES (?,?,?)",
             [(source, "BTC_JPY", ts) for source, ts in times.items()],
         )
-    db.close()
+        db.commit()
 
 
 # {
