@@ -1,0 +1,39 @@
+{
+ "cutoff": "2026-08-29",
+ "period": "equity discovery 2021-12-01..2023-06-30",
+ "rules": {
+  "equity C3 P_bigbody_fade hold5": {
+   "mean_bp": 9.98,
+   "n_days": 139,
+   "t_hac5": 2.42
+  },
+  "C4 CL=F_rev5 hold5 (equity group)": {
+   "mean_bp": 9.269,
+   "n_days": 407,
+   "t_hac5": 2.56
+  }
+ },
+ "pair": {
+  "union_days": 407,
+  "both_trade_days": 139,
+  "both_trade_share": 0.3415,
+  "corr_union_zero_filled": 0.0875,
+  "corr_both_days_only": 0.1498,
+  "pair_equal_weight": {
+   "mean_bp": 6.339,
+   "n_days": 407,
+   "t_hac5": 3.15
+  },
+  "a_on_union": {
+   "mean_bp": 3.408,
+   "n_days": 407,
+   "t_hac5": 2.15
+  },
+  "b_on_union": {
+   "mean_bp": 9.269,
+   "n_days": 407,
+   "t_hac5": 2.56
+  }
+ },
+ "note": "損益はbp/日(銘柄平均/保有日)。建てない日は和集合で0。相関は和集合0埋めと両方建てた日だけの2通り"
+}
