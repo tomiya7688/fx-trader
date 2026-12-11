@@ -207,3 +207,7 @@ fx_traderは、FXと暗号資産の自動売買を目標にするアプリです
 ```powershell
 pwsh ../templates/design-docs/Check-Docs.ps1 -Path docs
 ```
+
+## テンプレート
+
+- [仕様駆動テンプレート](templates/spec-driven/README.md) — 要件・設計・作業計画・不具合の文書の雛形
