@@ -2,14 +2,14 @@
 # 設計: docs/features/good-part-combination.md
 # 変える時は version を上げ、理由を設計書に書く。
 
-version = 1
+version = 2
 
 # 期間。保留（holdout）は 2026-08-29 以降で、発見・確認の結果を見るまで使わない。
 [periods]
 discovery_end = "2026-08-28"   # 場面の表を作ってよい最後の日（この日まで）
 holdout_start = "2026-08-29"   # 保留の最初の日。一度だけ測る
 
-# 比べる3つ。順番と名前はこの通り。
+# 比べる候補（基準2つと提案7つ）。順番と名前はこの通り。
 [compare]
 candidates = ["best_single", "equal_weight", "meta_label", "shrunk_weight", "scene_gate", "veto_agree", "cost_abstain", "scene_size", "day_loss_cap"]
 # best_single: 発見期間の成績だけで選んだ単体の最良
@@ -24,7 +24,7 @@ candidates = ["best_single", "equal_weight", "meta_label", "shrunk_weight", "sce
 # day_loss_cap（勝ち方）: 1日の損失が上限に達したら、その日は建てない。上限は発見期間の最悪の日の分位で決める。
 #   ウェイトは発見期間の過去だけで推定し、縮小の強さも発見期間で決める。平均で混ぜる結合なので、物差しに通った時だけ採る。
 
-# 合否の判定。提案は meta_label と shrunk_weight の2つ。各提案は、両方の比較対象に勝った時だけ採る。
+# 合否の判定。提案は下の7つ。各提案は、両方の比較対象に勝った時だけ採る。
 [judge]
 must_beat = ["best_single", "equal_weight"]
 proposals = ["meta_label", "shrunk_weight", "scene_gate", "veto_agree", "cost_abstain", "scene_size", "day_loss_cap"]
@@ -37,3 +37,28 @@ metrics = ["daily_win_rate", "cost_after_yen_per_year"]
 # 試した数の補正（多重検定）。試した組み合わせの数で補正する。
 [multiple_testing]
 method = "bonferroni"
+alpha = 0.05                 # 補正の前の有意水準（片側）
+trials = 7                   # 補正の分母。形や閾値を変えて試し直した分も1つずつ足し、version を上げる
+test = "paired_block_bootstrap"  # 同じ日の円の差（提案 − 基準）を、連続する日のまとまりで再抽出する
+block_days = 5
+runs = 10000
+seed = 0
+
+# 指標の定義。どの候補にも同じ日の集合と同じ費用を使う。
+[metrics_definition]
+day_boundary = "JST 07:00"
+# daily_win_rate: 建てた日のうち、費用の後の日の損益が正の日の割合。0の日は勝ちに数えない。
+daily_win_rate = "fx_trader.integration.metrics.daily_metrics"
+# 円: 元手10万円の固定の建玉（複利にしない）。保留の日の円の平均 × 1年の日数。建てない日は0円。
+capital_yen = 100000
+days_per_year = { fx = 260, crypto = 365, equity = 252 }
+# 費用: 価格差、手数料（maker の受け取りは負の値）、滑り、持ち越し。入力のない項目は結果に「未」と書く。
+cost_items = ["spread", "fee", "slippage", "carry"]
+# 欠け: 市場が休みの日は数えない。どれか1つの候補でデータが欠ける日は、全候補から除き、除いた日数を書く。
+missing_days = "drop_for_all_candidates"
+
+# 判定の段。点の値で両方の基準を両方の指標で上回れば「候補」（前向きの記録へ回す）。
+# さらに、円の差が両方の基準に対して alpha / trials より小さい p 値なら「採用」。
+[decision]
+candidate = "beats_both_baselines_on_both_metrics"
+adopt = "candidate_and_yen_p_below_alpha_over_trials"

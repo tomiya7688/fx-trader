@@ -1,6 +1,8 @@
 # {
 #   "責務": {"test_good_part_cost_abstain": "費用の見送りの閾値とマスクを検査する"}
 # }
+import math
+
 import pytest
 
 from fx_trader.predict.good_part import cost_abstain_mask, cost_abstain_threshold
@@ -71,3 +73,58 @@ def test_empty_discovery_raises():
 # }
 def test_empty_costs_returns_empty():
     assert cost_abstain_mask([], 2.0) == []
+
+
+# {
+#   "責務": {"test_threshold_rejects_non_finite_costs": "費用のNaN・無限大で閾値計算を拒否する"},
+#   "処理": "NaN・正負の無限大を1つでも含む費用列で閾値を求め、ValueErrorになることを確認する",
+#   "引数": {"bad": "NaN または無限大を含む費用列"},
+#   "戻り値": [],
+#   "エラー": {"AssertionError": "ValueErrorが上がらない場合"}
+# }
+@pytest.mark.parametrize(
+    "bad",
+    [[math.nan], [math.inf], [-math.inf], [1.0, math.nan], [1.0, math.inf]],
+)
+def test_threshold_rejects_non_finite_costs(bad):
+    with pytest.raises(ValueError):
+        cost_abstain_threshold(bad)
+
+
+# {
+#   "責務": {"test_mask_rejects_non_finite_costs": "マスクの費用のNaN・無限大を拒否する"},
+#   "処理": "NaN・正負の無限大を含む費用列でマスクを作り、ValueErrorになることを確認する",
+#   "引数": {"bad": "NaN または無限大を含む費用列"},
+#   "戻り値": [],
+#   "エラー": {"AssertionError": "ValueErrorが上がらない場合"}
+# }
+@pytest.mark.parametrize("bad", [[math.nan], [math.inf], [-math.inf], [1.0, math.nan]])
+def test_mask_rejects_non_finite_costs(bad):
+    with pytest.raises(ValueError):
+        cost_abstain_mask(bad, 2.0)
+
+
+# {
+#   "責務": {"test_mask_rejects_non_finite_threshold": "マスクの閾値のNaN・無限大を拒否する"},
+#   "処理": "NaN・正負の無限大の閾値でマスクを作り、ValueErrorになることを確認する",
+#   "引数": {"threshold": "NaN または無限大の閾値"},
+#   "戻り値": [],
+#   "エラー": {"AssertionError": "ValueErrorが上がらない場合"}
+# }
+@pytest.mark.parametrize("threshold", [math.nan, math.inf, -math.inf])
+def test_mask_rejects_non_finite_threshold(threshold):
+    with pytest.raises(ValueError):
+        cost_abstain_mask([1.0, 2.0], threshold)
+
+
+# {
+#   "責務": {"test_negative_costs_are_accepted": "負の費用（maker の受け取り）を拒否せず扱う"},
+#   "処理": "負の費用を含む列で閾値を求め、マスクも期待どおりになることを確認する",
+#   "引数": {},
+#   "戻り値": [],
+#   "エラー": {"AssertionError": "負の費用が拒否される、または結果が違う場合"}
+# }
+def test_negative_costs_are_accepted():
+    # 負の費用は手数料の受け取りを表すので、拒否せず中央値の計算に入れる
+    assert cost_abstain_threshold([-1.0, -0.5, 0.2]) == -0.5
+    assert cost_abstain_mask([-1.0, 0.0], -0.5) == [True, False]

@@ -1,5 +1,6 @@
 """良い部分だけを組む手法の物差し（config/good_part_combination.toml）の固定値を確かめるテストです。"""
 
+import importlib
 import tomllib
 from datetime import date
 from pathlib import Path
@@ -83,3 +84,81 @@ def test_every_proposal_has_a_layer_and_winning_layer_exists():
     assert set(layers) == set(cfg["judge"]["proposals"])
     assert set(layers.values()) <= {"prediction", "winning"}
     assert "winning" in layers.values()
+
+
+# {
+#   "責務": "設定の版が2であることを確かめる",
+#   "処理": "設定を読み、version の値を比べる",
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_config_version_is_2():
+    assert _load()["version"] == 2
+
+
+# {
+#   "責務": "多重検定の分母が提案の数と一致することを確かめる",
+#   "処理": "設定を読み、trials と judge.proposals の件数を比べる",
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_trials_equals_number_of_proposals():
+    cfg = _load()
+    assert cfg["multiple_testing"]["trials"] == len(cfg["judge"]["proposals"]) == 7
+
+
+# {
+#   "責務": "有意水準が補正の前の値0.05であることを確かめる",
+#   "処理": "設定を読み、multiple_testing.alpha を比べる",
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_alpha_is_0_05():
+    assert _load()["multiple_testing"]["alpha"] == 0.05
+
+
+# {
+#   "責務": "指標の元手が10万円であることを確かめる",
+#   "処理": "設定を読み、metrics_definition.capital_yen を比べる",
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_capital_is_100000_yen():
+    assert _load()["metrics_definition"]["capital_yen"] == 100000
+
+
+# {
+#   "責務": "資産ごとの年間の日数が固定の値であることを確かめる",
+#   "処理": "設定を読み、days_per_year の fx・crypto・equity を比べる",
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_days_per_year_per_asset():
+    days = _load()["metrics_definition"]["days_per_year"]
+    assert days == {"fx": 260, "crypto": 365, "equity": 252}
+
+
+# {
+#   "責務": "判定の段の候補と採用の条件が固定の文字列であることを確かめる",
+#   "処理": "設定を読み、decision の candidate と adopt を比べる",
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_decision_rules_match_fixed_text():
+    decision = _load()["decision"]
+    assert decision["candidate"] == "beats_both_baselines_on_both_metrics"
+    assert decision["adopt"] == "candidate_and_yen_p_below_alpha_over_trials"
+
+
+# {
+#   "責務": "日の勝率の定義が実在する関数を指すことを確かめる",
+#   "処理": "daily_win_rate の文字列を module と関数名に分け、importlib で読んで属性を確認する",
+#   "引数": {},
+#   "戻り値": [],
+#   "エラー": {"ImportError": "モジュールが読めない場合", "AssertionError": "関数が無い場合"}
+# }
+def test_daily_win_rate_points_to_existing_function():
+    target = _load()["metrics_definition"]["daily_win_rate"]
+    module_name, func_name = target.rsplit(".", 1)
+    module = importlib.import_module(module_name)
+    assert callable(getattr(module, func_name))
