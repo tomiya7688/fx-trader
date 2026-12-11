@@ -244,7 +244,8 @@ def test_the_branch_and_common_folder_are_read_from_a_linked_worktree(tmp_path):
 def test_the_hook_prints_ascii_json_and_stays_quiet_outside_a_repository(tmp_path):
     done = subprocess.run(
         [sys.executable, str(SCRIPTS / "coord_inbox.py")],
-        input=json.dumps({"cwd": str(tmp_path), "prompt": "x"}).encode(),
+        # tmp_path はリポジトリ内にあるため、ドライブ直下を cwd にする
+        input=json.dumps({"cwd": str(Path(tmp_path.anchor)), "prompt": "x"}).encode(),
         capture_output=True,
         # 初回のPythonの起動は、負荷の高い時に20秒を超えたことがある
         timeout=60,
