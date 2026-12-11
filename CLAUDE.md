@@ -32,3 +32,13 @@
 - **実装者間の共有**: 作業の前に `python scripts/knowledge.py brief` の「他の実装者との共有」（宣言中の領域・直近の作業ログ・main未反映の枝）を読み、担当と触る場所を `python scripts/worklog.py claim --role <担当>` で宣言し、宣言だけを先に反映する（[担当と連携の決まり](docs/workflow/roles.md)）。コミットの区切りごとに `worklog.py add` で、やった・次・注意を残し、origin/main へ反映する（[手順](docs/workflow/worklog.md)）。
 - **実装はサブエージェント駆動（2026-12-10、全担当）**: 主担当は設計・検収・検証・報告を持ち、編集は宣言した場所の中の単位ごとにサブエージェントへ渡す。モデルは基本 `haiku`、設計判断や統計の正しさが要るものだけ `sonnet`・`opus`（2026-12-11）。依頼文と検収の決まりは [担当と連携の決まり](docs/workflow/roles.md) の「実装の進め方」。
 - **文書と検証**: 入口は `docs/README.md`（目次）、`docs/verification/README.md`（検証のポータル）、`docs/code-map.md`（コード対応表）。書き方は skill `doc-writing-ja`、設計は `design-proposal`、検証の記録は `verification-record`、調査は `research-survey`、統計分析は `stats-analysis`。検証をしたら記録を書いてポータルへ載せ、設計書は今の姿へ書き換える（要件24〜27）。
+
+## サブエージェントのモデル配分
+<!-- model-tier -->
+
+- この節は、担当の使い分けに関する他の記述より優先する。
+- haiku（`implementer`、基本）: 通常の実装・レビュー・調査。ファイル数が多いだけの作業も haiku。
+- sonnet（`implementer-sonnet`）: 複雑な設計や判断。haiku が同じ作業で2回失敗した場合。
+- opus（`implementer-opus`）: 特に専門的な作業や特に複雑な設計。
+- 使用量を抑える: 実装以外は直接の1〜2回の操作で済むならサブエージェントを起動しない。同じ調査を重ねて頼まない。依頼文は対象と返答の上限を絞る。
+- このプロジェクトの基準: 高度（技術的に難しい）。呼び出し回数の目安 haiku 60 / sonnet 35 / opus 5。アルゴリズム・統計・学習・並行処理などの設計と判断は sonnet、特に専門的な検証設計や中核の設計は opus。決まった手順の実装・テスト追加・調査は haiku。
