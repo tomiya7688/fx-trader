@@ -1,0 +1,19 @@
+# 保留の判定(登録)。この値は実行前に固定し、実行後に変えない
+[judge]
+holdout_start = "2026-08-29"
+hold_days = 5
+cost_bp_per_symbol = 10.0
+symbols = ["1306.T", "1321.T", "IWM", "QQQ", "SPY"]
+c3 = "P_bigbody_fade hold5"
+c4 = "CL=F_rev5 hold5 (equity group)"
+pair_weights = [0.5, 0.5]
+capital_yen = 100000
+trading_days_per_year = 252
+bootstrap_block_days = 5
+bootstrap_runs = 10000
+bootstrap_seed = 0
+trials = 1
+alpha_one_sided = 0.05
+min_holdout_trade_days = 60
+# 採用の条件: ペアが C3単独・C4単独の両方に、勝率と年あたり円の両方で勝ち、
+# かつ日の円の差の one-sided p が両方に対して alpha 未満
