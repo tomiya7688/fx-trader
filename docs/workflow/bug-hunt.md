@@ -21,6 +21,7 @@
 
 ### 1. 開始
 
+0. `git fetch origin` で最新を取り、作業の土台を `origin/main` にします。手元の作業コピーが `main` でないときは、Eドライブの作業コピーを `origin/main` から作ります（`git worktree add -b <ブランチ>` で作業用の場所を作り、`origin/main` を起点にします）。
 1. `python scripts/knowledge.py brief` で、恒常の指示と直近の作業を読みます。
 2. `python scripts/worklog.py claim --role バグハンター` で、担当と触る場所を宣言して反映します。
 3. `git worktree list` で、C ドライブの作業コピーがないかを確認します。作業コピーは `E:/projects/worktrees/<テーマ>/fx_trader` に作ります。
@@ -73,6 +74,7 @@
 
 - `docs/reports/bug-report-<日付>.md` に、次の項目を書きます: 要約、方法、確認済み（Issue番号）、否定（理由）、未確認（何が分からないか）、テストの状態、改善案。
 - 作業の終わりに `python scripts/worklog.py add` で、やったこと・次・注意を残します。
+- 区切りごとに、変更をコミットして `origin/main` へ反映します（`git push origin HEAD:main`）。反映の前に `origin/main` を取り込み、他の作業の変更と衝突しないことを確かめます。反映したら手元の `main` を `origin/main` に合わせ、使い終えた作業コピーとブランチは片付けます。`main` の強制pushと履歴の書換えはしません。
 
 ## 完了条件
 
