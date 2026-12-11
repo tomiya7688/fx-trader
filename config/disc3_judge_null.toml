@@ -1,0 +1,55 @@
+# 3規則の前向き判定の「毎日の見直し」を測る模擬と、直し案の選び方(模擬を回す前に固定)。
+# 設計: docs/features/discovery-forward.md。結果: results/discovery/disc3_judge_null.json
+# 版を変える時は新しいファイルにします(この値は結果を見た後に変えません)。
+registered = "2026-12-11"
+data_end = "2026-08-29"        # この日より前の取引だけを使います(UTC)
+joint_start = "2026-01-01"     # 3規則がそろう期間の始め(買い偏りの比が2026年からのため)
+delay = "5分"
+horizons = [30, 90, 180, 365]  # 観察の暦日
+mean_block = 5.0               # 定常ブートストラップの平均の長さ(日)
+paths = 4000
+seed = 20261211
+
+# 件数の密度は2つ。pool=過去のまま。busy=1日の件数の多い日の上位だけにし、
+# 平均が前向きの1日の件数(全規則の合計、件数だけを使い損益は使わない)以上になる最大の日数を取ります。
+busy_target_per_day = 80.0     # 2026-12-03〜12-10の前向き643件 / 8日
+
+# 目標と選び方
+fwer_target = 0.05             # 3規則のどれかが365日の間に一度でも合格する確率(優位なし)の上限
+# 選び方: pool と busy の両方で fwer_target 以下の候補のうち、
+# 「過去のままの優位(往復2bp)」の365日の合格率(3規則と2つの密度の平均)が最大のもの。
+# 差が2ポイント以内なら、見る回数の少ないもの。当てはまる候補が無ければ、どれも採用せず、
+# 水準を半分にした版を新しいファイルで固定します。
+alpha_family = 0.05            # 片側。3規則でBonferroni(1規則あたり alpha_family/3)
+
+# 候補。v1 は今の基準で、比べるためだけに測ります(選びません)。
+[candidates.v1]
+kind = "daily"
+min_days = 1
+t = 1.5
+
+[candidates.daily_min30]
+kind = "daily"
+min_days = 30                  # 仮説の局面の取引がある日
+t = 1.5
+
+[candidates.look60]
+kind = "looks"
+days = [60]
+
+[candidates.look120]
+kind = "looks"
+days = [120]
+
+[candidates.looks30_60]
+kind = "looks"
+days = [30, 60]                # 水準を半分ずつ
+
+[candidates.looks60_120]
+kind = "looks"
+days = [60, 120]
+
+[candidates.obf30_120]
+kind = "obf"                   # 毎日見る。境界 c*sqrt(120/日数)、c=Φ^-1(1-α/2)(連続監視のO'Brien-Fleming)
+min_days = 30
+max_days = 120
