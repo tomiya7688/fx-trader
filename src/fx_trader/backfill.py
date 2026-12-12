@@ -558,9 +558,12 @@ def backfill_yahoo(
     now_ms: int,
     *,
     interval: str = "1m",
+    settled_ms: int | None = None,
 ) -> YahooBackfillResult:
     source = yahoo.source_for(interval)
-    length = yahoo.INTERVAL_MS[interval]
+    # 足が確定したとみなす時間。省略時は足の長さの後(従来どおり)。
+    # 市場の引けで確定とみなす場合は、引けまでの時間を settled_ms で渡す。
+    length = yahoo.INTERVAL_MS[interval] if settled_ms is None else settled_ms
     chart = fetch(symbol, interval)
     finished = [bar for bar in chart.bars if bar.start_ms + length <= now_ms]
     saved = store.upsert_bars(finished)
