@@ -19,6 +19,7 @@
 
 | 実施日 | 検証名 | 対象の設計書 | 結論 | 記録 |
 | --- | --- | --- | --- | --- |
+| 2026-12-12 | 週末ギャップの再測定の事前の固定（結果を見る前） | [休場のギャップの設計](../features/commodity-tokens.md) | 事前固定のみ。測定は未実施 | [記録](20261212-weekend-gap-preregistration.md) |
 | 2026-12-11 | 指数をAPIで取引する道の比較 | [取引できる場とAPI](../features/venues-and-apis.md) | 上限内はCFDと現物ETF。スプレッドは公開がなく未確認 | [記録](20261211-index-broker-comparison.md) |
 | 2026-12-11 | 建て替えの時刻ごとの費用と、費用の見送りの候補が測れるか | [良い部分の組み合わせ](../features/good-part-combination.md) | 今の時刻は安い。候補C1は見積もりが一定で測れない | [記録](20261211-cost-by-hour.md) |
 | 2026-12-11 | 指数の商品をAPIで発注できる業者の調査 | [取引できる場とAPI](../features/venues-and-apis.md) | 元手10万円で現実的なのはOANDAの日経225のCFD（MT5のAPI）だけ。費用は未確認 | [記録](20261211-index-cfd-api.md) |
