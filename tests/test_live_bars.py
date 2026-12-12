@@ -441,7 +441,8 @@ def test_seen_ids_stay_bounded():
     # 覚えるのは直近60分と少しの番号だけ
     assert len(state.seen) <= 20 * 62
     assert len(state.seen_order) == len(state.seen)
-    assert len(state.done) <= 61
+    # 確定した分は1日分まで覚える(この試験は300分なので全部残る)
+    assert len(state.done) <= 301
     last = M + 299 * MINUTE_MS
     builder.accept(trade(last + 19_000, 999.0, str(number)), last + 30_000)
     rows = builder.confirm("bitflyer", last + MINUTE_MS + LIVE_GRACE_MS)
@@ -579,3 +580,62 @@ def test_live_writer_close_reports_unsaved_rows(tmp_path, caplog):
     writer.write([LiveMinute(*BF, M, False, 1, 1.0, 1.0, 1.0, 1.0, 1.0)])
     writer.close()
     assert any("1行を保存できないまま" in record.getMessage() for record in caplog.records)
+
+
+# {
+#   "責務": {"test_late_trade_after_an_hour_is_merged": "60分後でも1日以内なら遅れた約定を足す"},
+#   "処理": ["分Mを3件で確定し、70分後に遅れた約定を入れて、出し直した行を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_late_trade_after_an_hour_is_merged():
+    builder = LiveBarBuilder()
+    builder.accept(trade(M - 30_000, 100.0, "0"), now_ms=M - 30_000)
+    for ts, price, number in [
+        (M + 1_000, 100.0, "1"),
+        (M + 2_000, 110.0, "2"),
+        (M + 3_000, 90.0, "3"),
+    ]:
+        builder.accept(trade(ts, price, number), now_ms=ts)
+    builder.confirm(BF[0], now_ms=M + 60_000 + 3_000)
+    builder.confirm(BF[0], now_ms=M + 70 * 60_000 + 3_000)
+    late_now = M + 70 * 60_000 + 4_000
+    builder.accept(trade(M + 5_000, 999.0, "late"), now_ms=late_now)
+    row = next(r for r in builder.confirm(BF[0], now_ms=late_now) if r.start_ms == M)
+    assert (row.trades, row.open, row.high, row.low, row.close) == (4, 100.0, 999.0, 90.0, 999.0)
+
+
+# {
+#   "責務": {"test_late_trade_beyond_a_day_does_not_overwrite": "1日後の遅れた約定で行を出さない"},
+#   "処理": ["分Mを確定した後、26時間進めてから遅れた約定を入れ、分Mの行が出ないことを調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_late_trade_beyond_a_day_does_not_overwrite():
+    builder = LiveBarBuilder()
+    builder.accept(trade(M - 30_000, 100.0, "0"), now_ms=M - 30_000)
+    builder.accept(trade(M + 1_000, 100.0, "1"), now_ms=M + 1_000)
+    builder.confirm(BF[0], now_ms=M + 60_000 + 3_000)
+    far_now = M + 26 * 3_600_000
+    builder.confirm(BF[0], now_ms=far_now)
+    builder.accept(trade(M + 5_000, 999.0, "late"), now_ms=far_now + 1_000)
+    # 覚えていない分は値を作らず、そろっていない印だけを返す
+    marks = [r for r in builder.confirm(BF[0], now_ms=far_now + 1_000) if r.start_ms == M]
+    assert [(r.complete, r.trades, r.volume) for r in marks] == [(False, None, None)]
+
+
+def test_late_trade_beyond_a_day_keeps_saved_values_and_marks_incomplete(tmp_path):
+    builder = LiveBarBuilder()
+    builder.accept(trade(M - 30_000, 100.0, "0"), now_ms=M - 30_000)
+    builder.accept(trade(M + 1_000, 100.0, "1"), now_ms=M + 1_000)
+    saved = [r for r in builder.confirm(BF[0], now_ms=M + 60_000 + 3_000) if r.start_ms == M]
+    far_now = M + 26 * 3_600_000
+    builder.confirm(BF[0], now_ms=far_now)
+    builder.accept(trade(M + 5_000, 999.0, "late"), now_ms=far_now + 1_000)
+    marks = [r for r in builder.confirm(BF[0], now_ms=far_now + 1_000) if r.start_ms == M]
+    with LiveBarStore(tmp_path / "live.sqlite3") as store:
+        store.upsert(saved)
+        store.upsert(marks)
+        [row] = store.minutes(*BF, M, M + MINUTE_MS)
+    # 値は保存の行のまま、そろっていない分になる
+    assert (row.complete, row.trades, row.close) == (False, saved[0].trades, saved[0].close)

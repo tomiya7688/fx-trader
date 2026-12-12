@@ -1,5 +1,7 @@
 import datetime as dt
 import lzma
+import struct
+import zipfile
 
 import numpy as np
 import pytest
@@ -72,3 +74,67 @@ def test_download_month_saves_and_loads(tmp_path):
     start = int(dt.datetime(2024, 2, 1, tzinfo=dt.UTC).timestamp() * 1000)
     out = load_minutes(tmp_path, "EURUSD", start, start + 2 * 86_400_000)
     assert out["ts"].size == 2 and out["bid_close"][0] == pytest.approx(1.0)
+
+
+def test_truncated_month_file_is_downloaded_again(tmp_path):
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return _body([(3600, 100000, 100000, 100000, 100000, 1.0)])
+
+    today = dt.date(2024, 4, 1)
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    # 書込み中に止まった状態を再現: 控えを先頭半分だけにする
+    path = tmp_path / "EURUSD" / "2024-02.npz"
+    whole = path.read_bytes()
+    path.write_bytes(whole[: len(whole) // 2])
+    calls.clear()
+    # 切れた控えは捨てて取り直す(-1で止まらない)
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    assert len(calls) == 50
+    start = int(dt.datetime(2024, 2, 1, tzinfo=dt.UTC).timestamp() * 1000)
+    assert load_minutes(tmp_path, "EURUSD", start, start + 2 * 86_400_000)["ts"].size == 2
+    # 途中の一時ファイルを残さない
+    assert sorted(p.name for p in path.parent.iterdir()) == ["2024-02.npz"]
+
+
+def test_month_file_missing_a_price_array_is_downloaded_again(tmp_path):
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return _body([(3600, 100000, 100000, 100000, 100000, 1.0)])
+
+    today = dt.date(2024, 4, 1)
+    # 時刻だけあって価格の配列が欠けた控えは、読めても使えないので取り直す
+    path = tmp_path / "EURUSD" / "2024-02.npz"
+    path.parent.mkdir(parents=True)
+    np.savez_compressed(path, ts=np.zeros(3, dtype=np.int64))
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    assert len(calls) == 50
+
+
+def test_corrupt_price_data_is_downloaded_again(tmp_path):
+    # 目次は読めるが、データの圧縮部分が壊れた控え(zlib.errorやBadZipFileになる)は取り直す
+    calls = []
+
+    def get(url):
+        calls.append(url)
+        return _body([(3600, 100000, 100000, 100000, 100000, 1.0)])
+
+    today = dt.date(2024, 4, 1)
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    path = tmp_path / "EURUSD" / "2024-02.npz"
+    with zipfile.ZipFile(path) as archive:
+        info = archive.getinfo("ts.npy")
+    raw = bytearray(path.read_bytes())
+    # ローカルのヘッダの長さ(名前と追加欄)を読み、圧縮データの範囲を壊す
+    name_len, extra_len = struct.unpack_from("<HH", raw, info.header_offset + 26)
+    start = info.header_offset + 30 + name_len + extra_len
+    for index in range(start, start + info.compress_size):
+        raw[index] ^= 0xFF
+    path.write_bytes(bytes(raw))
+    calls.clear()
+    assert download_month(tmp_path, "EURUSD", 2024, 2, get, today=today) == 25
+    assert len(calls) == 50
