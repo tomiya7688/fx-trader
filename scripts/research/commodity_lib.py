@@ -13,8 +13,9 @@ from pathlib import Path
 import numpy as np
 
 DATA = Path("/tmp/w/data")
-CACHE = Path("/tmp/w/cache")
-DB = "/home/user/fx-trader/data/fx_trader.sqlite3"
+CACHE = Path(__file__).resolve().parents[2] / "data" / "research_cache"  # 一時の /tmp は使わず、data/ の中(gitignore済み)
+REPO = Path(__file__).resolve().parents[2]  # リポジトリの根(設定の data/ と同じ場所)
+DB = (REPO / "data" / "fx_trader.sqlite3").as_posix()
 
 
 # {
@@ -122,7 +123,7 @@ def gold_spot_1m():
 # }
 def db_1m(source: str, sym: str):
     def make():
-        c = sqlite3.connect(f"file:{DB}?mode=ro&immutable=1", uri=True)
+        c = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)  # 記録中のDBなので immutable は使わない
         # 気配の取得元は買値と売値の中値、暗号資産は約定の足だけを使う(混ぜない)
         kinds = "('trade')" if source == "gmo_crypto" else "('bid','ask')"
         rows = c.execute(
