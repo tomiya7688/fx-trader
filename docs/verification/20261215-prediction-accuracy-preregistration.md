@@ -71,7 +71,9 @@
 
 - 値の持ち方の組み合わせ: 5種類から1つ以上を選ぶ。31通り。
 - 足の組み合わせ: 12種類から1つ以上を選ぶ。4,095通り。
-- 特徴の群（手法の単位）: `src/fx_trader/predict/features.py` の `FEATURE_GROUPS` に定義された群は10個です（trend、levels、round、session、events、daily、fixings、event_clock、holidays、macro）。組み合わせは 2^10 − 1 = 1,023通り。
+- 特徴の群（手法の単位）: `src/fx_trader/predict/features.py` の `FEATURE_GROUPS` に定義された群は10個です。
+  - 群の名前: trend、levels、round、session、events、daily、fixings、event_clock、holidays、macro。
+  - 組み合わせは 2^10 − 1 = 1,023通りです。
 
 全部を走らせると、数が非常に多くなります（31 × 4,095 × 1,023 ≈ 1.3億通り）。そのため、次の順に絞ります。
 
