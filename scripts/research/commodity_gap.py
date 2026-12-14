@@ -61,7 +61,7 @@ def events_minute(tm, tv, km, kv, kind, delay, hold, max_stale=120):
 # }
 def events_daily(sym, km, kv, tokyo):
     c = sqlite3.connect(
-        "file:/home/user/fx-trader/data/yahoo_aux.sqlite3?mode=ro&immutable=1", uri=True
+        f"file:{(L.REPO / 'data' / 'yahoo_aux.sqlite3').as_posix()}?mode=ro&immutable=1", uri=True
     )
     r = c.execute(
         "select start_ms, open, close from bars where source='yahoo_1d' and symbol=? and timeframe='1m' order by start_ms",
