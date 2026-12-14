@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 値動きの関係を、1つの時間足・1つの持ち方だけで測らず、時間足と値の持ち方を組み合わせて洗い出します。見つかった関係は、固定の基準で検定し、予想と取引の規則に変えて、費用の後の円で評価します。
-- 状態: 第1段の判定は完了（2026-12-14）。統計の有意は残るが、費用の後の円が正の合格は0件です。第2段は未着手です。
+- 状態: 第1段と第2段（局面による分割）の判定は完了（2026-12-14）。統計の有意は残るが、費用の後の円が正の合格は、どちらも0件です。第2段の記録は[事前登録](../verification/20261214-multi-tf-regime-preregistration.md)と[結果](../verification/20261214-multi-tf-regime-result.md)です。
 - 最終確認日: 2026-12-14
 - 親ページ: [設計書の目次](../README.md)
 - 関連: [関係のカタログ](relationship-catalog.md)、[構造の走査と仮説の検証](research-structure-scan.md)、[事前登録の関係](prereg-relations.md)、[統計・数値分析の手法](statistical-methods.md)、[過学習の防止](overfitting-guard.md)、[研究の基準](research-standards.md)
