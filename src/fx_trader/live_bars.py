@@ -454,13 +454,9 @@ class LiveBarStore:
             )
             for r in rows
         ]
+        marks = [(r.source, r.symbol, r.start_ms) for r in rows if r.trades is None]
+        values = [value for value, r in zip(values, rows, strict=True) if r.trades is not None]
         with db:
-            # 印だけの行は、保存の行をそろっていない分にするだけで値は変えない
-            db.executemany(
-                "UPDATE live_minutes SET complete=0 WHERE source=? AND symbol=? AND start_ms=?",
-                [(r.source, r.symbol, r.start_ms) for r in rows if r.trades is None],
-            )
-            values = [value for value, r in zip(values, rows, strict=True) if r.trades is not None]
             cursor = db.executemany(
                 "INSERT INTO live_minutes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
                 " ON CONFLICT (source, symbol, start_ms) DO UPDATE SET"
@@ -468,6 +464,12 @@ class LiveBarStore:
                 " trades=excluded.trades, open=excluded.open, high=excluded.high,"
                 " low=excluded.low, close=excluded.close, volume=excluded.volume",
                 values,
+            )
+            # 印だけの行は、保存の行をそろっていない分にするだけで値は変えない。
+            # 同じ再試行に未保存の通常行が混じる場合に印を失わないよう、通常行の保存の後に適用する
+            db.executemany(
+                "UPDATE live_minutes SET complete=0 WHERE source=? AND symbol=? AND start_ms=?",
+                marks,
             )
         return cursor.rowcount
 

@@ -639,3 +639,25 @@ def test_late_trade_beyond_a_day_keeps_saved_values_and_marks_incomplete(tmp_pat
         [row] = store.minutes(*BF, M, M + MINUTE_MS)
     # 値は保存の行のまま、そろっていない分になる
     assert (row.complete, row.trades, row.close) == (False, saved[0].trades, saved[0].close)
+
+
+# {
+#   "責務": {"test_mark_in_same_batch_is_kept": "同じ再試行でも印が残るか"},
+#   "処理": ["分Mの通常行と印を同じ upsert に渡し、行がそろっていない分で値が通常行のままかを見る"],
+#   "引数": {"tmp_path": "一時ディレクトリ"},
+#   "戻り値": []
+# }
+def test_mark_in_same_batch_is_kept(tmp_path):
+    builder = LiveBarBuilder()
+    builder.accept(trade(M - 30_000, 100.0, "0"), now_ms=M - 30_000)
+    builder.accept(trade(M + 1_000, 100.0, "1"), now_ms=M + 1_000)
+    saved = [r for r in builder.confirm(BF[0], now_ms=M + 60_000 + 3_000) if r.start_ms == M]
+    far_now = M + 26 * 3_600_000
+    builder.confirm(BF[0], now_ms=far_now)
+    builder.accept(trade(M + 5_000, 999.0, "late"), now_ms=far_now + 1_000)
+    marks = [r for r in builder.confirm(BF[0], now_ms=far_now + 1_000) if r.start_ms == M]
+    with LiveBarStore(tmp_path / "live.sqlite3") as store:
+        # 保存の失敗が続き、通常行と印が同じ再試行にまとまった場合
+        store.upsert(saved + marks)
+        [row] = store.minutes(*BF, M, M + MINUTE_MS)
+    assert (row.complete, row.trades, row.close) == (False, saved[0].trades, saved[0].close)
