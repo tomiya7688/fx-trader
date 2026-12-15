@@ -62,18 +62,13 @@ def last_trading_day_before(today: dt.date) -> str:
 def already_recorded(path: Path, symbol: str, day: str) -> bool:
     if not path.exists():
         return False
-    raw = path.read_bytes().decode("utf-8")
-    lines = raw.split("\n")
-    for i, line in enumerate(lines):
+    raw = path.read_bytes()
+    # 改行で終わらない最後の行は途中で切れた追記なので、復号の前に除く(claude_arm.read_ledger と同じ扱い)
+    complete = raw[: raw.rfind(b"\n") + 1].decode("utf-8")
+    for line in complete.split("\n"):
         if not line.strip():
             continue
-        try:
-            rec = json.loads(line)
-        except json.JSONDecodeError:
-            # 改行で終わらない最後の行は途中で切れた追記なので、無視する(claude_arm.read_ledger と同じ扱い)
-            if i == len(lines) - 1 and not raw.endswith("\n"):
-                break
-            raise
+        rec = json.loads(line)
         if rec.get("symbol") == symbol and rec.get("day") == day:
             return True
     return False

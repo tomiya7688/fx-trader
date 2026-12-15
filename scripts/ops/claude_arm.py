@@ -30,6 +30,8 @@ AUX_DB = ROOT / "data" / "yahoo_aux.sqlite3"
 PREDICTIONS = ROOT / "results" / "forward" / "claude_arm_predictions.jsonl"
 OUT = ROOT / "results" / "forward" / "claude_arm.json"
 COST_BP = 10.0
+# この秒数より古いロックファイルは、強制終了の残骸として取り除く
+STALE_LOCK_S = 600.0
 MIN_TRADES = 120
 
 
@@ -65,7 +67,8 @@ def validate_record(rec: dict) -> dict:
 #   "責務": {"ledger_lock": "予想の記録への書き込みを1つずつにする。ロックファイルを作れた者だけが進む"},
 #   "引数": {"timeout_s": "待つ最大の秒数"},
 #   "戻り値": [],
-#   "エラー": "待ち時間を過ぎてもロックが取れない場合は TimeoutError"
+#   "エラー": "待ち時間を過ぎてもロックが取れない場合は TimeoutError",
+#   "補足": "STALE_LOCK_S 秒より古いロックは強制終了の残骸として取り除いてから取り直す"
 # }
 @contextmanager
 def ledger_lock(timeout_s: float = 30.0):
@@ -77,6 +80,13 @@ def ledger_lock(timeout_s: float = 30.0):
             fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
             break
         except FileExistsError:
+            # 強制終了で残った古いロックは取り除く(書き込みは短いので、この秒数を超えたら残骸とみなす)
+            try:
+                if time.time() - lock.stat().st_mtime > STALE_LOCK_S:
+                    lock.unlink(missing_ok=True)
+                    continue
+            except FileNotFoundError:
+                continue
             if time.monotonic() > deadline:
                 raise TimeoutError(f"記録のロックが取れません: {lock}") from None
             time.sleep(0.2)
@@ -99,19 +109,17 @@ def read_ledger(path: Path | None = None) -> tuple[list[dict], bool]:
     if not path.exists():
         return [], False
     raw = path.read_bytes()
-    # 改行で終わらない最後の行は、追記が途中で切れた痕跡として扱う
-    partial_tail = raw != b"" and not raw.endswith(b"\n")
-    lines = raw.decode("utf-8").split("\n")
+    # 改行で終わらない最後の行は、追記が途中で切れた痕跡として扱う。
+    # 復号やJSON解析の前にバイト列で分け、UTF-8の途中で切れた末尾や、改行だけ欠けた末尾を記録に入れない
+    cut = raw.rfind(b"\n") + 1
+    partial_tail = cut < len(raw)
     records = []
-    for i, line in enumerate(lines):
+    for i, line in enumerate(raw[:cut].decode("utf-8").split("\n")):
         if not line.strip():
             continue
-        is_last = i == len(lines) - 1
         try:
             records.append(json.loads(line))
         except json.JSONDecodeError:
-            if is_last and partial_tail:
-                break
             raise ValueError(f"記録の{i + 1}行目が壊れています: {path}") from None
     return records, partial_tail
 

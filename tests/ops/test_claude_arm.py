@@ -4,6 +4,7 @@
 """
 
 import importlib.util
+import os
 from pathlib import Path
 
 import pytest
@@ -232,3 +233,39 @@ def test_judgment_uses_dependence_aware_t():
     assert s["t"] >= 2
     assert s["t_hac"] < 2
     assert s["judgment"] == "不合格"
+
+
+# {
+#   "責務": {"test_ledger_incomplete_tail_is_ignored": "欠けた末尾を記録に入れないか"},
+#   "処理": ["文字の途中で切れた末尾と、改行だけ欠けた末尾を無視することを確かめる"],
+#   "引数": {"tmp_path": "一時ディレクトリ", "monkeypatch": "記録先の差し替え"},
+#   "戻り値": []
+# }
+def test_ledger_incomplete_tail_is_ignored(tmp_path, monkeypatch):
+    path = _ledger(tmp_path, monkeypatch)
+    good = (__import__("json").dumps(_rec(day="2026-12-08")) + "\n").encode("utf-8")
+    cut_inside_char = '{"basis": "予'.encode()[:-1]
+    path.write_bytes(good + cut_inside_char)
+    records, partial = claude_arm.read_ledger()
+    assert [r["day"] for r in records] == ["2026-12-08"] and partial is True
+    # 改行だけ欠けた有効なJSONも、記録として数えず末尾の残骸にする
+    path.write_bytes(good + good.rstrip(b"\n").replace(b"2026-12-08", b"2026-12-09"))
+    records, partial = claude_arm.read_ledger()
+    assert [r["day"] for r in records] == ["2026-12-08"] and partial is True
+
+
+# {
+#   "責務": {"test_stale_lock_is_removed": "強制終了で残った古いロックから回復できるか"},
+#   "処理": ["古いロックを置き、待たずに取得でき、終了後に消えることを確かめる"],
+#   "引数": {"tmp_path": "一時ディレクトリ", "monkeypatch": "記録先の差し替え"},
+#   "戻り値": []
+# }
+def test_stale_lock_is_removed(tmp_path, monkeypatch):
+    path = _ledger(tmp_path, monkeypatch)
+    lock = path.with_name(path.name + ".lock")
+    lock.write_text("1", encoding="utf-8")
+    old = lock.stat().st_mtime - claude_arm.STALE_LOCK_S - 5
+    os.utime(lock, (old, old))
+    with claude_arm.ledger_lock(timeout_s=0.3):
+        pass
+    assert not lock.exists()
