@@ -1,27 +1,71 @@
-"""予想の精度の段階A: 実行の計画を出すだけの起動口(フル実行はしない)。
+"""予想の精度の段階A: 計画の表示、小さな合成入力での動作確認、測定の実行口。
 
 設計: docs/verification/20261215-prediction-accuracy-preregistration.md
-データの読込と特徴の作成は、足ごとの集約が決まってから足す(未実装)。
-共通キューで走らせる時の起動コマンドの例を印字する。
+既定は計画の表示だけ。--smoke は合成データ(DBを読まない)で全経路を通す確認。
+--execute は実データの測定で、共通キュー(gpu-training)経由で走らせる(今回は実行しない)。
+保留(2026-08-29以降)の行は、どの経路でも読まない。
 """
 
 import argparse
 import json
 
+import numpy as np
+
+from fx_trader.models import MINUTE_MS
 from fx_trader.predict import accuracy_stage_a as sa
+from fx_trader.predict import accuracy_stage_a_data as da
 from fx_trader.predict.features import FEATURE_GROUPS
+from fx_trader.predict.series import Series
 
 
 # {
-#   "責務": {"main": "段階Aの計画(予想器の数・期間・足・群)を印字し、キュー経由の起動例を示す"},
-#   "処理": ["引数を読む", "予想器の数と期間を集めてJSONで印字", "キューの起動例を印字"],
+#   "責務": {"smoke": "合成の1分足(約2年、DBなし)で、足・特徴・歩進・検定・補正の全経路を小さく通す"},
+#   "処理": ["ランダムウォークの1分足を作る", "4時間足・3つの持ち方・1つの群で run_symbol", "状態ごとの組の数を返す"],
+#   "引数": [],
+#   "戻り値": {"counts": "状態名→組の数"}
+# }
+def smoke() -> dict:
+    n = 60 * 24 * 760
+    rng = np.random.default_rng(0)
+    close = 100.0 * np.exp(np.cumsum(rng.normal(0, 0.0005, n)))
+    start = int(np.datetime64("2021-06-01T00:00", "ms").astype(np.int64))
+    ts = start + MINUTE_MS * np.arange(n, dtype=np.int64)
+    series = Series(ts, close, close * 1.0002, close * 0.9998, close, np.zeros(n))
+    res = da.run_symbol(
+        series, "crypto", "SYNTH", frames=("4h",), reps=("bin2", "bin3", "level"),
+        groups=("session",), min_train=100, min_half=20, boot=200,
+    )  # fmt: skip
+    counts: dict[str, int] = {}
+    for c in res["family"]["cells"]:
+        counts[c["status"]] = counts.get(c["status"], 0) + 1
+    return counts
+
+
+# {
+#   "責務": {"main": "計画の印字、または --smoke / --execute の実行"},
+#   "処理": ["引数を読む", "smokeなら合成で確認して終了", "executeなら実データを測ってJSONに書く", "既定は計画とキューの起動例を印字"],
 #   "引数": [],
 #   "戻り値": {"code": "終了コード0"}
 # }
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--asset", choices=["fx", "crypto"], default="fx")
+    ap.add_argument("--smoke", action="store_true", help="合成データで全経路を確認(DBを読まない)")
+    ap.add_argument("--execute", action="store_true", help="実データの測定(キュー経由で実行)")
+    ap.add_argument("--db", default=da.DEFAULT_DB)
+    ap.add_argument("--out", default="results/prediction_accuracy/stage_a_{asset}.json")
     a = ap.parse_args()
+    if a.smoke:
+        print(json.dumps({"smoke": smoke()}, ensure_ascii=False))
+        return 0
+    if a.execute:
+        res = da.run_stage_a(a.db, a.asset, out_path=a.out.format(asset=a.asset))
+        print(
+            json.dumps(
+                {s: v.get("status", "完了") for s, v in res["symbols"].items()}, ensure_ascii=False
+            )
+        )
+        return 0
     plan = {
         "asset": a.asset,
         "period_start_ms": sa.period_start_ms(a.asset),
@@ -37,7 +81,7 @@ def main() -> int:
     print(
         "キューの起動例: pwsh E:/projects/small_projects/shared-queue/Invoke-SharedQueue.ps1 "
         "-Resource gpu-training -Project fx_trader -WorkDir <作業dir> "
-        f"-Command 'python scripts/research/accuracy_stage_a_run.py --asset {a.asset}'"
+        f"-Command 'python scripts/research/accuracy_stage_a_run.py --asset {a.asset} --execute'"
     )
     return 0
 
