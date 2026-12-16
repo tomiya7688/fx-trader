@@ -22,6 +22,7 @@ from fx_trader.predict.accuracy_stage_a import guard_period
 from fx_trader.predict.accuracy_stage_a_store import TRADER_FIELDS, read_prediction_rows
 
 SCOREBOARD_TOML = Path(__file__).resolve().parents[3] / "config" / "scoreboard.toml"
+GMO_SYMBOLS_TOML = Path(__file__).resolve().parents[3] / "config" / "gmo_symbols.toml"
 DAY_MS = 86_400_000
 HOUR_MS = 3_600_000
 
@@ -34,7 +35,7 @@ STOP_STD_MULT = 1.0  # 損切りの幅 = 直前の変化の標準偏差のこの
 STOP_STD_WINDOW = 20  # 標準偏差を取る直前の足の本数(建てる足より前だけ)
 POSITION_SHARE = 1.0  # 1組あたりの建玉 = 資本のこの倍(元手10万円なら10万円相当)
 MAX_LEVERAGE = 1.0  # 倍率の上限(組ごとの資本。組をまたぐ資本の共有はしない)
-FX_MIN_UNITS = 1000.0  # 為替の最小注文(単位)。切り下げ、届かなければ見送り(最小未満)
+FX_MIN_UNITS = 100.0  # 為替の最小注文(単位)。config/forced_flows.toml の [money] min_units と同じ。切り下げ、届かなければ見送り(最小未満)
 DAY_BOUNDARY_JST_HOUR = 6  # 最悪の日の区切り(日本時間6時)
 DELAY_BARS = 0  # 約定の遅れ(足の本数)
 JST_MS = 9 * HOUR_MS
@@ -88,6 +89,31 @@ def load_limits(asset: str, path: Path | None = None) -> Limits:
     with open(path or SCOREBOARD_TOML, "rb") as f:
         cfg = tomllib.load(f)
     return Limits(float(cfg["capital_jpy"]), float(cfg["markets"][asset]["leverage_limit"]))
+
+
+# {
+#   "責務": {"min_units_for": "資産・銘柄ごとの最小注文の数量を返す"},
+#   "処理": ["為替はFX_MIN_UNITS(100)", "暗号資産は config/gmo_symbols.toml の [min_units] を銘柄名(_JPYを外す)で引く"],
+#   "引数": {"asset": "fx|crypto", "symbol": "銘柄", "path": "設定のパス。Noneなら既定"},
+#   "戻り値": {"units": "最小注文の数量"},
+#   "エラー": {"KeyError": "設定に無い暗号資産の銘柄"}
+# }
+def min_units_for(asset: str, symbol: str, path: Path | None = None) -> float:
+    if asset == "fx":
+        return FX_MIN_UNITS
+    with open(path or GMO_SYMBOLS_TOML, "rb") as f:
+        table = tomllib.load(f)["min_units"]
+    return float(table[symbol.removesuffix("_JPY")])
+
+
+# {
+#   "責務": {"rule_for": "資産・銘柄に合う最小注文を入れた既定のTradeRuleを返す"},
+#   "処理": ["min_units_for の値を min_units に入れ、他は固定の既定値のまま"],
+#   "引数": {"asset": "fx|crypto", "symbol": "銘柄"},
+#   "戻り値": {"rule": "TradeRule"}
+# }
+def rule_for(asset: str, symbol: str) -> TradeRule:
+    return TradeRule(min_units=min_units_for(asset, symbol))
 
 
 # {
@@ -339,12 +365,15 @@ def _summary(rows, trades, skipped, rule: TradeRule, limits: Limits) -> dict:
 # {
 #   "責務": {"run_trader_file": "保存した予想のJSONLを読んで取引器を回し、結果をJSONに書く"},
 #   "処理": ["JSONLを読む", "run_trader を回す", "out_path があればJSONに書く"],
-#   "引数": {"pred_path": "JSONLのパス", "rule": "TradeRule", "asset": "fx|crypto", "out_path": "出力先。Noneなら書かない"},
+#   "引数": {"pred_path": "JSONLのパス", "rule": "TradeRule。Noneなら rule_for(銘柄ごとの最小注文)", "asset": "fx|crypto", "out_path": "出力先。Noneなら書かない"},
 #   "戻り値": {"result": "run_traderの結果"},
 #   "副作用": {"ファイル": "out_path にJSONを書く"}
 # }
-def run_trader_file(pred_path, rule: TradeRule, asset: str, out_path=None) -> dict:
-    result = run_trader(read_prediction_rows(pred_path), rule, asset)
+def run_trader_file(pred_path, rule: TradeRule | None, asset: str, out_path=None) -> dict:
+    rows = read_prediction_rows(pred_path)
+    if rule is None:  # 銘柄ごとの最小注文を入れた既定のルール
+        rule = rule_for(asset, rows[0]["symbol"])
+    result = run_trader(rows, rule, asset)
     if out_path is not None:
         p = Path(out_path)
         p.parent.mkdir(parents=True, exist_ok=True)

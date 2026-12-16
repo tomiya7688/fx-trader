@@ -9,6 +9,8 @@ from fx_trader.predict.accuracy_stage_a_store import (
     TRADER_FIELDS,
     accuracy_table,
     compact_report,
+    join_compact_with_bars,
+    load_compact,
     read_prediction_rows,
     save_compact_predictions,
     save_prediction_rows,
@@ -157,3 +159,31 @@ def test_compact_save_dtypes_and_report(tmp_path):
     rep = compact_report(tmp_path)
     assert rep["rows"] == {"fx_USD_JPY_1d_bin3_trend": n}
     assert rep["total_bytes"] == f.stat().st_size
+
+
+# {
+#   "責務": {"test_join_uses_only_entry_and_hold_bars": "結合が判断時の足と保有中の足だけを使い、決済より後の足を使わないこと"},
+#   "処理": ["小さな合成の足5本と予想3行を結合して行数を確かめる", "足i+2(決済より後)の高値・安値を極端に変えても、hi1・lo1・c1が変わらない", "足が無い行は捨てる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_join_uses_only_entry_and_hold_bars(tmp_path):
+    t = 1_000_000 + DAY_MS * np.arange(1, 6)
+    bars = {"t_end": t, "c": np.array([10.0, 11.0, 12.0, 13.0, 14.0]),
+            "h": np.array([10.5, 11.5, 12.5, 13.5, 14.5]), "l": np.array([9.5, 10.5, 11.5, 12.5, 13.5])}  # fmt: skip
+    arrays = {"t": np.array([t[0], t[3], t[4], t[1] + 1]), "p": np.array([0.6, np.nan, 0.7, 0.6], np.float32),
+              "d": np.array([1, -1, 1, 1], np.int8), "r": np.array([0.1, 0.2, 0.3, 0.4], np.float32)}  # fmt: skip
+    rows, dropped = join_compact_with_bars(arrays, bars, KEY)
+    # t[4]は次の足が無く、t[1]+1は足の終わりと一致しないため2行捨てる
+    assert len(rows) == 2 and dropped == 2
+    assert rows[0]["c0"] == 10.0 and rows[0]["c1"] == 11.0
+    assert rows[0]["hi1"] == 11.5 and rows[0]["lo1"] == 10.5 and rows[0]["t_exit"] == int(t[1])
+    assert rows[1]["p_pred"] is None
+    bad = {k: v.copy() for k, v in bars.items()}
+    bad["h"][2:], bad["l"][2:], bad["c"][2:] = 999.0, -999.0, 999.0  # 決済(足1)より後の足を壊す
+    rows2, _ = join_compact_with_bars({k: v[:1] for k, v in arrays.items()}, bad, KEY)
+    assert (rows2[0]["c1"], rows2[0]["hi1"], rows2[0]["lo1"]) == (11.0, 11.5, 10.5)
+    # 保存→読み込みの往復
+    f = tmp_path / "a.npz"
+    np.savez(f, **arrays)
+    assert len(load_compact(f)["t"]) == 4

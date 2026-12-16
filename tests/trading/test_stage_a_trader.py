@@ -322,12 +322,12 @@ def test_fixed_rule_defaults():
     assert sat.ENTRY_LONG_MIN == 0.55 and sat.ENTRY_SHORT_MAX == 0.45
     assert sat.STOP_STD_MULT == 1.0 and sat.STOP_STD_WINDOW == 20
     assert sat.POSITION_SHARE == 1.0 and sat.MAX_LEVERAGE == 1.0
-    assert sat.FX_MIN_UNITS == 1000.0
+    assert sat.FX_MIN_UNITS == 100.0
     assert sat.DAY_BOUNDARY_JST_HOUR == 6 and sat.DELAY_BARS == 0
     r = TradeRule()
     assert r.min_prob == 0.55
     assert r.stop_log is None and r.stop_k == 1.0 and r.stop_window == 20
-    assert r.share == 1.0 and r.max_leverage == 1.0 and r.min_units == 1000.0
+    assert r.share == 1.0 and r.max_leverage == 1.0 and r.min_units == 100.0
 
 
 # {
@@ -347,16 +347,16 @@ def test_entry_thresholds_long_and_short():
 
 # {
 #   "責務": {"test_default_min_order_skips_below_minimum": "既定の最小注文で、届かない建玉を見送り「最小未満」と数えること"},
-#   "処理": ["価格150円なら1000単位が15万円で10万円に届かず見送り", "価格50円なら5万円の単位で10万円を建てる"],
+#   "処理": ["価格1500円なら100単位が15万円で10万円に届かず見送り", "価格500円なら5万円の単位で10万円を建てる"],
 #   "引数": [],
 #   "戻り値": []
 # }
 def test_default_min_order_skips_below_minimum():
     rule = TradeRule(stop_log=0.5)
-    small = _run([_row(0, c0=150.0, c1=151.0)], rule)
+    small = _run([_row(0, c0=1500.0, c1=1510.0)], rule)
     assert small["summary"]["n_trades"] == 0 and small["summary"]["skipped"]["min_order"] == 1
     assert small["summary"]["skipped_labels"]["min_order"] == "最小未満"
-    ok = _run([_row(0, c0=50.0, c1=51.0)], rule)
+    ok = _run([_row(0, c0=500.0, c1=510.0)], rule)
     assert ok["trades"][0]["notional_jpy"] == pytest.approx(100000.0)
 
 
@@ -419,3 +419,29 @@ def test_day_boundary_is_jst_0600():
     b["t_decide"], b["t_exit"] = jst, jst + minute
     res = _run([a, b], TradeRule(stop_log=0.5, min_units=None))
     assert [d["date"] for d in res["daily"]] == ["2020-01-01", "2020-01-02"]
+
+
+# {
+#   "責務": {"test_crypto_min_units_from_symbol_table": "暗号資産の最小注文が銘柄ごとの設定から入ること"},
+#   "処理": ["BTCは0.001、ETHは0.01、為替は100", "BTCのルールで価格1000万円なら1万円の単位で10万円を建てる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_crypto_min_units_from_symbol_table():
+    assert sat.min_units_for("crypto", "BTC_JPY") == 0.001
+    assert sat.min_units_for("crypto", "ETH_JPY") == 0.01
+    assert sat.min_units_for("fx", "USD_JPY") == 100.0
+    rule = sat.rule_for("crypto", "BTC_JPY")
+    assert rule.min_units == 0.001
+    res = run_trader(
+        [_row(0, c0=10_000_000.0, c1=10_100_000.0)],
+        TradeRule(stop_log=0.5, min_units=0.001),
+        "crypto",
+        LIMITS,
+        _cost,
+    )
+    assert res["trades"][0]["notional_jpy"] == pytest.approx(100000.0)
+    res2 = run_trader(
+        [_row(0, c0=10_000_000.0)], TradeRule(stop_log=0.5, min_units=0.02), "crypto", LIMITS, _cost
+    )
+    assert res2["summary"]["skipped"]["min_order"] == 1

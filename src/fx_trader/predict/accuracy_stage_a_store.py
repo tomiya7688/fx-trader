@@ -166,3 +166,46 @@ def compact_report(pred_dir) -> dict:
         with np.load(f) as z:
             rows[f.stem] = int(len(z["t"]))
     return {"total_bytes": total, "rows": rows}
+
+
+# {
+#   "責務": {"join_compact_with_bars": "コンパクト保存の予想を足の価格と時刻で結合し、取引器が読む行にする"},
+#   "処理": [
+#     "判断の時刻tが足の終わりt_endと一致する足iを探し、無い行は捨てて数える",
+#     "判断時の終値c0は足i、決済の終値c1・高値hi1・安値lo1・決済の時刻は足i+1(保有の間に実際に通る足)だけから取る",
+#     "足i+2以降は使わない。足i+1が無い行も捨てる"
+#   ],
+#   "引数": {"arrays": "load_compactの結果(t,p,d,r)", "bars": "frame_barsの結果", "key": "asset,symbol,frame,rep,group"},
+#   "戻り値": {"rows": "取引器の行(TRADER_FIELDSの項目)", "n_dropped": "結合できず捨てた行数"}
+# }
+def join_compact_with_bars(arrays: dict, bars: dict, key: dict) -> tuple[list[dict], int]:
+    t_end = np.asarray(bars["t_end"])
+    idx = np.searchsorted(t_end, arrays["t"])
+    rows, dropped = [], 0
+    for j, i in enumerate(idx):
+        if i + 1 >= len(t_end) or t_end[i] != arrays["t"][j]:
+            dropped += 1
+            continue
+        p = float(arrays["p"][j])
+        rows.append(
+            {
+                **{k: key[k] for k in ("asset", "symbol", "frame", "rep", "group")},
+                "t_decide": int(t_end[i]), "t_exit": int(t_end[i + 1]),
+                "c0": float(bars["c"][i]), "c1": float(bars["c"][i + 1]),
+                "hi1": float(bars["h"][i + 1]), "lo1": float(bars["l"][i + 1]),
+                "ret": float(arrays["r"][j]), "pred_dir": int(arrays["d"][j]),
+                "p_pred": None if math.isnan(p) else p,
+            }
+        )  # fmt: skip
+    return rows, dropped
+
+
+# {
+#   "責務": {"load_compact": "コンパクト保存の1ファイルを読み、配列の辞書で返す"},
+#   "処理": ["npzを開いて t,p,d,r を配列にして返す"],
+#   "引数": {"path": "npzのパス"},
+#   "戻り値": {"arrays": "t,p,d,r"}
+# }
+def load_compact(path) -> dict:
+    with np.load(path) as z:
+        return {k: z[k] for k in ("t", "p", "d", "r")}
