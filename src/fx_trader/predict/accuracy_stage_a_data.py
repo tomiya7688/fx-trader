@@ -293,20 +293,19 @@ def run_cell(
 
 
 # {
-#   "責務": {"run_symbol": "1銘柄の全組(足 x 群 x 持ち方)を回し、族(銘柄ごと)で補正する"},
+#   "責務": {"run_symbol_cells": "1銘柄の全組(足 x 群 x 持ち方)を回し、判定(補正)はせずセルの結果だけ返す"},
 #   "処理": [
 #     "足ごとに足と基本の列を作る。足の本数が最少未満なら特徴を作らず、全組を本数不足にする",
 #     "群ごとに群の列を作る。macroは系列を読んでいないので、全組を「データなし」にする",
-#     "持ち方ごとに run_cell。結果へ足・持ち方・群を付ける",
-#     "全組を family_decision(分母3,720。銘柄ごとに1回)へ渡す"
+#     "持ち方ごとに run_cell。結果へ足・持ち方・群を付ける"
 #   ],
 #   "引数": {
 #     "series": "1分足", "asset": "fx|crypto", "symbol": "銘柄", "frames/reps/groups": "回す組",
 #     "min_bars/min_train/min_half/method/boot/seed": "run_cellと同じ"
 #   },
-#   "戻り値": {"res": "asset,symbol,n_cells,frame_bars(足ごとの本数),family(family_decisionの結果)"}
+#   "戻り値": {"res": "asset,symbol,n_cells,frame_bars(足ごとの本数),cells(補正前のセル)"}
 # }
-def run_symbol(
+def run_symbol_cells(
     series: Series,
     asset: str,
     symbol: str,
@@ -360,8 +359,20 @@ def run_symbol(
         "symbol": symbol,
         "n_cells": len(cells),
         "frame_bars": n_by_frame,
-        "family": sa.family_decision(cells),
+        "cells": cells,
     }
+
+
+# {
+#   "責務": {"run_symbol": "1銘柄だけの診断用。セルを回し、その銘柄の組だけで補正する(段階Aの本番の補正は run_stage_a が全体で1回)"},
+#   "処理": ["run_symbol_cells でセルを作る", "そのセルだけを family_decision(分母3,720)へ渡す"],
+#   "引数": {"series": "1分足", "asset": "fx|crypto", "symbol": "銘柄", "他": "run_symbol_cellsと同じ"},
+#   "戻り値": {"res": "asset,symbol,n_cells,frame_bars,family(family_decisionの結果)"}
+# }
+def run_symbol(*args, **kwargs) -> dict:
+    res = run_symbol_cells(*args, **kwargs)
+    cells = res.pop("cells")
+    return {**res, "family": sa.family_decision(cells, n_family=sa.N_FAMILY)}
 
 
 # {
@@ -387,13 +398,15 @@ def _json_default(o):
 #   "処理": [
 #     "データベースを読み取り専用で開き、設定の取得元と銘柄を使う",
 #     "データが無い銘柄は「データなし」と記録して飛ばす",
-#     "銘柄ごとに run_symbol し、out_path があればJSONに書く"
+#     "銘柄ごとに run_symbol_cells でセルを集める(判定しない)",
+#     "全銘柄のセルをまとめて family_decision(分母3,720)へ1回だけ渡す(事前登録: BHは全体で1回)",
+#     "補正後のセルを銘柄ごとに戻し、out_path があればJSONに書く"
 #   ],
 #   "引数": {
 #     "db_path": "SQLite", "asset": "fx|crypto", "symbols": "銘柄(省略で設定の全部)",
 #     "out_path": "JSONの出力先", "他": "run_symbolと同じ"
 #   },
-#   "戻り値": {"res": "asset,holdout_ms,period_start_ms,params,symbols"},
+#   "戻り値": {"res": "asset,holdout_ms,period_start_ms,params,symbols,family(全体の補正の要約)"},
 #   "副作用": {"ファイル": "out_path にJSONを書く"}
 # }
 def run_stage_a(
@@ -425,16 +438,31 @@ def run_stage_a(
         },
         "symbols": {},
     }  # fmt: skip
+    all_cells: list[dict] = []
     with Store.read_only(Path(db_path)) as store:
         for symbol in chosen:
             series = load_series_for_stage_a(store, cfg["source"], symbol, asset)
             if series is None:
                 out["symbols"][symbol] = {"status": "データなし", "reason": "期間内の1分足が無い"}
                 continue
-            out["symbols"][symbol] = run_symbol(
+            res = run_symbol_cells(
                 series, asset, symbol, frames, reps, groups, min_bars, min_train, min_half,
                 method, boot, seed,
             )  # fmt: skip
+            all_cells.extend(res["cells"])
+            out["symbols"][symbol] = res
+    # 補正は全銘柄のセルをまとめて1回だけ(分母は登録の3,720)
+    decision = sa.family_decision(all_cells, n_family=sa.N_FAMILY)
+    pos = 0
+    for res in out["symbols"].values():
+        if "cells" not in res:
+            continue
+        n = len(res["cells"])
+        part = decision["cells"][pos : pos + n]
+        pos += n
+        res["cells"] = part
+        res["family"] = {"cells": part, "n_family": decision["n_family"]}
+    out["family"] = {k: v for k, v in decision.items() if k != "cells"}
     if out_path is not None:
         path = Path(out_path)
         path.parent.mkdir(parents=True, exist_ok=True)

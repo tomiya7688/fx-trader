@@ -258,3 +258,30 @@ def test_run_symbol_reaches_tested_status_on_multi_year_series():
     assert all(c["n_eval"] > 100 for c in cells.values())
     assert "mae_value" in cells["level"] and "logloss" in cells["bin2"]
     assert res["family"]["n_tested"] == 3
+
+
+def test_run_stage_a_corrects_once_over_all_symbols(tmp_path, monkeypatch):
+    path = tmp_path / "x.sqlite3"
+    with Store(path) as store:
+        for sym in ("BTC_JPY", "ETH_JPY"):
+            _trades(store, _ms("2022-01-01T00:00:00") + MINUTE_MS * np.arange(3000), sym)
+    calls = []
+    real = sa.family_decision
+
+    def spy(cells, *args, **kwargs):
+        calls.append((len(cells), args, kwargs))
+        return real(cells, *args, **kwargs)
+
+    monkeypatch.setattr(sa, "family_decision", spy)
+    res = da.run_stage_a(
+        path, "crypto", symbols=("BTC_JPY", "ETH_JPY"), frames=("1h",), reps=("bin2",),
+        groups=("trend",), min_bars=10, min_train=5, min_half=2,
+    )  # fmt: skip
+    # 補正は全銘柄まとめて1回だけ。分母は登録の3,720
+    assert len(calls) == 1
+    n_cells, args, kwargs = calls[0]
+    assert n_cells == 2
+    assert kwargs.get("n_family", args[0] if args else sa.N_FAMILY) == sa.N_FAMILY == 3720
+    assert res["family"]["n_family"] == 3720
+    assert res["symbols"]["BTC_JPY"]["family"]["n_family"] == 3720
+    assert len(res["symbols"]["ETH_JPY"]["family"]["cells"]) == 1
