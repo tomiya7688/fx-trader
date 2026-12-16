@@ -4,6 +4,7 @@
 """
 
 import importlib.util
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,15 @@ BARS = {
 
 
 # {
+#   "責務": {"_no_tool": "検索ツールを使わなかった答えの偽物を作る"},
+#   "引数": {"text": "答えの本文"},
+#   "戻り値": {"reply": "ツール無しの Reply"}
+# }
+def _no_tool(text: str):
+    return claude_predict.Reply(text, ())
+
+
+# {
 #   "責務": {"test_history_stops_at_data_through": "使ってよい最後の日より後の日を入れない"},
 #   "引数": {},
 #   "戻り値": []
@@ -47,7 +57,7 @@ def test_history_stops_at_data_through():
 # }
 def test_prompt_has_no_day_of_entry():
     rows = claude_predict.history_before(BARS, "2026-12-04")
-    prompt = claude_predict.build_prompt("SPY", "2026-12-08", rows)
+    prompt = claude_predict.build_prompt("SPY", "2026-12-08", rows, "2026-12-07T22:00:00Z")
     assert "2026-12-08" in prompt  # 建てる日の名前だけは入る
     assert "1.6000" not in prompt  # 建てる日の終値は入らない
 
@@ -88,7 +98,7 @@ def test_valid_answer_is_recorded_with_cutoff(tmp_path, monkeypatch):
     out = tmp_path / "pred.jsonl"
     monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", out)
     rec = claude_predict.predict_and_record(
-        "SPY", "2030-01-02", BARS, lambda p: '{"direction": "up", "reason": "テスト"}'
+        "SPY", "2030-01-02", BARS, lambda p: _no_tool('{"direction": "up", "reason": "テスト"}')
     )
     assert rec["direction"] == "up"
     assert rec["data_through"] == "2026-12-08"
@@ -171,11 +181,11 @@ def test_duplicate_symbol_day_is_rejected(tmp_path, monkeypatch):
     out = tmp_path / "p.jsonl"
     monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", out)
     claude_predict.predict_and_record(
-        "SPY", "2030-01-02", BARS, lambda p: '{"direction": "up", "reason": "a"}'
+        "SPY", "2030-01-02", BARS, lambda p: _no_tool('{"direction": "up", "reason": "a"}')
     )
     with pytest.raises(ValueError):
         claude_predict.predict_and_record(
-            "SPY", "2030-01-02", BARS, lambda p: '{"direction": "down", "reason": "b"}'
+            "SPY", "2030-01-02", BARS, lambda p: _no_tool('{"direction": "down", "reason": "b"}')
         )
     assert len(out.read_text(encoding="utf-8").splitlines()) == 1
 
@@ -237,7 +247,7 @@ def test_record_keeps_prompt_hash_and_raw_answer(tmp_path, monkeypatch):
 
     def fake(prompt, model=None):
         prompts.append(prompt)
-        return '{"direction": "up", "reason": "テスト"}'
+        return _no_tool('{"direction": "up", "reason": "テスト"}')
 
     rec = claude_predict.predict_and_record("SPY", "2030-01-02", bars, call_model=fake)
     assert rec["prompt_sha256"] == hashlib.sha256(prompts[0].encode("utf-8")).hexdigest()
@@ -280,3 +290,132 @@ def test_parse_stream_refuses_error_and_missing_result():
         claude_predict.parse_stream('{"type":"result","is_error":true,"result":"認証が切れた"}')
     with pytest.raises(RuntimeError):
         claude_predict.parse_stream('{"type":"system","subtype":"init"}')
+
+
+NOW = datetime(2026, 12, 7, 22, 0, 0, tzinfo=UTC)
+
+
+# {
+#   "責務": {"_searched": "検索ツールを使った答えの偽物を作る"},
+#   "引数": {"body": "答えのJSON本文"},
+#   "戻り値": {"reply": "WebSearch を使った Reply"}
+# }
+def _searched(body: str):
+    return claude_predict.Reply(body, ("WebSearch",))
+
+
+# {
+#   "責務": {"test_source_after_cutoff_is_not_recorded": "cutoffより後の公開時刻は記録しない"},
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_source_after_cutoff_is_not_recorded(tmp_path, monkeypatch):
+    out = tmp_path / "pred.jsonl"
+    monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", out)
+    body = (
+        '{"direction": "up", "reason": "x", '
+        '"source_time": ["2026-12-07T10:00:00Z", "2026-12-07T22:00:01Z"]}'
+    )
+    with pytest.raises(ValueError):
+        claude_predict.predict_and_record(
+            "SPY", "2030-01-02", BARS, lambda p: _searched(body), now=NOW
+        )
+    assert not out.exists()
+
+
+# {
+#   "責務": {"test_sources_before_cutoff_are_recorded": "cutoff以前なら記録し、sourcesを残す"},
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_sources_before_cutoff_are_recorded(tmp_path, monkeypatch):
+    out = tmp_path / "pred.jsonl"
+    monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", out)
+    body = (
+        '{"direction": "down", "reason": "x", '
+        '"source_time": ["2026-12-07T10:00:00Z", "2026-12-07T22:00:00+00:00"]}'
+    )
+    rec = claude_predict.predict_and_record(
+        "SPY", "2030-01-02", BARS, lambda p: _searched(body), now=NOW
+    )
+    assert rec["cutoff"] == rec["made_at"] == "2026-12-07T22:00:00Z"
+    assert rec["sources"] == ["2026-12-07T10:00:00Z", "2026-12-07T22:00:00Z"]
+    assert rec["search"] == "used:WebSearch"
+    assert out.exists()
+
+
+# {
+#   "責務": {"test_missing_source_time_not_recorded": "検索ありで公開時刻が無ければ記録しない"},
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_missing_source_time_not_recorded(tmp_path, monkeypatch):
+    out = tmp_path / "pred.jsonl"
+    monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", out)
+    body = '{"direction": "up", "reason": "x"}'
+    # 検索を使った、使用を観測できない、使用したのに空の一覧、の3通りとも拒否する
+    for reply in (
+        _searched(body),
+        body,
+        _searched('{"direction": "up", "reason": "x", "source_time": []}'),
+    ):
+        with pytest.raises(ValueError):
+            claude_predict.predict_and_record(
+                "SPY", "2030-01-02", BARS, lambda p, r=reply: r, now=NOW
+            )
+    assert not out.exists()
+
+
+# {
+#   "責務": {"test_unparseable_source_time_is_not_recorded": "読めない公開時刻は記録しない"},
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_unparseable_source_time_is_not_recorded(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", tmp_path / "pred.jsonl")
+    for bad in ('"昨日"', '"2026-12-07"', '"2026-12-07T10:00:00"', "5"):
+        body = '{"direction": "up", "reason": "x", "source_time": [' + bad + "]}"
+        with pytest.raises(ValueError):
+            claude_predict.predict_and_record(
+                "SPY", "2030-01-02", BARS, lambda p, b=body: _searched(b), now=NOW
+            )
+
+
+# {
+#   "責務": {"test_prompt_contains_cutoff": "依頼文にcutoffと先読み禁止が入る"},
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_prompt_contains_cutoff(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", tmp_path / "pred.jsonl")
+    prompts = []
+
+    def fake(prompt):
+        prompts.append(prompt)
+        return _no_tool('{"direction": "up", "reason": "x", "source_time": []}')
+
+    rec = claude_predict.predict_and_record("SPY", "2030-01-02", BARS, fake, now=NOW)
+    assert "2026-12-07T22:00:00Z" in prompts[0]
+    assert "より後に公開された情報" in prompts[0]
+    assert "source_time" in prompts[0]
+    assert rec["cutoff"] == "2026-12-07T22:00:00Z"
+
+
+# {
+#   "責務": {"test_search_disabled_still_works": "検索なし設定は従来どおり記録する"},
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_search_disabled_still_works(tmp_path, monkeypatch):
+    monkeypatch.setattr(claude_predict, "SEARCH_ALLOWED", False)
+    monkeypatch.setattr(claude_predict.claude_arm, "PREDICTIONS", tmp_path / "pred.jsonl")
+    prompts = []
+
+    def fake(prompt):
+        prompts.append(prompt)
+        return '{"direction": "up", "reason": "x"}'
+
+    rec = claude_predict.predict_and_record("SPY", "2030-01-02", BARS, fake, now=NOW)
+    assert rec["search"] == "none"
+    assert rec["sources"] == []
+    assert "ほかの情報は使わないでください" in prompts[0]

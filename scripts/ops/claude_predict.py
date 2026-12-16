@@ -47,34 +47,103 @@ def history_before(bars: dict[str, dict[str, float]], data_through: str) -> list
 
 
 # {
-#   "責務": {"build_prompt": "予想の依頼文を作る。決めた時刻より後の値は入れない"},
-#   "引数": {"symbol": "銘柄", "day": "建てる日", "rows": "history_before の結果"},
+#   "責務": {"build_prompt": "予想の依頼文を作る。決めた時刻より後の値・情報は使わせない"},
+#   "処理": [
+#     "検索を許す時は、建てる時刻より後に公開された情報を使わないこと、使った情報の公開時刻を答えの source_time に書くことを指示する",
+#     "検索を許さない時は、日足だけを使うことを指示する"
+#   ],
+#   "引数": {
+#     "symbol": "銘柄",
+#     "day": "建てる日",
+#     "rows": "history_before の結果",
+#     "cutoff": "建てる時刻(UTC, YYYY-MM-DDTHH:MM:SSZ)。これより後に公開された情報は使えない"
+#   },
 #   "戻り値": {"prompt": "依頼文(日本語)"}
 # }
-def build_prompt(symbol: str, day: str, rows: list[tuple]) -> str:
+def build_prompt(symbol: str, day: str, rows: list[tuple], cutoff: str) -> str:
     lines = [f"{d} 始値 {o:.4f} 終値 {c:.4f}" for d, o, c in rows]
+    head = f"銘柄 {symbol} の {day} の寄り付きから終値までの方向を予想してください。\n"
+    head += f"予想を建てる時刻は {cutoff} (UTC)です。\n"
+    if SEARCH_ALLOWED:
+        head += (
+            f"検索してよいですが、{cutoff} より後に公開された情報(その後の値動き、後日の記事、結果)は使わないでください。"
+            "使った情報は公開時刻を1つずつ reason に書き、source_time にもUTCのISO形式(例 2026-12-07T21:00:00Z)で並べてください。"
+            "公開時刻が分からない情報は使わないでください。検索を使わない時は source_time を空の一覧にしてください。\n"
+        )
+    else:
+        head += "与えるのは下の日足だけです。ほかの情報は使わないでください。\n"
     return (
-        f"銘柄 {symbol} の {day} の寄り付きから終値までの方向を予想してください。"
-        "与えるのは下の日足だけです。ほかの情報は使わないでください。\n"
+        head
         + "\n".join(lines)
-        + '\n答えは次のJSONだけで返してください: {"direction": "up" または "down", "reason": "1文の根拠"}'
+        + '\n答えは次のJSONだけで返してください: {"direction": "up" または "down", '
+        '"reason": "1文の根拠", "source_time": ["使った情報の公開時刻(UTC ISO)", ...]}'
     )
 
 
 # {
-#   "責務": {"parse_answer": "モデルの答えから方向と根拠を取り出す。合わなければ例外"},
-#   "引数": {"text": "モデルの答え"},
-#   "戻り値": {"answer": "direction と reason"},
-#   "エラー": "JSONでない、方向が up/down でない場合は ValueError"
+#   "責務": {"_parse_source_time": "source_time の1件を、タイムゾーン付きの時刻として読む"},
+#   "引数": {"value": "公開時刻の文字列(UTC ISO)"},
+#   "戻り値": {"time": "UTCのdatetime"},
+#   "エラー": "文字列でない、読めない、タイムゾーンが無い場合は ValueError(判断しづらい時は記録しない側)"
 # }
-def parse_answer(text: str) -> dict:
+def _parse_source_time(value) -> datetime:
+    if not isinstance(value, str):
+        raise ValueError(f"source_time が文字列でない: {value!r}")
+    try:
+        t = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError as e:
+        raise ValueError(f"source_time を読めない: {value!r}") from e
+    if t.tzinfo is None:
+        raise ValueError(f"source_time にタイムゾーンが無い: {value!r}")
+    return t.astimezone(UTC)
+
+
+# {
+#   "責務": {"parse_answer": "モデルの答えから方向・根拠・公開時刻を取り出し、先読みを検査する。合わなければ例外"},
+#   "処理": [
+#     "方向が up/down であることを確かめる",
+#     "cutoff が与えられた時、source_time のいずれかが cutoff より後なら拒否する",
+#     "source_time が無い答えは、検索を使っていない(search が none か allowed_unused)時だけ許す",
+#     "検索を使った(used:*)または使用を観測できない(unobserved)のに公開時刻が空なら拒否する"
+#   ],
+#   "引数": {
+#     "text": "モデルの答え",
+#     "cutoff": "建てる時刻(UTC ISO)。None なら時刻の検査をしない",
+#     "search": "search_label の値。既定は none"
+#   },
+#   "戻り値": {"answer": "direction・reason・sources(公開時刻のUTC ISO一覧)"},
+#   "エラー": "JSONでない、方向が不正、公開時刻が建てる時刻より後・不正・欠落の場合は ValueError"
+# }
+def parse_answer(text: str, cutoff: str | None = None, search: str = "none") -> dict:
     start, end = text.find("{"), text.rfind("}")
     if start < 0 or end < start:
         raise ValueError("JSONが見つからない")
     ans = json.loads(text[start : end + 1])
     if ans.get("direction") not in ("up", "down"):
         raise ValueError(f"方向が不正: {ans.get('direction')}")
-    return {"direction": ans["direction"], "reason": str(ans.get("reason", ""))[:200]}
+    raw_sources = ans.get("source_time")
+    searched = search not in ("none", "allowed_unused")
+    if raw_sources is None:
+        if searched:
+            raise ValueError("検索を使ったのに source_time が無い")
+        raw_sources = []
+    if not isinstance(raw_sources, list):
+        raise ValueError("source_time が一覧でない")
+    times = [_parse_source_time(v) for v in raw_sources]
+    if searched and not times:
+        raise ValueError("検索を使ったのに公開時刻が空")
+    if cutoff is not None:
+        limit = _parse_source_time(cutoff)
+        late = [t for t in times if t > limit]
+        if late:
+            raise ValueError(
+                f"建てる時刻より後の情報を使っている: {late[0].isoformat()} > {cutoff}"
+            )
+    return {
+        "direction": ans["direction"],
+        "reason": str(ans.get("reason", ""))[:200],
+        "sources": [t.strftime("%Y-%m-%dT%H:%M:%SZ") for t in times],
+    }
 
 
 # {
@@ -180,33 +249,49 @@ def search_label(tools) -> str:
 
 # {
 #   "責務": {"predict_and_record": "予想を1回作り、検査して記録する。答えが不正なら記録しない"},
-#   "引数": {"symbol": "銘柄", "day": "建てる日", "bars": "日足", "call_model": "依頼を送る関数"},
-#   "戻り値": {"rec": "記録した予想"},
-#   "エラー": "答えが不正、または先読みの検査に失敗した場合は記録せず例外"
+#   "処理": [
+#     "建てる時刻(cutoff)を依頼の前に1回だけ決め、依頼文と記録の made_at に同じ値を使う",
+#     "答えの公開時刻が cutoff より後なら記録しない"
+#   ],
+#   "引数": {
+#     "symbol": "銘柄",
+#     "day": "建てる日",
+#     "bars": "日足",
+#     "call_model": "依頼を送る関数",
+#     "now": "建てる時刻(UTC)。None なら現在時刻(テスト用に差し替え可)"
+#   },
+#   "戻り値": {"rec": "記録した予想(cutoff と sources を含む)"},
+#   "エラー": "答えが不正、先読みの検査に失敗した場合は記録せず例外"
 # }
-def predict_and_record(symbol: str, day: str, bars: dict, call_model=call_claude) -> dict:
+def predict_and_record(
+    symbol: str, day: str, bars: dict, call_model=call_claude, now: datetime | None = None
+) -> dict:
     past = [d for d in bars if d < day]
     if not past:
         # 入力がなければモデルを呼ばず止める(空の入力で予想しない)
         raise ValueError(f"{day} より前の日足がありません")
     data_through = max(past)
     rows = history_before(bars, data_through)
-    prompt = build_prompt(symbol, day, rows)
+    cutoff = (now or datetime.now(UTC)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    prompt = build_prompt(symbol, day, rows, cutoff)
     reply = call_model(prompt)
     if isinstance(reply, Reply):
         raw, tools = reply.text, reply.tools
     else:
         # 文字列だけを返す依頼関数は、使ったツールを観測できない
         raw, tools = str(reply), None
-    answer = parse_answer(raw)
+    label = search_label(tools)
+    answer = parse_answer(raw, cutoff, label)
     rec = {
-        "made_at": datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "made_at": cutoff,
         "symbol": symbol,
         "day": day,
         "direction": answer["direction"],
         "data_through": data_through,
         "basis": f"Claude({MODEL}): {answer['reason']}",
-        "search": search_label(tools),
+        "search": label,
+        "cutoff": cutoff,
+        "sources": answer["sources"],
         # 後から同じ予想を検算できるよう、依頼文の指紋・モデルの答えの原文・モデルの別名を残す
         "prompt_sha256": hashlib.sha256(prompt.encode("utf-8")).hexdigest(),
         "raw_answer": raw[:4000],
