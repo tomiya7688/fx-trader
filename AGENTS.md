@@ -10,7 +10,7 @@
 - 恒常の指示: [目標と恒常の指示](docs/requirements.md)
 - 予想を変える時: [予想の物差し](docs/features/prediction-scoreboard.md)（手順は [prediction-work](.claude/skills/prediction-work/SKILL.md)）
 - 次の仕事: [次の仕事](docs/workflow/next.md)
-- 設計の毎回の手順（「次」のたび）: [設計の毎回の手順](docs/workflow/designer.md)
+- 設計の毎回の手順（「次」のたび）: [設計の毎回の手順](.claude/skills/design-proposal/SKILL.md)
 - 担当と連携: [担当と連携の決まり](docs/workflow/roles.md)（作業の前に担当と場所を宣言）
 - 設計書の入口: [docs/README.md](docs/README.md)（変更対象の行の設計書を読む）
 - 設計書の検査: [docs/README.md の検証](docs/README.md#検証)
@@ -33,3 +33,4 @@
 - 同じファイルを複数のエージェントに同時に編集させない。サブエージェントから別のサブエージェントを起動しない。
 - 返ってきた結果は、重要な点だけ主担当が原典で確認する。
 
+- 実装者間の共有（宣言と作業ログ）: [作業ログの手順](docs/workflow/worklog.md)（担当は [担当と連携の決まり](docs/workflow/roles.md)）
