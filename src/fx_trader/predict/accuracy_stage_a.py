@@ -125,6 +125,28 @@ def n_states(rep: str, edges) -> int:
 
 
 # {
+#   "責務": {"class_direction": "区分の番号ごとに、値の動きの向き(+1上、-1下、0どちらでもない)を返す"},
+#   "処理": ["bin2: 下・上", "bin3: 下・変わらない・上", "bin7: 下3・変わらない・上3", "logret: 区分の区間が0以上なら上、0以下なら下、0をまたぐなら0"],
+#   "引数": {"rep": "bin2|bin3|bin7|logret", "edges": "fit_edgesの結果", "k": "区分の数"},
+#   "戻り値": {"dirs": "長さkのint8配列"}
+# }
+def class_direction(rep: str, edges, k: int) -> np.ndarray:
+    if rep == "bin2":
+        return np.array([-1, 1], dtype=np.int8)
+    if rep == "bin3":
+        return np.array([-1, 0, 1], dtype=np.int8)
+    if rep == "bin7":
+        return np.array([-1, -1, -1, 0, 1, 1, 1], dtype=np.int8)
+    out = np.zeros(k, dtype=np.int8)
+    for j in range(k):
+        if j >= 1 and edges[j - 1] >= 0:
+            out[j] = 1
+        elif j < len(edges) and edges[j] <= 0:
+            out[j] = -1
+    return out
+
+
+# {
 #   "責務": {"state_codes": "変化とzから状態の番号を作る(決めた区切りを当てるだけ)"},
 #   "処理": ["その足の値だけで決める", "決められない足(NaN、2値の0)は-1"],
 #   "引数": {"rep": "持ち方", "r": "対数の変化", "z": "標準化した変化", "edges": "区切り"},
@@ -249,7 +271,7 @@ def _moving_mean(v, w: int) -> np.ndarray:
 #     "fit_predict": "学習器", "min_train": "学習の最少の行数", "asset": "fx|crypto(保留の検査用)",
 #     "ma_window": "移動平均の窓"
 #   },
-#   "戻り値": {"res": "rows,t,y,pred,p_true,hit,logloss,base_hit,base_pred,base_logloss,folds"},
+#   "戻り値": {"res": "rows,t,y,pred,p_true,hit,logloss,p_pred(予想した区分の確率),pred_dir(予想の向き),ret(次の足の対数の変化),base_hit,base_pred,base_logloss,folds"},
 #   "エラー": {"HoldoutError": "保留の行を含む"}
 # }
 def evaluate_class(
@@ -279,7 +301,7 @@ def evaluate_class(
     r_ma, z_ma = ma_r[:-1], z_ma[:-1]
     x = x[:-1]
     x_ok = np.isfinite(x).all(axis=1)
-    keys = ("rows", "t", "y", "pred", "p_true", "hit", "logloss")
+    keys = ("rows", "t", "y", "pred", "p_true", "hit", "logloss", "p_pred", "pred_dir", "ret")
     acc = {k: [] for k in keys}
     base = {b: {"pred": [], "hit": []} for b in ("majority", "persist", "ma")}
     maj_ll: list = []
@@ -315,6 +337,10 @@ def evaluate_class(
             ("rows", te), ("t", t[te + 1]), ("y", y[te]), ("pred", pred),
             ("p_true", p_true), ("hit", (pred == y[te]).astype(float)),
             ("logloss", -np.log(p_true)),
+            # 取引器に渡す値。p_trueは答えの区分の確率なので渡さず、予想した区分の確率を使う
+            ("p_pred", proba.max(axis=1)),
+            ("pred_dir", class_direction(rep, edges, k)[pred]),
+            ("ret", rt[te]),
         ):  # fmt: skip
             acc[name].append(val)
         for name, pr in (
@@ -347,7 +373,7 @@ def evaluate_class(
 #     "誤差は絶対誤差(値)と相対誤差(絶対誤差/次の価格)。向きの当たりは符号が一致"
 #   ],
 #   "引数": {"close": "終値", "t": "足の終わりの時刻(ms)", "x": "特徴", "min_train": "学習の最少の行数", "asset": "fx|crypto", "ma_window": "移動平均の窓"},
-#   "戻り値": {"res": "rows,t,abs_err,rel_err,hit,base_abs_err,base_rel_err,base_hit,folds"},
+#   "戻り値": {"res": "rows,t,abs_err,rel_err,hit,pred_dir,ret,pred_ret,base_abs_err,base_rel_err,base_hit,folds"},
 #   "エラー": {"HoldoutError": "保留の行を含む"}
 # }
 def evaluate_level(
@@ -366,7 +392,7 @@ def evaluate_level(
     ma = _moving_mean(c, ma_window)[:-1]
     r_cur = r[:-1]
     x_ok = np.isfinite(x).all(axis=1) & np.isfinite(rt)
-    keys = ("rows", "abs_err", "rel_err", "hit")
+    keys = ("rows", "abs_err", "rel_err", "hit", "pred_dir", "ret", "pred_ret")
     acc = {k: [] for k in keys}
     base_abs = {"persist": [], "ma": []}
     base_rel = {"persist": [], "ma": []}
@@ -396,6 +422,9 @@ def evaluate_level(
         acc["rel_err"].append(err / nxt[te])
         sign = np.sign(rt[te])
         acc["hit"].append((np.sign(p) == sign).astype(float))
+        acc["pred_dir"].append(np.sign(p).astype(np.int8))  # 取引器へ渡す向き
+        acc["ret"].append(rt[te])
+        acc["pred_ret"].append(p)  # 予想した対数の変化(確率は無い)
         for name, bp in (("persist", cur[te]), ("ma", ma[te])):
             e = np.abs(bp - nxt[te])
             base_abs[name].append(e)

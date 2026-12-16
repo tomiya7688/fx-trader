@@ -4,6 +4,7 @@
 既定は計画の表示だけ。--smoke は合成データ(DBを読まない)で全経路を通す確認。
 --execute は実データの測定で、共通キュー(gpu-training)経由で走らせる(今回は実行しない)。
 保留(2026-08-29以降)の行は、どの経路でも読まない。
+--pred-dir を渡すと、予想を1行ずつJSONLに保存する(取引器の入力。設計: docs/features/stage-a-trader.md)。
 """
 
 import argparse
@@ -42,12 +43,12 @@ def smoke() -> dict:
 
 
 # {
-#   "責務": {"main": "計画の印字、または --smoke / --execute の実行"},
-#   "処理": ["引数を読む", "smokeなら合成で確認して終了", "executeなら実データを測ってJSONに書く", "既定は計画とキューの起動例を印字"],
+#   "責務": {"build_parser": "引数の定義を作る(読み取りと既定値をテストできるよう、実行から分ける)"},
+#   "処理": ["資産・smoke・execute・db・出力・予想の保存先の引数を定義する", "予想の保存は --pred-dir を渡した時だけ(既定は保存しない)"],
 #   "引数": [],
-#   "戻り値": {"code": "終了コード0"}
+#   "戻り値": {"parser": "ArgumentParser"}
 # }
-def main() -> int:
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument(
         "--asset",
@@ -59,13 +60,28 @@ def main() -> int:
     ap.add_argument("--execute", action="store_true", help="実データの測定(キュー経由で実行)")
     ap.add_argument("--db", default=da.DEFAULT_DB)
     ap.add_argument("--out", default="results/prediction_accuracy/stage_a.json")
-    a = ap.parse_args()
+    ap.add_argument(
+        "--pred-dir",
+        default=None,
+        help="予想をJSONLで保存するフォルダ(results/prediction_accuracy/の下)。未指定なら保存しない",
+    )
+    return ap
+
+
+# {
+#   "責務": {"main": "計画の印字、または --smoke / --execute の実行"},
+#   "処理": ["引数を読む", "smokeなら合成で確認して終了", "executeなら実データを測ってJSONに書く(--pred-dirがあれば予想も保存)", "既定は計画とキューの起動例を印字"],
+#   "引数": [],
+#   "戻り値": {"code": "終了コード0"}
+# }
+def main() -> int:
+    a = build_parser().parse_args()
     if a.smoke:
         print(json.dumps({"smoke": smoke()}, ensure_ascii=False))
         return 0
     if a.execute:
         # 補正(BH)はFXと暗号資産を合わせて1回だけ(事前登録: 分母3,720の全組で全体1回)
-        res = da.run_stage_a(a.db, ["fx", "crypto"], out_path=a.out)
+        res = da.run_stage_a(a.db, ["fx", "crypto"], out_path=a.out, pred_dir=a.pred_dir)
         print(
             json.dumps(
                 {

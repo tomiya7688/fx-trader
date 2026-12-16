@@ -154,6 +154,7 @@
 | `src/fx_trader/evolve/units.py` | 判断の単位の表。規則の建て候補を、正本の費用の後の円にそろえる。結果の列は特徴に使わない | [遺伝的な専門家](features/evolved-experts.md) | [判断の単位の表](verification/20261206-units-table.md) | `tests/evolve/test_units.py` |
 | `src/fx_trader/evolve/regime.py` | 局面の記述子(時間帯、曜日、荒さ)と、判断の時刻より前に確定した行だけを学ぶ分割 | [遺伝的な専門家](features/evolved-experts.md) | [判断の単位の表](verification/20261206-units-table.md) | `tests/evolve/test_regime.py` |
 | `src/fx_trader/predict/ensemble.py` | 版4の部品。種の予想の平均と、学習の道具の固定の確認 | [予想の物差し](features/prediction-scoreboard.md) | [週明けの行](verification/20261206-monday-rows.md) | `tests/predict/test_scoreboard_ensemble.py` |
+| `src/fx_trader/trading/stage_a_trader.py`、`src/fx_trader/predict/accuracy_stage_a_store.py` | 段階Aの予想の保存（JSONL）と、保存した予想だけを受ける取引器。精度の表と円の表を分ける | [段階A 取引器](features/stage-a-trader.md) | [予想の精度の事前登録](verification/20261215-prediction-accuracy-preregistration.md) | `tests/trading/test_stage_a_trader.py`、`tests/predict/test_accuracy_stage_a_store.py` |
 | `scripts/research/macro_gate.py` | 予想した値幅の三分位で価格だけの信号を分ける | [継続的な調整](features/continuous-adjustment.md) | [661指標の多軸](verification/20261203-macro-factory.md) | |
 | `scripts/research/macro_size.py` | 予想した荒さで建玉を変えた版を一定の建玉と比べる | [継続的な調整](features/continuous-adjustment.md) | [荒さの予想と建玉](verification/20261203-macro-size.md) | |
 | `scripts/research/macro_intraday.py` | 1時間足の逆張り・順張りを荒さの予想の三分位で分けて測る | [継続的な調整](features/continuous-adjustment.md) | [荒さの予想と1時間足](verification/20261203-macro-intraday.md) | |

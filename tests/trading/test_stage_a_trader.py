@@ -1,0 +1,311 @@
+"""段階Aの取引器のテスト。小さな合成の予想だけを使い、実データ・測定は使わない。"""
+
+import copy
+import datetime as dt
+import math
+
+import pytest
+
+from fx_trader.costs import Cost
+from fx_trader.predict.accuracy_stage_a import HoldoutError
+from fx_trader.predict.accuracy_stage_a_store import accuracy_table
+from fx_trader.trading.stage_a_trader import (
+    Limits,
+    TradeRule,
+    default_cost,
+    run_trader,
+)
+
+DAY_MS = 86_400_000
+T0 = int(dt.datetime(2020, 1, 1, tzinfo=dt.UTC).timestamp() * 1000)
+LIMITS = Limits(capital_jpy=100000.0, leverage_limit=20.0)
+# テスト専用のルール値。事前登録の値ではない
+RULE = TradeRule(min_prob=0.5, stop_log=0.02, share=1.0, min_units=None)
+
+
+# {
+#   "責務": {"_cost": "テスト用の固定の費用(往復10bp: 手数料2・価格差3・滑り5)を返す"},
+#   "引数": {"asset,symbol,ts,notional,hold": "取引器が渡す値"},
+#   "戻り値": {"cost": "Cost"}
+# }
+def _cost(asset, symbol, ts, notional, hold):
+    return Cost(2.0, 3.0, 5.0, 0.0, 0.0, 10.0, False, True, True, False)
+
+
+# {
+#   "責務": {"_row": "予想の1行を作る(1日ごとに判断し、翌日に決済)"},
+#   "引数": {"i": "番号", "d": "予想の向き", "p": "確率", "c0,c1": "判断時・決済時の終値", "hi,lo": "翌日の高値・安値"},
+#   "戻り値": {"row": "辞書"}
+# }
+def _row(i, d=1, p=0.9, c0=100.0, c1=101.0, hi=None, lo=None):
+    return {
+        "asset": "fx", "symbol": "USD_JPY", "frame": "1d", "rep": "bin2", "group": "trend",
+        "t_decide": T0 + i * DAY_MS, "t_exit": T0 + (i + 1) * DAY_MS,
+        "c0": c0, "c1": c1, "hi1": hi if hi is not None else max(c0, c1),
+        "lo1": lo if lo is not None else min(c0, c1),
+        "ret": math.log(c1 / c0), "pred_dir": d, "p_pred": p,
+        # 取引器が読んではいけない項目(答え)
+        "y": 1, "hit": 1.0, "p_true": 0.9, "pred": 1,
+    }  # fmt: skip
+
+
+# {
+#   "責務": {"_run": "テスト用の固定の費用で取引器を回す"},
+#   "処理": ["run_traderを費用の固定関数つきで呼ぶ"],
+#   "引数": {"rows": "予想の行", "rule": "ルール", "limits": "元手と倍率の上限"},
+#   "戻り値": {"result": "run_traderの結果"}
+# }
+def _run(rows, rule=RULE, limits=LIMITS):
+    return run_trader(rows, rule, "fx", limits, _cost)
+
+
+# {
+#   "責務": {"test_cost_is_subtracted_from_gross": "往復の費用が損益から引かれること"},
+#   "処理": ["10万円の買いで費用10bp(100円)を引き、内訳も確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_cost_is_subtracted_from_gross():
+    res = _run([_row(0)])
+    t = res["trades"][0]
+    assert t["notional_jpy"] == pytest.approx(100000.0)
+    assert t["gross_jpy"] == pytest.approx(1000.0)
+    assert t["cost_jpy"] == pytest.approx(100.0)  # 10bp x 10万円
+    assert t["pnl_jpy"] == pytest.approx(900.0)
+    assert t["cost_breakdown_jpy"]["fee"] == pytest.approx(20.0)
+    assert res["summary"]["cost_breakdown_jpy"]["spread"] == pytest.approx(30.0)
+    assert res["summary"]["final_equity_jpy"] == pytest.approx(100900.0)
+
+
+# {
+#   "責務": {"test_entry_conditions_skip_flat_and_low_probability": "向き0と確率不足の行を建てないこと"},
+#   "処理": ["3行のうち1件だけ建て、見送りの理由別の件数を確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_entry_conditions_skip_flat_and_low_probability():
+    res = _run([_row(0, d=0), _row(1, p=0.4), _row(2)])
+    assert res["summary"]["n_trades"] == 1
+    assert res["summary"]["skipped"]["direction"] == 1
+    assert res["summary"]["skipped"]["prob"] == 1
+
+
+# {
+#   "責務": {"test_short_wins_when_price_falls": "売りが下落で利益になること"},
+#   "処理": ["価格が下がる1行で総損益が正"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_short_wins_when_price_falls():
+    res = _run([_row(0, d=-1, c1=99.0)])
+    assert res["trades"][0]["gross_jpy"] == pytest.approx(1000.0, rel=1e-6)
+
+
+# {
+#   "責務": {"test_long_stop_exits_at_stop_price_not_close": "買いの損切りが終値でなく損切りの価格で決済されること"},
+#   "処理": ["安値が損切りに届く行で損益と理由を確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_long_stop_exits_at_stop_price_not_close():
+    stop_px = 100.0 * math.exp(-0.02)
+    res = _run([_row(0, c1=100.5, lo=stop_px - 0.5)])  # 安値が損切りに届く
+    t = res["trades"][0]
+    assert t["exit_reason"] == "stop"
+    assert t["gross_jpy"] == pytest.approx(100000.0 * (stop_px / 100.0 - 1.0))
+    assert res["summary"]["n_stops"] == 1
+
+
+# {
+#   "責務": {"test_short_stop_uses_high": "売りの損切りが高値で判定されること"},
+#   "処理": ["高値が損切りに届く行で損失になる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_short_stop_uses_high():
+    stop_px = 100.0 * math.exp(0.02)
+    res = _run([_row(0, d=-1, c1=99.5, hi=stop_px + 0.5)])
+    assert res["trades"][0]["exit_reason"] == "stop"
+    assert res["trades"][0]["gross_jpy"] < 0
+
+
+# {
+#   "責務": {"test_no_stop_when_low_does_not_reach": "安値が損切りに届かなければ足の終わりで決済されること"},
+#   "処理": ["理由がbar_endになる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_no_stop_when_low_does_not_reach():
+    res = _run([_row(0, c1=100.5, lo=99.0)])
+    assert res["trades"][0]["exit_reason"] == "bar_end"
+
+
+# {
+#   "責務": {"test_leverage_limit_caps_notional": "建玉が倍率の上限で切り詰められること"},
+#   "処理": ["割合50でも建玉は上限20倍の資本"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_leverage_limit_caps_notional():
+    rule = TradeRule(min_prob=None, stop_log=0.02, share=50.0, min_units=None)
+    res = _run([_row(0)], rule)
+    assert res["trades"][0]["notional_jpy"] == pytest.approx(20.0 * 100000.0)
+    assert res["summary"]["max_leverage"] == pytest.approx(20.0)
+
+
+# {
+#   "責務": {"test_min_order_rounds_down_or_skips": "最小注文の単位へ切り下げ、届かなければ建てないこと"},
+#   "処理": ["8万円へ切り下げ、20万円の最小注文では見送り"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_min_order_rounds_down_or_skips():
+    # 最小注文 = 400株 x 100円 = 4万円。建玉10万円は8万円に切り下げ
+    rule = TradeRule(min_prob=None, stop_log=0.02, share=1.0, min_units=400.0)
+    res = _run([_row(0)], rule)
+    assert res["trades"][0]["notional_jpy"] == pytest.approx(80000.0)
+    big = TradeRule(min_prob=None, stop_log=0.02, share=1.0, min_units=2000.0)
+    res2 = _run([_row(0)], big)  # 最小注文20万円に届かない
+    assert res2["summary"]["n_trades"] == 0 and res2["summary"]["skipped"]["min_order"] == 1
+
+
+# {
+#   "責務": {"test_equity_compounds_across_trades": "損益で資本が複利になること"},
+#   "処理": ["2件目の建玉が1件目の損益後の資本になる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_equity_compounds_across_trades():
+    res = _run([_row(0), _row(1)])
+    second = res["trades"][1]
+    assert second["notional_jpy"] == pytest.approx(100900.0)
+
+
+# {
+#   "責務": {"test_later_rows_do_not_change_earlier_trades": "後の行の値を変えても前の取引が変わらないこと(未来を使わない)"},
+#   "処理": ["後半の行の価格を極端に変えて、前半の取引の一致を確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_later_rows_do_not_change_earlier_trades():
+    rows = [_row(i, c1=100.0 + (i % 3)) for i in range(6)]
+    base = _run(rows)
+    changed = copy.deepcopy(rows)
+    for r in changed[3:]:
+        r["c1"], r["hi1"], r["lo1"], r["ret"] = 250.0, 260.0, 10.0, 0.9
+    alt = _run(changed)
+    assert base["trades"][:3] == alt["trades"][:3]
+
+
+# {
+#   "責務": {"test_decision_does_not_depend_on_own_outcome": "建てる判断が自分の行の結果に影響されないこと"},
+#   "処理": ["終値・高安を変えても向きと建玉が同じ"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_decision_does_not_depend_on_own_outcome():
+    # 自分の行の結果(終値・高安)を変えても、建てるかどうかは変わらない
+    a = _run([_row(0, c1=101.0)])
+    b = _run([_row(0, c1=90.0, hi=101.0, lo=50.0)])
+    assert a["trades"][0]["side"] == b["trades"][0]["side"] == 1
+    assert a["trades"][0]["notional_jpy"] == b["trades"][0]["notional_jpy"]
+
+
+# {
+#   "責務": {"test_answer_fields_are_not_read": "答えの項目(y・hit・p_true・pred)を取引器が読まないこと"},
+#   "処理": ["項目を壊しても結果が完全に一致する"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_answer_fields_are_not_read():
+    rows = [_row(i, c1=100.0 + i % 2) for i in range(4)]
+    base = _run(rows)
+    scrambled = copy.deepcopy(rows)
+    for r in scrambled:
+        r["y"], r["hit"], r["p_true"], r["pred"] = 0, 0.0, 0.0001, 99
+    assert _run(scrambled) == base
+
+
+# {
+#   "責務": {"test_holdout_rows_are_rejected": "保留期間の行でHoldoutErrorになること"},
+#   "処理": ["決済の時刻が保留の始めの行を渡す"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_holdout_rows_are_rejected():
+    hold = int(dt.datetime(2026, 8, 29, tzinfo=dt.UTC).timestamp() * 1000)
+    row = _row(0)
+    row["t_decide"], row["t_exit"] = hold - DAY_MS, hold
+    with pytest.raises(HoldoutError):
+        _run([row])
+
+
+# {
+#   "責務": {"test_overlapping_or_mixed_rows_are_rejected": "建玉の重なりと複数の組の混在を拒否すること"},
+#   "処理": ["ValueErrorを確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_overlapping_or_mixed_rows_are_rejected():
+    with pytest.raises(ValueError):
+        _run([_row(0), {**_row(1), "t_decide": T0 + DAY_MS // 2}])
+    with pytest.raises(ValueError):
+        _run([_row(0), {**_row(1), "symbol": "EUR_JPY"}])
+
+
+# {
+#   "責務": {"test_invalid_rule_is_rejected": "不正なルールの値を拒否すること"},
+#   "処理": ["0・NaN・範囲外の確率でValueError"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_invalid_rule_is_rejected():
+    for bad in (
+        TradeRule(0.5, 0.0, 1.0, None),
+        TradeRule(0.5, 0.02, math.nan, None),
+        TradeRule(1.5, 0.02, 1.0, None),
+    ):
+        with pytest.raises(ValueError):
+            _run([_row(0)], bad)
+
+
+# {
+#   "責務": {"test_summary_has_no_accuracy_and_accuracy_table_has_no_money": "精度の表と円の表が別々であること"},
+#   "処理": ["円の出力に当たり割合が無く、精度の表に円の項目が無い"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_summary_has_no_accuracy_and_accuracy_table_has_no_money():
+    rows = [_row(i) for i in range(5)]
+    res = _run(rows)
+    flat = set(res["summary"]) | set(res["trades"][0]) | set(res["daily"][0])
+    assert not flat & {"hit_rate", "logloss", "hit", "p_true"}
+    table = accuracy_table(rows)
+    assert not set(table[0]) & {"pnl_jpy", "net_pnl_jpy", "cost_jpy", "final_equity_jpy"}
+
+
+# {
+#   "責務": {"test_worst_day_and_daily_table": "日ごとの表と最悪の日が出ること"},
+#   "処理": ["2日分の損益と最悪の日の一致"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_worst_day_and_daily_table():
+    res = _run([_row(0, c1=101.0), _row(1, c0=100.0, c1=99.0, lo=99.0)])
+    assert len(res["daily"]) == 2
+    assert res["summary"]["worst_day_jpy"] == min(d["pnl_jpy"] for d in res["daily"])
+    assert res["summary"]["worst_day_jpy"] < 0
+
+
+# {
+#   "責務": {"test_default_cost_uses_canonical_fx_and_crypto": "費用の正本を為替と暗号資産で使えること"},
+#   "処理": ["為替の手数料0.4bpと、暗号資産の費用が正"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_default_cost_uses_canonical_fx_and_crypto():
+    fx = default_cost("fx", "USD_JPY", T0, 100000.0, DAY_MS)
+    assert fx.total_bp > 0 and fx.fee_bp == pytest.approx(0.4)
+    crypto = default_cost("crypto", "BTC_JPY", T0, 100000.0, DAY_MS)
+    assert crypto.total_bp > 0
+    assert crypto.carry_bp >= 0

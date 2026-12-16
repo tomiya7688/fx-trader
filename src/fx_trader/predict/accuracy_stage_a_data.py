@@ -15,13 +15,14 @@ from __future__ import annotations
 import json
 import math
 import tomllib
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 
 import numpy as np
 
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import accuracy_stage_a as sa
+from fx_trader.predict.accuracy_stage_a_store import save_prediction_rows
 from fx_trader.predict.features import (
     _group_columns,
     _indicator_columns,
@@ -249,7 +250,8 @@ def group_features(series: Series, bars: dict, group: str) -> np.ndarray:
 #   "引数": {
 #     "rep": "bin2|bin3|bin7|logret|level", "bars": "frame_barsの結果", "x": "特徴", "asset": "fx|crypto",
 #     "n_bars": "足の本数", "min_bars/min_train/min_half": "登録の最少本数など", "method": "hac|bootstrap",
-#     "boot": "再抽出の回数", "seed": "乱数の種"
+#     "boot": "再抽出の回数", "seed": "乱数の種",
+#     "pred_sink": "評価結果と足を受け取り、予想を保存する関数。Noneなら保存しない"
 #   },
 #   "戻り値": {"cell": "status,reason,judge_cellの項目,n_bars,n_eval,logloss,mae"},
 #   "エラー": {"HoldoutError": "足の終わりが保留以後"}
@@ -266,6 +268,7 @@ def run_cell(
     method: str = "hac",
     boot: int = 2000,
     seed: int = 0,
+    pred_sink: Callable[[dict, dict], None] | None = None,
 ) -> dict:
     sa.guard_period(bars["t_end"], asset)
     extra = {"n_bars": int(n_bars), "n_eval": 0}
@@ -285,11 +288,25 @@ def run_cell(
         tail = {"logloss": float(ll.mean()) if len(ll) else math.nan}
     if len(res["t"]) == 0:
         return {"status": "評価行なし", "reason": "歩進で評価できた行が0", **extra}
+    if pred_sink is not None:
+        pred_sink(res, bars)  # 予想を1行ずつ保存する(測定の値は変えない)
     cell = sa.judge_cell(
         res["t"], gain, res["base_hit"], n_bars, min_rows=min_bars, min_half=min_half,
         method=method, boot=boot, seed=seed,
     )  # fmt: skip
     return {**cell, **extra, "n_eval": int(len(res["t"])), **tail}
+
+
+# {
+#   "責務": {"_make_sink": "1組の予想を保存する関数を作る(保存先がNoneならNone)"},
+#   "処理": ["保存先がNoneならNoneを返す", "あれば save_prediction_rows を呼ぶ関数を返す"],
+#   "引数": {"pred_dir": "保存先フォルダ", "key": "asset,symbol,frame,rep,group"},
+#   "戻り値": {"sink": "(評価結果, 足)を受け取る関数、またはNone"}
+# }
+def _make_sink(pred_dir, key: dict):
+    if pred_dir is None:
+        return None
+    return lambda res, bars: save_prediction_rows(pred_dir, key, res, bars)
 
 
 # {
@@ -301,7 +318,8 @@ def run_cell(
 #   ],
 #   "引数": {
 #     "series": "1分足", "asset": "fx|crypto", "symbol": "銘柄", "frames/reps/groups": "回す組",
-#     "min_bars/min_train/min_half/method/boot/seed": "run_cellと同じ"
+#     "min_bars/min_train/min_half/method/boot/seed": "run_cellと同じ",
+#     "pred_dir": "予想をJSONLで保存するフォルダ(results/prediction_accuracy/の下)。Noneなら保存しない"
 #   },
 #   "戻り値": {"res": "asset,symbol,n_cells,frame_bars(足ごとの本数),cells(補正前のセル)"}
 # }
@@ -318,6 +336,7 @@ def run_symbol_cells(
     method: str = "hac",
     boot: int = 2000,
     seed: int = 0,
+    pred_dir=None,
 ) -> dict:
     reps, groups = tuple(reps), tuple(groups)
     cells: list[dict] = []
@@ -352,6 +371,7 @@ def run_symbol_cells(
                         method,
                         boot,
                         seed,
+                        pred_sink=_make_sink(pred_dir, key),
                     )
                 cells.append({**key, **cell})
     return {
@@ -406,7 +426,7 @@ def _json_default(o):
 #   "引数": {
 #     "db_path": "SQLite", "assets": "資産名の一覧(fx,crypto)。文字列なら1資産",
 #     "symbols": "銘柄。資産名→銘柄の辞書、または1資産のときの銘柄列(省略で設定の全部)",
-#     "out_path": "JSONの出力先(1つ)", "他": "run_symbolと同じ"
+#     "out_path": "JSONの出力先(1つ)", "pred_dir": "予想の保存先フォルダ。Noneなら保存しない", "他": "run_symbolと同じ"
 #   },
 #   "戻り値": {"res": "assets(資産名→asset,period_start_ms,source,symbols),holdout_ms,params,family(全体の補正の要約)。1資産のときは asset,symbols も同じ内容で持つ"},
 #   "副作用": {"ファイル": "out_path にJSONを書く"}
@@ -425,6 +445,7 @@ def run_stage_a(
     boot: int = 2000,
     seed: int = 0,
     out_path=None,
+    pred_dir=None,
 ) -> dict:
     asset_list = [assets] if isinstance(assets, str) else list(assets)
     out: dict = {
@@ -461,7 +482,7 @@ def run_stage_a(
                     continue
                 res = run_symbol_cells(
                     series, asset, symbol, frames, reps, groups, min_bars, min_train, min_half,
-                    method, boot, seed,
+                    method, boot, seed, pred_dir,
                 )  # fmt: skip
                 all_cells.extend(res["cells"])
                 block["symbols"][symbol] = res

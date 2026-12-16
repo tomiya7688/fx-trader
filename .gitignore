@@ -34,3 +34,6 @@ results/ops/
 
 # 非公開の取引表(公開リポジトリへ入れない)
 results/discovery/disc3_trades*.csv
+
+# 段階Aの予想の保存(大きくなり得る)。取引器の入力で、再生成できる
+results/prediction_accuracy/preds/
