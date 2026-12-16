@@ -22,7 +22,10 @@ import numpy as np
 
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import accuracy_stage_a as sa
-from fx_trader.predict.accuracy_stage_a_store import save_prediction_rows
+from fx_trader.predict.accuracy_stage_a_store import (
+    save_compact_predictions,
+    save_prediction_rows,
+)
 from fx_trader.predict.features import (
     _group_columns,
     _indicator_columns,
@@ -300,13 +303,14 @@ def run_cell(
 # {
 #   "責務": {"_make_sink": "1組の予想を保存する関数を作る(保存先がNoneならNone)"},
 #   "処理": ["保存先がNoneならNoneを返す", "あれば save_prediction_rows を呼ぶ関数を返す"],
-#   "引数": {"pred_dir": "保存先フォルダ", "key": "asset,symbol,frame,rep,group"},
+#   "引数": {"pred_dir": "保存先フォルダ", "key": "asset,symbol,frame,rep,group", "pred_format": "jsonl(既定)またはcompact(npz)"},
 #   "戻り値": {"sink": "(評価結果, 足)を受け取る関数、またはNone"}
 # }
-def _make_sink(pred_dir, key: dict):
+def _make_sink(pred_dir, key: dict, pred_format: str = "jsonl"):
     if pred_dir is None:
         return None
-    return lambda res, bars: save_prediction_rows(pred_dir, key, res, bars)
+    save = save_compact_predictions if pred_format == "compact" else save_prediction_rows
+    return lambda res, bars: save(pred_dir, key, res, bars)
 
 
 # {
@@ -319,7 +323,7 @@ def _make_sink(pred_dir, key: dict):
 #   "引数": {
 #     "series": "1分足", "asset": "fx|crypto", "symbol": "銘柄", "frames/reps/groups": "回す組",
 #     "min_bars/min_train/min_half/method/boot/seed": "run_cellと同じ",
-#     "pred_dir": "予想をJSONLで保存するフォルダ(results/prediction_accuracy/の下)。Noneなら保存しない"
+#     "pred_dir": "予想を保存するフォルダ。Noneなら保存しない", "pred_format": "jsonl(既定)またはcompact(npz)"
 #   },
 #   "戻り値": {"res": "asset,symbol,n_cells,frame_bars(足ごとの本数),cells(補正前のセル)"}
 # }
@@ -337,6 +341,7 @@ def run_symbol_cells(
     boot: int = 2000,
     seed: int = 0,
     pred_dir=None,
+    pred_format: str = "jsonl",
 ) -> dict:
     reps, groups = tuple(reps), tuple(groups)
     cells: list[dict] = []
@@ -371,7 +376,7 @@ def run_symbol_cells(
                         method,
                         boot,
                         seed,
-                        pred_sink=_make_sink(pred_dir, key),
+                        pred_sink=_make_sink(pred_dir, key, pred_format),
                     )
                 cells.append({**key, **cell})
     return {
@@ -426,7 +431,7 @@ def _json_default(o):
 #   "引数": {
 #     "db_path": "SQLite", "assets": "資産名の一覧(fx,crypto)。文字列なら1資産",
 #     "symbols": "銘柄。資産名→銘柄の辞書、または1資産のときの銘柄列(省略で設定の全部)",
-#     "out_path": "JSONの出力先(1つ)", "pred_dir": "予想の保存先フォルダ。Noneなら保存しない", "他": "run_symbolと同じ"
+#     "out_path": "JSONの出力先(1つ)", "pred_dir": "予想の保存先フォルダ。Noneなら保存しない", "pred_format": "jsonlまたはcompact", "他": "run_symbolと同じ"
 #   },
 #   "戻り値": {"res": "assets(資産名→asset,period_start_ms,source,symbols),holdout_ms,params,family(全体の補正の要約)。1資産のときは asset,symbols も同じ内容で持つ"},
 #   "副作用": {"ファイル": "out_path にJSONを書く"}
@@ -446,6 +451,7 @@ def run_stage_a(
     seed: int = 0,
     out_path=None,
     pred_dir=None,
+    pred_format: str = "jsonl",
 ) -> dict:
     asset_list = [assets] if isinstance(assets, str) else list(assets)
     out: dict = {
@@ -482,7 +488,7 @@ def run_stage_a(
                     continue
                 res = run_symbol_cells(
                     series, asset, symbol, frames, reps, groups, min_bars, min_train, min_half,
-                    method, boot, seed, pred_dir,
+                    method, boot, seed, pred_dir, pred_format,
                 )  # fmt: skip
                 all_cells.extend(res["cells"])
                 block["symbols"][symbol] = res

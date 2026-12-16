@@ -2,7 +2,7 @@
 
 設計: docs/features/stage-a-trader.md
 予想の精度は fx_trader.predict.accuracy_stage_a_store.accuracy_table の表、円の損益はこの出力の表で、別々に持つ。
-取引のルール(TradeRule)の値は事前登録に無いので、既定値を持たず、呼び出し側が必ず渡す。
+取引のルール(TradeRule)の値は測定の前に固定した定数を既定値に持つ(下の定数ブロック。根拠は設計書)。
 保留(2026-08-29以降)の行は読まない。
 """
 
@@ -23,23 +23,48 @@ from fx_trader.predict.accuracy_stage_a_store import TRADER_FIELDS, read_predict
 
 SCOREBOARD_TOML = Path(__file__).resolve().parents[3] / "config" / "scoreboard.toml"
 DAY_MS = 86_400_000
+HOUR_MS = 3_600_000
+
+# --- 測定の前に固定した取引ルールの値(設計: docs/features/stage-a-trader.md) ---
+ENTRY_LONG_MIN = 0.55  # 上がる確率がこれ以上なら買い
+ENTRY_SHORT_MAX = (
+    0.45  # 上がる確率がこれ以下なら売り(向きに合う予想の確率で言えば 1-0.45=0.55 以上)
+)
+STOP_STD_MULT = 1.0  # 損切りの幅 = 直前の変化の標準偏差のこの倍
+STOP_STD_WINDOW = 20  # 標準偏差を取る直前の足の本数(建てる足より前だけ)
+POSITION_SHARE = 1.0  # 1組あたりの建玉 = 資本のこの倍(元手10万円なら10万円相当)
+MAX_LEVERAGE = 1.0  # 倍率の上限(組ごとの資本。組をまたぐ資本の共有はしない)
+FX_MIN_UNITS = 1000.0  # 為替の最小注文(単位)。切り下げ、届かなければ見送り(最小未満)
+DAY_BOUNDARY_JST_HOUR = 6  # 最悪の日の区切り(日本時間6時)
+DELAY_BARS = 0  # 約定の遅れ(足の本数)
+JST_MS = 9 * HOUR_MS
+SKIP_LABELS = {
+    "direction": "向き0", "prob": "確率不足", "min_order": "最小未満", "ruin": "資本なし",
+    "warmup": "損切り幅の履歴不足",
+}  # fmt: skip
 
 
 # {
-#   "責務": "取引のルール。値は事前登録に無いため既定値を持たず、呼び出し側が必ず渡す",
+#   "責務": "取引のルール。既定値は測定の前に固定した定数(ENTRY_LONG_MIN など)",
 #   "フィールド": {
-#     "min_prob": "建てる確率の下限。Noneなら確率で絞らない(確率の無い値の予想用)",
-#     "stop_log": "損切りの幅(対数の変化、正)。足の安値・高値が届けば、この幅の価格で決済したとみなす",
-#     "share": "資本に対する1回の建玉の割合(正)",
-#     "min_units": "最小注文の数量。Noneなら最小注文を使わない(仮定として出力に印を付ける)"
+#     "min_prob": "建てる確率の下限(向きに合う予想の確率)。既定0.55。Noneなら確率で絞らない(確率の無い値の予想用)",
+#     "stop_log": "損切りの幅を固定する時の値(対数の変化、正)。Noneなら建てる足より前の stop_window 本の標準偏差の stop_k 倍",
+#     "share": "資本に対する1回の建玉の割合(正)。既定1.0",
+#     "min_units": "最小注文の数量。既定は為替の1000。Noneなら最小注文を使わない(仮定として出力に印を付ける)",
+#     "stop_k": "損切りの幅の標準偏差に掛ける倍率。既定1.0",
+#     "stop_window": "標準偏差を取る直前の本数。既定20",
+#     "max_leverage": "倍率の上限(設定の上限とのうち小さい方)。既定1.0。Noneなら設定の上限だけ"
 #   }
 # }
 @dataclass(frozen=True)
 class TradeRule:
-    min_prob: float | None
-    stop_log: float
-    share: float
-    min_units: float | None
+    min_prob: float | None = ENTRY_LONG_MIN
+    stop_log: float | None = None
+    share: float = POSITION_SHARE
+    min_units: float | None = FX_MIN_UNITS
+    stop_k: float = STOP_STD_MULT
+    stop_window: int = STOP_STD_WINDOW
+    max_leverage: float | None = MAX_LEVERAGE
 
 
 # {
@@ -114,10 +139,14 @@ def _crypto_model():
 #   "エラー": {"ValueError": "値が不正・複数の組・重なり", "HoldoutError": "保留の行"}
 # }
 def _validate(rows: list[dict], rule: TradeRule, asset: str) -> list[dict]:
-    for name in ("stop_log", "share"):
+    for name in ("stop_log", "share", "stop_k", "max_leverage"):
         v = getattr(rule, name)
+        if v is None and name in ("stop_log", "max_leverage"):
+            continue
         if not (math.isfinite(v) and v > 0):
             raise ValueError(f"{name}は有限の正の値です")
+    if rule.stop_window < 2:
+        raise ValueError("stop_windowは2以上です")
     if rule.min_prob is not None and not (0.0 <= rule.min_prob <= 1.0):
         raise ValueError("min_probは0以上1以下です")
     if rule.min_units is not None and not (math.isfinite(rule.min_units) and rule.min_units >= 0):
@@ -139,7 +168,8 @@ def _validate(rows: list[dict], rule: TradeRule, asset: str) -> list[dict]:
 # {
 #   "責務": {"run_trader": "保存した予想を判断の時刻順に進め、円の損益を測る"},
 #   "処理": [
-#     "資本に対し share を掛けた建玉。倍率の上限×資本を超えないよう切り詰める",
+#     "資本に対し share を掛けた建玉。倍率の上限(設定とmax_leverageの小さい方)×資本を超えないよう切り詰める",
+#     "損切りの幅は stop_log があればそれ、なければ建てる足より前の stop_window 本の変化の標準偏差×stop_k(足りない・0なら見送り)",
 #     "最小注文(数量×判断時の価格)の単位へ切り下げ、届かなければ建てない",
 #     "向きが0、または確率が下限未満なら建てない",
 #     "足の終わりで決済。損切りの幅に足の安値(買い)・高値(売り)が届けば、その幅の価格で決済したとみなす(窓あきは考えない)",
@@ -165,8 +195,8 @@ def run_trader(
     rows = _validate(rows, rule, asset)
     equity = limits.capital_jpy
     trades: list[dict] = []
-    skipped = {"direction": 0, "prob": 0, "min_order": 0, "ruin": 0}
-    for r in rows:
+    skipped = {"direction": 0, "prob": 0, "min_order": 0, "ruin": 0, "warmup": 0}
+    for i, r in enumerate(rows):
         if equity <= 0:
             skipped["ruin"] += 1
             continue
@@ -177,7 +207,12 @@ def run_trader(
         if rule.min_prob is not None and (r["p_pred"] is None or r["p_pred"] < rule.min_prob):
             skipped["prob"] += 1
             continue
-        notional = min(rule.share, limits.leverage_limit) * equity
+        stop_log = _stop_log(rows, i, rule)
+        if stop_log is None:
+            skipped["warmup"] += 1
+            continue
+        lev = min(limits.leverage_limit, rule.max_leverage or limits.leverage_limit)
+        notional = min(rule.share, lev) * equity
         if rule.min_units:
             unit_jpy = rule.min_units * r["c0"]
             notional = math.floor(notional / unit_jpy + 1e-9) * unit_jpy
@@ -185,7 +220,7 @@ def run_trader(
             skipped["min_order"] += 1
             continue
         c0 = r["c0"]
-        stop_px = c0 * math.exp(-side * rule.stop_log)
+        stop_px = c0 * math.exp(-side * stop_log)
         stopped = r["lo1"] <= stop_px if side > 0 else r["hi1"] >= stop_px
         exit_px = stop_px if stopped else r["c1"]
         gross = notional * side * (exit_px / c0 - 1.0)
@@ -200,7 +235,7 @@ def run_trader(
         equity += pnl
         trades.append(
             {
-                "t_decide": r["t_decide"], "t_exit": r["t_exit"], "side": side,
+                "t_decide": r["t_decide"], "t_exit": r["t_exit"], "side": side, "stop_log": stop_log,
                 "notional_jpy": notional, "exit_reason": "stop" if stopped else "bar_end",
                 "gross_jpy": gross, "cost_jpy": cost_jpy, "cost_breakdown_jpy": yen,
                 "pnl_jpy": pnl, "equity_jpy": equity,
@@ -213,18 +248,40 @@ def run_trader(
 
 
 # {
-#   "責務": {"_daily": "決済した日(UTC)ごとの損益(円)の表を作る"},
-#   "処理": ["決済の時刻を日に直して日ごとに損益を足す"],
+#   "責務": {"_stop_log": "建てる足の損切りの幅(対数の変化)を、その足より前の情報だけで決める"},
+#   "処理": ["stop_logが固定ならそれを返す", "なければ直前stop_window行のretの標準偏差(標準偏差の不偏推定)×stop_k", "行が足りない・有限でない・0ならNone"],
+#   "引数": {"rows": "判断の時刻順の行", "i": "建てる行の番号", "rule": "TradeRule"},
+#   "戻り値": {"stop_log": "正の幅、またはNone(見送り)"}
+# }
+def _stop_log(rows: list[dict], i: int, rule: TradeRule) -> float | None:
+    if rule.stop_log is not None:
+        return rule.stop_log
+    if i < rule.stop_window:
+        return None
+    past = [rows[j]["ret"] for j in range(i - rule.stop_window, i)]
+    if any(v is None or not math.isfinite(v) for v in past):
+        return None
+    m = sum(past) / len(past)
+    sd = math.sqrt(sum((v - m) ** 2 for v in past) / (len(past) - 1))
+    width = sd * rule.stop_k
+    return width if width > 0 else None
+
+
+# {
+#   "責務": {"_daily": "決済した日(日本時間6時区切り)ごとの損益(円)の表を作る"},
+#   "処理": ["決済の時刻を日本時間6時区切りの日に直して日ごとに損益を足す"],
 #   "引数": {"trades": "取引の一覧"},
 #   "戻り値": {"daily": "辞書の並び(date,pnl_jpy,n)"}
 # }
 def _daily(trades: list[dict]) -> list[dict]:
     days: dict[int, list[float]] = {}
     for t in trades:
-        days.setdefault(int(t["t_exit"]) // DAY_MS, []).append(t["pnl_jpy"])
+        days.setdefault(
+            (int(t["t_exit"]) + JST_MS - DAY_BOUNDARY_JST_HOUR * HOUR_MS) // DAY_MS, []
+        ).append(t["pnl_jpy"])
     return [
         {
-            "date": dt.datetime.fromtimestamp(d * DAY_MS / 1000, dt.UTC).date().isoformat(),
+            "date": dt.datetime.fromtimestamp(d * DAY_MS / 1000, dt.UTC).date().isoformat(),  # 日本時間の日付
             "pnl_jpy": sum(v), "n": len(v),
         }
         for d, v in sorted(days.items())
@@ -249,12 +306,15 @@ def _summary(rows, trades, skipped, rule: TradeRule, limits: Limits) -> dict:
         "leverage_limit": limits.leverage_limit,
         "rule": {
             "min_prob": rule.min_prob, "stop_log": rule.stop_log, "share": rule.share,
-            "min_units": rule.min_units,
+            "min_units": rule.min_units, "stop_k": rule.stop_k,
+            "stop_window": rule.stop_window, "max_leverage": rule.max_leverage,
         },
         "n_rows": len(rows),
         "n_trades": len(trades),
         "n_stops": sum(1 for t in trades if t["exit_reason"] == "stop"),
         "skipped": skipped,
+        "skipped_labels": SKIP_LABELS,
+        "day_boundary": "JST 06:00",
         "final_equity_jpy": final,
         "net_pnl_jpy": final - limits.capital_jpy,
         "gross_pnl_jpy": sum(t["gross_jpy"] for t in trades),
@@ -269,6 +329,8 @@ def _summary(rows, trades, skipped, rule: TradeRule, limits: Limits) -> dict:
             "fee_assumed": any(t["fee_assumed"] for t in trades),
             "carry_assumed": any(t["carry_assumed"] for t in trades),
             "min_order_assumed": rule.min_units is None,
+            "fx_slip_not_measured": True,
+            "delay_bars": DELAY_BARS,
             "stop_fill_at_stop_price": True,
         },
     }  # fmt: skip

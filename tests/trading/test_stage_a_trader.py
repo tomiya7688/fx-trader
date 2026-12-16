@@ -9,6 +9,7 @@ import pytest
 from fx_trader.costs import Cost
 from fx_trader.predict.accuracy_stage_a import HoldoutError
 from fx_trader.predict.accuracy_stage_a_store import accuracy_table
+from fx_trader.trading import stage_a_trader as sat
 from fx_trader.trading.stage_a_trader import (
     Limits,
     TradeRule,
@@ -147,7 +148,7 @@ def test_no_stop_when_low_does_not_reach():
 #   "戻り値": []
 # }
 def test_leverage_limit_caps_notional():
-    rule = TradeRule(min_prob=None, stop_log=0.02, share=50.0, min_units=None)
+    rule = TradeRule(min_prob=None, stop_log=0.02, share=50.0, min_units=None, max_leverage=None)
     res = _run([_row(0)], rule)
     assert res["trades"][0]["notional_jpy"] == pytest.approx(20.0 * 100000.0)
     assert res["summary"]["max_leverage"] == pytest.approx(20.0)
@@ -309,3 +310,112 @@ def test_default_cost_uses_canonical_fx_and_crypto():
     crypto = default_cost("crypto", "BTC_JPY", T0, 100000.0, DAY_MS)
     assert crypto.total_bp > 0
     assert crypto.carry_bp >= 0
+
+
+# {
+#   "責務": {"test_fixed_rule_defaults": "固定した取引ルールの既定値がそのまま入っていること"},
+#   "処理": ["定数ブロックの値と、TradeRule()の各既定値を1つずつ確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_fixed_rule_defaults():
+    assert sat.ENTRY_LONG_MIN == 0.55 and sat.ENTRY_SHORT_MAX == 0.45
+    assert sat.STOP_STD_MULT == 1.0 and sat.STOP_STD_WINDOW == 20
+    assert sat.POSITION_SHARE == 1.0 and sat.MAX_LEVERAGE == 1.0
+    assert sat.FX_MIN_UNITS == 1000.0
+    assert sat.DAY_BOUNDARY_JST_HOUR == 6 and sat.DELAY_BARS == 0
+    r = TradeRule()
+    assert r.min_prob == 0.55
+    assert r.stop_log is None and r.stop_k == 1.0 and r.stop_window == 20
+    assert r.share == 1.0 and r.max_leverage == 1.0 and r.min_units == 1000.0
+
+
+# {
+#   "責務": {"test_entry_thresholds_long_and_short": "上がる確率0.55以上で買い、0.45以下で売り、間は見送ること"},
+#   "処理": ["向きに合う予想の確率が0.55ちょうどなら建て、0.549なら見送る(買い・売りとも)"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_entry_thresholds_long_and_short():
+    rule = TradeRule(stop_log=0.02, min_units=None)
+    assert _run([_row(0, d=1, p=0.55)], rule)["summary"]["n_trades"] == 1
+    assert _run([_row(0, d=-1, p=0.55, c1=99.0)], rule)["summary"]["n_trades"] == 1
+    for d in (1, -1):
+        res = _run([_row(0, d=d, p=0.549)], rule)
+        assert res["summary"]["n_trades"] == 0 and res["summary"]["skipped"]["prob"] == 1
+
+
+# {
+#   "責務": {"test_default_min_order_skips_below_minimum": "既定の最小注文で、届かない建玉を見送り「最小未満」と数えること"},
+#   "処理": ["価格150円なら1000単位が15万円で10万円に届かず見送り", "価格50円なら5万円の単位で10万円を建てる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_default_min_order_skips_below_minimum():
+    rule = TradeRule(stop_log=0.5)
+    small = _run([_row(0, c0=150.0, c1=151.0)], rule)
+    assert small["summary"]["n_trades"] == 0 and small["summary"]["skipped"]["min_order"] == 1
+    assert small["summary"]["skipped_labels"]["min_order"] == "最小未満"
+    ok = _run([_row(0, c0=50.0, c1=51.0)], rule)
+    assert ok["trades"][0]["notional_jpy"] == pytest.approx(100000.0)
+
+
+# {
+#   "責務": {"test_default_leverage_is_capped_at_one": "既定では倍率が1.0を超えないこと"},
+#   "処理": ["割合5でも建玉は資本の1.0倍"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_default_leverage_is_capped_at_one():
+    rule = TradeRule(stop_log=0.5, share=5.0, min_units=None)
+    assert _run([_row(0)], rule)["trades"][0]["notional_jpy"] == pytest.approx(100000.0)
+
+
+# {
+#   "責務": {"_vol_rows": "損切り幅のテスト用に、変化が±1%で交互に並ぶ行を作る"},
+#   "引数": {"n": "行数"},
+#   "戻り値": {"rows": "行の並び"}
+# }
+def _vol_rows(n):
+    return [_row(i, c1=100.0 * math.exp(0.01 if i % 2 == 0 else -0.01)) for i in range(n)]
+
+
+# {
+#   "責務": {"test_stop_uses_only_past_bars": "損切り幅が建てる足より前の20本だけで決まること"},
+#   "処理": ["20本未満は見送り(ウォームアップ)", "21本目の損切り幅は直前20本の標準偏差の1.0倍", "後の行や自分の変化を変えても幅は同じ"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_stop_uses_only_past_bars():
+    import statistics
+
+    rule = TradeRule(min_units=None)
+    rows = _vol_rows(25)
+    res = _run(rows, rule)
+    assert res["summary"]["skipped"]["warmup"] == 20
+    expect = statistics.stdev([r["ret"] for r in rows[:20]])
+    assert res["trades"][0]["stop_log"] == pytest.approx(expect)
+    assert res["trades"][0]["t_decide"] == rows[20]["t_decide"]
+    changed = copy.deepcopy(rows)
+    for r in changed[20:]:
+        r["ret"], r["c1"], r["hi1"], r["lo1"] = 0.5, 150.0, 150.0, 100.0
+    res2 = _run(changed, rule)
+    assert res2["trades"][0]["stop_log"] == pytest.approx(expect)
+
+
+# {
+#   "責務": {"test_day_boundary_is_jst_0600": "最悪の日の区切りが日本時間の6時であること"},
+#   "処理": ["日本時間5:59に決済した分と6:00に決済した分が別の日になる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_day_boundary_is_jst_0600():
+    minute = 60_000
+    jst = int(
+        dt.datetime(2020, 1, 2, 5, 59, tzinfo=dt.timezone(dt.timedelta(hours=9))).timestamp() * 1000
+    )
+    a, b = _row(0), _row(1)
+    a["t_decide"], a["t_exit"] = jst - minute, jst
+    b["t_decide"], b["t_exit"] = jst, jst + minute
+    res = _run([a, b], TradeRule(stop_log=0.5, min_units=None))
+    assert [d["date"] for d in res["daily"]] == ["2020-01-01", "2020-01-02"]

@@ -8,7 +8,9 @@ from fx_trader.predict import accuracy_stage_a as sa
 from fx_trader.predict.accuracy_stage_a_store import (
     TRADER_FIELDS,
     accuracy_table,
+    compact_report,
     read_prediction_rows,
+    save_compact_predictions,
     save_prediction_rows,
 )
 
@@ -134,3 +136,24 @@ def test_run_cell_saves_via_sink_without_changing_cell(tmp_path):
     assert plain == saved  # 保存しても測定の値は変わらない
     assert (tmp_path / "fx_USD_JPY_1d_bin3_trend.jsonl").exists()
     assert _make_sink(None, KEY) is None
+
+
+# {
+#   "責務": {"test_compact_save_dtypes_and_report": "コンパクト保存の型・1組1ファイル・サイズ報告を確かめる"},
+#   "処理": ["時刻int64・確率float32・向きint8・変化float32で1組1ファイル", "報告の行数と総バイト数がファイルと一致"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_compact_save_dtypes_and_report(tmp_path):
+    close, t, x, bars = _data()
+    res = sa.evaluate_class("bin3", close, t, x, min_train=150)
+    n = save_compact_predictions(tmp_path, KEY, res, bars)
+    f = tmp_path / "fx_USD_JPY_1d_bin3_trend.npz"
+    assert n == len(res["rows"]) > 0 and f.exists()
+    with np.load(f) as z:
+        assert z["t"].dtype == np.int64 and z["p"].dtype == np.float32
+        assert z["d"].dtype == np.int8 and z["r"].dtype == np.float32
+        assert len(z["t"]) == n
+    rep = compact_report(tmp_path)
+    assert rep["rows"] == {"fx_USD_JPY_1d_bin3_trend": n}
+    assert rep["total_bytes"] == f.stat().st_size

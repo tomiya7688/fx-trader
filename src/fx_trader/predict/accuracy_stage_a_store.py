@@ -119,3 +119,50 @@ def accuracy_table(rows: list[dict]) -> list[dict]:
             }
         )  # fmt: skip
     return out
+
+
+# {
+#   "責務": {"save_compact_predictions": "評価結果を、1組1ファイルのコンパクトな配列(npz)で保存する"},
+#   "処理": [
+#     "判断の時刻t(int64, ms)・予想した区分の確率p(float32, 値の予想はNaN)・向きd(int8)・実際の対数の変化r(float32)を並べる",
+#     "圧縮せず書く(1行あたり約17バイト)"
+#   ],
+#   "引数": {"pred_dir": "保存先フォルダ", "key": "asset,symbol,frame,rep,group", "res": "evaluate_class/evaluate_levelの結果", "bars": "frame_barsの結果"},
+#   "戻り値": {"n": "書いた行数"},
+#   "副作用": {"ファイル": "pred_dir の下に <組の名前>.npz を書く(上書き)"},
+#   "補足": "価格(c0,c1,hi1,lo1)は持たない。取引器へ渡す時は時刻tで1分足から結合する"
+# }
+def save_compact_predictions(pred_dir, key: dict, res: dict, bars: dict) -> int:
+    rows = np.asarray(res["rows"], dtype=np.int64)
+    path = Path(pred_dir) / f"{prediction_path(pred_dir, key).stem}.npz"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    n = len(rows)
+    p = (
+        np.asarray(res["p_pred"], dtype=np.float32)
+        if "p_pred" in res
+        else np.full(n, np.nan, np.float32)
+    )
+    with path.open("wb") as f:
+        np.savez(
+            f,
+            t=np.asarray(bars["t_end"])[rows].astype(np.int64),
+            p=p,
+            d=np.asarray(res["pred_dir"]).astype(np.int8),
+            r=np.asarray(res["ret"]).astype(np.float32),
+        )  # fmt: skip
+    return int(n)
+
+
+# {
+#   "責務": {"compact_report": "コンパクト保存のフォルダの総バイト数と、組ごとの行数を数える"},
+#   "処理": ["*.npz を1つずつ開いて行数を数え、ファイルの大きさを足す"],
+#   "引数": {"pred_dir": "保存先フォルダ"},
+#   "戻り値": {"report": "total_bytes(総バイト数)、rows(組の名前→行数)"}
+# }
+def compact_report(pred_dir) -> dict:
+    total, rows = 0, {}
+    for f in sorted(Path(pred_dir).glob("*.npz")):
+        total += f.stat().st_size
+        with np.load(f) as z:
+            rows[f.stem] = int(len(z["t"]))
+    return {"total_bytes": total, "rows": rows}

@@ -32,3 +32,16 @@ def test_pred_dir_defaults_to_none_and_is_read():
     assert a.out == "results/prediction_accuracy/stage_a.json"
     b = ap.parse_args(["--pred-dir", "results/prediction_accuracy/preds"])
     assert b.pred_dir == "results/prediction_accuracy/preds"
+
+
+# {
+#   "責務": {"test_default_pred_dir_for_execute_is_f_drive": "実行時の既定の保存先がFドライブで、コンパクト保存であること"},
+#   "処理": ["定数が F:/fx_trader/data/stage_a_preds", "--execute の保存先はFドライブ既定"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_default_pred_dir_for_execute_is_f_drive():
+    m = _load()
+    assert m.DEFAULT_PRED_DIR == "F:/fx_trader/data/stage_a_preds"
+    assert m.resolve_pred_dir(None) == m.DEFAULT_PRED_DIR
+    assert m.resolve_pred_dir("x/y") == "x/y"

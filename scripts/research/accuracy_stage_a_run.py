@@ -4,7 +4,8 @@
 既定は計画の表示だけ。--smoke は合成データ(DBを読まない)で全経路を通す確認。
 --execute は実データの測定で、共通キュー(gpu-training)経由で走らせる(今回は実行しない)。
 保留(2026-08-29以降)の行は、どの経路でも読まない。
---pred-dir を渡すと、予想を1行ずつJSONLに保存する(取引器の入力。設計: docs/features/stage-a-trader.md)。
+--execute は予想をコンパクト(npz、1組1ファイル)で DEFAULT_PRED_DIR(Fドライブ)か --pred-dir に保存する。
+保存後のサイズは scripts/research/check_stage_a_preds.py で確認する(設計: docs/features/stage-a-trader.md)。
 """
 
 import argparse
@@ -17,6 +18,18 @@ from fx_trader.predict import accuracy_stage_a as sa
 from fx_trader.predict import accuracy_stage_a_data as da
 from fx_trader.predict.features import FEATURE_GROUPS
 from fx_trader.predict.series import Series
+
+DEFAULT_PRED_DIR = "F:/fx_trader/data/stage_a_preds"  # Fドライブ(空き約5.2TB)。リポジトリの外なので.gitignore対象外
+
+
+# {
+#   "責務": {"resolve_pred_dir": "予想の保存先を決める(未指定なら既定のFドライブ)"},
+#   "処理": ["Noneなら DEFAULT_PRED_DIR、指定があればそのまま"],
+#   "引数": {"given": "--pred-dir の値またはNone"},
+#   "戻り値": {"dir": "保存先フォルダ"}
+# }
+def resolve_pred_dir(given):
+    return DEFAULT_PRED_DIR if given is None else given
 
 
 # {
@@ -44,7 +57,7 @@ def smoke() -> dict:
 
 # {
 #   "責務": {"build_parser": "引数の定義を作る(読み取りと既定値をテストできるよう、実行から分ける)"},
-#   "処理": ["資産・smoke・execute・db・出力・予想の保存先の引数を定義する", "予想の保存は --pred-dir を渡した時だけ(既定は保存しない)"],
+#   "処理": ["資産・smoke・execute・db・出力・予想の保存先の引数を定義する", "--execute の保存先は --pred-dir、未指定ならFドライブの既定(コンパクト保存)"],
 #   "引数": [],
 #   "戻り値": {"parser": "ArgumentParser"}
 # }
@@ -63,7 +76,7 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument(
         "--pred-dir",
         default=None,
-        help="予想をJSONLで保存するフォルダ(results/prediction_accuracy/の下)。未指定なら保存しない",
+        help=f"予想をコンパクト(npz)で保存するフォルダ。--execute で未指定なら {DEFAULT_PRED_DIR}",
     )
     return ap
 
@@ -81,7 +94,13 @@ def main() -> int:
         return 0
     if a.execute:
         # 補正(BH)はFXと暗号資産を合わせて1回だけ(事前登録: 分母3,720の全組で全体1回)
-        res = da.run_stage_a(a.db, ["fx", "crypto"], out_path=a.out, pred_dir=a.pred_dir)
+        res = da.run_stage_a(
+            a.db,
+            ["fx", "crypto"],
+            out_path=a.out,
+            pred_dir=resolve_pred_dir(a.pred_dir),
+            pred_format="compact",
+        )
         print(
             json.dumps(
                 {
