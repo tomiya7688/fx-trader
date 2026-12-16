@@ -285,3 +285,31 @@ def test_run_stage_a_corrects_once_over_all_symbols(tmp_path, monkeypatch):
     assert res["family"]["n_family"] == 3720
     assert res["symbols"]["BTC_JPY"]["family"]["n_family"] == 3720
     assert len(res["symbols"]["ETH_JPY"]["family"]["cells"]) == 1
+
+
+def test_run_stage_a_corrects_once_over_fx_and_crypto(tmp_path, monkeypatch):
+    path = tmp_path / "x.sqlite3"
+    with Store(path) as store:
+        _trades(store, _ms("2022-01-01T00:00:00") + MINUTE_MS * np.arange(3000), "BTC_JPY")
+    cfg_fx = da.asset_config("fx")
+    calls = []
+    real = sa.family_decision
+
+    def spy(cells, *args, **kwargs):
+        calls.append((len(cells), args, kwargs))
+        return real(cells, *args, **kwargs)
+
+    monkeypatch.setattr(sa, "family_decision", spy)
+    out = tmp_path / "one.json"
+    res = da.run_stage_a(
+        path, ["fx", "crypto"], symbols={"crypto": ("BTC_JPY",), "fx": cfg_fx["symbols"][:1]},
+        frames=("1h",), reps=("bin2",), groups=("trend",), min_bars=10, min_train=5,
+        min_half=2, out_path=out,
+    )  # fmt: skip
+    # FXと暗号資産を合わせて、補正は1回だけ。分母は登録の3,720
+    assert len(calls) == 1
+    assert calls[0][2].get("n_family", sa.N_FAMILY) == sa.N_FAMILY == 3720
+    assert res["family"]["n_family"] == 3720
+    assert set(res["assets"]) == {"fx", "crypto"}
+    assert res["assets"]["crypto"]["symbols"]["BTC_JPY"]["family"]["n_family"] == 3720
+    assert json.loads(out.read_text(encoding="utf-8"))["family"]["n_family"] == 3720

@@ -394,25 +394,27 @@ def _json_default(o):
 
 
 # {
-#   "責務": {"run_stage_a": "資産の全銘柄を回して結果をJSONに書く(測定の実行口。ネットワークには出ない)"},
+#   "責務": {"run_stage_a": "資産(FX・暗号資産)の全銘柄を回し、補正を全資産で1回だけ掛けて結果をJSONに書く(測定の実行口。ネットワークには出ない)"},
 #   "処理": [
-#     "データベースを読み取り専用で開き、設定の取得元と銘柄を使う",
+#     "資産が文字列なら1つの一覧として扱う",
+#     "データベースを読み取り専用で開き、資産ごとに設定の取得元と銘柄を使う",
 #     "データが無い銘柄は「データなし」と記録して飛ばす",
 #     "銘柄ごとに run_symbol_cells でセルを集める(判定しない)",
-#     "全銘柄のセルをまとめて family_decision(分母3,720)へ1回だけ渡す(事前登録: BHは全体で1回)",
-#     "補正後のセルを銘柄ごとに戻し、out_path があればJSONに書く"
+#     "全資産・全銘柄のセルをまとめて family_decision(分母3,720)へ1回だけ渡す(事前登録: BHは全体で1回)",
+#     "補正後のセルを資産・銘柄ごとに戻し、out_path があればJSONに書く"
 #   ],
 #   "引数": {
-#     "db_path": "SQLite", "asset": "fx|crypto", "symbols": "銘柄(省略で設定の全部)",
-#     "out_path": "JSONの出力先", "他": "run_symbolと同じ"
+#     "db_path": "SQLite", "assets": "資産名の一覧(fx,crypto)。文字列なら1資産",
+#     "symbols": "銘柄。資産名→銘柄の辞書、または1資産のときの銘柄列(省略で設定の全部)",
+#     "out_path": "JSONの出力先(1つ)", "他": "run_symbolと同じ"
 #   },
-#   "戻り値": {"res": "asset,holdout_ms,period_start_ms,params,symbols,family(全体の補正の要約)"},
+#   "戻り値": {"res": "assets(資産名→asset,period_start_ms,source,symbols),holdout_ms,params,family(全体の補正の要約)。1資産のときは asset,symbols も同じ内容で持つ"},
 #   "副作用": {"ファイル": "out_path にJSONを書く"}
 # }
 def run_stage_a(
     db_path,
-    asset: str,
-    symbols: Iterable[str] | None = None,
+    assets: str | Iterable[str],
+    symbols=None,
     frames: Iterable[str] = sa.FRAMES,
     reps: Iterable[str] = sa.REPS,
     groups: Iterable[str] = tuple(sa.FEATURE_GROUPS),
@@ -424,45 +426,65 @@ def run_stage_a(
     seed: int = 0,
     out_path=None,
 ) -> dict:
-    cfg = asset_config(asset)
-    chosen = tuple(symbols) if symbols is not None else cfg["symbols"]
+    asset_list = [assets] if isinstance(assets, str) else list(assets)
     out: dict = {
-        "asset": asset,
         "holdout_ms": sa.HOLDOUT_MS,
-        "period_start_ms": sa.period_start_ms(asset),
-        "source": cfg["source"],
         "params": {
             "frames": list(frames), "reps": list(reps), "groups": list(groups),
             "min_bars": min_bars, "min_train": min_train, "min_half": min_half,
             "method": method, "boot": boot, "seed": seed,
         },
-        "symbols": {},
+        "assets": {},
     }  # fmt: skip
     all_cells: list[dict] = []
     with Store.read_only(Path(db_path)) as store:
-        for symbol in chosen:
-            series = load_series_for_stage_a(store, cfg["source"], symbol, asset)
-            if series is None:
-                out["symbols"][symbol] = {"status": "データなし", "reason": "期間内の1分足が無い"}
-                continue
-            res = run_symbol_cells(
-                series, asset, symbol, frames, reps, groups, min_bars, min_train, min_half,
-                method, boot, seed,
-            )  # fmt: skip
-            all_cells.extend(res["cells"])
-            out["symbols"][symbol] = res
-    # 補正は全銘柄のセルをまとめて1回だけ(分母は登録の3,720)
+        for asset in asset_list:
+            cfg = asset_config(asset)
+            if isinstance(symbols, dict):
+                given = symbols.get(asset)
+            else:
+                given = symbols
+            chosen = tuple(given) if given is not None else cfg["symbols"]
+            block: dict = {
+                "asset": asset,
+                "period_start_ms": sa.period_start_ms(asset),
+                "source": cfg["source"],
+                "symbols": {},
+            }
+            out["assets"][asset] = block
+            for symbol in chosen:
+                series = load_series_for_stage_a(store, cfg["source"], symbol, asset)
+                if series is None:
+                    block["symbols"][symbol] = {
+                        "status": "データなし", "reason": "期間内の1分足が無い",
+                    }  # fmt: skip
+                    continue
+                res = run_symbol_cells(
+                    series, asset, symbol, frames, reps, groups, min_bars, min_train, min_half,
+                    method, boot, seed,
+                )  # fmt: skip
+                all_cells.extend(res["cells"])
+                block["symbols"][symbol] = res
+    # 補正は全資産・全銘柄のセルをまとめて1回だけ(分母は登録の3,720)
     decision = sa.family_decision(all_cells, n_family=sa.N_FAMILY)
     pos = 0
-    for res in out["symbols"].values():
-        if "cells" not in res:
-            continue
-        n = len(res["cells"])
-        part = decision["cells"][pos : pos + n]
-        pos += n
-        res["cells"] = part
-        res["family"] = {"cells": part, "n_family": decision["n_family"]}
+    for block in out["assets"].values():
+        for res in block["symbols"].values():
+            if "cells" not in res:
+                continue
+            n = len(res["cells"])
+            part = decision["cells"][pos : pos + n]
+            pos += n
+            res["cells"] = part
+            res["family"] = {"cells": part, "n_family": decision["n_family"]}
     out["family"] = {k: v for k, v in decision.items() if k != "cells"}
+    if len(asset_list) == 1:
+        # 1資産の呼び方との互換(同じ内容への別名)
+        only = out["assets"][asset_list[0]]
+        out["asset"] = only["asset"]
+        out["period_start_ms"] = only["period_start_ms"]
+        out["source"] = only["source"]
+        out["symbols"] = only["symbols"]
     if out_path is not None:
         path = Path(out_path)
         path.parent.mkdir(parents=True, exist_ok=True)

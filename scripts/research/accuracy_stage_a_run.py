@@ -49,20 +49,31 @@ def smoke() -> dict:
 # }
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("--asset", choices=["fx", "crypto"], default="fx")
+    ap.add_argument(
+        "--asset",
+        choices=["fx", "crypto"],
+        default="fx",
+        help="計画の表示用(--executeは両方を回す)",
+    )
     ap.add_argument("--smoke", action="store_true", help="合成データで全経路を確認(DBを読まない)")
     ap.add_argument("--execute", action="store_true", help="実データの測定(キュー経由で実行)")
     ap.add_argument("--db", default=da.DEFAULT_DB)
-    ap.add_argument("--out", default="results/prediction_accuracy/stage_a_{asset}.json")
+    ap.add_argument("--out", default="results/prediction_accuracy/stage_a.json")
     a = ap.parse_args()
     if a.smoke:
         print(json.dumps({"smoke": smoke()}, ensure_ascii=False))
         return 0
     if a.execute:
-        res = da.run_stage_a(a.db, a.asset, out_path=a.out.format(asset=a.asset))
+        # 補正(BH)はFXと暗号資産を合わせて1回だけ(事前登録: 分母3,720の全組で全体1回)
+        res = da.run_stage_a(a.db, ["fx", "crypto"], out_path=a.out)
         print(
             json.dumps(
-                {s: v.get("status", "完了") for s, v in res["symbols"].items()}, ensure_ascii=False
+                {
+                    f"{k}/{s}": v.get("status", "完了")
+                    for k, b in res["assets"].items()
+                    for s, v in b["symbols"].items()
+                },
+                ensure_ascii=False,
             )
         )
         return 0
@@ -81,7 +92,7 @@ def main() -> int:
     print(
         "キューの起動例: pwsh E:/projects/small_projects/shared-queue/Invoke-SharedQueue.ps1 "
         "-Resource gpu-training -Project fx_trader -WorkDir <作業dir> "
-        f"-Command 'python scripts/research/accuracy_stage_a_run.py --asset {a.asset} --execute'"
+        f"-Command 'python scripts/research/accuracy_stage_a_run.py --execute'"
     )
     return 0
 
