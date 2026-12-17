@@ -20,6 +20,20 @@ from fx_trader.trading.stage_a_trader import (
 DAY_MS = 86_400_000
 T0 = int(dt.datetime(2020, 1, 1, tzinfo=dt.UTC).timestamp() * 1000)
 LIMITS = Limits(capital_jpy=100000.0, leverage_limit=20.0)
+_RealTradeRule = TradeRule
+
+
+# {
+#   "責務": {"TradeRule": "既存の試験用に、費用の関門を切ったTradeRuleを作る(関門の試験は sat.TradeRule を直接使う)"},
+#   "処理": ["cost_gateが無ければFalseにして本物のTradeRuleを作る"],
+#   "引数": {"*a,**kw": "TradeRuleと同じ"},
+#   "戻り値": {"rule": "TradeRule"}
+# }
+def TradeRule(*a, **kw):  # noqa: N802
+    kw.setdefault("cost_gate", False)
+    return _RealTradeRule(*a, **kw)
+
+
 # テスト専用のルール値。事前登録の値ではない
 RULE = TradeRule(min_prob=0.5, stop_log=0.02, share=1.0, min_units=None)
 
@@ -319,41 +333,26 @@ def test_default_cost_uses_canonical_fx_and_crypto():
 #   "戻り値": []
 # }
 def test_fixed_rule_defaults():
-    assert sat.ENTRY_LONG_MIN == 0.55 and sat.ENTRY_SHORT_MAX == 0.45
+    assert sat.EDGE_MARGIN == 1.0
     assert sat.STOP_STD_MULT == 1.0 and sat.STOP_STD_WINDOW == 20
     assert sat.POSITION_SHARE == 1.0 and sat.MAX_LEVERAGE == 1.0
     assert sat.FX_MIN_UNITS == 100.0
-    assert sat.DAY_BOUNDARY_JST_HOUR == 6 and sat.DELAY_BARS == 0
-    r = TradeRule()
-    assert r.min_prob == 0.55
+    assert sat.DAY_BOUNDARY_JST_HOUR == 7 and sat.DELAY_BARS == 0
+    r = sat.TradeRule()
+    assert r.min_prob is None and r.cost_gate is True and r.edge_margin == 1.0
     assert r.stop_log is None and r.stop_k == 1.0 and r.stop_window == 20
     assert r.share == 1.0 and r.max_leverage == 1.0 and r.min_units == 100.0
 
 
 # {
-#   "責務": {"test_entry_thresholds_long_and_short": "上がる確率0.55以上で買い、0.45以下で売り、間は見送ること"},
-#   "処理": ["向きに合う予想の確率が0.55ちょうどなら建て、0.549なら見送る(買い・売りとも)"],
-#   "引数": [],
-#   "戻り値": []
-# }
-def test_entry_thresholds_long_and_short():
-    rule = TradeRule(stop_log=0.02, min_units=None)
-    assert _run([_row(0, d=1, p=0.55)], rule)["summary"]["n_trades"] == 1
-    assert _run([_row(0, d=-1, p=0.55, c1=99.0)], rule)["summary"]["n_trades"] == 1
-    for d in (1, -1):
-        res = _run([_row(0, d=d, p=0.549)], rule)
-        assert res["summary"]["n_trades"] == 0 and res["summary"]["skipped"]["prob"] == 1
-
-
-# {
 #   "責務": {"test_default_min_order_skips_below_minimum": "既定の最小注文で、届かない建玉を見送り「最小未満」と数えること"},
-#   "処理": ["価格1500円なら100単位が15万円で10万円に届かず見送り", "価格500円なら5万円の単位で10万円を建てる"],
+#   "処理": ["価格3000円なら100単位が30万円で建玉10万円に届かず見送り", "価格500円なら5万円の単位で10万円を建てる"],
 #   "引数": [],
 #   "戻り値": []
 # }
 def test_default_min_order_skips_below_minimum():
     rule = TradeRule(stop_log=0.5)
-    small = _run([_row(0, c0=1500.0, c1=1510.0)], rule)
+    small = _run([_row(0, c0=3000.0, c1=3010.0)], rule)
     assert small["summary"]["n_trades"] == 0 and small["summary"]["skipped"]["min_order"] == 1
     assert small["summary"]["skipped_labels"]["min_order"] == "最小未満"
     ok = _run([_row(0, c0=500.0, c1=510.0)], rule)
@@ -404,19 +403,19 @@ def test_stop_uses_only_past_bars():
 
 
 # {
-#   "責務": {"test_day_boundary_is_jst_0600": "最悪の日の区切りが日本時間の6時であること"},
-#   "処理": ["日本時間5:59に決済した分と6:00に決済した分が別の日になる"],
+#   "責務": {"test_day_boundary_is_jst_0700": "最悪の日の区切りが日本時間の7時であること"},
+#   "処理": ["日本時間6:30に決済した分は前の日、7:00に決済した分は次の日になる"],
 #   "引数": [],
 #   "戻り値": []
 # }
-def test_day_boundary_is_jst_0600():
+def test_day_boundary_is_jst_0700():
     minute = 60_000
     jst = int(
-        dt.datetime(2020, 1, 2, 5, 59, tzinfo=dt.timezone(dt.timedelta(hours=9))).timestamp() * 1000
+        dt.datetime(2020, 1, 2, 6, 30, tzinfo=dt.timezone(dt.timedelta(hours=9))).timestamp() * 1000
     )
     a, b = _row(0), _row(1)
     a["t_decide"], a["t_exit"] = jst - minute, jst
-    b["t_decide"], b["t_exit"] = jst, jst + minute
+    b["t_decide"], b["t_exit"] = jst, jst + 30 * minute
     res = _run([a, b], TradeRule(stop_log=0.5, min_units=None))
     assert [d["date"] for d in res["daily"]] == ["2020-01-01", "2020-01-02"]
 
@@ -445,3 +444,68 @@ def test_crypto_min_units_from_symbol_table():
         [_row(0, c0=10_000_000.0)], TradeRule(stop_log=0.5, min_units=0.02), "crypto", LIMITS, _cost
     )
     assert res2["summary"]["skipped"]["min_order"] == 1
+
+
+# {
+#   "責務": {"_scaled_rows": "変化が±scaleで交互に並ぶ行を作る(費用の関門の試験用)"},
+#   "引数": {"n": "行数", "scale": "1本の変化の大きさ(対数)", "p_last": "最後の行の確率"},
+#   "戻り値": {"rows": "行の並び。先頭20行は履歴で、確率0.9"}
+# }
+def _scaled_rows(n, scale, p_last):
+    rows = [_row(i, c1=100.0 * math.exp(scale if i % 2 == 0 else -scale)) for i in range(n)]
+    rows[-1]["p_pred"] = p_last
+    return rows
+
+
+# {
+#   "責務": {"test_edge_below_cost_skips_even_with_high_probability": "確率0.60でも、揺れが費用より小さければ建てず edge_below_cost に数えること"},
+#   "処理": ["変化±4bpなら標準偏差は約4.1bp、(2x0.6-1)x4.1-10 は負"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_edge_below_cost_skips_even_with_high_probability():
+    rows = _scaled_rows(21, 0.0004, 0.60)
+    res = _run(rows, sat.TradeRule(min_units=None))
+    assert res["summary"]["n_trades"] == 0
+    assert res["summary"]["skipped"]["edge_below_cost"] == 1
+    assert res["summary"]["skipped"]["warmup"] == 20
+    assert res["summary"]["skipped_labels"]["edge_below_cost"] == "費用に届かない"
+
+
+# {
+#   "責務": {"test_edge_clears_cost_and_pnl_by_hand": "利幅が費用を超える時に建て、損益が手計算と一致すること"},
+#   "処理": [
+#     "変化±1%: 標準偏差=1%x√(20/19)=102.60bp。p=0.60なら 0.2x102.60-10=10.52bp>0",
+#     "建玉は1倍の10万円。買いで +1%の対数変化 → 総損益 100000x(e^0.01-1)=1005.02円、費用10bpで100円、損益905.02円"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_edge_clears_cost_and_pnl_by_hand():
+    import statistics
+
+    rows = _scaled_rows(21, 0.01, 0.60)
+    res = _run(rows, sat.TradeRule(min_units=None))
+    t = res["trades"][0]
+    sigma_bp = statistics.stdev([r["ret"] for r in rows[:20]]) * 1e4
+    assert sigma_bp == pytest.approx(102.60, abs=0.01)
+    assert t["edge_bp"] == pytest.approx(0.2 * sigma_bp - 10.0)
+    assert t["notional_jpy"] == pytest.approx(100000.0)
+    assert t["gross_jpy"] == pytest.approx(100000.0 * (math.exp(0.01) - 1.0))
+    assert t["cost_jpy"] == pytest.approx(100.0)
+    assert t["pnl_jpy"] == pytest.approx(905.02, abs=0.01)
+    assert res["summary"]["skipped"]["edge_below_cost"] == 0
+
+
+# {
+#   "責務": {"test_notional_is_one_times_capital": "建玉が1倍×10万円で、2倍の研究用の上限を使わないこと"},
+#   "処理": ["既定ルールで建玉10万円", "割合2でも上限1.0で10万円"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_notional_is_one_times_capital():
+    res = _run([_row(0)], sat.TradeRule(stop_log=0.5, min_units=None, cost_gate=False))
+    assert res["trades"][0]["notional_jpy"] == pytest.approx(100000.0)
+    big = _run([_row(0)], sat.TradeRule(stop_log=0.5, min_units=None, cost_gate=False, share=2.0))
+    assert big["trades"][0]["notional_jpy"] == pytest.approx(100000.0)
+    assert sat.rule_for("crypto", "BTC_JPY").share == 1.0

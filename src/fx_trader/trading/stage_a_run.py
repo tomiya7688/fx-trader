@@ -67,7 +67,7 @@ def _accuracy(arrays: dict) -> dict:
 #     "*.npz を組ごとに読み、組の足(get_bars)と結合する(join_compact_with_bars)",
 #     "予想の精度は保存した向きと変化だけで数える",
 #     "円は銘柄ごとの最小注文を入れた固定ルール(rule_forまたは渡したrule)で run_trader を回す",
-#     "全組の合計は、損益・費用・見送りの件数を足し、最悪の日は日付ごとに全組の損益を足した最小の値(日本時間6時区切り)"
+#     "全組の合計は、損益・費用・見送りの件数を足し、最悪の日は日付ごとに全組の損益を足した最小の値(日本時間7時区切り)"
 #   ],
 #   "引数": {
 #     "pred_dir": "コンパクト保存のフォルダ", "get_bars": "key→frame_barsの結果(足)", "limits": "Limits。Noneなら設定",
@@ -141,7 +141,7 @@ def run_compact_path(
             "cells": yen_cells,
             "total": {
                 **tot, "skipped": skipped, "skipped_labels": SKIP_LABELS,
-                "worst_day_jpy": min(by_day.values(), default=0.0), "day_boundary": "JST 06:00",
+                "worst_day_jpy": min(by_day.values(), default=0.0), "day_boundary": "JST 07:00",
             },  # fmt: skip
         },
         "assumptions": {"fx_slip_not_measured": True, "delay_bars": 0, "capital_shared_across_cells": False},

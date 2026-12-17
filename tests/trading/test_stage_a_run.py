@@ -62,7 +62,12 @@ def test_run_path_matches_hand_computed_yen(tmp_path):
     )  # fmt: skip
     out = tmp_path / "out.json"
     res = run_compact_path(
-        tmp_path, lambda key: bars, Limits(100000.0, 20.0), TradeRule(stop_log=0.05), _cost, out
+        tmp_path,
+        lambda key: bars,
+        Limits(100000.0, 20.0),
+        TradeRule(min_prob=0.55, stop_log=0.05, share=1.0, max_leverage=1.0, cost_gate=False),
+        _cost,
+        out,
     )
     y = res["yen"]["total"]
     assert y["n_trades"] == 2
@@ -72,7 +77,7 @@ def test_run_path_matches_hand_computed_yen(tmp_path):
     assert (
         y["skipped"]["prob"] == 1 and y["skipped"]["min_order"] == 0 and y["skipped"]["warmup"] == 0
     )
-    assert y["day_boundary"] == "JST 06:00"
+    assert y["day_boundary"] == "JST 07:00"
     acc = res["prediction_accuracy"]["cells"][0]
     assert acc["n"] == 3 and acc["n_directional"] == 3 and acc["hit_rate"] == pytest.approx(2 / 3)
     # 精度の表に円の項目が無く、円の表に当たり割合が無い(別々のキー)
