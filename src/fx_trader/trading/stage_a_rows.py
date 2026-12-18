@@ -8,9 +8,32 @@ from collections.abc import Callable, Sequence
 
 from fx_trader.trading.stage_a_aggregate import Opinion
 from fx_trader.trading.stage_a_discovery import DiscoveryRow
+from fx_trader.trading.stage_a_trader import default_cost
 
 # 費用の関門と同じ直前の本数(stage_a_trader.TradeRule.stop_window の既定と同じ)
 DEFAULT_STOP_WINDOW = 20
+# 1組あたりの建玉(円)。元手10万円 x 倍率1.0(設計: docs/features/stage-a-trader.md 測定計画4)
+DEFAULT_NOTIONAL_JPY = 100_000.0
+
+
+# {
+#   "責務": {"make_cost_bp_fn": "取引器と同じ default_cost で、行の往復費用(bp)を返す関数を作る"},
+#   "処理": ["行の asset・symbol・t_decide から費用を引く", "保有時間は t_exit - t_decide(ms)", "元本は notional_jpy。費用の数字は持たない"],
+#   "引数": {"notional_jpy": "建玉(円)。既定は元手10万円 x 1.0", "cost_fn": "費用の正本。既定は default_cost"},
+#   "戻り値": {"fn": "行(dict)→往復費用の合計(bp)"}
+# }
+def make_cost_bp_fn(
+    notional_jpy: float = DEFAULT_NOTIONAL_JPY, cost_fn: Callable = default_cost
+) -> Callable[[dict], float]:
+    def fn(row: dict) -> float:
+        hold_ms = int(row["t_exit"]) - int(row["t_decide"])
+        return float(
+            cost_fn(
+                row["asset"], row["symbol"], int(row["t_decide"]), notional_jpy, hold_ms
+            ).total_bp
+        )
+
+    return fn
 
 
 # {
