@@ -313,3 +313,27 @@ def test_run_stage_a_corrects_once_over_fx_and_crypto(tmp_path, monkeypatch):
     assert set(res["assets"]) == {"fx", "crypto"}
     assert res["assets"]["crypto"]["symbols"]["BTC_JPY"]["family"]["n_family"] == 3720
     assert json.loads(out.read_text(encoding="utf-8"))["family"]["n_family"] == 3720
+
+
+def test_run_stage_a_materializes_iterators_and_dedupes_symbols(tmp_path):
+    path = tmp_path / "x.sqlite3"
+    with Store(path) as store:
+        for sym in ("BTC_JPY", "ETH_JPY"):
+            _trades(store, _ms("2022-01-01T00:00:00") + MINUTE_MS * np.arange(3000), sym)
+    res = da.run_stage_a(
+        path, "crypto", symbols=("BTC_JPY", "BTC_JPY", "ETH_JPY"), frames=iter(("1h",)),
+        reps=iter(("bin2",)), groups=iter(("trend",)), min_bars=10, min_train=5, min_half=2,
+    )  # fmt: skip
+    # イテレータでも評価が0組にならず、重複銘柄で補正済みセルの対応がずれない
+    assert res["params"]["frames"] == ["1h"]
+    assert len(res["symbols"]["BTC_JPY"]["cells"]) == 1
+    assert len(res["symbols"]["ETH_JPY"]["cells"]) == 1
+    assert res["symbols"]["ETH_JPY"]["cells"][0]["symbol"] == "ETH_JPY"
+
+
+def test_daily_group_with_no_completed_day_is_all_nan():
+    # 1取引日に300本だけ(完了日なし): IndexError にならず全列が欠損
+    series = _minutes(n=300)
+    bars = da.frame_bars(series, "1h")
+    x = da.group_features(series, bars, "daily")
+    assert x.shape[0] == len(bars["t_end"]) and np.isnan(x).all()

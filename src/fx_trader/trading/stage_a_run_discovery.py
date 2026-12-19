@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from fx_trader.trading.stage_a_aggregate import MethodSpec, aggregate, candidate_specs
+from fx_trader.trading.stage_a_aggregate import MethodSpec, aggregate_layers, candidate_specs
 from fx_trader.trading.stage_a_discovery import (
     DiscoveryRow,
     score_methods_on_discovery,
@@ -58,7 +58,7 @@ def evaluate_on_confirm(
     spec = next(s for s in (specs if specs is not None else candidate_specs()) if s.key == key)
     total = 0.0
     for r in rows:
-        d = aggregate(r.opinions, spec, r.t_decide, fit or {})
+        d = aggregate_layers(r.opinions, spec, r.t_decide, fit or {})
         if d.enter:
             total += d.side * r.realized_bp - r.cost_bp
     return total

@@ -429,7 +429,8 @@ def evaluate_level(
             e = np.abs(bp - nxt[te])
             base_abs[name].append(e)
             base_rel[name].append(e / nxt[te])
-        maj_sign = 1.0 if (rt[tr] > 0).mean() >= 0.5 else -1.0
+        # 横ばいを下降に数えない: 上昇と下降を別々に数え、同数は上昇
+        maj_sign = 1.0 if (rt[tr] > 0).sum() >= (rt[tr] < 0).sum() else -1.0
         base_hit["majority"].append((sign == maj_sign).astype(float))
         base_hit["persist"].append((np.sign(r_cur[te]) == sign).astype(float))
         base_hit["ma"].append((np.sign(ma[te] - cur[te]) == sign).astype(float))

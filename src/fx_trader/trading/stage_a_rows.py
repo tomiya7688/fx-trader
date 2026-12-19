@@ -63,7 +63,7 @@ def _past_sigma_log(cell: Sequence[dict], i: int, window: int) -> float | None:
 #     "組(symbol,frame,rep,group)ごとにt_decide順に並べ、直前window本の決済済みの変化から sigma を出す",
 #     "意見の x = 向き × ((2p-1) × sigma × 1e4 - 往復費用bp)。向きなし・確率なし・sigma無し・x<=0 は 0(見送り)",
 #     "同じ(asset,symbol,frame,t_decide,t_exit)の組の意見を1つの DiscoveryRow にまとめる。pid は rep/group、t_avail は t_decide",
-#     "realized_bp は ret(対数)×1e4、cost_bp は cost_bp_fn の値。同じ判断の組で ret が食い違えば ValueError",
+#     "realized_bp は (exp(ret)-1)×1e4(retは対数変化)、cost_bp は cost_bp_fn の値。同じ判断の組で ret が食い違えば ValueError",
 #     "境界の検査はしない(score_methods_on_discovery が DiscoveryBoundaryError で拒否する)"
 #   ],
 #   "引数": {"rows": "join_compact_with_bars の行(asset,symbol,frame,rep,group,t_decide,t_exit,ret,pred_dir,p_pred を使う)", "cost_bp_fn": "行→往復費用(bp)。呼び出し側が費用の正本から渡す", "stop_window": "sigmaの直前本数"},
@@ -103,7 +103,8 @@ def joined_rows_to_discovery(
                 t_decide=int(r["t_decide"]),
                 t_exit=int(r["t_exit"]),
                 opinions=merged[key]["ops"],
-                realized_bp=float(r["ret"]) * 1e4,
+                # 保存の ret は対数変化。円損益は価格比 exp(ret)-1 で換算する(取引器の exit_px/c0-1 と同じ)
+                realized_bp=math.expm1(float(r["ret"])) * 1e4,
                 cost_bp=float(cost_bp_fn(r)),
             )
         )

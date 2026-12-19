@@ -69,14 +69,14 @@ def test_shrink():
 
 
 def test_topk_and_dedupe_and_ridge_weights():
-    assert run("topk", fit={"topk": ["a", "b"]}).ev == pytest.approx(3.0)
+    assert run("topk", fit={"topk": ["a", "b", "c"]}, k=2).ev == pytest.approx(3.0)
     cl = {"a": 0, "b": 0, "c": 1, "d": 1, "e": 2}
-    assert run("dedupe", fit={"clusters": cl}).ev == pytest.approx(5.5 / 3)
-    assert run("ridge", fit={"coef": {"a": 0.5, "b": 1.0}}).ev == pytest.approx(4.0)
+    assert run("dedupe", fit={"clusters": {0.5: cl}}, corr=0.5).ev == pytest.approx(5.5 / 3)
+    assert run("ridge", fit={"coef": {1.0: {"a": 0.5, "b": 1.0}}}, lam=1.0).ev == pytest.approx(4.0)
 
 
 def test_logistic_score_uses_sign_of_linear_score():
-    d = run("logistic", fit={"coef": {"a": 1.0, "e": 1.0}})
+    d = run("logistic", fit={"coef": {1.0: {"a": 1.0, "e": 1.0}}}, lam=1.0)
     assert d.side == 1 and d.ev > 0
 
 
@@ -146,3 +146,49 @@ def test_candidate_counts():
     assert len(specs) == 48
     assert len({s.key for s in specs}) == 48
     assert n_combinations() == 2304
+
+
+def test_topk_uses_only_first_k_of_ranking():
+    # 順位 a..e、意見 [1,1,1,-10,-10]: k=3 は買い、k=5 は売り(候補ごとに結果が違う)
+    xs = [1, 1, 1, -10, -10]
+    rank = ["a", "b", "c", "d", "e"]
+    assert run("topk", xs=xs, fit={"topk": rank}, k=3).side == 1
+    assert run("topk", xs=xs, fit={"topk": rank}, k=5).side == -1
+
+
+def test_dedupe_and_ridge_use_candidate_specific_fit():
+    cl = {0.5: {p: 0 for p in "abcde"}, 0.9: {p: i for i, p in enumerate("abcde")}}
+    assert run("dedupe", fit={"clusters": cl}, corr=0.5).ev == pytest.approx(1.6)
+    assert run("dedupe", fit={"clusters": cl}, corr=0.9).ev == pytest.approx(1.6)
+    assert run(
+        "dedupe",
+        fit={"clusters": {0.5: cl[0.5], 0.9: {"a": 0, "b": 0, "c": 1, "d": 1, "e": 2}}},
+        corr=0.9,
+    ).ev == pytest.approx(5.5 / 3)
+    coef = {1.0: {"a": 1.0}, 10.0: {"a": 0.1}}
+    assert run("ridge", fit={"coef": coef}, lam=1.0).ev == pytest.approx(4.0)
+    assert run("ridge", fit={"coef": coef}, lam=10.0).ev == pytest.approx(0.4)
+
+
+def test_fit_available_requires_param_specific_value():
+    from fx_trader.trading.stage_a_aggregate import fit_available
+
+    assert not fit_available(MethodSpec("ridge", {"lam": 1.0}), {"coef": {10.0: {}}})
+    assert fit_available(MethodSpec("ridge", {"lam": 10.0}), {"coef": {10.0: {}}})
+    assert fit_available(MethodSpec("mean", {}), {})
+
+
+def test_logistic_does_not_overflow_on_large_negative_score():
+    d = run("logistic", fit={"coef": {1.0: {"a": -1000.0}}}, lam=1.0)
+    assert d.side in (-1, 0, 1)  # OverflowError にならない
+
+
+def test_two_layers_aggregate_per_rep_first():
+    from fx_trader.trading.stage_a_aggregate import aggregate_layers
+
+    # 持ち方3つの意見 [1,1,-1],[1,1,-1],[-1,-1,-1]: median の2段は買い、全部まとめると売り
+    vals = {"r1": [1, 1, -1], "r2": [1, 1, -1], "r3": [-1, -1, -1]}
+    ops_ = [Opinion(f"{r}/g{i}", x, 0.5, T) for r, xs in vals.items() for i, x in enumerate(xs)]
+    spec = MethodSpec("median", {}, False)
+    assert aggregate_layers(ops_, spec, T, {}).side == 1
+    assert aggregate(ops_, spec, T, {}).side == -1

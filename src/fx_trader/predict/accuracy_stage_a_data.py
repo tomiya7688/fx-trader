@@ -453,7 +453,9 @@ def run_stage_a(
     pred_dir=None,
     pred_format: str = "jsonl",
 ) -> dict:
-    asset_list = [assets] if isinstance(assets, str) else list(assets)
+    # 反復可能オブジェクトは先に1回だけ実体化する(イテレータの消費済みを防ぐ)。資産・銘柄は順序を保って重複を除く
+    frames, reps, groups = tuple(frames), tuple(reps), tuple(groups)
+    asset_list = list(dict.fromkeys([assets] if isinstance(assets, str) else assets))
     out: dict = {
         "holdout_ms": sa.HOLDOUT_MS,
         "params": {
@@ -471,7 +473,7 @@ def run_stage_a(
                 given = symbols.get(asset)
             else:
                 given = symbols
-            chosen = tuple(given) if given is not None else cfg["symbols"]
+            chosen = tuple(dict.fromkeys(given)) if given is not None else cfg["symbols"]
             block: dict = {
                 "asset": asset,
                 "period_start_ms": sa.period_start_ms(asset),

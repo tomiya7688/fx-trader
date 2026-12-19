@@ -12,6 +12,7 @@ import math
 from collections.abc import Callable
 from pathlib import Path
 
+from fx_trader.predict.accuracy_stage_a import FRAMES, HOLDOUT_MS, REPS, HoldoutError
 from fx_trader.predict.accuracy_stage_a_store import join_compact_with_bars, load_compact
 from fx_trader.trading.stage_a_trader import (
     SKIP_LABELS,
@@ -24,7 +25,7 @@ from fx_trader.trading.stage_a_trader import (
 
 # {
 #   "責務": {"parse_cell_name": "組のファイル名(拡張子なし)を、資産・銘柄・足・持ち方・群に分ける"},
-#   "処理": ["_で分け、先頭を資産、後ろ3つを足・持ち方・群、残りを銘柄(USD_JPYのように_を含む)とする"],
+#   "処理": ["_で分け、先頭を資産とする", "足(FRAMES)の直後が持ち方(REPS)の位置を探し、それ以降を群(event_clockのように_を含む)、間を銘柄(USD_JPYのように_を含む)とする", "見つからなければ後ろ3つを足・持ち方・群とする"],
 #   "引数": {"stem": "例 fx_USD_JPY_1d_bin2_trend"},
 #   "戻り値": {"key": "asset,symbol,frame,rep,group"},
 #   "エラー": {"ValueError": "部品が5つ未満"}
@@ -33,6 +34,13 @@ def parse_cell_name(stem: str) -> dict:
     parts = stem.split("_")
     if len(parts) < 5:
         raise ValueError(f"組の名前が読めません: {stem}")
+    # 群の名前に _ を含む場合(event_clock など)は、足と持ち方の並びを目印に分ける
+    for i in range(3, len(parts)):
+        if parts[i] in REPS and parts[i - 1] in FRAMES:
+            return {
+                "asset": parts[0], "symbol": "_".join(parts[1 : i - 1]),
+                "frame": parts[i - 1], "rep": parts[i], "group": "_".join(parts[i + 1 :]),
+            }  # fmt: skip
     return {
         "asset": parts[0], "symbol": "_".join(parts[1:-3]),
         "frame": parts[-3], "rep": parts[-2], "group": parts[-1],
@@ -92,6 +100,10 @@ def run_compact_path(
     for f in sorted(Path(pred_dir).glob("*.npz")):
         key = parse_cell_name(f.stem)
         arrays = load_compact(f)
+        # 結合は保留の行を黙って捨てるので、結合の前に保留の予想の混入を検査する
+        n_hold = int((arrays["t"] >= HOLDOUT_MS).sum())
+        if n_hold:
+            raise HoldoutError(f"保留期間の予想が{n_hold}件混じっています: {f.stem}")
         acc_cells.append({**key, **_accuracy(arrays)})
         rows, dropped = join_compact_with_bars(arrays, get_bars(key), key)
         cell_rule = rule or rule_for(key["asset"], key["symbol"])

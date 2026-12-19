@@ -1,6 +1,8 @@
 """結合済みの行から DiscoveryRow への変換のテスト。合成の行だけを使い、実データは読まない。"""
 # ruff: noqa: E501
 
+import math
+
 import pytest
 
 from fx_trader.trading.stage_a_discovery import DiscoveryBoundaryError
@@ -32,7 +34,7 @@ def test_keeps_times_and_realized_bp():
     out = joined_rows_to_discovery(series(t0, 30, [0.0001, -0.0002]), cost, stop_window=20)
     assert [r.t_decide for r in out] == [t0 + i * STEP for i in range(30)]
     assert all(r.t_exit - r.t_decide == STEP for r in out)
-    assert out[3].realized_bp == pytest.approx(-2.0)  # ret(対数) x 1e4
+    assert out[3].realized_bp == pytest.approx(math.expm1(-0.0002) * 1e4)  # 対数変化→価格比
     assert out[3].cost_bp == 0.5
 
 

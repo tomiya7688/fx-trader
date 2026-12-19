@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from fx_trader.trading.stage_a_aggregate import MethodSpec, aggregate, candidate_specs
+from fx_trader.trading.stage_a_aggregate import MethodSpec, aggregate_layers, candidate_specs
 from fx_trader.trading.stage_a_discovery import (
     DiscoveryBoundaryError,
     DiscoveryRow,
@@ -59,7 +59,7 @@ def split_rows(
 #   "戻り値": {"n": "建てた件数"}
 # }
 def _count_entries(spec: MethodSpec, rows: Sequence[DiscoveryRow], fit: dict) -> int:
-    return sum(1 for r in rows if aggregate(r.opinions, spec, r.t_decide, fit).enter)
+    return sum(1 for r in rows if aggregate_layers(r.opinions, spec, r.t_decide, fit).enter)
 
 
 # {
@@ -134,7 +134,7 @@ def select_and_confirm(
     n = 0
     gross = cost = 0.0
     for r in conf:
-        d = aggregate(r.opinions, spec, r.t_decide, fit or {})
+        d = aggregate_layers(r.opinions, spec, r.t_decide, fit or {})
         if d.enter:
             n += 1
             gross += d.side * r.realized_bp

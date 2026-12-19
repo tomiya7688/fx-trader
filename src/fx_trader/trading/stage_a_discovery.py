@@ -9,19 +9,11 @@ from dataclasses import dataclass
 from fx_trader.trading.stage_a_aggregate import (
     MethodSpec,
     Opinion,
-    aggregate,
+    aggregate_layers,
     candidate_specs,
+    fit_available,
 )
 from fx_trader.trading.stage_a_split import discovery_end_ms
-
-# 方法名 -> fit辞書に要るキー(発見期間だけで作った値を呼び出し側が渡す)
-_FIT_KEY = {
-    "ivw": "weights",
-    "dedupe": "clusters",
-    "ridge": "coef",
-    "logistic": "coef",
-    "topk": "topk",
-}
 
 
 class DiscoveryBoundaryError(ValueError):
@@ -61,12 +53,12 @@ def score_methods_on_discovery(
     fit = fit or {}
     out: dict[str, float] = {}
     for spec in specs if specs is not None else candidate_specs():
-        need = _FIT_KEY.get(spec.name)
-        if need and need not in fit:
+        # 発見期間の学習結果が、候補のパラメータ分そろわなければ評価しない
+        if not fit_available(spec, fit):
             continue
         total = 0.0
         for r in rows:
-            d = aggregate(r.opinions, spec, r.t_decide, fit)
+            d = aggregate_layers(r.opinions, spec, r.t_decide, fit)
             if d.enter:
                 total += d.side * r.realized_bp - r.cost_bp
         out[spec.key] = total

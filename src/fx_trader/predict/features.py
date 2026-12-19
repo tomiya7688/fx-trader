@@ -464,6 +464,8 @@ def _group_columns(
 # 日足の群で見る、完了した取引日の数(短い方と長い方)
 _DAILY_SHORT_DAYS = 5
 _DAILY_LONG_DAYS = 20
+# 日足の列の数(_daily_columns の yield の数)
+_DAILY_COLUMNS = 7
 
 
 # {
@@ -495,6 +497,11 @@ def _daily_columns(
     counts = np.diff(first, append=len(series.ts_ms))
     del days
     complete = np.flatnonzero(counts >= rule.min_day_bars)
+    if complete.size == 0:
+        # 完了した取引日が1日も無い銘柄は、全列を欠損にする(列数は下の yield の数 3+2+1+1)
+        for _ in range(_DAILY_COLUMNS):
+            yield np.full(len(index), np.nan)
+        return
     closes = series.close[(first + counts - 1)[complete]]
     highs = np.maximum.reduceat(series.high, first)[complete]
     lows = np.minimum.reduceat(series.low, first)[complete]

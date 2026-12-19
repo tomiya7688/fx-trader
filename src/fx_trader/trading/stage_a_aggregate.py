@@ -32,6 +32,8 @@ CANDIDATE_GRID: dict[str, list[dict]] = {
     "shrink": [{"k0": 1.0}, {"k0": 3.0}, {"k0": 10.0}],
 }
 _EPS = 1e-12
+# ロジスティックの線形スコアの制限(fit_logistic と同じ)
+_LOGIT_CLIP = 30.0
 
 
 class LookAheadError(ValueError):
@@ -120,7 +122,7 @@ def _majority(xs: np.ndarray) -> int:
 # {
 #   "責務": {"aggregate": "判断の時刻までに使える予想だけを束ね、1つの判断にする"},
 #   "処理": ["t_availが判断の時刻より後ならLookAheadError", "方法ごとに向きと費用後の期待値を計算", "関門ありは ev>0 の時だけ建てる"],
-#   "引数": {"opinions": "Opinionの列", "spec": "MethodSpec", "t_decide": "判断の時刻(ms)", "fit": "発見期間で決めた値: weights(ivw)、topk、clusters(dedupe)、coef(ridge/logistic)"},
+#   "引数": {"opinions": "Opinionの列", "spec": "MethodSpec", "t_decide": "判断の時刻(ms)", "fit": "発見期間で決めた値: weights(ivw)、topk(順位。候補のkだけ先頭から使う)、clusters(corr→pid→群。dedupe)、coef(lam→pid→係数。ridge/logistic)"},
 #   "戻り値": {"decision": "Decision"},
 #   "エラー": {"LookAheadError": "未来の予想が混じった", "KeyError": "必要なfitが無い"}
 # }
@@ -165,19 +167,22 @@ def aggregate(opinions: Sequence[Opinion], spec: MethodSpec, t_decide: int, fit:
     elif name == "dedupe":
         groups: dict[int, list[float]] = {}
         for o in opinions:
-            groups.setdefault(fit["clusters"].get(o.pid, hash(o.pid)), []).append(o.x)
+            groups.setdefault(fit["clusters"][p["corr"]].get(o.pid, hash(o.pid)), []).append(o.x)
         side, ev = _by_value(float(np.mean([np.mean(v) for v in groups.values()])))
     elif name == "ridge":
-        score = sum(fit["coef"].get(o.pid, 0.0) * o.x for o in opinions)
+        score = sum(fit["coef"][p["lam"]].get(o.pid, 0.0) * o.x for o in opinions)
         side, ev = _by_value(score)
     elif name == "logistic":
-        score = sum(fit["coef"].get(o.pid, 0.0) * o.x for o in opinions)
+        score = sum(fit["coef"][p["lam"]].get(o.pid, 0.0) * o.x for o in opinions)
+        # 学習時(fit_logistic)と同じ範囲に制限し、math.exp の桁あふれを防ぐ
+        score = max(-_LOGIT_CLIP, min(_LOGIT_CLIP, score))
         nz = np.abs(x[x != 0])
         scale = float(nz.mean()) if len(nz) else 0.0
         q = 1.0 / (1.0 + math.exp(-score))
         side, ev = _by_value((2 * q - 1) * scale)
     elif name == "topk":
-        chosen = set(fit["topk"])
+        # fit["topk"] は順位(良い順)。候補の k だけ先頭から使う
+        chosen = set(fit["topk"][: p["k"]])
         sel = [o.x for o in opinions if o.pid in chosen]
         side, ev = _by_value(float(np.mean(sel)) if sel else 0.0)
     elif name == "shrink":
@@ -186,6 +191,55 @@ def aggregate(opinions: Sequence[Opinion], spec: MethodSpec, t_decide: int, fit:
         raise ValueError(f"未登録の方法: {name}")
     enter = side != 0 and (not spec.gated or ev > 0)
     return Decision(side, ev, enter)
+
+
+# fit辞書で、候補のパラメータごとの値が要る方法 -> (fitのキー, 候補のパラメータ名または None)
+FIT_NEEDS: dict[str, tuple[str, str | None]] = {
+    "ivw": ("weights", None),
+    "dedupe": ("clusters", "corr"),
+    "ridge": ("coef", "lam"),
+    "logistic": ("coef", "lam"),
+    "topk": ("topk", None),
+}
+
+
+# {
+#   "責務": {"fit_available": "候補が要る発見期間の学習結果が、その候補のパラメータ分そろっているか返す"},
+#   "処理": ["FIT_NEEDSに無い方法は常にTrue", "キーが無い、またはパラメータ別の値が無ければFalse"],
+#   "引数": {"spec": "MethodSpec", "fit": "fit辞書"},
+#   "戻り値": {"ok": "候補を評価できるか"}
+# }
+def fit_available(spec: MethodSpec, fit: dict) -> bool:
+    need = FIT_NEEDS.get(spec.name)
+    if need is None:
+        return True
+    key, param = need
+    if key not in fit:
+        return False
+    return param is None or spec.params[param] in fit[key]
+
+
+# {
+#   "責務": {"aggregate_layers": "持ち方(pidの / より前)ごとに層2で束ね、同じ足の層3で持ち方の判断を束ねる"},
+#   "処理": ["全pidが rep/group 形式でなければ従来どおり1回だけ aggregate", "持ち方ごとに aggregate(層2)し decision_to_opinion で層3の入力にする", "層3は fit['layer3'] があればそれを、なければ fit を使う(層2は fit)"],
+#   "引数": {"opinions": "Opinionの列(pid は rep/group)", "spec": "層2・層3に使う方法", "t_decide": "判断の時刻(ms)", "fit": "fit辞書"},
+#   "戻り値": {"decision": "層3の Decision"},
+#   "エラー": {"LookAheadError": "未来の予想が混じった"}
+# }
+def aggregate_layers(
+    opinions: Sequence[Opinion], spec: MethodSpec, t_decide: int, fit: dict
+) -> Decision:
+    if not opinions or any("/" not in o.pid for o in opinions):
+        return aggregate(opinions, spec, t_decide, fit)
+    by_rep: dict[str, list[Opinion]] = {}
+    for o in opinions:
+        by_rep.setdefault(o.pid.split("/", 1)[0], []).append(o)
+    l3 = []
+    for rep in sorted(by_rep):
+        d2 = aggregate(by_rep[rep], spec, t_decide, fit)
+        t_av = max(o.t_avail for o in by_rep[rep])
+        l3.append(decision_to_opinion(rep, d2, t_av, max(o.conf for o in by_rep[rep])))
+    return aggregate(l3, spec, t_decide, fit.get("layer3", fit))
 
 
 # {
