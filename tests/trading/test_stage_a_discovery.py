@@ -36,7 +36,7 @@ def test_discovery_score_ignores_confirm_values():
         score_methods_on_discovery("fx", [*base, row(end + 10, 1e9)])
     assert score_methods_on_discovery("fx", list(base)) == s0
     assert best_on_discovery("fx", base) == b0
-    assert s0["mean()|gated"] == pytest.approx((5.0 - 0.5) + (-2.0 - 0.5))
+    assert s0["L2:mean()|gated>>L3:mean()|gated"] == pytest.approx((5.0 - 0.5) + (-2.0 - 0.5))
 
 
 def test_holdout_dates_never_read():

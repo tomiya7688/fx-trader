@@ -95,6 +95,31 @@ def candidate_specs() -> list[MethodSpec]:
 
 
 # {
+#   "責務": {"LayeredSpec": "層2と層3で別々に選んだ集約方法の組(48×48=2304通りの1つ)"},
+#   "フィールド": {"l2": "層2(同じ見方の予想をまとめる)の方法", "l3": "層3(時間の足ごとにまとめる)の方法"}
+# }
+@dataclass(frozen=True)
+class LayeredSpec:
+    l2: MethodSpec
+    l3: MethodSpec
+
+    @property
+    def key(self) -> str:
+        return f"L2:{self.l2.key}>>L3:{self.l3.key}"
+
+
+# {
+#   "責務": {"layered_candidate_specs": "層2と層3の候補の全組み合わせ(2304通り)を返す"},
+#   "処理": ["candidate_specs の直積を、層2の方法の順→層3の方法の順に並べる"],
+#   "引数": [],
+#   "戻り値": {"specs": "LayeredSpecのリスト"}
+# }
+def layered_candidate_specs() -> list[LayeredSpec]:
+    base = candidate_specs()
+    return [LayeredSpec(a, b) for a in base for b in base]
+
+
+# {
 #   "責務": {"n_combinations": "層2と層3の候補の組み合わせ数(多重検定の補正に使う全数)"},
 #   "処理": ["1層の候補数を層の数だけ掛ける"],
 #   "引数": {"layers": "層の数。既定2"},
@@ -102,6 +127,18 @@ def candidate_specs() -> list[MethodSpec]:
 # }
 def n_combinations(layers: int = 2) -> int:
     return len(candidate_specs()) ** layers
+
+
+# {
+#   "責務": {"layer_methods": "方法の指定から、層2と層3に使う方法の組を取り出す"},
+#   "処理": ["MethodSpecなら両層に同じ方法、LayeredSpecなら層ごとの方法"],
+#   "引数": {"spec": "MethodSpecまたはLayeredSpec"},
+#   "戻り値": {"pair": "(層2の方法, 層3の方法)"}
+# }
+def layer_methods(spec: MethodSpec | LayeredSpec) -> tuple[MethodSpec, MethodSpec]:
+    if isinstance(spec, LayeredSpec):
+        return spec.l2, spec.l3
+    return spec, spec
 
 
 def _sign(v: float) -> int:
@@ -209,7 +246,10 @@ FIT_NEEDS: dict[str, tuple[str, str | None]] = {
 #   "引数": {"spec": "MethodSpec", "fit": "fit辞書"},
 #   "戻り値": {"ok": "候補を評価できるか"}
 # }
-def fit_available(spec: MethodSpec, fit: dict) -> bool:
+def fit_available(spec: MethodSpec | LayeredSpec, fit: dict) -> bool:
+    if isinstance(spec, LayeredSpec):
+        # 層2は fit、層3は fit["layer3"](なければ fit)を使う
+        return fit_available(spec.l2, fit) and fit_available(spec.l3, fit.get("layer3", fit))
     need = FIT_NEEDS.get(spec.name)
     if need is None:
         return True
@@ -222,24 +262,46 @@ def fit_available(spec: MethodSpec, fit: dict) -> bool:
 # {
 #   "責務": {"aggregate_layers": "持ち方(pidの / より前)ごとに層2で束ね、同じ足の層3で持ち方の判断を束ねる"},
 #   "処理": ["全pidが rep/group 形式でなければ従来どおり1回だけ aggregate", "持ち方ごとに aggregate(層2)し decision_to_opinion で層3の入力にする", "層3は fit['layer3'] があればそれを、なければ fit を使う(層2は fit)"],
-#   "引数": {"opinions": "Opinionの列(pid は rep/group)", "spec": "層2・層3に使う方法", "t_decide": "判断の時刻(ms)", "fit": "fit辞書"},
+#   "引数": {"opinions": "Opinionの列(pid は rep/group)", "spec": "MethodSpec(両層に同じ方法)またはLayeredSpec(層ごとに別の方法)", "t_decide": "判断の時刻(ms)", "fit": "fit辞書"},
 #   "戻り値": {"decision": "層3の Decision"},
 #   "エラー": {"LookAheadError": "未来の予想が混じった"}
 # }
 def aggregate_layers(
-    opinions: Sequence[Opinion], spec: MethodSpec, t_decide: int, fit: dict
+    opinions: Sequence[Opinion], spec: MethodSpec | LayeredSpec, t_decide: int, fit: dict
 ) -> Decision:
+    return aggregate_layers_cached(opinions, spec, t_decide, fit, {})
+
+
+# {
+#   "責務": {"aggregate_layers_cached": "aggregate_layers と同じ結果を、同じ層2の方法の結果を使い回して返す"},
+#   "処理": ["全pidが rep/group 形式でなければ、層2の方法で1回だけ aggregate", "層2の方法のkeyごとに層3の入力(持ち方ごとの判断)を cache に保存して使い回す", "層3の方法で最終の判断を出す"],
+#   "引数": {"opinions": "Opinionの列", "spec": "MethodSpec(両層に同じ方法)またはLayeredSpec", "t_decide": "判断の時刻(ms)", "fit": "fit辞書", "cache": "同じ opinions・t_decide の間だけ使う辞書(呼び出し側が行ごとに新しく作る)"},
+#   "戻り値": {"decision": "層3の Decision"},
+#   "エラー": {"LookAheadError": "未来の予想が混じった"}
+# }
+def aggregate_layers_cached(
+    opinions: Sequence[Opinion],
+    spec: MethodSpec | LayeredSpec,
+    t_decide: int,
+    fit: dict,
+    cache: dict,
+) -> Decision:
+    s2, s3 = layer_methods(spec)
     if not opinions or any("/" not in o.pid for o in opinions):
-        return aggregate(opinions, spec, t_decide, fit)
-    by_rep: dict[str, list[Opinion]] = {}
-    for o in opinions:
-        by_rep.setdefault(o.pid.split("/", 1)[0], []).append(o)
-    l3 = []
-    for rep in sorted(by_rep):
-        d2 = aggregate(by_rep[rep], spec, t_decide, fit)
-        t_av = max(o.t_avail for o in by_rep[rep])
-        l3.append(decision_to_opinion(rep, d2, t_av, max(o.conf for o in by_rep[rep])))
-    return aggregate(l3, spec, t_decide, fit.get("layer3", fit))
+        # 1層分だけの入力。層2の方法で束ねる
+        return aggregate(opinions, s2, t_decide, fit)
+    l3 = cache.get(s2.key)
+    if l3 is None:
+        by_rep: dict[str, list[Opinion]] = {}
+        for o in opinions:
+            by_rep.setdefault(o.pid.split("/", 1)[0], []).append(o)
+        l3 = []
+        for rep in sorted(by_rep):
+            d2 = aggregate(by_rep[rep], s2, t_decide, fit)
+            t_av = max(o.t_avail for o in by_rep[rep])
+            l3.append(decision_to_opinion(rep, d2, t_av, max(o.conf for o in by_rep[rep])))
+        cache[s2.key] = l3
+    return aggregate(l3, s3, t_decide, fit.get("layer3", fit))
 
 
 # {

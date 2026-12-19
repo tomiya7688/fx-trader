@@ -5,11 +5,16 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from fx_trader.trading.stage_a_aggregate import MethodSpec, aggregate_layers, candidate_specs
+from fx_trader.trading.stage_a_aggregate import (
+    LayeredSpec,
+    MethodSpec,
+    aggregate_layers,
+    layered_candidate_specs,
+)
 from fx_trader.trading.stage_a_discovery import (
     DiscoveryBoundaryError,
     DiscoveryRow,
-    score_methods_on_discovery,
+    score_and_count_on_discovery,
 )
 from fx_trader.trading.stage_a_rows import DEFAULT_NOTIONAL_JPY
 from fx_trader.trading.stage_a_run_discovery import (
@@ -53,19 +58,9 @@ def split_rows(
 
 
 # {
-#   "責務": {"_count_entries": "指定した方法が、行の中で建てた件数を数える"},
-#   "処理": ["行ごとに aggregate して enter の数を数える"],
-#   "引数": {"spec": "方法", "rows": "行", "fit": "fit辞書"},
-#   "戻り値": {"n": "建てた件数"}
-# }
-def _count_entries(spec: MethodSpec, rows: Sequence[DiscoveryRow], fit: dict) -> int:
-    return sum(1 for r in rows if aggregate_layers(r.opinions, spec, r.t_decide, fit).enter)
-
-
-# {
 #   "責務": {"choose_with_min_trades": "発見期間の行だけで、最小件数を満たす方法のうち円が最大の1つを選ぶ"},
-#   "処理": ["score_methods_on_discovery で採点する(境界以降の行はここで拒否される)", "発見期間の建てた件数が min_trades 未満の方法を除く", "残りから最大点(同点はkey順)を選ぶ"],
-#   "引数": {"asset": "資産", "rows": "発見期間の行", "fit": "fit辞書", "specs": "候補", "min_trades": "最小件数"},
+#   "処理": ["score_and_count_on_discovery で採点と建てた件数を1回の走査で出す(境界以降の行はここで拒否される)", "発見期間の建てた件数が min_trades 未満の方法を除く", "残りから最大点(同点はkey順)を選ぶ"],
+#   "引数": {"asset": "資産", "rows": "発見期間の行", "fit": "fit辞書", "specs": "候補(MethodSpecまたはLayeredSpec)。省略で層ごとに別の2304通り", "min_trades": "最小件数"},
 #   "戻り値": {"choice": "(key, 発見の合計bp, 発見の建てた件数)。残りが無ければNone"},
 #   "エラー": {"DiscoveryBoundaryError": "行が発見期間の終わり以降"}
 # }
@@ -73,18 +68,14 @@ def choose_with_min_trades(
     asset: str,
     rows: Sequence[DiscoveryRow],
     fit: dict | None = None,
-    specs: Sequence[MethodSpec] | None = None,
+    specs: Sequence[MethodSpec | LayeredSpec] | None = None,
     min_trades: int = MIN_DISCOVERY_TRADES,
 ) -> tuple[str, float, int] | None:
     fit = fit or {}
-    use = list(specs) if specs is not None else candidate_specs()
-    scores = score_methods_on_discovery(asset, rows, fit, use)
-    by_key = {s.key: s for s in use}
-    ok = {}
-    for key, score in scores.items():
-        n = _count_entries(by_key[key], rows, fit)
-        if n >= min_trades:
-            ok[key] = (score, n)
+    use = list(specs) if specs is not None else layered_candidate_specs()
+    # 採点と建てた件数を1回の走査で出す(2304通りでも層2の結果を使い回す)
+    scores = score_and_count_on_discovery(asset, rows, fit, use)
+    ok = {key: (sc, n) for key, (sc, n) in scores.items() if n >= min_trades}
     if not ok:
         return None
     key = min(ok, key=lambda k: (-ok[k][0], k))
@@ -102,7 +93,7 @@ def select_and_confirm(
     asset: str,
     rows: Sequence[DiscoveryRow],
     fit: dict | None = None,
-    specs: Sequence[MethodSpec] | None = None,
+    specs: Sequence[MethodSpec | LayeredSpec] | None = None,
     min_trades: int = MIN_DISCOVERY_TRADES,
     notional_jpy: float = DEFAULT_NOTIONAL_JPY,
     drop_straddle: bool = False,
@@ -129,7 +120,7 @@ def select_and_confirm(
         return out
     key, disc_bp, disc_n = choice
     total_bp = evaluate_on_confirm(asset, key, conf, fit, specs)
-    use = list(specs) if specs is not None else candidate_specs()
+    use = list(specs) if specs is not None else layered_candidate_specs()
     spec = next(s for s in use if s.key == key)
     n = 0
     gross = cost = 0.0

@@ -5,7 +5,12 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from fx_trader.trading.stage_a_aggregate import MethodSpec, aggregate_layers, candidate_specs
+from fx_trader.trading.stage_a_aggregate import (
+    LayeredSpec,
+    MethodSpec,
+    aggregate_layers,
+    layered_candidate_specs,
+)
 from fx_trader.trading.stage_a_discovery import (
     DiscoveryRow,
     score_methods_on_discovery,
@@ -28,7 +33,7 @@ def choose_on_discovery(
     asset: str,
     rows: Sequence[DiscoveryRow],
     fit: dict | None = None,
-    specs: Sequence[MethodSpec] | None = None,
+    specs: Sequence[MethodSpec | LayeredSpec] | None = None,
 ) -> tuple[str, float] | None:
     scores = score_methods_on_discovery(asset, rows, fit, specs)
     if not scores:
@@ -49,13 +54,15 @@ def evaluate_on_confirm(
     key: str,
     rows: Sequence[DiscoveryRow],
     fit: dict | None = None,
-    specs: Sequence[MethodSpec] | None = None,
+    specs: Sequence[MethodSpec | LayeredSpec] | None = None,
 ) -> float:
     start, stop = discovery_end_ms(asset), confirm_end_ms()
     for r in rows:
         if r.t_decide < start or r.t_exit >= stop:
             raise ConfirmBoundaryError("確認期間の外の行は評価に使えません")
-    spec = next(s for s in (specs if specs is not None else candidate_specs()) if s.key == key)
+    spec = next(
+        s for s in (specs if specs is not None else layered_candidate_specs()) if s.key == key
+    )
     total = 0.0
     for r in rows:
         d = aggregate_layers(r.opinions, spec, r.t_decide, fit or {})
@@ -75,7 +82,7 @@ def select_then_confirm(
     discovery_rows: Sequence[DiscoveryRow],
     confirm_rows: Sequence[DiscoveryRow],
     fit: dict | None = None,
-    specs: Sequence[MethodSpec] | None = None,
+    specs: Sequence[MethodSpec | LayeredSpec] | None = None,
 ) -> dict:
     choice = choose_on_discovery(asset, discovery_rows, fit, specs)
     if choice is None:

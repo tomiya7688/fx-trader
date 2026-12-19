@@ -7,11 +7,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from fx_trader.trading.stage_a_aggregate import (
+    LayeredSpec,
     MethodSpec,
     Opinion,
-    aggregate_layers,
-    candidate_specs,
+    aggregate_layers_cached,
     fit_available,
+    layered_candidate_specs,
 )
 from fx_trader.trading.stage_a_split import discovery_end_ms
 
@@ -44,25 +45,45 @@ def score_methods_on_discovery(
     asset: str,
     rows: Sequence[DiscoveryRow],
     fit: dict | None = None,
-    specs: Sequence[MethodSpec] | None = None,
+    specs: Sequence[MethodSpec | LayeredSpec] | None = None,
 ) -> dict[str, float]:
+    return {k: v[0] for k, v in score_and_count_on_discovery(asset, rows, fit, specs).items()}
+
+
+# {
+#   "責務": {"score_and_count_on_discovery": "score_methods_on_discovery と同じ採点に、建てた件数も付けて返す(2304通りでも1回の走査で済ませる)"},
+#   "処理": ["境界の検査は score_methods_on_discovery と同じ", "行ごとに、同じ層2の方法の結果を使い回して全候補を採点する(結果は使い回さない場合と同じ)"],
+#   "引数": {"asset": "fx または crypto", "rows": "DiscoveryRowの列", "fit": "fit辞書", "specs": "MethodSpecまたはLayeredSpec。省略で層ごとに別の全2304通り"},
+#   "戻り値": {"scores": "key -> (合計bp, 建てた件数)"},
+#   "エラー": {"DiscoveryBoundaryError": "t_decideまたはt_exitが発見期間の終わり以降"}
+# }
+def score_and_count_on_discovery(
+    asset: str,
+    rows: Sequence[DiscoveryRow],
+    fit: dict | None = None,
+    specs: Sequence[MethodSpec | LayeredSpec] | None = None,
+) -> dict[str, tuple[float, int]]:
     end = discovery_end_ms(asset)
     for r in rows:
         if r.t_decide >= end or r.t_exit >= end:
             raise DiscoveryBoundaryError(f"発見期間の終わり {end} 以降の行は読めません")
     fit = fit or {}
-    out: dict[str, float] = {}
-    for spec in specs if specs is not None else candidate_specs():
-        # 発見期間の学習結果が、候補のパラメータ分そろわなければ評価しない
-        if not fit_available(spec, fit):
-            continue
-        total = 0.0
-        for r in rows:
-            d = aggregate_layers(r.opinions, spec, r.t_decide, fit)
+    # 発見期間の学習結果が、候補のパラメータ分そろわなければ評価しない
+    use = [
+        s
+        for s in (specs if specs is not None else layered_candidate_specs())
+        if fit_available(s, fit)
+    ]
+    total = {s.key: 0.0 for s in use}
+    count = {s.key: 0 for s in use}
+    for r in rows:
+        cache: dict = {}
+        for spec in use:
+            d = aggregate_layers_cached(r.opinions, spec, r.t_decide, fit, cache)
             if d.enter:
-                total += d.side * r.realized_bp - r.cost_bp
-        out[spec.key] = total
-    return out
+                total[spec.key] += d.side * r.realized_bp - r.cost_bp
+                count[spec.key] += 1
+    return {k: (total[k], count[k]) for k in total}
 
 
 # {
@@ -75,7 +96,7 @@ def best_on_discovery(
     asset: str,
     rows: Sequence[DiscoveryRow],
     fit: dict | None = None,
-    specs: Sequence[MethodSpec] | None = None,
+    specs: Sequence[MethodSpec | LayeredSpec] | None = None,
 ) -> str | None:
     s = score_methods_on_discovery(asset, rows, fit, specs)
     return min(s, key=lambda k: (-s[k], k)) if s else None

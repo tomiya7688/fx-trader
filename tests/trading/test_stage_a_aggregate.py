@@ -192,3 +192,59 @@ def test_two_layers_aggregate_per_rep_first():
     spec = MethodSpec("median", {}, False)
     assert aggregate_layers(ops_, spec, T, {}).side == 1
     assert aggregate(ops_, spec, T, {}).side == -1
+
+
+def test_layered_candidates_enumerate_2304_distinct_pairs():
+    from fx_trader.trading.stage_a_aggregate import layered_candidate_specs
+
+    specs = layered_candidate_specs()
+    assert len(specs) == 2304 == n_combinations()
+    assert len({s.key for s in specs}) == 2304
+    base = candidate_specs()
+    assert {(s.l2.key, s.l3.key) for s in specs} == {(a.key, b.key) for a in base for b in base}
+
+
+def test_layered_spec_uses_different_methods_per_layer():
+    from fx_trader.trading.stage_a_aggregate import LayeredSpec, aggregate_layers
+
+    vals = {"r1": [1, 1, -1], "r2": [1, 1, -1], "r3": [-1, -1, -1]}
+    ops_ = [Opinion(f"{r}/g{i}", x, 0.5, T) for r, xs in vals.items() for i, x in enumerate(xs)]
+    med = MethodSpec("median", {}, False)
+    mean = MethodSpec("mean", {}, False)
+    # 層2は median(r1=+1, r2=+1, r3=-1)。層3は mean なら買い、vote でも買い
+    assert aggregate_layers(ops_, LayeredSpec(med, mean), T, {}).side == 1
+    # 層2を mean(r1,r2は+1/3、r3は-1)にすると、層3の mean は売り
+    assert aggregate_layers(ops_, LayeredSpec(mean, mean), T, {}).side == -1
+    # MethodSpec は両層に同じ方法(LayeredSpec(s, s) と同じ)
+    assert aggregate_layers(ops_, med, T, {}) == aggregate_layers(
+        ops_, LayeredSpec(med, med), T, {}
+    )
+
+
+def test_cached_scoring_matches_uncached_for_all_layered_pairs():
+    from fx_trader.trading.stage_a_aggregate import (
+        aggregate_layers,
+        aggregate_layers_cached,
+        layered_candidate_specs,
+    )
+
+    ops_ = [
+        Opinion(f"{r}/g{i}", x, 0.5, T)
+        for r, xs in {"r1": [2, 1, -1], "r2": [-3, 1, -1]}.items()
+        for i, x in enumerate(xs)
+    ]
+    fit = {
+        "weights": {o.pid: 1.0 for o in ops_},
+        "clusters": {0.5: {}, 0.8: {}},
+        "coef": {1.0: {}, 10.0: {}},
+        "topk": [o.pid for o in ops_],
+        "layer3": {
+            "weights": {"r1": 1.0, "r2": 2.0},
+            "clusters": {0.5: {}, 0.8: {}},
+            "coef": {1.0: {}, 10.0: {}},
+            "topk": ["r1", "r2"],
+        },
+    }
+    cache: dict = {}
+    for s in layered_candidate_specs():
+        assert aggregate_layers_cached(ops_, s, T, fit, cache) == aggregate_layers(ops_, s, T, fit)
