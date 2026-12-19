@@ -1,0 +1,574 @@
+<!doctype html><html lang='ja'><meta charset='utf-8'><title>多時間足の関係探索 段階1</title>
+<style>body{font:14px sans-serif;margin:20px}h2{margin:18px 0 4px}svg{border:1px solid #ddd}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:2px 8px}</style>
+<h1>多時間足・多表現の関係探索(段階1)</h1>
+<p>試したセル数 264(判定に使えたもの 211)。BH補正(偽発見率 5%)。発見で有意 176、合格 158。乱数の種 20261213。費用の後の円は段階1では出していません。</p>
+<p><span style='background:#2e9d4f;border:1px solid #888;padding:1px 8px'>合格</span> <span style='background:#e8a33d;border:1px solid #888;padding:1px 8px'>発見のみ(確認で不成立)</span> <span style='background:#c9ccd1;border:1px solid #888;padding:1px 8px'>有意でない</span> <span style='background:#ffffff;border:1px solid #888;padding:1px 8px'>参考(判定に使わない)</span> 数字=発見期間の相互情報量(ビット)</p>
+<h2>fx / USD_JPY</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>fx/USD_JPY/1m/logret n=433854 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0750</text></g>
+<g><title>fx/USD_JPY/5m/logret n=86670 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0595</text></g>
+<g><title>fx/USD_JPY/15m/logret n=28806 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0568</text></g>
+<g><title>fx/USD_JPY/1h/logret n=7107 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0578</text></g>
+<g><title>fx/USD_JPY/4h/logret n=1698 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0506</text></g>
+<g><title>fx/USD_JPY/1d/logret n=178 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.3445</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>fx/USD_JPY/1m/bin2 n=394612 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0002</text></g>
+<g><title>fx/USD_JPY/5m/bin2 n=83984 q=0.0576 有意でない</title><rect x='162' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>fx/USD_JPY/15m/bin2 n=28391 q=0.000324 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0006</text></g>
+<g><title>fx/USD_JPY/1h/bin2 n=7067 q=0.945 有意でない</title><rect x='346' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>fx/USD_JPY/4h/bin2 n=1686 q=0.29 有意でない</title><rect x='438' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0007</text></g>
+<g><title>fx/USD_JPY/1d/bin2 n=178 q=0.958 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0005</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>fx/USD_JPY/1m/bin3 n=433825 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0037</text></g>
+<g><title>fx/USD_JPY/5m/bin3 n=86641 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0068</text></g>
+<g><title>fx/USD_JPY/15m/bin3 n=28777 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0109</text></g>
+<g><title>fx/USD_JPY/1h/bin3 n=7078 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0087</text></g>
+<g><title>fx/USD_JPY/4h/bin3 n=1670 q=0.00683 合格</title><rect x='438' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0070</text></g>
+<g><title>fx/USD_JPY/1d/bin3 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0084</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>fx/USD_JPY/1m/bin7 n=433825 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0068</text></g>
+<g><title>fx/USD_JPY/5m/bin7 n=86641 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0152</text></g>
+<g><title>fx/USD_JPY/15m/bin7 n=28777 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0215</text></g>
+<g><title>fx/USD_JPY/1h/bin7 n=7078 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0201</text></g>
+<g><title>fx/USD_JPY/4h/bin7 n=1670 q=1 参考(判定に使わない)</title><rect x='438' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0369</text></g>
+<g><title>fx/USD_JPY/1d/bin7 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.1245</text></g>
+</svg>
+<h2>fx / EUR_JPY</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>fx/EUR_JPY/1m/logret n=433854 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0474</text></g>
+<g><title>fx/EUR_JPY/5m/logret n=86670 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0439</text></g>
+<g><title>fx/EUR_JPY/15m/logret n=28806 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0469</text></g>
+<g><title>fx/EUR_JPY/1h/logret n=7107 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0501</text></g>
+<g><title>fx/EUR_JPY/4h/logret n=1698 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0463</text></g>
+<g><title>fx/EUR_JPY/1d/logret n=178 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.2766</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>fx/EUR_JPY/1m/bin2 n=412250 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0002</text></g>
+<g><title>fx/EUR_JPY/5m/bin2 n=84994 q=0.000324 合格</title><rect x='162' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0003</text></g>
+<g><title>fx/EUR_JPY/15m/bin2 n=28477 q=0.000324 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0006</text></g>
+<g><title>fx/EUR_JPY/1h/bin2 n=7085 q=0.807 有意でない</title><rect x='346' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>fx/EUR_JPY/4h/bin2 n=1698 q=0.00406 発見のみ(確認で不成立)</title><rect x='438' y='58' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0039</text></g>
+<g><title>fx/EUR_JPY/1d/bin2 n=178 q=0.511 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0037</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>fx/EUR_JPY/1m/bin3 n=433825 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0019</text></g>
+<g><title>fx/EUR_JPY/5m/bin3 n=86641 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0054</text></g>
+<g><title>fx/EUR_JPY/15m/bin3 n=28777 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0100</text></g>
+<g><title>fx/EUR_JPY/1h/bin3 n=7078 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0120</text></g>
+<g><title>fx/EUR_JPY/4h/bin3 n=1670 q=0.000954 合格</title><rect x='438' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0081</text></g>
+<g><title>fx/EUR_JPY/1d/bin3 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0160</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>fx/EUR_JPY/1m/bin7 n=433825 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0046</text></g>
+<g><title>fx/EUR_JPY/5m/bin7 n=86641 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0138</text></g>
+<g><title>fx/EUR_JPY/15m/bin7 n=28777 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0214</text></g>
+<g><title>fx/EUR_JPY/1h/bin7 n=7078 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0259</text></g>
+<g><title>fx/EUR_JPY/4h/bin7 n=1670 q=1 参考(判定に使わない)</title><rect x='438' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0337</text></g>
+<g><title>fx/EUR_JPY/1d/bin7 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.1529</text></g>
+</svg>
+<h2>fx / GBP_JPY</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>fx/GBP_JPY/1m/logret n=433854 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0419</text></g>
+<g><title>fx/GBP_JPY/5m/logret n=86670 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0394</text></g>
+<g><title>fx/GBP_JPY/15m/logret n=28806 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0413</text></g>
+<g><title>fx/GBP_JPY/1h/logret n=7107 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0526</text></g>
+<g><title>fx/GBP_JPY/4h/logret n=1698 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0709</text></g>
+<g><title>fx/GBP_JPY/1d/logret n=178 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.3977</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>fx/GBP_JPY/1m/bin2 n=419445 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>fx/GBP_JPY/5m/bin2 n=85662 q=0.000324 合格</title><rect x='162' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0004</text></g>
+<g><title>fx/GBP_JPY/15m/bin2 n=28620 q=0.000324 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0007</text></g>
+<g><title>fx/GBP_JPY/1h/bin2 n=7086 q=0.752 有意でない</title><rect x='346' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>fx/GBP_JPY/4h/bin2 n=1695 q=0.898 有意でない</title><rect x='438' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>fx/GBP_JPY/1d/bin2 n=178 q=0.506 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0037</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>fx/GBP_JPY/1m/bin3 n=433825 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0017</text></g>
+<g><title>fx/GBP_JPY/5m/bin3 n=86641 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0043</text></g>
+<g><title>fx/GBP_JPY/15m/bin3 n=28777 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0087</text></g>
+<g><title>fx/GBP_JPY/1h/bin3 n=7078 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0128</text></g>
+<g><title>fx/GBP_JPY/4h/bin3 n=1670 q=0.0022 合格</title><rect x='438' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0074</text></g>
+<g><title>fx/GBP_JPY/1d/bin3 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0126</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>fx/GBP_JPY/1m/bin7 n=433825 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0042</text></g>
+<g><title>fx/GBP_JPY/5m/bin7 n=86641 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0115</text></g>
+<g><title>fx/GBP_JPY/15m/bin7 n=28777 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0207</text></g>
+<g><title>fx/GBP_JPY/1h/bin7 n=7078 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0247</text></g>
+<g><title>fx/GBP_JPY/4h/bin7 n=1670 q=1 参考(判定に使わない)</title><rect x='438' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0258</text></g>
+<g><title>fx/GBP_JPY/1d/bin7 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.1619</text></g>
+</svg>
+<h2>fx / AUD_JPY</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>fx/AUD_JPY/1m/logret n=433854 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0335</text></g>
+<g><title>fx/AUD_JPY/5m/logret n=86670 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0326</text></g>
+<g><title>fx/AUD_JPY/15m/logret n=28806 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0349</text></g>
+<g><title>fx/AUD_JPY/1h/logret n=7107 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0439</text></g>
+<g><title>fx/AUD_JPY/4h/logret n=1698 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0655</text></g>
+<g><title>fx/AUD_JPY/1d/logret n=178 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.3214</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>fx/AUD_JPY/1m/bin2 n=414224 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>fx/AUD_JPY/5m/bin2 n=85099 q=0.000324 合格</title><rect x='162' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0003</text></g>
+<g><title>fx/AUD_JPY/15m/bin2 n=28538 q=0.000324 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0005</text></g>
+<g><title>fx/AUD_JPY/1h/bin2 n=7065 q=0.818 有意でない</title><rect x='346' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>fx/AUD_JPY/4h/bin2 n=1696 q=0.789 有意でない</title><rect x='438' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>fx/AUD_JPY/1d/bin2 n=178 q=1 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>fx/AUD_JPY/1m/bin3 n=433825 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0015</text></g>
+<g><title>fx/AUD_JPY/5m/bin3 n=86641 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0041</text></g>
+<g><title>fx/AUD_JPY/15m/bin3 n=28777 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0069</text></g>
+<g><title>fx/AUD_JPY/1h/bin3 n=7078 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0057</text></g>
+<g><title>fx/AUD_JPY/4h/bin3 n=1670 q=0.259 有意でない</title><rect x='438' y='92' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0027</text></g>
+<g><title>fx/AUD_JPY/1d/bin3 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0010</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>fx/AUD_JPY/1m/bin7 n=433825 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0035</text></g>
+<g><title>fx/AUD_JPY/5m/bin7 n=86641 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0112</text></g>
+<g><title>fx/AUD_JPY/15m/bin7 n=28777 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0161</text></g>
+<g><title>fx/AUD_JPY/1h/bin7 n=7078 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0211</text></g>
+<g><title>fx/AUD_JPY/4h/bin7 n=1670 q=1 参考(判定に使わない)</title><rect x='438' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0156</text></g>
+<g><title>fx/AUD_JPY/1d/bin7 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.0799</text></g>
+</svg>
+<h2>fx / NZD_JPY</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>fx/NZD_JPY/1m/logret n=433854 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0306</text></g>
+<g><title>fx/NZD_JPY/5m/logret n=86670 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0278</text></g>
+<g><title>fx/NZD_JPY/15m/logret n=28806 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0303</text></g>
+<g><title>fx/NZD_JPY/1h/logret n=7107 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0310</text></g>
+<g><title>fx/NZD_JPY/4h/logret n=1698 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0362</text></g>
+<g><title>fx/NZD_JPY/1d/logret n=178 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.4439</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>fx/NZD_JPY/1m/bin2 n=412329 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>fx/NZD_JPY/5m/bin2 n=85020 q=0.000324 合格</title><rect x='162' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0003</text></g>
+<g><title>fx/NZD_JPY/15m/bin2 n=28523 q=0.000324 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0011</text></g>
+<g><title>fx/NZD_JPY/1h/bin2 n=7068 q=0.708 有意でない</title><rect x='346' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>fx/NZD_JPY/4h/bin2 n=1692 q=0.898 有意でない</title><rect x='438' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>fx/NZD_JPY/1d/bin2 n=178 q=0.392 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0056</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>fx/NZD_JPY/1m/bin3 n=433825 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0015</text></g>
+<g><title>fx/NZD_JPY/5m/bin3 n=86641 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0034</text></g>
+<g><title>fx/NZD_JPY/15m/bin3 n=28777 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0066</text></g>
+<g><title>fx/NZD_JPY/1h/bin3 n=7078 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0063</text></g>
+<g><title>fx/NZD_JPY/4h/bin3 n=1670 q=0.122 有意でない</title><rect x='438' y='92' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0035</text></g>
+<g><title>fx/NZD_JPY/1d/bin3 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0113</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>fx/NZD_JPY/1m/bin7 n=433825 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0037</text></g>
+<g><title>fx/NZD_JPY/5m/bin7 n=86641 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0098</text></g>
+<g><title>fx/NZD_JPY/15m/bin7 n=28777 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0145</text></g>
+<g><title>fx/NZD_JPY/1h/bin7 n=7078 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0144</text></g>
+<g><title>fx/NZD_JPY/4h/bin7 n=1670 q=1 参考(判定に使わない)</title><rect x='438' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0142</text></g>
+<g><title>fx/NZD_JPY/1d/bin7 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.1906</text></g>
+</svg>
+<h2>fx / CAD_JPY</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>fx/CAD_JPY/1m/logret n=433854 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0452</text></g>
+<g><title>fx/CAD_JPY/5m/logret n=86670 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0421</text></g>
+<g><title>fx/CAD_JPY/15m/logret n=28806 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0459</text></g>
+<g><title>fx/CAD_JPY/1h/logret n=7107 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0516</text></g>
+<g><title>fx/CAD_JPY/4h/logret n=1698 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0613</text></g>
+<g><title>fx/CAD_JPY/1d/logret n=178 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.3530</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>fx/CAD_JPY/1m/bin2 n=410989 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0002</text></g>
+<g><title>fx/CAD_JPY/5m/bin2 n=84970 q=0.000324 合格</title><rect x='162' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0002</text></g>
+<g><title>fx/CAD_JPY/15m/bin2 n=28527 q=0.000324 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0003</text></g>
+<g><title>fx/CAD_JPY/1h/bin2 n=7067 q=0.698 有意でない</title><rect x='346' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>fx/CAD_JPY/4h/bin2 n=1696 q=0.973 有意でない</title><rect x='438' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>fx/CAD_JPY/1d/bin2 n=178 q=0.724 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0022</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>fx/CAD_JPY/1m/bin3 n=433825 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0018</text></g>
+<g><title>fx/CAD_JPY/5m/bin3 n=86641 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0043</text></g>
+<g><title>fx/CAD_JPY/15m/bin3 n=28777 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0092</text></g>
+<g><title>fx/CAD_JPY/1h/bin3 n=7078 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0070</text></g>
+<g><title>fx/CAD_JPY/4h/bin3 n=1670 q=0.00803 発見のみ(確認で不成立)</title><rect x='438' y='92' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0066</text></g>
+<g><title>fx/CAD_JPY/1d/bin3 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0061</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>fx/CAD_JPY/1m/bin7 n=433825 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0042</text></g>
+<g><title>fx/CAD_JPY/5m/bin7 n=86641 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0127</text></g>
+<g><title>fx/CAD_JPY/15m/bin7 n=28777 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0209</text></g>
+<g><title>fx/CAD_JPY/1h/bin7 n=7078 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0246</text></g>
+<g><title>fx/CAD_JPY/4h/bin7 n=1670 q=1 参考(判定に使わない)</title><rect x='438' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0266</text></g>
+<g><title>fx/CAD_JPY/1d/bin7 n=156 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.1376</text></g>
+</svg>
+<h2>crypto / BTC</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>crypto/BTC/1m/logret n=920329 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0646</text></g>
+<g><title>crypto/BTC/5m/logret n=234123 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0450</text></g>
+<g><title>crypto/BTC/15m/logret n=89189 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0416</text></g>
+<g><title>crypto/BTC/1h/logret n=24648 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0404</text></g>
+<g><title>crypto/BTC/4h/logret n=6134 q=0.000324 発見のみ(確認で不成立)</title><rect x='438' y='24' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0396</text></g>
+<g><title>crypto/BTC/1d/logret n=1148 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.0625</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>crypto/BTC/1m/bin2 n=828713 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0028</text></g>
+<g><title>crypto/BTC/5m/bin2 n=229401 q=0.000324 合格</title><rect x='162' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>crypto/BTC/15m/bin2 n=88590 q=0.000324 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0002</text></g>
+<g><title>crypto/BTC/1h/bin2 n=24622 q=0.000324 合格</title><rect x='346' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0011</text></g>
+<g><title>crypto/BTC/4h/bin2 n=6128 q=0.000324 合格</title><rect x='438' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0046</text></g>
+<g><title>crypto/BTC/1d/bin2 n=1148 q=0.788 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0002</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>crypto/BTC/1m/bin3 n=869820 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0072</text></g>
+<g><title>crypto/BTC/5m/bin3 n=228532 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0050</text></g>
+<g><title>crypto/BTC/15m/bin3 n=87982 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0061</text></g>
+<g><title>crypto/BTC/1h/bin3 n=24582 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0076</text></g>
+<g><title>crypto/BTC/4h/bin3 n=6087 q=0.000324 合格</title><rect x='438' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0062</text></g>
+<g><title>crypto/BTC/1d/bin3 n=1119 q=0.429 有意でない</title><rect x='530' y='92' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0031</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>crypto/BTC/1m/bin7 n=869820 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0137</text></g>
+<g><title>crypto/BTC/5m/bin7 n=228532 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0140</text></g>
+<g><title>crypto/BTC/15m/bin7 n=87982 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0198</text></g>
+<g><title>crypto/BTC/1h/bin7 n=24582 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0208</text></g>
+<g><title>crypto/BTC/4h/bin7 n=6087 q=0.000324 発見のみ(確認で不成立)</title><rect x='438' y='126' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0188</text></g>
+<g><title>crypto/BTC/1d/bin7 n=1119 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.0311</text></g>
+</svg>
+<h2>crypto / ETH</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>crypto/ETH/1m/logret n=594585 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0603</text></g>
+<g><title>crypto/ETH/5m/logret n=143616 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0420</text></g>
+<g><title>crypto/ETH/15m/logret n=54649 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0352</text></g>
+<g><title>crypto/ETH/1h/logret n=15283 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0359</text></g>
+<g><title>crypto/ETH/4h/logret n=3419 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0345</text></g>
+<g><title>crypto/ETH/1d/logret n=665 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.0816</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>crypto/ETH/1m/bin2 n=540922 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0019</text></g>
+<g><title>crypto/ETH/5m/bin2 n=141285 q=0.807 有意でない</title><rect x='162' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>crypto/ETH/15m/bin2 n=54406 q=0.0143 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>crypto/ETH/1h/bin2 n=15245 q=0.000324 発見のみ(確認で不成立)</title><rect x='346' y='58' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0007</text></g>
+<g><title>crypto/ETH/4h/bin2 n=3417 q=0.000954 発見のみ(確認で不成立)</title><rect x='438' y='58' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0027</text></g>
+<g><title>crypto/ETH/1d/bin2 n=665 q=0.493 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0010</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>crypto/ETH/1m/bin3 n=507469 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0055</text></g>
+<g><title>crypto/ETH/5m/bin3 n=129951 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0035</text></g>
+<g><title>crypto/ETH/15m/bin3 n=51674 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0042</text></g>
+<g><title>crypto/ETH/1h/bin3 n=14884 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0036</text></g>
+<g><title>crypto/ETH/4h/bin3 n=3240 q=0.0303 発見のみ(確認で不成立)</title><rect x='438' y='92' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0025</text></g>
+<g><title>crypto/ETH/1d/bin3 n=614 q=0.745 有意でない</title><rect x='530' y='92' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0036</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>crypto/ETH/1m/bin7 n=507469 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0118</text></g>
+<g><title>crypto/ETH/5m/bin7 n=129951 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0118</text></g>
+<g><title>crypto/ETH/15m/bin7 n=51674 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0145</text></g>
+<g><title>crypto/ETH/1h/bin7 n=14884 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0152</text></g>
+<g><title>crypto/ETH/4h/bin7 n=3240 q=0.00158 発見のみ(確認で不成立)</title><rect x='438' y='126' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0160</text></g>
+<g><title>crypto/ETH/1d/bin7 n=614 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.0650</text></g>
+</svg>
+<h2>crypto / XRP</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>crypto/XRP/1m/logret n=751229 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0733</text></g>
+<g><title>crypto/XRP/5m/logret n=183038 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0573</text></g>
+<g><title>crypto/XRP/15m/logret n=70633 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0532</text></g>
+<g><title>crypto/XRP/1h/logret n=19957 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0498</text></g>
+<g><title>crypto/XRP/4h/logret n=4592 q=0.000324 発見のみ(確認で不成立)</title><rect x='438' y='24' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.0558</text></g>
+<g><title>crypto/XRP/1d/logret n=962 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.0695</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>crypto/XRP/1m/bin2 n=645804 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0003</text></g>
+<g><title>crypto/XRP/5m/bin2 n=177211 q=0.0134 発見のみ(確認で不成立)</title><rect x='162' y='58' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>crypto/XRP/15m/bin2 n=69833 q=0.000324 合格</title><rect x='254' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0003</text></g>
+<g><title>crypto/XRP/1h/bin2 n=19860 q=0.000324 発見のみ(確認で不成立)</title><rect x='346' y='58' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0019</text></g>
+<g><title>crypto/XRP/4h/bin2 n=4587 q=0.000324 発見のみ(確認で不成立)</title><rect x='438' y='58' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0026</text></g>
+<g><title>crypto/XRP/1d/bin2 n=962 q=0.0641 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0030</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>crypto/XRP/1m/bin3 n=679917 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0081</text></g>
+<g><title>crypto/XRP/5m/bin3 n=171206 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0041</text></g>
+<g><title>crypto/XRP/15m/bin3 n=68569 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0042</text></g>
+<g><title>crypto/XRP/1h/bin3 n=19810 q=0.000324 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0049</text></g>
+<g><title>crypto/XRP/4h/bin3 n=4528 q=0.000324 合格</title><rect x='438' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0067</text></g>
+<g><title>crypto/XRP/1d/bin3 n=933 q=0.107 有意でない</title><rect x='530' y='92' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0066</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>crypto/XRP/1m/bin7 n=679917 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0159</text></g>
+<g><title>crypto/XRP/5m/bin7 n=171206 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0129</text></g>
+<g><title>crypto/XRP/15m/bin7 n=68569 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0149</text></g>
+<g><title>crypto/XRP/1h/bin7 n=19810 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0175</text></g>
+<g><title>crypto/XRP/4h/bin7 n=4528 q=0.000324 合格</title><rect x='438' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0232</text></g>
+<g><title>crypto/XRP/1d/bin7 n=933 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.0402</text></g>
+</svg>
+<h2>crypto / SOL</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>crypto/SOL/1m/logret n=146391 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0649</text></g>
+<g><title>crypto/SOL/5m/logret n=34606 q=0.000324 合格</title><rect x='162' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0336</text></g>
+<g><title>crypto/SOL/15m/logret n=13330 q=0.000324 合格</title><rect x='254' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0280</text></g>
+<g><title>crypto/SOL/1h/logret n=3692 q=0.000324 合格</title><rect x='346' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0307</text></g>
+<g><title>crypto/SOL/4h/logret n=719 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.1075</text></g>
+<g><title>crypto/SOL/1d/logret n=125 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>0.7819</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>crypto/SOL/1m/bin2 n=113094 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0087</text></g>
+<g><title>crypto/SOL/5m/bin2 n=32960 q=0.000324 合格</title><rect x='162' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0011</text></g>
+<g><title>crypto/SOL/15m/bin2 n=13117 q=1 有意でない</title><rect x='254' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>crypto/SOL/1h/bin2 n=3664 q=0.0229 発見のみ(確認で不成立)</title><rect x='346' y='58' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0011</text></g>
+<g><title>crypto/SOL/4h/bin2 n=717 q=0.366 有意でない</title><rect x='438' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0014</text></g>
+<g><title>crypto/SOL/1d/bin2 n=125 q=1 有意でない</title><rect x='530' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>crypto/SOL/1m/bin3 n=111053 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0115</text></g>
+<g><title>crypto/SOL/5m/bin3 n=28355 q=0.000324 合格</title><rect x='162' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0052</text></g>
+<g><title>crypto/SOL/15m/bin3 n=11807 q=0.000324 合格</title><rect x='254' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0031</text></g>
+<g><title>crypto/SOL/1h/bin3 n=3518 q=0.000954 合格</title><rect x='346' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0048</text></g>
+<g><title>crypto/SOL/4h/bin3 n=588 q=0.132 有意でない</title><rect x='438' y='92' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0099</text></g>
+<g><title>crypto/SOL/1d/bin3 n=98 q=1 参考(判定に使わない)</title><rect x='530' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0118</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>crypto/SOL/1m/bin7 n=111053 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0160</text></g>
+<g><title>crypto/SOL/5m/bin7 n=28355 q=0.000324 合格</title><rect x='162' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0111</text></g>
+<g><title>crypto/SOL/15m/bin7 n=11807 q=0.000324 合格</title><rect x='254' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0150</text></g>
+<g><title>crypto/SOL/1h/bin7 n=3518 q=0.000324 合格</title><rect x='346' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0166</text></g>
+<g><title>crypto/SOL/4h/bin7 n=588 q=1 参考(判定に使わない)</title><rect x='438' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.0583</text></g>
+<g><title>crypto/SOL/1d/bin7 n=98 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.3447</text></g>
+</svg>
+<h2>crypto / BCH</h2>
+<svg width='622' height='160' xmlns='http://www.w3.org/2000/svg' font-size='11'>
+<text x='116.0' y='16' text-anchor='middle'>1m</text>
+<text x='208.0' y='16' text-anchor='middle'>5m</text>
+<text x='300.0' y='16' text-anchor='middle'>15m</text>
+<text x='392.0' y='16' text-anchor='middle'>1h</text>
+<text x='484.0' y='16' text-anchor='middle'>4h</text>
+<text x='576.0' y='16' text-anchor='middle'>1d</text>
+<text x='4' y='45.0'>logret</text>
+<g><title>crypto/BCH/1m/logret n=74694 q=0.000324 合格</title><rect x='70' y='24' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='45.0' text-anchor='middle'>0.0647</text></g>
+<g><title>crypto/BCH/5m/logret n=12351 q=0.000324 発見のみ(確認で不成立)</title><rect x='162' y='24' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='208.0' y='45.0' text-anchor='middle'>0.0469</text></g>
+<g><title>crypto/BCH/15m/logret n=3828 q=0.000324 発見のみ(確認で不成立)</title><rect x='254' y='24' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='300.0' y='45.0' text-anchor='middle'>0.0419</text></g>
+<g><title>crypto/BCH/1h/logret n=817 q=1 参考(判定に使わない)</title><rect x='346' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='392.0' y='45.0' text-anchor='middle'>0.0899</text></g>
+<g><title>crypto/BCH/4h/logret n=116 q=1 参考(判定に使わない)</title><rect x='438' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='45.0' text-anchor='middle'>0.5648</text></g>
+<g><title>crypto/BCH/1d/logret n=23 q=1 参考(判定に使わない)</title><rect x='530' y='24' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='45.0' text-anchor='middle'>2.0543</text></g>
+<text x='4' y='79.0'>bin2</text>
+<g><title>crypto/BCH/1m/bin2 n=60069 q=0.000324 合格</title><rect x='70' y='58' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='79.0' text-anchor='middle'>0.0041</text></g>
+<g><title>crypto/BCH/5m/bin2 n=11994 q=0.385 有意でない</title><rect x='162' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='208.0' y='79.0' text-anchor='middle'>0.0001</text></g>
+<g><title>crypto/BCH/15m/bin2 n=3792 q=0.815 有意でない</title><rect x='254' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='300.0' y='79.0' text-anchor='middle'>0.0000</text></g>
+<g><title>crypto/BCH/1h/bin2 n=813 q=0.724 有意でない</title><rect x='346' y='58' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='392.0' y='79.0' text-anchor='middle'>0.0004</text></g>
+<g><title>crypto/BCH/4h/bin2 n=116 q=1 参考(判定に使わない)</title><rect x='438' y='58' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='79.0' text-anchor='middle'>0.0037</text></g>
+<g><title>crypto/BCH/1d/bin2 n=23 q=1 参考(判定に使わない)</title><rect x='530' y='58' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='79.0' text-anchor='middle'>0.0120</text></g>
+<text x='4' y='113.0'>bin3</text>
+<g><title>crypto/BCH/1m/bin3 n=35597 q=0.000324 合格</title><rect x='70' y='92' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='113.0' text-anchor='middle'>0.0057</text></g>
+<g><title>crypto/BCH/5m/bin3 n=6885 q=0.000324 発見のみ(確認で不成立)</title><rect x='162' y='92' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='208.0' y='113.0' text-anchor='middle'>0.0036</text></g>
+<g><title>crypto/BCH/15m/bin3 n=2358 q=0.726 有意でない</title><rect x='254' y='92' width='92' height='34' fill='#c9ccd1' stroke='#888'/><text x='300.0' y='113.0' text-anchor='middle'>0.0010</text></g>
+<g><title>crypto/BCH/1h/bin3 n=550 q=0.0104 発見のみ(確認で不成立)</title><rect x='346' y='92' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='392.0' y='113.0' text-anchor='middle'>0.0187</text></g>
+<g><title>crypto/BCH/4h/bin3 n=59 q=1 参考(判定に使わない)</title><rect x='438' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='113.0' text-anchor='middle'>0.0282</text></g>
+<g><title>crypto/BCH/1d/bin3 n=0 q=1 参考(判定に使わない)</title><rect x='530' y='92' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='113.0' text-anchor='middle'>0.0000</text></g>
+<text x='4' y='147.0'>bin7</text>
+<g><title>crypto/BCH/1m/bin7 n=35597 q=0.000324 合格</title><rect x='70' y='126' width='92' height='34' fill='#2e9d4f' stroke='#888'/><text x='116.0' y='147.0' text-anchor='middle'>0.0119</text></g>
+<g><title>crypto/BCH/5m/bin7 n=6885 q=0.000324 発見のみ(確認で不成立)</title><rect x='162' y='126' width='92' height='34' fill='#e8a33d' stroke='#888'/><text x='208.0' y='147.0' text-anchor='middle'>0.0152</text></g>
+<g><title>crypto/BCH/15m/bin7 n=2358 q=1 参考(判定に使わない)</title><rect x='254' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='300.0' y='147.0' text-anchor='middle'>0.0204</text></g>
+<g><title>crypto/BCH/1h/bin7 n=550 q=1 参考(判定に使わない)</title><rect x='346' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='392.0' y='147.0' text-anchor='middle'>0.0632</text></g>
+<g><title>crypto/BCH/4h/bin7 n=59 q=1 参考(判定に使わない)</title><rect x='438' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='484.0' y='147.0' text-anchor='middle'>0.4322</text></g>
+<g><title>crypto/BCH/1d/bin7 n=0 q=1 参考(判定に使わない)</title><rect x='530' y='126' width='92' height='34' fill='#ffffff' stroke='#888'/><text x='576.0' y='147.0' text-anchor='middle'>0.0000</text></g>
+</svg>
+<h2>合格したセル</h2>
+<table><tr><th>単位</th><th>q(発見)</th><th>q(確認)</th><th>最大のセル(今→次)</th><th>確認の残差</th></tr>
+<tr><td>fx/USD_JPY/1m/logret</td><td>0.000324</td><td>0.000229</td><td>5→5</td><td>73.36</td></tr>
+<tr><td>fx/USD_JPY/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-8.07</td></tr>
+<tr><td>fx/USD_JPY/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>29.69</td></tr>
+<tr><td>fx/USD_JPY/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>3→3</td><td>29.69</td></tr>
+<tr><td>fx/USD_JPY/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>29.64</td></tr>
+<tr><td>fx/USD_JPY/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>15.99</td></tr>
+<tr><td>fx/USD_JPY/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>16.79</td></tr>
+<tr><td>fx/USD_JPY/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>16.54</td></tr>
+<tr><td>fx/USD_JPY/15m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-2.09</td></tr>
+<tr><td>fx/USD_JPY/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>10.84</td></tr>
+<tr><td>fx/USD_JPY/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>12.73</td></tr>
+<tr><td>fx/USD_JPY/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>7.76</td></tr>
+<tr><td>fx/USD_JPY/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>5.43</td></tr>
+<tr><td>fx/USD_JPY/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>5.16</td></tr>
+<tr><td>fx/USD_JPY/4h/bin3</td><td>0.00683</td><td>0.0175</td><td>0→1</td><td>-1.83</td></tr>
+<tr><td>fx/EUR_JPY/1m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>77.28</td></tr>
+<tr><td>fx/EUR_JPY/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-8.58</td></tr>
+<tr><td>fx/EUR_JPY/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>20.83</td></tr>
+<tr><td>fx/EUR_JPY/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>28.69</td></tr>
+<tr><td>fx/EUR_JPY/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>36.86</td></tr>
+<tr><td>fx/EUR_JPY/5m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-4.96</td></tr>
+<tr><td>fx/EUR_JPY/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>13.85</td></tr>
+<tr><td>fx/EUR_JPY/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>13.14</td></tr>
+<tr><td>fx/EUR_JPY/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>18.69</td></tr>
+<tr><td>fx/EUR_JPY/15m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-3.65</td></tr>
+<tr><td>fx/EUR_JPY/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>10.72</td></tr>
+<tr><td>fx/EUR_JPY/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>3→3</td><td>10.72</td></tr>
+<tr><td>fx/EUR_JPY/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>8.25</td></tr>
+<tr><td>fx/EUR_JPY/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>0→1</td><td>-5.50</td></tr>
+<tr><td>fx/EUR_JPY/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>5.18</td></tr>
+<tr><td>fx/EUR_JPY/4h/bin3</td><td>0.000954</td><td>0.000229</td><td>0→1</td><td>-2.74</td></tr>
+<tr><td>fx/GBP_JPY/1m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>69.88</td></tr>
+<tr><td>fx/GBP_JPY/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-8.50</td></tr>
+<tr><td>fx/GBP_JPY/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>20.93</td></tr>
+<tr><td>fx/GBP_JPY/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>26.63</td></tr>
+<tr><td>fx/GBP_JPY/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>31.99</td></tr>
+<tr><td>fx/GBP_JPY/5m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-5.97</td></tr>
+<tr><td>fx/GBP_JPY/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>14.06</td></tr>
+<tr><td>fx/GBP_JPY/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>19.17</td></tr>
+<tr><td>fx/GBP_JPY/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>19.49</td></tr>
+<tr><td>fx/GBP_JPY/15m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-3.40</td></tr>
+<tr><td>fx/GBP_JPY/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>11.48</td></tr>
+<tr><td>fx/GBP_JPY/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>12.74</td></tr>
+<tr><td>fx/GBP_JPY/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>8.38</td></tr>
+<tr><td>fx/GBP_JPY/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>4.98</td></tr>
+<tr><td>fx/GBP_JPY/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>7.19</td></tr>
+<tr><td>fx/GBP_JPY/4h/bin3</td><td>0.0022</td><td>0.000448</td><td>0→1</td><td>-2.81</td></tr>
+<tr><td>fx/AUD_JPY/1m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>69.99</td></tr>
+<tr><td>fx/AUD_JPY/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-7.06</td></tr>
+<tr><td>fx/AUD_JPY/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>19.84</td></tr>
+<tr><td>fx/AUD_JPY/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>25.77</td></tr>
+<tr><td>fx/AUD_JPY/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>33.81</td></tr>
+<tr><td>fx/AUD_JPY/5m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-4.93</td></tr>
+<tr><td>fx/AUD_JPY/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>14.79</td></tr>
+<tr><td>fx/AUD_JPY/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>22.38</td></tr>
+<tr><td>fx/AUD_JPY/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>18.67</td></tr>
+<tr><td>fx/AUD_JPY/15m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-2.70</td></tr>
+<tr><td>fx/AUD_JPY/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>8.88</td></tr>
+<tr><td>fx/AUD_JPY/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>11.75</td></tr>
+<tr><td>fx/AUD_JPY/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>7.71</td></tr>
+<tr><td>fx/AUD_JPY/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>3.89</td></tr>
+<tr><td>fx/AUD_JPY/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>4.37</td></tr>
+<tr><td>fx/NZD_JPY/1m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>60.39</td></tr>
+<tr><td>fx/NZD_JPY/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-7.70</td></tr>
+<tr><td>fx/NZD_JPY/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>19.63</td></tr>
+<tr><td>fx/NZD_JPY/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>25.57</td></tr>
+<tr><td>fx/NZD_JPY/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>28.99</td></tr>
+<tr><td>fx/NZD_JPY/5m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-4.32</td></tr>
+<tr><td>fx/NZD_JPY/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>13.13</td></tr>
+<tr><td>fx/NZD_JPY/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>19.14</td></tr>
+<tr><td>fx/NZD_JPY/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>15.53</td></tr>
+<tr><td>fx/NZD_JPY/15m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-1.99</td></tr>
+<tr><td>fx/NZD_JPY/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>8.39</td></tr>
+<tr><td>fx/NZD_JPY/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>9.90</td></tr>
+<tr><td>fx/NZD_JPY/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>7.06</td></tr>
+<tr><td>fx/NZD_JPY/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>3.60</td></tr>
+<tr><td>fx/NZD_JPY/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>5.83</td></tr>
+<tr><td>fx/CAD_JPY/1m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>72.49</td></tr>
+<tr><td>fx/CAD_JPY/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-8.45</td></tr>
+<tr><td>fx/CAD_JPY/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>22.61</td></tr>
+<tr><td>fx/CAD_JPY/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>27.42</td></tr>
+<tr><td>fx/CAD_JPY/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>32.38</td></tr>
+<tr><td>fx/CAD_JPY/5m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-3.50</td></tr>
+<tr><td>fx/CAD_JPY/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>14.17</td></tr>
+<tr><td>fx/CAD_JPY/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>15.19</td></tr>
+<tr><td>fx/CAD_JPY/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>16.77</td></tr>
+<tr><td>fx/CAD_JPY/15m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-1.96</td></tr>
+<tr><td>fx/CAD_JPY/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>9.13</td></tr>
+<tr><td>fx/CAD_JPY/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>10.86</td></tr>
+<tr><td>fx/CAD_JPY/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>9.00</td></tr>
+<tr><td>fx/CAD_JPY/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>4.26</td></tr>
+<tr><td>fx/CAD_JPY/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>5.75</td></tr>
+<tr><td>crypto/BTC/1m/logret</td><td>0.000324</td><td>0.000229</td><td>5→5</td><td>83.97</td></tr>
+<tr><td>crypto/BTC/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>29.92</td></tr>
+<tr><td>crypto/BTC/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>31.46</td></tr>
+<tr><td>crypto/BTC/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>28.73</td></tr>
+<tr><td>crypto/BTC/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>35.62</td></tr>
+<tr><td>crypto/BTC/5m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>2.31</td></tr>
+<tr><td>crypto/BTC/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>14.00</td></tr>
+<tr><td>crypto/BTC/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>17.30</td></tr>
+<tr><td>crypto/BTC/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>23.31</td></tr>
+<tr><td>crypto/BTC/15m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-1.97</td></tr>
+<tr><td>crypto/BTC/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>9.03</td></tr>
+<tr><td>crypto/BTC/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>13.96</td></tr>
+<tr><td>crypto/BTC/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>10.85</td></tr>
+<tr><td>crypto/BTC/1h/bin2</td><td>0.000324</td><td>0.0165</td><td>0→0</td><td>-1.27</td></tr>
+<tr><td>crypto/BTC/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>0→2</td><td>5.70</td></tr>
+<tr><td>crypto/BTC/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>6→6</td><td>5.86</td></tr>
+<tr><td>crypto/BTC/4h/bin2</td><td>0.000324</td><td>0.0313</td><td>0→0</td><td>-1.12</td></tr>
+<tr><td>crypto/BTC/4h/bin3</td><td>0.000324</td><td>0.0452</td><td>0→2</td><td>1.05</td></tr>
+<tr><td>crypto/ETH/1m/logret</td><td>0.000324</td><td>0.000229</td><td>4→4</td><td>58.01</td></tr>
+<tr><td>crypto/ETH/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>20.34</td></tr>
+<tr><td>crypto/ETH/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→2</td><td>-24.70</td></tr>
+<tr><td>crypto/ETH/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>29.19</td></tr>
+<tr><td>crypto/ETH/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>26.18</td></tr>
+<tr><td>crypto/ETH/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>10.83</td></tr>
+<tr><td>crypto/ETH/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>15.21</td></tr>
+<tr><td>crypto/ETH/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>15.75</td></tr>
+<tr><td>crypto/ETH/15m/bin2</td><td>0.0143</td><td>0.000448</td><td>0→0</td><td>-1.93</td></tr>
+<tr><td>crypto/ETH/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>7.54</td></tr>
+<tr><td>crypto/ETH/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>10.66</td></tr>
+<tr><td>crypto/ETH/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>6.96</td></tr>
+<tr><td>crypto/ETH/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>0→2</td><td>1.90</td></tr>
+<tr><td>crypto/ETH/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>4.73</td></tr>
+<tr><td>crypto/XRP/1m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>74.82</td></tr>
+<tr><td>crypto/XRP/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>28.97</td></tr>
+<tr><td>crypto/XRP/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>0→2</td><td>5.06</td></tr>
+<tr><td>crypto/XRP/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>28.36</td></tr>
+<tr><td>crypto/XRP/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>35.50</td></tr>
+<tr><td>crypto/XRP/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>9.56</td></tr>
+<tr><td>crypto/XRP/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>13.01</td></tr>
+<tr><td>crypto/XRP/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>21.43</td></tr>
+<tr><td>crypto/XRP/15m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>-2.09</td></tr>
+<tr><td>crypto/XRP/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>0→2</td><td>7.52</td></tr>
+<tr><td>crypto/XRP/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>13.69</td></tr>
+<tr><td>crypto/XRP/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>12.88</td></tr>
+<tr><td>crypto/XRP/1h/bin3</td><td>0.000324</td><td>0.000229</td><td>0→2</td><td>4.06</td></tr>
+<tr><td>crypto/XRP/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>6→6</td><td>6.12</td></tr>
+<tr><td>crypto/XRP/4h/bin3</td><td>0.000324</td><td>0.00111</td><td>0→2</td><td>0.17</td></tr>
+<tr><td>crypto/XRP/4h/bin7</td><td>0.000324</td><td>0.000229</td><td>3→0</td><td>-1.94</td></tr>
+<tr><td>crypto/SOL/1m/logret</td><td>0.000324</td><td>0.000229</td><td>5→5</td><td>56.81</td></tr>
+<tr><td>crypto/SOL/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>34.21</td></tr>
+<tr><td>crypto/SOL/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→2</td><td>-17.19</td></tr>
+<tr><td>crypto/SOL/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>10.89</td></tr>
+<tr><td>crypto/SOL/5m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>20.05</td></tr>
+<tr><td>crypto/SOL/5m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>3.11</td></tr>
+<tr><td>crypto/SOL/5m/bin3</td><td>0.000324</td><td>0.000229</td><td>1→1</td><td>8.69</td></tr>
+<tr><td>crypto/SOL/5m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>9.12</td></tr>
+<tr><td>crypto/SOL/15m/logret</td><td>0.000324</td><td>0.000229</td><td>0→9</td><td>12.82</td></tr>
+<tr><td>crypto/SOL/15m/bin3</td><td>0.000324</td><td>0.000229</td><td>0→1</td><td>-6.66</td></tr>
+<tr><td>crypto/SOL/15m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>7.28</td></tr>
+<tr><td>crypto/SOL/1h/logret</td><td>0.000324</td><td>0.000229</td><td>0→8</td><td>2.65</td></tr>
+<tr><td>crypto/SOL/1h/bin3</td><td>0.000954</td><td>0.000229</td><td>0→2</td><td>1.35</td></tr>
+<tr><td>crypto/SOL/1h/bin7</td><td>0.000324</td><td>0.000229</td><td>0→5</td><td>1.90</td></tr>
+<tr><td>crypto/BCH/1m/logret</td><td>0.000324</td><td>0.000229</td><td>5→5</td><td>18.63</td></tr>
+<tr><td>crypto/BCH/1m/bin2</td><td>0.000324</td><td>0.000229</td><td>0→0</td><td>13.05</td></tr>
+<tr><td>crypto/BCH/1m/bin3</td><td>0.000324</td><td>0.000229</td><td>0→2</td><td>2.92</td></tr>
+<tr><td>crypto/BCH/1m/bin7</td><td>0.000324</td><td>0.000229</td><td>0→6</td><td>3.98</td></tr>
+</table>
+</html>

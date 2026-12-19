@@ -1,0 +1,35 @@
+{
+ "design": "docs/verification/20261214-multi-tf-holdout-preregistration.md",
+ "candidate": "crypto/SOL/1m/bin3/20/range=下位",
+ "reproduction": {
+  "disc_n_trades": 426,
+  "disc_mean_bp": 30.673513186464653,
+  "expected_n": 426,
+  "expected_mean_bp": 30.673513186464653,
+  "match": true
+ },
+ "holdout_read": true,
+ "holdout_start_utc": "2026-08-29T00:00:00+00:00",
+ "max_minute_read_ms": 1797238440000,
+ "max_minute_read_utc": "2026-12-14T08:54:00+00:00",
+ "years_holdout": 0.29396722184196517,
+ "first_hold_trade_utc": "2026-08-31T01:52:00+00:00",
+ "no_value_before_holdout_in_trades": true,
+ "vol_threshold": 0.0023524537915987995,
+ "judgement": {
+  "n_trades": 54,
+  "mean_bp": 25.972961733747653,
+  "t": 1.9621787619847029,
+  "p_one_sided": 0.0248708378251851,
+  "yen_per_year": 47710.75920758163,
+  "conds": [
+   true,
+   true,
+   true,
+   true
+  ],
+  "passed": true
+ },
+ "read_count": 1,
+ "cost": "往復10.0bp、元手100000円、複利なし"
+}
