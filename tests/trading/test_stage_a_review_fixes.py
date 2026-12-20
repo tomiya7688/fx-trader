@@ -38,7 +38,10 @@ def test_parse_cell_name_with_underscore_group():
 def _bars(t0, n):
     t = np.array([t0 + i * STEP for i in range(n)], dtype=np.int64)
     c = np.full(n, 100.0)
-    return {"t_end": t, "c": c, "h": c, "l": c}
+    # 始値は前の足の終値(窓あき無し)。1分が揃った足(n=exp=1)
+    o = np.concatenate([c[:1], c[:-1]])
+    one = np.ones(n, np.int64)
+    return {"t_end": t, "c": c, "h": c, "l": c, "o": o, "n": one, "exp": one}
 
 
 def _save(path, t, n, r=0.0):

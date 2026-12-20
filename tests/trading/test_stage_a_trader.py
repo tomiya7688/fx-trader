@@ -48,16 +48,17 @@ def _cost(asset, symbol, ts, notional, hold):
 
 
 # {
-#   "責務": {"_row": "予想の1行を作る(1日ごとに判断し、翌日に決済)"},
-#   "引数": {"i": "番号", "d": "予想の向き", "p": "確率", "c0,c1": "判断時・決済時の終値", "hi,lo": "翌日の高値・安値"},
+#   "責務": {"_row": "予想の1行を作る(1日ごとに判断し、翌日に決済)。既定は窓あき無し(o1=c0)、1日の足が揃っている(n1=exp1=1440)"},
+#   "引数": {"i": "番号", "d": "予想の向き", "p": "確率", "c0,c1": "判断時・決済時の終値", "hi,lo": "翌日の高値・安値", "o1": "翌日の始値(Noneならc0)", "n1,exp1": "翌日の観測した1分の本数と期待の本数"},
 #   "戻り値": {"row": "辞書"}
 # }
-def _row(i, d=1, p=0.9, c0=100.0, c1=101.0, hi=None, lo=None):
+def _row(i, d=1, p=0.9, c0=100.0, c1=101.0, hi=None, lo=None, o1=None, n1=1440, exp1=1440):
     return {
         "asset": "fx", "symbol": "USD_JPY", "frame": "1d", "rep": "bin2", "group": "trend",
         "t_decide": T0 + i * DAY_MS, "t_exit": T0 + (i + 1) * DAY_MS,
         "c0": c0, "c1": c1, "hi1": hi if hi is not None else max(c0, c1),
         "lo1": lo if lo is not None else min(c0, c1),
+        "o1": c0 if o1 is None else o1, "n1": n1, "exp1": exp1,
         "ret": math.log(c1 / c0), "pred_dir": d, "p_pred": p,
         # 取引器が読んではいけない項目(答え)
         "y": 1, "hit": 1.0, "p_true": 0.9, "pred": 1,
@@ -509,3 +510,122 @@ def test_notional_is_one_times_capital():
     big = _run([_row(0)], sat.TradeRule(stop_log=0.5, min_units=None, cost_gate=False, share=2.0))
     assert big["trades"][0]["notional_jpy"] == pytest.approx(100000.0)
     assert sat.rule_for("crypto", "BTC_JPY").share == 1.0
+
+
+# {
+#   "責務": {"test_entry_is_next_bar_open": "建値が次の足の始値(o1)になり、粗利が建値と決済の差で出ること"},
+#   "処理": ["判断の終値100、次の足の始値100.5(窓あき無し)、決済の終値101で、建値100.5・粗利を手計算と比べる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_entry_is_next_bar_open():
+    res = _run([_row(0, c0=100.0, o1=100.5, c1=101.0, hi=101.2, lo=100.4)])
+    t = res["trades"][0]
+    assert t["entry_px"] == pytest.approx(100.5)
+    assert t["gross_jpy"] == pytest.approx(100000.0 * (101.0 / 100.5 - 1.0))
+    assert t["exit_reason"] == "bar_end"
+
+
+# {
+#   "責務": {"test_decision_ignores_next_bar_values": "次の足(o1・hi1・lo1・c1)を変えても、建てる判断・建玉・損切りの幅・期待値が変わらないこと(未来を使わない)"},
+#   "処理": ["同じ判断の行で次の足の値だけを変え、判断に関する項目の一致を確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_decision_ignores_next_bar_values():
+    rule = sat.TradeRule(min_units=None, cost_gate=True)
+    rows = _scaled_rows(21, 0.01, 0.60)
+    base = _run(rows, rule)["trades"][0]
+    changed = copy.deepcopy(rows)
+    changed[20].update(o1=90.0, c1=150.0, hi1=160.0, lo1=80.0)
+    alt = _run(changed, rule)["trades"][0]
+    for k in ("t_decide", "side", "stop_log", "edge_bp", "notional_jpy"):
+        assert base[k] == alt[k]
+
+
+# {
+#   "責務": {"test_gap_open_beyond_stop_exits_at_open": "始値が既に損切りを越えていれば、始値で決済し、理由を窓あきにすること"},
+#   "処理": ["損切りの価格(c0基準)より不利な始値で、建値と決済が同じ始値になり理由がgapになる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_gap_open_beyond_stop_exits_at_open():
+    stop_px = 100.0 * math.exp(-0.02)
+    res = _run([_row(0, c0=100.0, o1=stop_px - 1.0, c1=100.0, hi=100.0, lo=stop_px - 1.0)])
+    t = res["trades"][0]
+    assert t["exit_reason"] == "gap"
+    assert t["exit_px"] == pytest.approx(stop_px - 1.0)
+    assert t["entry_px"] == pytest.approx(stop_px - 1.0)
+    assert res["summary"]["n_gaps"] == 1
+
+
+# {
+#   "責務": {"test_stop_is_from_decision_close_not_fill": "損切りの価格は判断の終値(c0)基準で、建値(o1)基準ではないこと"},
+#   "処理": ["始値が高い時、損切りの価格は終値100基準のまま(建値基準なら変わる)"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_stop_is_from_decision_close_not_fill():
+    stop_px = 100.0 * math.exp(-0.02)
+    res = _run([_row(0, c0=100.0, o1=101.0, c1=100.5, hi=101.0, lo=stop_px - 0.1)])
+    t = res["trades"][0]
+    assert t["exit_reason"] == "stop"
+    assert t["exit_px"] == pytest.approx(stop_px)
+
+
+# {
+#   "責務": {"test_unknown_order_gives_range": "欠けた1分足の足は、有利・不利の2本の経路で範囲が出て、順序不明として数えられること"},
+#   "処理": ["1分足が欠けた足(n1<exp1)で損切りに届かない行を、有利(c1決済)と不利(損切り)で回し、不利の方が資本が少ない"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_unknown_order_gives_range():
+    stop_px = 100.0 * math.exp(-0.02)
+    rows = [_row(0, c0=100.0, c1=101.0, lo=stop_px + 0.5, n1=900, exp1=1440)]
+    r = sat.run_trader_range(rows, RULE, "fx", LIMITS, _cost)
+    fav, unf = r["favourable"], r["unfavourable"]
+    assert fav["trades"][0]["exit_reason"] == "bar_end"
+    assert unf["trades"][0]["exit_reason"] == "stop_unknown"
+    assert unf["trades"][0]["exit_px"] == pytest.approx(stop_px)
+    assert fav["summary"]["final_equity_jpy"] > unf["summary"]["final_equity_jpy"]
+    assert r["n_order_unknown"] == 1
+    assert r["n_partial_bars"] == 1
+
+
+# {
+#   "責務": {"test_observed_stop_is_certain_in_partial_bar": "欠けた足でも、観測した1分足が損切りに届いていれば確定の損切りで、範囲にしないこと"},
+#   "処理": ["安値が損切りを越える欠けた足は、有利・不利とも損切り"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_observed_stop_is_certain_in_partial_bar():
+    stop_px = 100.0 * math.exp(-0.02)
+    rows = [_row(0, c0=100.0, c1=100.5, lo=stop_px - 0.5, n1=900, exp1=1440)]
+    r = sat.run_trader_range(rows, RULE, "fx", LIMITS, _cost)
+    assert r["favourable"]["trades"][0]["exit_reason"] == "stop"
+    assert r["unfavourable"]["trades"][0]["exit_reason"] == "stop"
+    assert r["n_order_unknown"] == 0
+
+
+# {
+#   "責務": {"test_missing_open_is_rejected": "次の足の始値が無い行は止めること(c0で代用しない)"},
+#   "処理": ["o1がNoneの行でValueError"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_missing_open_is_rejected():
+    row = _row(0)
+    row["o1"] = None
+    with pytest.raises(ValueError):
+        _run([row])
+
+
+# {
+#   "責務": {"test_calendar_frame_is_unsupported": "暦の足(期待の本数が無い)は未対応としてValueErrorにすること"},
+#   "処理": ["exp1が-1の行でValueError"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_calendar_frame_is_unsupported():
+    with pytest.raises(ValueError):
+        _run([_row(0, exp1=-1, n1=1)])

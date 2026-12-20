@@ -13,13 +13,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fx_trader.predict.accuracy_stage_a import FRAMES, HOLDOUT_MS, REPS, HoldoutError
+from fx_trader.predict.accuracy_stage_a_data import CALENDAR_FRAMES
 from fx_trader.predict.accuracy_stage_a_store import join_compact_with_bars, load_compact
 from fx_trader.trading.stage_a_trader import (
     SKIP_LABELS,
     Limits,
     TradeRule,
     rule_for,
-    run_trader,
+    run_trader_range,
 )
 
 
@@ -74,14 +75,15 @@ def _accuracy(arrays: dict) -> dict:
 #   "処理": [
 #     "*.npz を組ごとに読み、組の足(get_bars)と結合する(join_compact_with_bars)",
 #     "予想の精度は保存した向きと変化だけで数える",
-#     "円は銘柄ごとの最小注文を入れた固定ルール(rule_forまたは渡したrule)で run_trader を回す",
+#     "円は銘柄ごとの最小注文を入れた固定ルール(rule_forまたは渡したrule)で run_trader_range を回し、有利・不利の2つの円を出す",
+#     "暦の足のセル(期待の本数が無い)は円の測定を止め、status「未対応(暦の足)」として数える(実行全体は止めない)",
 #     "全組の合計は、損益・費用・見送りの件数を足し、最悪の日は日付ごとに全組の損益を足した最小の値(日本時間7時区切り)"
 #   ],
 #   "引数": {
 #     "pred_dir": "コンパクト保存のフォルダ", "get_bars": "key→frame_barsの結果(足)", "limits": "Limits。Noneなら設定",
 #     "rule": "TradeRule。Noneなら組ごとに rule_for", "cost_fn": "費用の関数。Noneなら費用の正本", "out_path": "JSONの出力先。Noneなら書かない"
 #   },
-#   "戻り値": {"result": "prediction_accuracy{cells,total}、yen{cells,total}、joined/dropped、仮定"},
+#   "戻り値": {"result": "prediction_accuracy{cells,total}、yen{cells,total}(net_pnl_jpy_unfavourable・n_order_unknown・unsupported_cellsを含む)、仮定"},
 #   "副作用": {"ファイル": "out_path にJSONを書く"},
 #   "エラー": {"HoldoutError": "保留の行が混じった時(取引器が拒否)"}
 # }
@@ -96,6 +98,8 @@ def run_compact_path(
     acc_cells, yen_cells = [], []
     by_day: dict[str, float] = {}
     tot = {"n_trades": 0, "net_pnl_jpy": 0.0, "cost_jpy": 0.0, "gross_pnl_jpy": 0.0}
+    tot_unf = {"net_pnl_jpy": 0.0, "n_order_unknown": 0, "n_partial_bars": 0}
+    n_unsupported = 0
     skipped = dict.fromkeys(SKIP_LABELS, 0)
     for f in sorted(Path(pred_dir).glob("*.npz")):
         key = parse_cell_name(f.stem)
@@ -105,15 +109,51 @@ def run_compact_path(
         if n_hold:
             raise HoldoutError(f"保留期間の予想が{n_hold}件混じっています: {f.stem}")
         acc_cells.append({**key, **_accuracy(arrays)})
-        rows, dropped = join_compact_with_bars(arrays, get_bars(key), key)
+        if key["frame"] in CALENDAR_FRAMES:  # 暦の足は直後の足の判定ができないため、結合せず止める
+            n_unsupported += 1
+            yen_cells.append(
+                {
+                    **key,
+                    "n_joined": 0,
+                    "n_dropped": 0,
+                    "n_gap_skipped": 0,
+                    "status": "未対応(暦の足)",
+                }
+            )
+            continue
+        rows, dropped, gap_skipped = join_compact_with_bars(arrays, get_bars(key), key)
         cell_rule = rule or rule_for(key["asset"], key["symbol"])
         if not rows:
             yen_cells.append(
-                {**key, "n_joined": 0, "n_dropped": dropped, "status": "結合できた行なし"}
+                {
+                    **key,
+                    "n_joined": 0,
+                    "n_dropped": dropped,
+                    "n_gap_skipped": gap_skipped,
+                    "status": "結合できた行なし",
+                }
             )
             continue
-        res = run_trader(rows, cell_rule, key["asset"], limits, cost_fn)
+        if any(
+            r["exp1"] <= 0 for r in rows
+        ):  # 暦の足は1分の欠けを判定できないため、円の測定は止める
+            n_unsupported += 1
+            yen_cells.append(
+                {
+                    **key,
+                    "n_joined": len(rows),
+                    "n_dropped": dropped,
+                    "n_gap_skipped": gap_skipped,
+                    "status": "未対応(暦の足)",
+                }
+            )
+            continue
+        rng = run_trader_range(rows, cell_rule, key["asset"], limits, cost_fn)
+        res, unf = rng["favourable"], rng["unfavourable"]["summary"]
         s = res["summary"]
+        tot_unf["net_pnl_jpy"] += unf["net_pnl_jpy"]
+        tot_unf["n_order_unknown"] += rng["n_order_unknown"]
+        tot_unf["n_partial_bars"] += rng["n_partial_bars"]
         for k in tot:
             tot[k] += s[k]
         for k, v in s["skipped"].items():
@@ -125,6 +165,10 @@ def run_compact_path(
                 **key,
                 "n_joined": len(rows),
                 "n_dropped": dropped,
+                "n_gap_skipped": gap_skipped,
+                "net_pnl_jpy_unfavourable": unf["net_pnl_jpy"],
+                "n_order_unknown": rng["n_order_unknown"],
+                "n_partial_bars": rng["n_partial_bars"],
                 **{
                     k: s[k]
                     for k in (
@@ -153,7 +197,9 @@ def run_compact_path(
             "cells": yen_cells,
             "total": {
                 **tot, "skipped": skipped, "skipped_labels": SKIP_LABELS,
+                "range": {"favourable": "順序不明の足は損切りに届かなかったとみなす(表の値)", "unfavourable": "順序不明の足は損切りに届いたとみなす", **tot_unf},
                 "worst_day_jpy": min(by_day.values(), default=0.0), "day_boundary": "JST 07:00",
+                "unsupported_cells": n_unsupported,
             },  # fmt: skip
         },
         "assumptions": {"fx_slip_not_measured": True, "delay_bars": 0, "capital_shared_across_cells": False},

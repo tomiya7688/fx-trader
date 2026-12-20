@@ -69,7 +69,7 @@ def run_discovery_trade(files, get_bars, cost_fn) -> dict:
             holdout[Path(f).stem] = n_hold
             continue
         arrays = load_compact(f)
-        rows, _ = join_compact_with_bars(arrays, get_bars(key), key)
+        rows, _, _ = join_compact_with_bars(arrays, get_bars(key), key)
         joined.setdefault((key["asset"], key["symbol"], key["frame"]), []).extend(rows)
     if holdout:
         raise InputError(

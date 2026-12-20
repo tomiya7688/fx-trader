@@ -53,7 +53,10 @@ def test_parse_cell_name():
 def test_run_path_matches_hand_computed_yen(tmp_path):
     t = T0 + DAY_MS * np.arange(1, 5)
     c = np.array([100.0, 102.0, 101.0, 101.0])
-    bars = {"t_end": t, "c": c, "h": c + 0.5, "l": c - 0.5}
+    # 始値は前の足の終値(窓あき無し)。1日の足が揃っている(n=exp=1440)
+    o = np.concatenate([c[:1], c[:-1]])
+    full = np.full(len(t), 1440, np.int64)
+    bars = {"t_end": t, "c": c, "h": c + 0.5, "l": c - 0.5, "o": o, "n": full, "exp": full}
     r = np.log(np.array([102 / 100, 101 / 102, 101 / 101]))
     np.savez(
         tmp_path / "fx_USD_JPY_1d_bin2_trend.npz",
@@ -84,3 +87,38 @@ def test_run_path_matches_hand_computed_yen(tmp_path):
     assert "net_pnl_jpy" not in acc
     assert "hit_rate" not in res["yen"]["cells"][0]
     assert json.loads(out.read_text(encoding="utf-8"))["yen"]["total"]["n_trades"] == 2
+
+
+# {
+#   "責務": {"test_calendar_cell_is_unsupported_and_run_continues": "暦の足のセルは未対応として記録し、同じ実行の分足のセルは最後まで測ること"},
+#   "処理": ["1dと1wの組を置き、1wは期待の本数が無い足で、1dの損益が測れ、1wのstatusが未対応(暦の足)になること"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_calendar_cell_is_unsupported_and_run_continues(tmp_path):
+    t = T0 + DAY_MS * np.arange(1, 5)
+    c = np.array([100.0, 102.0, 101.0, 101.0])
+    o = np.concatenate([c[:1], c[:-1]])  # 始値は前の足の終値(窓あき無し)
+    r = np.log(np.array([102 / 100, 101 / 102, 101 / 101]))
+    for name in ("fx_USD_JPY_1d_bin2_trend", "fx_USD_JPY_1w_bin2_trend"):
+        np.savez(
+            tmp_path / f"{name}.npz",
+            t=t[:3], p=np.array([0.6, 0.6, 0.5], np.float32),
+            d=np.array([1, -1, 1], np.int8), r=r.astype(np.float32),
+        )  # fmt: skip
+
+    def get_bars(key):
+        exp = 1440 if key["frame"] == "1d" else -1  # 暦の足は期待の本数が無い
+        return {"t_end": t, "c": c, "h": c + 0.5, "l": c - 0.5, "o": o,
+                "n": np.full(4, 1440, np.int64), "exp": np.full(4, exp, np.int64)}  # fmt: skip
+
+    res = run_compact_path(
+        tmp_path, get_bars, Limits(100000.0, 20.0),
+        TradeRule(min_prob=0.55, stop_log=0.05, share=1.0, max_leverage=1.0, cost_gate=False),
+        _cost,
+    )  # fmt: skip
+    status = {c["frame"]: c.get("status") for c in res["yen"]["cells"]}
+    assert status["1w"] == "未対応(暦の足)"
+    assert status["1d"] is None
+    assert res["yen"]["total"]["unsupported_cells"] == 1
+    assert res["yen"]["total"]["n_trades"] == 2

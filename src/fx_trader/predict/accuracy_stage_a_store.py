@@ -15,7 +15,7 @@ import numpy as np
 
 # 取引器が読んでよい項目。答えの区分(y)・当たり(hit)・答えの確率(p_true)は含めない
 TRADER_FIELDS = (
-    "t_decide", "t_exit", "c0", "c1", "hi1", "lo1", "ret", "pred_dir", "p_pred",
+    "t_decide", "t_exit", "c0", "c1", "hi1", "lo1", "o1", "n1", "exp1", "ret", "pred_dir", "p_pred",
     "asset", "symbol", "frame", "rep", "group",
 )  # fmt: skip
 
@@ -46,7 +46,7 @@ def _num(v):
 #   "責務": {"save_prediction_rows": "評価結果から、予想を1行ずつJSONLに保存する"},
 #   "処理": [
 #     "行iは足iの終わりの時刻に判断し、足i+1の終わりに決済する",
-#     "判断時の終値c0、決済時の終値c1、足i+1の高値hi1・安値lo1、実際の対数の変化retを持つ",
+#     "判断時の終値c0、次の足の始値o1(建値)・観測した分の本数n1・期待の本数exp1、決済時の終値c1、足i+1の高値hi1・安値lo1、実際の対数の変化retを持つ",
 #     "予想は向きpred_dirと、予想した区分の確率p_pred(値の予想ではNone。予想した変化pred_ret)",
 #     "精度の表のために区分の予想pred・答えy・答えの確率p_trueも持つ(取引器は読まない)"
 #   ],
@@ -69,6 +69,9 @@ def save_prediction_rows(pred_dir, key: dict, res: dict, bars: dict) -> int:
                 "c1": float(bars["c"][i + 1]),
                 "hi1": float(bars["h"][i + 1]),
                 "lo1": float(bars["l"][i + 1]),
+                "o1": float(bars["o"][i + 1]),
+                "n1": int(bars["n"][i + 1]),
+                "exp1": int(bars["exp"][i + 1]),
                 "ret": _num(res["ret"][j]),
                 "pred_dir": int(res["pred_dir"][j]),
                 "hit": _num(res["hit"][j]),
@@ -130,7 +133,7 @@ def accuracy_table(rows: list[dict]) -> list[dict]:
 #   "引数": {"pred_dir": "保存先フォルダ", "key": "asset,symbol,frame,rep,group", "res": "evaluate_class/evaluate_levelの結果", "bars": "frame_barsの結果"},
 #   "戻り値": {"n": "書いた行数"},
 #   "副作用": {"ファイル": "pred_dir の下に <組の名前>.npz を書く(上書き)"},
-#   "補足": "価格(c0,c1,hi1,lo1)は持たない。取引器へ渡す時は時刻tで1分足から結合する"
+#   "補足": "価格(c0,o1,c1,hi1,lo1)は持たない。取引器へ渡す時は時刻tで1分足から結合する"
 # }
 def save_compact_predictions(pred_dir, key: dict, res: dict, bars: dict) -> int:
     rows = np.asarray(res["rows"], dtype=np.int64)
@@ -172,19 +175,31 @@ def compact_report(pred_dir) -> dict:
 #   "責務": {"join_compact_with_bars": "コンパクト保存の予想を足の価格と時刻で結合し、取引器が読む行にする"},
 #   "処理": [
 #     "判断の時刻tが足の終わりt_endと一致する足iを探し、無い行は捨てて数える",
-#     "判断時の終値c0は足i、決済の終値c1・高値hi1・安値lo1・決済の時刻は足i+1(保有の間に実際に通る足)だけから取る",
-#     "足i+2以降は使わない。足i+1が無い行も捨てる"
+#     "足i+1が無い行は捨てて数える。足i+1の時刻が足iの時刻+足の長さと一致しない行(週末・欠けた足をまたぐ行)は取引を作らず、n_gap_skippedに数える",
+#     "判断時の終値c0は足i、次の足の始値o1・観測本数n1・期待本数exp1・決済の終値c1・高値hi1・安値lo1・決済の時刻は足i+1(直後の足)だけから取る",
+#     "足i+2以降は使わない。暦の足(未対応)は足の長さが決まらないため、例外で止める"
 #   ],
 #   "引数": {"arrays": "load_compactの結果(t,p,d,r)", "bars": "frame_barsの結果", "key": "asset,symbol,frame,rep,group"},
-#   "戻り値": {"rows": "取引器の行(TRADER_FIELDSの項目)", "n_dropped": "結合できず捨てた行数"}
+#   "戻り値": {"rows": "取引器の行(TRADER_FIELDSの項目)", "n_dropped": "結合できず捨てた行数(足が無い、足i+1が無い)", "n_gap_skipped": "足i+1が直後でなく取引を作らなかった行数"},
+#   "エラー": {"ValueError": "keyのframeが暦の足、または未知の足の時"}
 # }
-def join_compact_with_bars(arrays: dict, bars: dict, key: dict) -> tuple[list[dict], int]:
+def join_compact_with_bars(arrays: dict, bars: dict, key: dict) -> tuple[list[dict], int, int]:
+    # 足の長さは足の表(分で区切る足)から取る。循環importを避けるため関数の中で読む
+    from fx_trader.predict.accuracy_stage_a_data import CALENDAR_FRAMES, MINUTE_FRAMES, MINUTE_MS
+
+    frame = key["frame"]
+    if frame in CALENDAR_FRAMES or frame not in MINUTE_FRAMES:
+        raise ValueError(f"直後の判定ができない足です(暦の足は未対応): {frame}")
+    step = MINUTE_FRAMES[frame][0] * MINUTE_MS  # 足の長さ(ms)。直後の足は時刻がこの分だけ後
     t_end = np.asarray(bars["t_end"])
     idx = np.searchsorted(t_end, arrays["t"])
-    rows, dropped = [], 0
+    rows, dropped, gap_skipped = [], 0, 0
     for j, i in enumerate(idx):
         if i + 1 >= len(t_end) or t_end[i] != arrays["t"][j]:
             dropped += 1
+            continue
+        if int(t_end[i + 1]) - int(t_end[i]) != step:
+            gap_skipped += 1  # 週末や欠けた足をまたぐ。次の足の値動きを使わない
             continue
         p = float(arrays["p"][j])
         rows.append(
@@ -193,11 +208,12 @@ def join_compact_with_bars(arrays: dict, bars: dict, key: dict) -> tuple[list[di
                 "t_decide": int(t_end[i]), "t_exit": int(t_end[i + 1]),
                 "c0": float(bars["c"][i]), "c1": float(bars["c"][i + 1]),
                 "hi1": float(bars["h"][i + 1]), "lo1": float(bars["l"][i + 1]),
+                "o1": float(bars["o"][i + 1]), "n1": int(bars["n"][i + 1]), "exp1": int(bars["exp"][i + 1]),
                 "ret": float(arrays["r"][j]), "pred_dir": int(arrays["d"][j]),
                 "p_pred": None if math.isnan(p) else p,
             }
         )  # fmt: skip
-    return rows, dropped
+    return rows, dropped, gap_skipped
 
 
 # {

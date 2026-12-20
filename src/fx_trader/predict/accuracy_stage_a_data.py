@@ -138,7 +138,7 @@ def _calendar_period(ts: np.ndarray, frame: str):
 #     "足の終わりが保留の始め以後の足は捨てる"
 #   ],
 #   "引数": {"series": "1分足", "frame": "FRAMESの1つ"},
-#   "戻り値": {"bars": "t_start,t_end(ms),o,h,l,c,last(足の最後の分の位置),n(含まれる分の数)"},
+#   "戻り値": {"bars": "t_start,t_end(ms),o(足の中で最初に観測した分の始値。先頭の分が欠けた足では足の始値と違う),h,l,c,last(足の最後の分の位置),n(含まれる分の数),exp(期待の分の数。暦の足は-1)"},
 #   "エラー": {"KeyError": "知らない足"}
 # }
 def frame_bars(series: Series, frame: str) -> dict:
@@ -156,7 +156,7 @@ def frame_bars(series: Series, frame: str) -> dict:
     empty = {
         "t_start": np.empty(0, np.int64), "t_end": np.empty(0, np.int64), "o": np.empty(0),
         "h": np.empty(0), "l": np.empty(0), "c": np.empty(0),
-        "last": np.empty(0, np.int64), "n": np.empty(0, np.int64),
+        "last": np.empty(0, np.int64), "n": np.empty(0, np.int64), "exp": np.empty(0, np.int64),
     }  # fmt: skip
     if len(ts) == 0:
         return empty
@@ -184,6 +184,10 @@ def frame_bars(series: Series, frame: str) -> dict:
         "c": series.close[last],
         "last": last.astype(np.int64),
         "n": n.astype(np.int64),
+        # 期待の1分本数(分で区切る足だけ。暦の足は-1で、欠けの判定ができない)
+        "exp": np.full(
+            len(seg), MINUTE_FRAMES[frame][0] if frame in MINUTE_FRAMES else -1, np.int64
+        ),
     }
 
 
