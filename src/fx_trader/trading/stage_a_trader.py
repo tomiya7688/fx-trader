@@ -166,7 +166,7 @@ def _crypto_model():
 
 # {
 #   "責務": {"_validate": "ルールと入力の行を検査する"},
-#   "処理": ["ルールの値が有限の正か", "行は1組だけか", "判断の時刻の順で、決済が次の判断より前か", "保留の行が無いか", "次の足の始値o1が有限の正か(無ければ終値で代用せず止める)", "暦の足(期待の本数exp1が正でない)は未対応"],
+#   "処理": ["ルールの値が有限の正か(edge_marginは有限の1以上)", "行は1組だけか", "判断の時刻の順で、決済が次の判断より前か", "保留の行が無いか", "次の足の始値o1が有限の正か(無ければ終値で代用せず止める)", "暦の足(期待の本数exp1が正でない)は未対応"],
 #   "引数": {"rows": "予想の行", "rule": "TradeRule", "asset": "資産"},
 #   "戻り値": {"rows": "取引器が読む項目だけを持つ行(判断の時刻順)"},
 #   "エラー": {"ValueError": "値が不正・複数の組・重なり・始値の無い行・暦の足", "HoldoutError": "保留の行"}
@@ -178,6 +178,8 @@ def _validate(rows: list[dict], rule: TradeRule, asset: str) -> list[dict]:
             continue
         if not (math.isfinite(v) and v > 0):
             raise ValueError(f"{name}は有限の正の値です")
+    if not (math.isfinite(rule.edge_margin) and rule.edge_margin >= 1.0):
+        raise ValueError("edge_marginは有限の1以上です")
     if rule.stop_window < 2:
         raise ValueError("stop_windowは2以上です")
     if rule.min_prob is not None and not (0.0 <= rule.min_prob <= 1.0):

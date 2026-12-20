@@ -286,6 +286,18 @@ def test_invalid_rule_is_rejected():
 
 
 # {
+#   "責務": {"test_invalid_edge_margin_is_rejected": "edge_marginがNaN・無限大・1未満なら拒否すること"},
+#   "処理": ["NaN・inf・-1・0.5でValueError"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_invalid_edge_margin_is_rejected():
+    for bad in (math.nan, math.inf, -math.inf, -1.0, 0.5):
+        with pytest.raises(ValueError):
+            _run([_row(0)], TradeRule(0.5, 0.02, 1.0, None, edge_margin=bad))
+
+
+# {
 #   "責務": {"test_summary_has_no_accuracy_and_accuracy_table_has_no_money": "精度の表と円の表が別々であること"},
 #   "処理": ["円の出力に当たり割合が無く、精度の表に円の項目が無い"],
 #   "引数": [],

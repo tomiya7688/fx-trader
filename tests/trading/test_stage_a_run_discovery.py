@@ -94,3 +94,14 @@ def test_confirm_rows_must_be_confirm_period():
 
 def test_no_candidates_returns_none():
     assert choose_on_discovery("fx", disc_rows(), specs=[]) is None
+
+
+# {
+#   "責務": {"test_unknown_key_raises_key_error": "候補に無いkeyの評価がKeyErrorになること"},
+#   "処理": ["存在しないkeyでevaluate_on_confirmを呼びKeyErrorを確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_unknown_key_raises_key_error():
+    with pytest.raises(KeyError):
+        evaluate_on_confirm("fx", "no-such-key", conf_rows(), specs=SPECS)

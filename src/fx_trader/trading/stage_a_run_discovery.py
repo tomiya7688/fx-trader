@@ -61,8 +61,11 @@ def evaluate_on_confirm(
         if r.t_decide < start or r.t_exit >= stop:
             raise ConfirmBoundaryError("確認期間の外の行は評価に使えません")
     spec = next(
-        s for s in (specs if specs is not None else layered_candidate_specs()) if s.key == key
+        (s for s in (specs if specs is not None else layered_candidate_specs()) if s.key == key),
+        None,
     )
+    if spec is None:
+        raise KeyError(f"keyが候補にありません: {key!r}")
     total = 0.0
     for r in rows:
         d = aggregate_layers(r.opinions, spec, r.t_decide, fit or {})
