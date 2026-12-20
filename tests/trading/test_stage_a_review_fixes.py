@@ -80,6 +80,42 @@ def test_discovery_trade_rejects_holdout_rows_and_records_count(tmp_path):
         dt_mod.run_discovery_trade([f], lambda k: _bars(HOLDOUT_MS - 10 * STEP, 5), lambda r: 0.0)
 
 
+def test_discovery_trade_holdout_reads_only_timestamp_column(tmp_path, monkeypatch):
+    # 保留の行があるファイルは、時刻列 t だけを読んで数え、値の配列(p,d,r)は読まない
+    f = tmp_path / "fx_USD_JPY_1h_bin2_trend.npz"
+    _save(f, [HOLDOUT_MS - STEP, HOLDOUT_MS + STEP], 2)
+    accessed: list[str] = []
+    real_load = np.load
+
+    class _RecordingNpz:
+        """キーの読み出しを記録するNpzFileの薄いラッパー。"""
+
+        def __init__(self, z):
+            self._z = z
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self._z.close()
+            return False
+
+        def __getitem__(self, key):
+            accessed.append(key)
+            return self._z[key]
+
+        def __getattr__(self, name):
+            return getattr(self._z, name)
+
+    def recording_load(path, *args, **kwargs):
+        return _RecordingNpz(real_load(path, *args, **kwargs))
+
+    monkeypatch.setattr(np, "load", recording_load)
+    with pytest.raises(dt_mod.InputError, match="1件"):
+        dt_mod.run_discovery_trade([f], lambda k: _bars(HOLDOUT_MS - 10 * STEP, 5), lambda r: 0.0)
+    assert set(accessed) == {"t"}
+
+
 def test_discovery_trade_min_trades_is_per_frame(tmp_path):
     # 1h と 4h それぞれ約55件(合算110件)。足ごとの下限100に届かないので、どちらも選べない
     end = discovery_end_ms("fx")

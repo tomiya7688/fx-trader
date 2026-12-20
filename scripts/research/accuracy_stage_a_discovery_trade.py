@@ -10,6 +10,8 @@ import json
 import sys
 from pathlib import Path
 
+import numpy as np
+
 from fx_trader.predict import accuracy_stage_a_data as da
 from fx_trader.predict.accuracy_stage_a import HOLDOUT_MS
 from fx_trader.predict.accuracy_stage_a_store import join_compact_with_bars, load_compact
@@ -30,14 +32,25 @@ class InputError(RuntimeError):
 
 
 # {
+#   "責務": {"load_times": "予想ファイルの時刻列 t だけを読む(値の配列は読まない)"},
+#   "処理": ["npzを開き、キー t だけを読んで返す"],
+#   "引数": {"path": "npzのパス"},
+#   "戻り値": {"t": "予想時刻(ミリ秒)の配列"}
+# }
+def load_times(path) -> np.ndarray:
+    with np.load(path) as z:
+        return z["t"]
+
+
+# {
 #   "責務": {"run_discovery_trade": "予想ファイルを足と結合し、(資産,銘柄,足)ごとに発見で選び確認で測った結果を作る"},
 #   "処理": [
 #     "予想ファイルが0件なら InputError",
-#     "ファイルごとに、予想時刻が保留の始め以降の行を数える。1件でもあれば結合せず InputError(件数を含む)",
-#     "結合した行を (資産,銘柄,足) に分け、足ごとに joined_rows_to_discovery と select_and_confirm(最小件数は足ごとに判定)"
+#     "ファイルごとに、時刻列 t だけを読み、予想時刻が保留の始め以降の行を数える(値の配列 p,d,r は読まない)。1件でもあれば結合せず InputError(件数を含む)",
+#     "保留のないファイルだけ全配列を読み、結合した行を (資産,銘柄,足) に分け、足ごとに joined_rows_to_discovery と select_and_confirm(最小件数は足ごとに判定)"
 #   ],
 #   "引数": {"files": "予想ファイルの一覧", "get_bars": "key→frame_barsの結果", "cost_fn": "行→往復費用(bp)"},
-#   "戻り値": {"result": "JSONにする辞書"},
+#   "戻り値": {"result": "JSONにする辞書(n_holdout_rows は数えた保留行の合計)"},
 #   "エラー": {"InputError": "予想ファイルなし、または保留の行の混入"}
 # }
 def run_discovery_trade(files, get_bars, cost_fn) -> dict:
@@ -46,13 +59,16 @@ def run_discovery_trade(files, get_bars, cost_fn) -> dict:
         raise InputError("予想ファイル(*.npz)が見つかりません")
     joined: dict[tuple, list[dict]] = {}
     holdout: dict[str, int] = {}
+    n_holdout = 0
     for f in files:
         key = parse_cell_name(Path(f).stem)
-        arrays = load_compact(f)
-        n_hold = int((arrays["t"] >= HOLDOUT_MS).sum())
+        # 保留の行の値は読まない。先に時刻列だけで数える
+        n_hold = int((load_times(f) >= HOLDOUT_MS).sum())
+        n_holdout += n_hold
         if n_hold:
             holdout[Path(f).stem] = n_hold
             continue
+        arrays = load_compact(f)
         rows, _ = join_compact_with_bars(arrays, get_bars(key), key)
         joined.setdefault((key["asset"], key["symbol"], key["frame"]), []).extend(rows)
     if holdout:
@@ -68,7 +84,7 @@ def run_discovery_trade(files, get_bars, cost_fn) -> dict:
         "note": "発見期間だけで方法を選び、確認期間を1回だけ測った円(費用後)。保留は読まない。最小件数は(資産,銘柄,足)ごとに判定",
         "min_discovery_trades": MIN_DISCOVERY_TRADES,
         "notional_jpy": DEFAULT_NOTIONAL_JPY,
-        "n_holdout_rows": 0,
+        "n_holdout_rows": n_holdout,
         "symbols": symbols,
         "total": {
             "confirm_trades": sum(s["confirm_trades"] for s in symbols),
