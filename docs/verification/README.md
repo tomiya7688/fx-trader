@@ -19,6 +19,8 @@
 
 | 実施日 | 検証名 | 対象の設計書 | 結論 | 記録 |
 | --- | --- | --- | --- | --- |
+| 2026-12-15 | 既存の取引の方法の組み合わせを商品ごとに発見期間で測る事前登録（測定前） | [既存の取引の方法の結果](../features/trade-method-results.md) | 測定前。C1とC3は取り下げ、C2だけ残す | [事前登録](20261215-combo-preregistration.md) |
+| 2026-12-15 | 予想の精度を値の持ち方と足ごとに、取引から分けて発見期間で測る事前登録（測定前） | [予想のスコアボード](../features/prediction-scoreboard.md) | 測定前。定義と試す数（段階Aは3,720予想器）を登録 | [事前登録](20261215-prediction-accuracy-preregistration.md) |
 | 2026-12-12 | 週末ギャップの再測定（事前に固定した決まりで判定） | [休場のギャップの設計](../features/commodity-tokens.md) | 不合格。費用の後の平均は−2.1bp、年−269円（元手10万円）。費用は再開直後の平均スプレッド10bp | [結果](20261212-weekend-gap-result.md)・[事前の固定](20261212-weekend-gap-preregistration.md) |
 | 2026-12-11 | 指数をAPIで取引する道の比較 | [取引できる場とAPI](../features/venues-and-apis.md) | 上限内はCFDと現物ETF。スプレッドは公開がなく未確認 | [記録](20261211-index-broker-comparison.md) |
 | 2026-12-11 | 建て替えの時刻ごとの費用と、費用の見送りの候補が測れるか | [良い部分の組み合わせ](../features/good-part-combination.md) | 今の時刻は安い。候補C1は見積もりが一定で測れない | [記録](20261211-cost-by-hour.md) |
