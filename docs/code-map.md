@@ -18,6 +18,8 @@
 
 | ソース | 役割 | 設計書 | 検証記録 | テスト |
 | --- | --- | --- | --- | --- |
+| `src/fx_trader/trading/stage_a_discovery.py` | 集約方法を発見期間(CONFIRM_START前)だけで採点する。確認・保留の行は拒否 | [段階A 取引器](features/stage-a-trader.md) | - | `tests/trading/test_stage_a_discovery.py` |
+| `src/fx_trader/trading/stage_a_trader.py`、`src/fx_trader/predict/accuracy_stage_a_store.py` | 段階Aの予想の保存（JSONL）と、保存した予想だけを受ける取引器。精度の表と円の表を分ける | [段階A 取引器](features/stage-a-trader.md) | [予想の精度の事前登録](verification/20261215-prediction-accuracy-preregistration.md) | `tests/trading/test_stage_a_trader.py`、`tests/predict/test_accuracy_stage_a_store.py` |
 | `src/fx_trader/allocation/` |  | [2026-11-29-allocation](plans/2026-11-29-allocation.md) | | |
 | `src/fx_trader/analysis/` | 手法の結果を、勝敗だけでなくあらゆる角度から分析する再利用部品。純粋関数とnumpyだけで作る | [analysis-toolkit](features/analysis-toolkit.md)、[commodity-tokens](features/commodity-tokens.md) | | |
 | `src/fx_trader/backfill.py` | 過去データを、途中で止まっても抜けなく取り込む | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
