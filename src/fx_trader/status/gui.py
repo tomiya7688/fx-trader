@@ -46,7 +46,7 @@ from fx_trader.status.operations import (
     submit_operation,
     trader_alive,
 )
-from fx_trader.status.reasons import reason_text
+from fx_trader.status.reasons import reason_text, request_state_text
 from fx_trader.status.snapshot import PositionView, StatusDataError
 from fx_trader.status.store import StatusStore
 from fx_trader.status.view import StatusView, judgement_lines, load_view
@@ -214,7 +214,8 @@ def view_tables(view: StatusView) -> dict[str, Table]:
             price, fresh = "-", "未受信"
         else:
             price = (
-                f"{number(row.price)} {clock(row.price_ms)}({age_text(view.now_ms - row.price_ms)})"
+                f"{number(row.price)}"
+                f"({clock(row.price_ms)}、{age_text(view.now_ms - row.price_ms)})"
             )
             fresh = "古い" if row.price_stale else "最新"
         made = row.prediction
@@ -246,7 +247,7 @@ def view_tables(view: StatusView) -> dict[str, Table]:
             [
                 clock(request.created_ms),
                 label if not scope else f"{label}({scope})",
-                request.status,
+                request_state_text(request.status),
                 request.result or "-",
             ]
         )
@@ -278,7 +279,7 @@ def view_tables(view: StatusView) -> dict[str, Table]:
 #   "戻り値": {"lines": "名前(objectName)から文への辞書"}
 # }
 def overall_lines(view: StatusView) -> dict[str, str]:
-    since = "" if view.overall_since_ms is None else f"(変更: {jst_text(view.overall_since_ms)})"
+    since = "" if view.overall_since_ms is None else f"、変更: {jst_text(view.overall_since_ms)}"
     evaluation = {True: "動作中", False: "停止中(設定)", None: "-"}[view.evaluation_running]
     if view.trader_alive:
         trader = "動作中"
@@ -344,6 +345,7 @@ class StatusWindow(QMainWindow):
         self._credential_store = credential_store or WindowsCredentialStore
         self._scopes: list[str] = ["all"]
         self._lines: dict[str, QLabel] = {}
+        self._line_titles: dict[str, str] = {}
         self._tables: dict[str, QTableWidget] = {}
         self.setWindowTitle("状態の画面")
         self.setObjectName("status-window")
@@ -385,7 +387,8 @@ class StatusWindow(QMainWindow):
             head = QLabel(f"{title}:")
             value = QLabel("-")
             value.setObjectName(name)
-            value.setAccessibleName(title)
+            value.setAccessibleName(f"{title}: -")
+            self._line_titles[name] = title
             value.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByKeyboard)
             value.setWordWrap(True)
             row.addWidget(head)
@@ -450,7 +453,7 @@ class StatusWindow(QMainWindow):
         layout.addLayout(buttons)
         help_label = QLabel("\n".join(help_lines))
         help_label.setObjectName("op-help")
-        help_label.setAccessibleName("操作の説明")
+        help_label.setAccessibleName("操作の説明: " + "\n".join(help_lines))
         help_label.setWordWrap(True)
         layout.addWidget(help_label)
         self.setCentralWidget(root)
@@ -473,18 +476,29 @@ class StatusWindow(QMainWindow):
     #   "引数": {},
     #   "戻り値": []
     # }
+    def _set_line(self, name: str, text: str) -> None:
+        # {
+        #   "責務": {"_set_line": "全体と動作の1行の文と、UIAの名前(見出し: 値)を同時に更新する"},
+        #   "処理": ["文字を表示に出す", "Nameを見出しと今の値にする。値が読めるようにするため"],
+        #   "引数": {"name": "部品の名前(objectName)", "text": "表示する文"},
+        #   "戻り値": []
+        # }
+        label = self._lines[name]
+        label.setText(text)
+        label.setAccessibleName(f"{self._line_titles[name]}: {text}")
+
     def refresh(self) -> None:
         try:
             view = load_view(self.ledger_path, self.status_path, self.now_ms())
         except StatusDataError as error:
-            for label in self._lines.values():
-                label.setText("-")
+            for name in self._lines:
+                self._set_line(name, "-")
             for table in self._tables.values():
                 table.setRowCount(0)
-            self._lines["status-trader"].setText(f"読めません: {error}")
+            self._set_line("status-trader", f"読めません: {error}")
             return
         for name, text in overall_lines(view).items():
-            self._lines[name].setText(text)
+            self._set_line(name, text)
         self._scopes = ["all", *[row.symbol for row in view.symbols]]
         for name, (header, rows) in view_tables(view).items():
             table = self._tables[name]
@@ -520,9 +534,19 @@ class StatusWindow(QMainWindow):
             message = result.message
         except Exception as error:  # 画面は落とさず、読めないことを表示する
             message = f"データベースを読めないため、依頼を作りませんでした({error})"
-        self._banner.setText(message)
+        self._show_banner(message)
         self.refresh()
         return message
+
+    # {
+    #   "責務": {"_show_banner": "お知らせの文を出し、UI Automationの名前に文の中身を含める"},
+    #   "処理": ["文字を表示に出す", "Nameを『お知らせ: 文』にする(見出しだけでは文が読めない)"],
+    #   "引数": {"message": "お知らせの文"},
+    #   "戻り値": []
+    # }
+    def _show_banner(self, message: str) -> None:
+        self._banner.setText(message)
+        self._banner.setAccessibleName(f"お知らせ: {message}")
 
     # {
     #   "責務": {"_cancelled": "取りやめた時に、前の結果を消して取りやめたことを出す"},
@@ -531,7 +555,7 @@ class StatusWindow(QMainWindow):
     #   "戻り値": {"message": "取りやめたのでNone"}
     # }
     def _cancelled(self) -> None:
-        self._banner.setText("取りやめました。依頼は作っていません。")
+        self._show_banner("取りやめました。依頼は作っていません。")
         return None
 
     # {
@@ -589,7 +613,7 @@ class StatusWindow(QMainWindow):
             message = f"データベースを読めないため、依頼を作りませんでした({error})"
         if message is None:
             return self._cancelled()
-        self._banner.setText(message)
+        self._show_banner(message)
         self.refresh()
         return message
 

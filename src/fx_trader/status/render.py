@@ -14,7 +14,7 @@ from html import escape
 from fx_trader.reports import jst_text
 from fx_trader.status.fmt import age_text, clock, number, percent, signed_yen, yen
 from fx_trader.status.operations import NOTICES, OPERATIONS, operation
-from fx_trader.status.reasons import reason_text
+from fx_trader.status.reasons import reason_text, request_state_text
 from fx_trader.status.snapshot import PositionView
 from fx_trader.status.store import Request
 from fx_trader.status.view import AccountPanel, AccountStatus, StatusView, SymbolStatus
@@ -24,13 +24,6 @@ _ACCOUNTS = {"virtual": "仮想口座", "real": "実口座"}
 _SIDES = {1: "買い", -1: "売り"}
 _DIRECTIONS = {1: "上昇", -1: "下落", 0: "どちらとも言えない"}
 _LEVELS = {"warning": "警告", "critical": "重大"}
-_REQUEST_STATES = {
-    "pending": "待機中",
-    "claimed": "実行中",
-    "done": "実行済み",
-    "failed": "失敗",
-    "expired": "期限切れ",
-}
 _STYLE = """
 :root { color-scheme: light dark; --ok: #0a6b2d; --bad: #b00020; --warn: #8a5a00; }
 @media (prefers-color-scheme: dark) { :root { --ok: #6fdc8c; --bad: #ff8a80; --warn: #ffd166; } }
@@ -150,7 +143,7 @@ def _table(
 #   "戻り値": {"html": "部分のHTML"}
 # }
 def _overall(view: StatusView) -> str:
-    since = "" if view.overall_since_ms is None else f"(変更: {jst_text(view.overall_since_ms)})"
+    since = "" if view.overall_since_ms is None else f"、変更: {jst_text(view.overall_since_ms)}"
     review = "見直しが必要です" if view.needs_review else "見直しは不要です"
     evaluation = {True: "動作中", False: "停止中(設定)", None: "-"}[view.evaluation_running]
     return (
@@ -415,7 +408,7 @@ def _requests(view: StatusView) -> str:
                 [
                     _e(clock(request.created_ms)),
                     _e(label if not scope else f"{label}({scope})"),
-                    _e(_REQUEST_STATES.get(request.status, request.status)),
+                    _e(request_state_text(request.status)),
                     _e(request.result or "-"),
                 ],
             )

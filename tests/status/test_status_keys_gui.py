@@ -112,6 +112,19 @@ def test_keys_are_masked_and_state_is_shown(tmp_path):
     assert "未登録" in dialog.findChild(QLabel, "keys-state-gmo").text()
 
 
+def test_state_and_message_names_carry_their_text(tmp_path):
+    # 登録の状態とお知らせは、UIAの Name に今の文を含める(見出しだけでは読めないため)
+    store = MemoryStore()
+    dialog = KeysDialog(lambda: store)
+    dialog.refresh_state()
+    state = dialog.findChild(QLabel, "keys-state-gmo")
+    assert state.accessibleName() == f"GMOコインの登録の状態: {state.text()}"
+    assert "未登録" in state.accessibleName()
+    message = dialog.findChild(QLabel, "keys-message")
+    dialog._show_message("保存しました")
+    assert message.accessibleName() == "お知らせ: 保存しました"
+
+
 # {
 #   "責務": {"test_save_writes_only_to_the_store": "保存先だけに書き、値を出さない検査"},
 #   "引数": {"tmp_path": "一時フォルダ"},

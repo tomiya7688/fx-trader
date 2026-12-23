@@ -156,6 +156,16 @@ class KeysDialog(QDialog):
         return self._store
 
     # {
+    #   "責務": {"_show_message": "お知らせの文を出し、UI Automationの名前に文の中身を含める"},
+    #   "処理": ["文字を表示に出す", "Nameを『お知らせ: 文』にする(見出しだけでは文が読めない)"],
+    #   "引数": {"text": "お知らせの文"},
+    #   "戻り値": []
+    # }
+    def _show_message(self, text: str) -> None:
+        self._message.setText(text)
+        self._message.setAccessibleName(f"お知らせ: {text}")
+
+    # {
     #   "責務": {"refresh_state": "業者ごとの登録の有無を、表示に反映する"},
     #   "処理": ["保存先を確認する。確認できなければ、その理由を状態の欄に出す"],
     #   "引数": {},
@@ -168,6 +178,7 @@ class KeysDialog(QDialog):
             except CredentialStoreError as error:
                 text = f"確認できません({error})"
             label_widget.setText(text)
+            label_widget.setAccessibleName(f"{VENUE_LABELS[venue]}の登録の状態: {text}")
 
     # {
     #   "責務": {"showEvent": "画面を開いた時に、登録の有無を見る"},
@@ -198,7 +209,7 @@ class KeysDialog(QDialog):
             if edit.text()
         ]
         if not entered:
-            self._message.setText("入力されたキーはありません。")
+            self._show_message("入力されたキーはありません。")
             return
         try:
             store = self._get_store()
@@ -211,7 +222,7 @@ class KeysDialog(QDialog):
         finally:
             for edit in self._edits.values():
                 edit.clear()
-        self._message.setText(text)
+        self._show_message(text)
         self.refresh_state()
 
     # {
@@ -228,7 +239,7 @@ class KeysDialog(QDialog):
     def delete_venue(self, venue: str) -> None:
         label = VENUE_LABELS[venue]
         if not self._confirm_delete(label):
-            self._message.setText(f"{label}のキーは削除しませんでした。")
+            self._show_message(f"{label}のキーは削除しませんでした。")
             return
         try:
             store = self._get_store()
@@ -240,7 +251,7 @@ class KeysDialog(QDialog):
             )
         except CredentialStoreError as error:
             text = f"削除できませんでした: {error}"
-        self._message.setText(text)
+        self._show_message(text)
         self.refresh_state()
 
     # {

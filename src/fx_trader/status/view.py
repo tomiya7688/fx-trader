@@ -489,4 +489,11 @@ def load_view(ledger_path: Path, status_path: Path, now_ms: int) -> StatusView:
     except StatusDataError:
         raise
     except (sqlite3.Error, OSError, ValueError, TypeError, KeyError) as error:
-        raise StatusDataError(f"データベースを読めません: {error}") from error
+        # 例外の英語の文は利用者に出さない。原因の文は from で残す
+        if isinstance(error, sqlite3.DatabaseError):
+            raise StatusDataError(
+                "データベースを読めません(ファイルが壊れているか、データベースではありません)"
+            ) from error
+        if isinstance(error, OSError):
+            raise StatusDataError("データベースを読めません(ファイルを開けません)") from error
+        raise StatusDataError("データベースを読めません(記録の内容が正しくありません)") from error

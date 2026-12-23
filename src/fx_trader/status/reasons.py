@@ -45,6 +45,26 @@ _EVENT_TEXT = {
 _LEGACY_REASON = re.compile(r"^([A-Z]\d):\s*(.*)$")
 
 
+# 依頼の状態の内部の語を、利用者の言葉にする(窓とWebの両方が使う)
+REQUEST_STATES = {
+    "pending": "待機中",
+    "claimed": "実行中",
+    "done": "実行済み",
+    "failed": "失敗",
+    "expired": "期限切れ",
+}
+
+
+# {
+#   "責務": {"request_state_text": "依頼の状態の内部の語を日本語にする"},
+#   "処理": ["対応表にあれば日本語を返し、無ければ元の語をそのまま返す"],
+#   "引数": {"status": "依頼の状態(pending など)"},
+#   "戻り値": {"text": "画面に出す文"}
+# }
+def request_state_text(status: str) -> str:
+    return REQUEST_STATES.get(status, status)
+
+
 # {
 #   "責務": {"reason_text": "停止の理由の記録を、利用者向けの日本語の文にする"},
 #   "処理": [

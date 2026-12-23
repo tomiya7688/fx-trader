@@ -12,7 +12,9 @@ if (-not (Test-Path "$root/.venv/Scripts/python.exe")) {
     & $mainPython -m venv --without-pip "$root/.venv"
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
-Set-Content -Path "$root/.venv/Lib/site-packages/work.pth" -Value "$root/src", "$main/.venv/Lib/site-packages" -Encoding utf8NoBOM
+# pywin32(win32api など)は本体の pywin32.pth と同じ経路を足す。足さないと UI Automation(pywinauto)が読めない
+$site = "$main/.venv/Lib/site-packages"
+Set-Content -Path "$root/.venv/Lib/site-packages/work.pth" -Value "$root/src", $site, "$site/win32", "$site/win32/lib", "$site/pythonwin", "import pywin32_bootstrap" -Encoding utf8NoBOM
 Copy-Item "$main/.venv/Scripts/ruff.exe" "$root/.venv/Scripts/ruff.exe" -Force
 # 指定の版と実際の版が違うまま検査へ進まないようにする
 $pin = [regex]::Match((Get-Content "$root/pyproject.toml" -Raw), 'ruff==([0-9.]+)').Groups[1].Value
