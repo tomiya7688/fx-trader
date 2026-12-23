@@ -66,7 +66,7 @@
 | `src/fx_trader/services/` |  | [services-control](features/services-control.md) | | |
 | `src/fx_trader/sources/` | 取得元ごとの応答を共通のデータ型へ変換する | [adoption-log](features/adoption-log.md)、[data-collection](features/data-collection.md) | | |
 | `src/fx_trader/stats.py` | 時間帯ごとの値動きとスプレッドの統計を計算する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
-| `src/fx_trader/status/` |  |  | | |
+| `src/fx_trader/status/` | 状態の画面、一括承認、APIキーの保存先と登録の画面 | [status-screen](features/status-screen.md)、[accounts-and-execution](features/accounts-and-execution.md) | | `tests/status/` |
 | `src/fx_trader/storage.py` | 価格データ、取り込みの状態、予測の試行の記録をSQLiteに保存する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
 | `src/fx_trader/strategies/` |  | [adoption-log](features/adoption-log.md)、[commodity-tokens](features/commodity-tokens.md) | | |
 | `src/fx_trader/streams.py` | 起動の方法に関係なく、出力を日本語で残せるようにする |  | | |

@@ -75,6 +75,7 @@ class ServicesPanel(QGroupBox):
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.horizontalHeader().setStretchLastSection(True)
+        self.table.verticalHeader().setVisible(False)
         layout.addWidget(self.table)
         buttons = QHBoxLayout()
         for kind, label in ACTIONS.items():
@@ -103,7 +104,11 @@ class ServicesPanel(QGroupBox):
     #   "戻り値": []
     # }
     def refresh(self) -> None:
-        services = load_registry(self.registry)
+        try:
+            services = load_registry(self.registry)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self.message.setText(f"常駐する処理の一覧を読めません: {error}")
+            return
         self._pool.start(_Job(lambda: runner.snapshot(services, self.data)[0], self._signals))
 
     # {
@@ -114,7 +119,11 @@ class ServicesPanel(QGroupBox):
     # }
     def run_action(self, kind: str) -> None:
         names = [] if kind == "watch" else self.selected_names()
-        services = load_registry(self.registry)
+        try:
+            services = load_registry(self.registry)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            self.message.setText(f"常駐する処理の一覧を読めません: {error}")
+            return
         self.message.setText(f"{ACTIONS[kind]}を実行中...")
         self._pool.start(
             _Job(lambda: runner.act(kind, names, services, self.root, self.data), self._signals)
