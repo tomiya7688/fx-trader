@@ -106,6 +106,53 @@ def test_no_overlap_in_same_symbol_and_cash_is_bounded():
         assert sum(held) <= capital + sum(settled) + 1e-6
 
 
+# {"責務": "建てた日が約定の日(翌日)であり、シグナル日を別の項目で残すことを確かめる", "処理": "常に買う設定で取引を作り、建てた日が同じ銘柄のシグナル日の次の日で、その寄値で買っていることを見る", "引数": [], "戻り値": []}
+def test_entry_day_is_next_day_and_signal_day_is_kept():
+    market = JP
+    n, hold = 60, 5
+    opens, closes = _series(n, 9)
+    days = [f"d{i:03d}" for i in range(n)]
+    series = {
+        "AAA": {
+            "days": days,
+            "open": opens,
+            "close": closes,
+            "prob": np.full(n, 0.9),
+            "magnitude": np.full(n, 0.05),
+            "test_set": set(range(n)),
+        }
+    }
+    result = ehr.simulate_market(market, series, 100_000.0, hold, "all", NO_FX, 0.0013)
+    assert result["trades"], "建てた取引が無い"
+    for trade in result["trades"]:
+        k = days.index(trade["シグナル日"])
+        assert trade["建てた日"] == days[k + 1]
+        assert trade["決済の日"] == days[k + hold]
+
+
+# {"責務": "検証の日が1つも無いときに例外にならず、空の結果になることを確かめる", "処理": "test_setを空にして動かし、取引と検証の日が空で、判定の処理が「検証の日がありません」を返すことを見る", "引数": [], "戻り値": []}
+def test_no_test_days_returns_empty_result():
+    market = JP
+    n, hold = 40, 5
+    opens, closes = _series(n, 10)
+    days = [f"d{i:03d}" for i in range(n)]
+    series = {
+        "AAA": {
+            "days": days,
+            "open": opens,
+            "close": closes,
+            "prob": np.full(n, 0.9),
+            "magnitude": np.full(n, 0.05),
+            "test_set": set(),
+        }
+    }
+    result = ehr.simulate_market(market, series, 100_000.0, hold, "signal", NO_FX, 0.0013)
+    assert result == {"settle": {}, "trades": [], "unaffordable": 0, "axis": []}
+    cfg = {"block_len_days": 20, "bootstrap_n": 50, "bootstrap_seed": 1}
+    summary = ehr.summarize_holding(result, result, 100_000.0, "2026-08-29", cfg)
+    assert summary == {"判定": "比べられません: 検証の日がありません"}
+
+
 # {"責務": "決済の日が系列の中にあり、系列の外の日を使わないことを確かめる", "処理": "建てた取引の決済日が系列の日付の中にあり、系列の末尾を越えないことを見る", "引数": [], "戻り値": []}
 def test_exit_days_stay_inside_series():
     market = JP

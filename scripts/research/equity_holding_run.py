@@ -78,7 +78,7 @@ def walk_forward_holding(
     return prob
 
 
-# {"責務": "1市場を保有H日で測り、決済の日ごとの損益と建玉の記録を返す", "処理": "日付を順に進め、決済の日に損益を計上する。同じ銘柄は決済まで建てない。新規の建ては、その日の終わりの空き現金(元手+実現損益-建玉の金額)を候補数で均等に割る。mode=signalは規則を満たす候補だけ、mode=allは検証の日の候補を全部建てる", "引数": {"market": "市場の設定", "series": "銘柄ごとの(日付, 寄値, 終値, 予想, 荒さ, 検証の行の集合)", "capital": "元手(円)", "hold": "保有日数H", "mode": "signal(模型)またはall(毎回買う)", "usd": "(日付, ドル円)", "cost": "往復の費用(割合)"}, "戻り値": "{settle: {決済日: {net, gross}}, trades: [取引], unaffordable: 買えなかった回数, axis: 損益を並べる日付の一覧}"}
+# {"責務": "1市場を保有H日で測り、決済の日ごとの損益と建玉の記録を返す", "処理": "日付を順に進め、決済の日に損益を計上する。同じ銘柄は決済まで建てない。新規の建ては、シグナル日dの終わりの空き現金(元手+実現損益-建玉の金額)を候補数で均等に割り、約定は翌日(建てた日=days[t+1])の寄値で行う。検証の日が無いときは空の結果を返す。mode=signalは規則を満たす候補だけ、mode=allは検証の日の候補を全部建てる", "引数": {"market": "市場の設定", "series": "銘柄ごとの(日付, 寄値, 終値, 予想, 荒さ, 検証の行の集合)", "capital": "元手(円)", "hold": "保有日数H", "mode": "signal(模型)またはall(毎回買う)", "usd": "(日付, ドル円)", "cost": "往復の費用(割合)"}, "戻り値": "{settle: {決済日: {net, gross}}, trades: [取引], unaffordable: 買えなかった回数, axis: 損益を並べる日付の一覧}"}
 def simulate_market(
     market: dict,
     series: dict,
@@ -91,7 +91,11 @@ def simulate_market(
     symbols = sorted(series)
     calendar = sorted(set().union(*[set(series[s]["days"]) for s in symbols]))
     index = {s: {d: i for i, d in enumerate(series[s]["days"])} for s in symbols}
-    first_day = min(series[s]["days"][t] for s in symbols for t in series[s]["test_set"])
+    # 検証の日が1つも無いときは、空の結果を返して「検証の日がありません」の処理へ進める
+    test_days = [series[s]["days"][t] for s in symbols for t in series[s]["test_set"]]
+    if not test_days:
+        return {"settle": {}, "trades": [], "unaffordable": 0, "axis": []}
+    first_day = min(test_days)
     axis = [d for d in calendar if d >= first_day]
     holding: dict[str, dict] = {}
     settle: dict[str, dict] = {}
@@ -154,7 +158,8 @@ def simulate_market(
             trades.append(
                 {
                     "銘柄": sym,
-                    "建てた日": d,
+                    "シグナル日": d,
+                    "建てた日": days[t + 1],
                     "決済の日": days[exit_t],
                     "株数": shares,
                     "建値の円": round(notional, 1),
