@@ -32,7 +32,8 @@ PRIMARY = ("size_err", "pinball", "brier", "money")
 #   "フィールド": {
 #     "name": "版の名前", "scale": "値幅と範囲の目的を直前の荒さで割る",
 #     "vol_features": "荒さの材料を足す", "pooled": "市場の全銘柄をまとめて学ぶ",
-#     "label_spreads": "向きの学習で、この倍のスプレッドを超える動きだけを使う"
+#     "label_spreads": "向きの学習で、この倍のスプレッドを超える動きだけを使う",
+#     "cross": "他の通貨・資産との関係の列を足す", "regime": "局面の列を足す"
 #   }
 # }
 @dataclass(frozen=True)
@@ -42,6 +43,18 @@ class Variant:
     vol_features: bool = False
     pooled: bool = False
     label_spreads: float = 1.0
+    cross: bool = False
+    regime: bool = False
+
+
+# {
+#   "責務": {"variant_from_spec": "設定の版の記述から、版を作る"},
+#   "処理": ["判定の指定(targets、against)を除いて、版の作り方にする"],
+#   "引数": {"spec": "設定の版の辞書"},
+#   "戻り値": {"variant": "版"}
+# }
+def variant_from_spec(spec: dict) -> Variant:
+    return Variant(**{k: v for k, v in spec.items() if k not in ("targets", "against")})
 
 
 # {
@@ -76,7 +89,8 @@ class CostConfig:
 #   "フィールド": {
 #     "ts_ms": "予測の時刻", "x": "今の特徴", "vol": "荒さの材料", "change": "中値の変化(価格差)",
 #     "close": "予測の時の中値", "spread": "予測の時のスプレッド", "scale": "直前の荒さ(価格差)",
-#     "symbol": "銘柄の番号", "horizon_min": "時間幅", "step_min": "予測の間隔"
+#     "symbol": "銘柄の番号", "horizon_min": "時間幅", "step_min": "予測の間隔",
+#     "cross": "他との関係の列(欠けはnan)。付けていなければNone", "regime": "局面の列。同じ扱い"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -91,6 +105,8 @@ class Rows:
     symbol: np.ndarray
     horizon_min: int
     step_min: int
+    cross: np.ndarray | None = None
+    regime: np.ndarray | None = None
 
 
 # {
@@ -428,14 +444,15 @@ def _fit_predict(data, x, variant, learner, train, calibrate, test):
 #   "処理": [
 #     "全銘柄の行を時刻順に並べる。分割は市場で共通にする",
 #     "学習の行が足りる銘柄だけを使う。この条件は版によらないので、検証の行は版の間で同じになる",
-#     "まとめる版は全銘柄を一度に、他は銘柄ごとに学ぶ"
+#     "まとめる版は全銘柄を一度に、他は銘柄ごとに学ぶ",
+#     "関係と局面の版は、付けた列を足す。欠けがあっても行は落とさないので、行は版の間で同じ"
 #   ],
 #   "引数": {
 #     "parts": "銘柄ごとの行", "variant": "版", "folds": "分け方", "end_ms": "検証の終わり",
 #     "cost": "費用", "learner": "学習の道具"
 #   },
 #   "戻り値": {"predictions": "検証の行の予想"},
-#   "エラー": {"ValueError": "分割が作れない"}
+#   "エラー": {"ValueError": "分割が作れない、版に要る列が行に付いていない"}
 # }
 def run_market(
     parts: Sequence[Rows],
@@ -447,12 +464,18 @@ def run_market(
 ) -> Predictions:
     horizon, step = parts[0].horizon_min, parts[0].step_min
     keys = ("ts_ms", "x", "vol", "change", "close", "spread", "scale", "symbol")
+    extra = tuple(name for name in ("cross", "regime") if getattr(variant, name))
+    for name in extra:
+        if any(getattr(part, name) is None for part in parts):
+            raise ValueError(f"版{variant.name}に要る{name}の列が行に付いていません")
+    keys += extra
     data = {key: np.concatenate([getattr(part, key) for part in parts]) for key in keys}
     order = np.lexsort((data["symbol"], data["ts_ms"]))
     data = {key: value[order] for key, value in data.items()}
     columns = [data["x"]]
     if variant.vol_features:
         columns.append(data["vol"])
+    columns += [data[name] for name in extra]
     if variant.pooled:
         columns.append(data["symbol"][:, None].astype(np.float32))
     x = np.column_stack(columns).astype(np.float32)

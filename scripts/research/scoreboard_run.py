@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from fx_trader.predict import ensemble
+from fx_trader.predict import context, ensemble
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.series import (
     Series,
@@ -32,7 +32,10 @@ ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "features" / "prediction-scoreboard.md"
 DEFAULT_CONFIG = ROOT / "config" / "scoreboard.toml"
 BEGIN, END = "<!-- scoreboard:begin -->", "<!-- scoreboard:end -->"
-_ARRAYS = [f.name for f in fields(sb.Rows) if f.name not in ("horizon_min", "step_min")]
+# 控えに入れる配列。関係と局面の列は市場の全銘柄から毎回作るので、控えない
+_ARRAYS = [
+    f.name for f in fields(sb.Rows) if f.name not in ("horizon_min", "step_min", "cross", "regime")
+]
 
 
 # {
@@ -105,6 +108,25 @@ def load_rows(
         # 空の控えは信用せず、保存データから作り直して足の有無を確かめる
         if len(kept.ts_ms):
             return kept
+    series = read_series(config, name, number, db)
+    rows = sb.make_rows(
+        series, horizon, step, config["groups"], name, number, weekend_closed=weekend_closed
+    )
+    cache.mkdir(parents=True, exist_ok=True)
+    np.savez(path, **{k: getattr(rows, k) for k in _ARRAYS})
+    return rows
+
+
+# {
+#   "責務": {"read_series": "1銘柄の1分足を、登録した期間だけ保存データから読む"},
+#   "処理": ["市場の設定のスプレッドの扱いに合わせて読む"],
+#   "エラー": ["足が1本もなければValueError"],
+#   "引数": {"config": "条件", "name": "市場の名前", "number": "銘柄の番号", "db": "保存データ"},
+#   "戻り値": {"series": "1分足"}
+# }
+def read_series(config: dict, name: str, number: int, db: Path) -> Series:
+    market = config["markets"][name]
+    symbol = market["symbols"][number]
     store = Store.read_only(db, busy_timeout_s=60)
     start, end = _ms(market["start"]), _ms(config["end"])
     if market.get("assumed_spread_rate"):
@@ -118,13 +140,54 @@ def load_rows(
         series = load_series(store, market["source"], symbol, start, end, assumed)
     else:
         series = load_series(store, market["source"], symbol, start, end, prefer_quotes=True)
-    _require_bars(series, symbol)
-    rows = sb.make_rows(
-        series, horizon, step, config["groups"], name, number, weekend_closed=weekend_closed
-    )
-    cache.mkdir(parents=True, exist_ok=True)
-    np.savez(path, **{k: getattr(rows, k) for k in _ARRAYS})
-    return rows
+    return _require_bars(series, symbol)
+
+
+# {
+#   "責務": {"add_context": "市場の全銘柄の足から関係と局面の列を作り、行に付ける"},
+#   "引数": {"config": "条件", "name": "市場の名前", "db": "保存データ", "parts": "銘柄ごとの行"},
+#   "戻り値": {"parts": "列を付けた行"}
+# }
+def add_context(config: dict, name: str, db: Path, parts: list) -> list:
+    symbols = config["markets"][name]["symbols"]
+    series = [read_series(config, name, i, db) for i in range(len(symbols))]
+    return context.attach(parts, context.market_context(name, symbols, series))
+
+
+# {
+#   "責務": {"judge": "登録順に版を基準と比べ、採否と今の版を決める"},
+#   "処理": [
+#     "againstがあればその版と、無ければその時点の今の版と比べる",
+#     "採用した版を今の版にする(複数なら登録順で後の版)",
+#     "取引日がそろわない版は、不採用にして理由を残す"
+#   ],
+#   "引数": {"specs": "設定の版の一覧(先頭が始まりの今の版)", "daily": "版と市場ごとの日の指標", "names": "市場"},
+#   "戻り値": ["判定の一覧", "今の版の名前"]
+# }
+def judge(specs: list[dict], daily: dict, names: list[str]) -> tuple[list[dict], str]:
+    champion = specs[0]["name"]
+    decisions = []
+    for spec in specs[1:]:
+        against = spec.get("against", champion)
+        try:
+            by_market = {m: sb.compare(daily[against][m], daily[spec["name"]][m]) for m in names}
+        except ValueError as error:
+            # 版どうしで取引日がそろわない時は、採否を出さず理由を記録して続ける(円と区間は出る)
+            decisions.append(
+                {"variant": spec["name"], "against": against, "adopted": False,
+                 "reasons": [f"比べられません: {error}"], "difference": {}}
+            )  # fmt: skip
+            print(f"判定 {spec['name']} 対 {against}: 比べられません", flush=True)
+            continue
+        adopted, reasons = sb.decide(by_market, spec["targets"])
+        decisions.append(
+            {"variant": spec["name"], "against": against, "adopted": adopted,
+             "reasons": reasons, "difference": by_market}
+        )  # fmt: skip
+        print(f"判定 {spec['name']} 対 {against}: {adopted} {reasons}", flush=True)
+        if adopted:
+            champion = spec["name"]
+    return decisions, champion
 
 
 # {
@@ -230,7 +293,7 @@ def coverage_entry(
 def run_coverage(config: dict, name: str, args, learner: sb.Learner, record: dict) -> Path:
     found = {item["name"]: item for item in config["coverage"]}[name]
     spec = {item["name"]: item for item in config["variants"]}[found["base"]]
-    variant = sb.Variant(**{k: v for k, v in spec.items() if k != "targets"})
+    variant = sb.variant_from_spec(spec)
     record.update(name=name, base=found["base"], markets={})
     for market_name in found["markets"]:
         market = config["markets"][market_name]
@@ -336,11 +399,15 @@ def main() -> None:
         cost = sb.CostConfig(
             market["fee_per_side"], market["slippage_spreads"], market["holding_per_day"]
         )
+        if any(spec.get("cross") or spec.get("regime") for spec in config["variants"]):
+            started = time.time()
+            parts = add_context(config, name, args.db, parts)
+            print(f"{name}: 関係と局面の列 ({time.time() - started:.0f}秒)", flush=True)
         # 抜けの多い銘柄は行が作れないので、銘柄ごとの作った行の数を記録と表に残す
         counts = {s: len(p.ts_ms) for s, p in zip(market["symbols"], parts, strict=True)}
         entry = {"variants": {}, "leverage": market["leverage_limit"], "symbol_rows": counts}
         for spec in config["variants"]:
-            variant = sb.Variant(**{k: v for k, v in spec.items() if k != "targets"})
+            variant = sb.variant_from_spec(spec)
             started = time.time()
             # 平均した予想は、1回の学習の控えと混ぜない
             prefix = "pred-ens" if learners else "pred"
@@ -377,26 +444,7 @@ def main() -> None:
                 flush=True,
             )
         run["markets"][name] = entry
-    champion = config["variants"][0]["name"]
-    for spec in config["variants"][1:]:
-        try:
-            by_market = {m: sb.compare(daily[champion][m], daily[spec["name"]][m]) for m in names}
-        except ValueError as error:
-            # 版どうしで取引日がそろわない時は、採否を出さず理由を記録して続ける(円と区間は出る)
-            run["decisions"].append(
-                {"variant": spec["name"], "against": champion, "adopted": False,
-                 "reasons": [f"比べられません: {error}"], "difference": {}}
-            )  # fmt: skip
-            print(f"判定 {spec['name']} 対 {champion}: 比べられません", flush=True)
-            continue
-        adopted, reasons = sb.decide(by_market, spec["targets"])
-        run["decisions"].append(
-            {"variant": spec["name"], "against": champion, "adopted": adopted,
-             "reasons": reasons, "difference": by_market}
-        )  # fmt: skip
-        print(f"判定 {spec['name']} 対 {champion}: {adopted} {reasons}", flush=True)
-        if adopted:
-            champion = spec["name"]
+    run["decisions"], champion = judge(config["variants"], daily, names)
     run["champion"] = champion
     # 記録は追記だけ。市場を絞った実行は、表と今の版を更新しない
     full = updates_doc(names, config, args.config)

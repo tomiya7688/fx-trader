@@ -1,7 +1,9 @@
 # 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
 # 設計は docs/features/prediction-scoreboard.md。
-version = 4
-registered = "2026-12-06"
+version = 5
+registered = "2026-12-23"
+# v5: 他の通貨・資産との関係(cross)と局面(regime)の列を足す。終わりを2026-08-29にし、それ以降は読まない。
+# 基準はv3_pooledで、同じ実行・同じ行で測り直す。新しい版はagainstで必ず基準と比べる。結果を見る前に登録した(設計書の版5)。
 # v4: 学習の道具をXGBoost(CUDA)に固定し、未使用の種100〜104の予想を平均してから指標を出す。データ、期間、版の一覧、判定は版3と同じ。結果を見る前に登録した(設計書の版4)。
 learner = "xgboost-cuda"
 seeds = [100, 101, 102, 103, 104]
@@ -10,7 +12,7 @@ seeds = [100, 101, 102, 103, 104]
 # 為替の条件、版、判定の基準はv1と同じ。暗号資産の結果を見る前に登録した。
 horizon_min = 240
 step_min = 60
-end = "2026-12-01"
+end = "2026-08-29"
 groups = ["trend", "levels", "round", "events"]
 # 円の報告の前提(判定には使わない)。元手と倍率の上限は恒常の指示22
 capital_jpy = 100000
@@ -42,36 +44,43 @@ leverage_limit = 2.0
 spread_percentile = 0
 assumed_spread_rate = 0.0003  # 気配の記録が無いので、価格に対する割合で仮定する
 
-# 版は上から順に、その時点の今の版と比べる。targets は改善を狙う指標
-[[variants]]
-name = "v0_current"
-targets = []
-
-[[variants]]
-name = "v1_scaled"
-scale = true
-targets = ["size_err", "pinball"]
-
-[[variants]]
-name = "v2_vol"
-scale = true
-vol_features = true
-targets = ["size_err", "pinball"]
-
+# 版は上から順に、againstの版(無ければその時点の今の版)と比べる。targets は改善を狙う指標。
+# v0〜v2とv4_costは版4までの記録に残し、版5では測らない。
+# 採用が複数の場合の今の版は、登録順で後の採用した版にする
 [[variants]]
 name = "v3_pooled"
 scale = true
 vol_features = true
 pooled = true
-targets = ["size_err", "pinball", "brier"]
+targets = []
 
 [[variants]]
-name = "v4_cost"
+name = "v6_cross"
 scale = true
 vol_features = true
 pooled = true
-label_spreads = 2.0
-targets = ["brier", "money"]
+cross = true
+against = "v3_pooled"
+targets = ["size_err", "pinball", "brier"]
+
+[[variants]]
+name = "v7_regime"
+scale = true
+vol_features = true
+pooled = true
+regime = true
+against = "v3_pooled"
+targets = ["size_err", "pinball", "brier"]
+
+[[variants]]
+name = "v8_cross_regime"
+scale = true
+vol_features = true
+pooled = true
+cross = true
+regime = true
+against = "v3_pooled"
+targets = ["size_err", "pinball", "brier"]
 
 # 対象を増やす直し。版の一覧の判定は使わず、設計書の「週明けの行」の判定を使う
 [[coverage]]
