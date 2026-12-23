@@ -1,6 +1,5 @@
 import csv
 import importlib.util
-from dataclasses import replace
 from datetime import date
 from pathlib import Path
 
@@ -26,20 +25,13 @@ LATER_DAY = day_of_date(date(2026, 6, 1))
 
 
 # {
-#   "責務": {"trading_config": "合成の価格で建玉が出るように、数量の単位を1にした設定を返す"},
-#   "処理": ["学習の設定の数量の単位を、取引先の全銘柄で1にする"],
-#   "引数": {},
-#   "戻り値": {"config": "予測の設定"}
-# }
-def trading_config():
-    config = small_config()
-    return replace(config, portfolio=replace(config.portfolio, lot_sizes={"gmo_fx": {"*": 1.0}}))
-
-
-# {
 #   "責務": {"build": "学習した版の日次の列を、指定の保存先の価格で作る"},
 #   "処理": ["版の情報を読み、保存先を読み取り専用で開いて列を作る"],
-#   "引数": {"trained": "学習の結果", "db": "価格の保存先", "today": "今日の取引日の番号"},
+#   "引数": {
+#     "trained": "学習の結果",
+#     "db": "価格の保存先",
+#     "today": "今日の取引日の番号"
+#   },
 #   "戻り値": {"result": "列の作成の結果"}
 # }
 def build(trained, db=None, today=LATER_DAY):
@@ -48,7 +40,7 @@ def build(trained, db=None, today=LATER_DAY):
         return version_series.build_series(
             store,
             meta,
-            predict_config=trading_config(),
+            predict_config=small_config(),
             risk=RiskConfig(min_confidence=0.51),
             fx_holidays=(),
             today=today,
@@ -69,6 +61,14 @@ def result(trained_once):
         return build(trained_once)
 
 
+# {
+#   "責務": {
+#     "test_rows_cover_open_days_and_match_trades": "開いた日を含み、各日の円は取引の合計"
+#   },
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {"result": "pytestのfixture"},
+#   "戻り値": []
+# }
 def test_rows_cover_open_days_and_match_trades(result):
     days = [day for day, _ in result.rows]
     assert result.trades, result.reasons
@@ -81,6 +81,14 @@ def test_rows_cover_open_days_and_match_trades(result):
         assert yen == pytest.approx(booked)
 
 
+# {
+#   "責務": {
+#     "test_trade_yen_matches_virtual_account": "円は両方の手数料を引いた値"
+#   },
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {"result": "pytestのfixture"},
+#   "戻り値": []
+# }
 def test_trade_yen_matches_virtual_account(result):
     fee = small_config().fee_rates["gmo_fx"]
     for trade in result.trades:
@@ -89,11 +97,29 @@ def test_trade_yen_matches_virtual_account(result):
         assert trade.yen == pytest.approx(gross - fees)
 
 
+# {
+#   "責務": {"test_one_position_at_a_time": "建玉は同時に1つまでになる"},
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {"result": "pytestのfixture"},
+#   "戻り値": []
+# }
 def test_one_position_at_a_time(result):
     for before, after in zip(result.trades, result.trades[1:], strict=False):
         assert after.entry_ms >= before.exit_ms
 
 
+# {
+#   "責務": {
+#     "test_rewriting_future_keeps_past_rows": "未来を書き換えても過去は不変"
+#   },
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {
+#     "trained_once": "pytestのfixture",
+#     "result": "pytestのfixture",
+#     "tmp_path": "pytestのfixture"
+#   },
+#   "戻り値": []
+# }
 def test_rewriting_future_keeps_past_rows(trained_once, result, tmp_path):
     altered_from = HOLDOUT_MS - 6 * 3_600_000
     altered = tmp_path / "altered.sqlite3"
@@ -110,6 +136,17 @@ def test_rewriting_future_keeps_past_rows(trained_once, result, tmp_path):
     assert changed.trades != result.trades
 
 
+# {
+#   "責務": {
+#     "test_today_cuts_the_data": "今日の始め以降の価格は使わず、列に入らない"
+#   },
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {
+#     "trained_once": "pytestのfixture",
+#     "tmp_path": "pytestのfixture"
+#   },
+#   "戻り値": []
+# }
 def test_today_cuts_the_data(trained_once, tmp_path):
     today = day_of(HOLDOUT_MS)
     original = build(trained_once, today=today)
@@ -119,6 +156,14 @@ def test_today_cuts_the_data(trained_once, tmp_path):
     assert original.rows[-1][0] < today
 
 
+# {
+#   "責務": {
+#     "test_cutoff_never_reaches_reserved_days": "終わりの時刻は保留期間に入らない"
+#   },
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_cutoff_never_reaches_reserved_days():
     later = day_of_date(date(2027, 1, 1))
     cutoff = version_series.cutoff_ms({"holdout_start": 2**62}, later)
@@ -126,6 +171,12 @@ def test_cutoff_never_reaches_reserved_days():
     assert day_of(cutoff - 1) == HOLDOUT_FIRST_DAY - 1
 
 
+# {
+#   "責務": {"test_day_horizon_is_refused": "1日後の時間幅の版は断る"},
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {"trained_once": "pytestのfixture"},
+#   "戻り値": []
+# }
 def test_day_horizon_is_refused(trained_once):
     meta = load_meta(trained_once.models, trained_once.record["version"]) | {"horizon_min": 11440}
     with (
@@ -135,13 +186,25 @@ def test_day_horizon_is_refused(trained_once):
         version_series.build_series(
             store,
             meta,
-            predict_config=trading_config(),
+            predict_config=small_config(),
             risk=RiskConfig(),
             fx_holidays=(),
             today=LATER_DAY,
         )
 
 
+# {
+#   "責務": {
+#     "test_series_is_accepted_by_the_ledger": "版IDは台帳と一致し、書いたCSVを台帳が受け付ける"
+#   },
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {
+#     "trained_once": "pytestのfixture",
+#     "result": "pytestのfixture",
+#     "tmp_path": "pytestのfixture"
+#   },
+#   "戻り値": []
+# }
 def test_series_is_accepted_by_the_ledger(trained_once, result, tmp_path):
     spec = importlib.util.spec_from_file_location(
         "promotion_register", SCRIPTS / "promotion_register.py"
@@ -160,8 +223,19 @@ def test_series_is_accepted_by_the_ledger(trained_once, result, tmp_path):
         version_series.write_csv(path, result.rows)
 
 
-def test_pooled_version_is_rebuilt_with_the_same_features(trained_once, tmp_path):
-    with Store(trained_once.db) as store:
+# {
+#   "責務": {
+#     "test_pooled_version_is_rebuilt_with_the_same_features": "まとめ学習の版も作れ、試行は増えない"
+#   },
+#   "処理": ["列か補助の値を作って確かめる"],
+#   "引数": {
+#     "fx_db": "pytestのfixture",
+#     "tmp_path": "pytestのfixture"
+#   },
+#   "戻り値": []
+# }
+def test_pooled_version_is_rebuilt_with_the_same_features(fx_db, tmp_path):
+    with Store(fx_db) as store:
         records = train(
             store,
             small_config(pool_symbols=True),
@@ -173,7 +247,7 @@ def test_pooled_version_is_rebuilt_with_the_same_features(trained_once, tmp_path
             now_ms=END_MS,
             progress=lambda message: None,
         )
-    pooled = Trained(trained_once.db, tmp_path / "models", records)
+    pooled = Trained(fx_db, tmp_path / "models", records)
     meta = load_meta(pooled.models, pooled.record["version"])
     assert meta["others"] == []
     before = len(store_trials(pooled.db))
