@@ -136,6 +136,26 @@ def macro_columns(daily: DailySeries, ts_ms: np.ndarray) -> Iterator[np.ndarray]
 
 
 # {
+#   "責務": {"macro_matrix": "予測の時刻ごとに、全系列の確定済みの特徴を1つの表にする"},
+#   "処理": [
+#     "シンボルの順に、系列ごとの列をmacro_columnsで作る",
+#     "列を横に並べる。欠けはnanのまま残し、行の集合を変えない"
+#   ],
+#   "引数": {
+#     "macro": "シンボルから日足の系列への表",
+#     "ts_ms": "予測の時刻のUTCエポックミリ秒(int64の配列)"
+#   },
+#   "戻り値": {"matrix": "時刻×列の特徴(float64、欠けはnan)。系列がなければ時刻数×0"},
+#   "補足": ["各列は、予測の時刻より後に確定する日足を使わない(macro_columnsと同じ規則)"]
+# }
+def macro_matrix(macro: Mapping[str, DailySeries], ts_ms: np.ndarray) -> np.ndarray:
+    columns = [column for symbol in sorted(macro) for column in macro_columns(macro[symbol], ts_ms)]
+    if not columns:
+        return np.empty((len(ts_ms), 0), dtype=np.float64)
+    return np.column_stack(columns)
+
+
+# {
 #   "責務": {"_daily_values": "日足ごとの特徴の値を求める"},
 #   "処理": [
 #     "終値の対数の差から、1日と5日の変化を求める",

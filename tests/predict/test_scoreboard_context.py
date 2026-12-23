@@ -139,9 +139,9 @@ def test_registered_variants_are_readable():
     variants = [sb.variant_from_spec(spec) for spec in config["variants"]]
 
     assert config["end"] == "2026-08-29"
-    assert [(v.cross, v.regime) for v in variants] == [
-        (False, False),
-        (True, False),
-        (False, True),
-        (True, True),
+    # 版6の一覧は基準と、外部の日足の版(版5のcross・regimeの版は版5の記録に残す)
+    assert config["version"] == 6
+    assert [(v.name, v.cross, v.regime, v.macro) for v in variants] == [
+        ("v3_pooled", False, False, False),
+        ("v9_macro", False, False, True),
     ]
