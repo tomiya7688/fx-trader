@@ -2329,6 +2329,12 @@ state = "土台で接続不要"
 basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
 
 [[part]]
+path = "scripts/research/confidence_calibration.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
 path = "scripts/research/cx_cache.py"
 kind = "収集"
 state = "土台で接続不要"
