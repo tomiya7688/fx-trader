@@ -2,6 +2,8 @@
 
 使い方(リポジトリの直下で実行):
   .venv/Scripts/python.exe scripts/ops/promotion_register.py version --symbol USDJPY --content-file design.json
+  .venv/Scripts/python.exe scripts/ops/promotion_register.py version --symbol USDJPY --model <版の名前> --models-root data/models
+  .venv/Scripts/python.exe scripts/ops/promotion_register.py model --symbol USDJPY --models-root data/models
   .venv/Scripts/python.exe scripts/ops/promotion_register.py trial --key USDJPY/H1/ma --version <版ID> --sharpe 0.42
   .venv/Scripts/python.exe scripts/ops/promotion_register.py holdout --symbol USDJPY --version <版ID> --period h1 --first-day 20300 --last-day 20320
   .venv/Scripts/python.exe scripts/ops/promotion_register.py list
@@ -21,6 +23,8 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
+from fx_trader.ledger.journal import load
+from fx_trader.ledger.records import ACCOUNT_MAIN, ModeChange
 from fx_trader.modes.promotion_ledger import (
     KIND_CLAIM,
     KIND_HOLDOUT,
@@ -28,8 +32,13 @@ from fx_trader.modes.promotion_ledger import (
     KIND_VERSION,
     LedgerError,
     PromotionLedger,
+    design_of,
+    ledger_version_of,
 )
 from fx_trader.modes.rules import day_of
+from fx_trader.modes.state import changes_for, restore
+from fx_trader.predict.registry import load_meta
+from fx_trader.storage import Store
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = ROOT / "config" / "default.toml"
@@ -51,10 +60,40 @@ EXIT_INPUT = 2
 #   "エラー": {"KeyError": "設定に db_path が無い"}
 # }
 def default_ledger_path(config: Path) -> Path:
+    db = default_db_path(config)
+    return db.parent / LEDGER_NAME
+
+
+# {
+#   "責務": {"default_db_path": "設定ファイルの記録の保存先を、リポジトリからの絶対パスにする"},
+#   "引数": {"config": "設定ファイル"},
+#   "戻り値": {"db": "記録の保存先のパス"}
+# }
+def default_db_path(config: Path) -> Path:
     db = Path(tomllib.loads(config.read_text(encoding="utf-8"))["db_path"])
     if not db.is_absolute():
         db = ROOT / db
-    return db.parent / LEDGER_NAME
+    return db
+
+
+# {
+#   "責務": {"load_mode_changes": "記録からモード変更の記録を、追加された順に読む"},
+#   "引数": {"db": "記録の保存先"},
+#   "戻り値": {"changes": "モード変更の記録の一覧"}
+# }
+def load_mode_changes(db: Path) -> list[ModeChange]:
+    with Store(db) as store:
+        return load(store, ModeChange)
+
+
+# {
+#   "責務": {"fixed_model_name": "口座の運用モードが今固定している、模型の版の名前を返す"},
+#   "処理": ["記録を口座ごとに絞って状態に当てはめ、銘柄の固定した版を読む(全体の固定と銘柄の固定の新しい方)"],
+#   "引数": {"changes": "モード変更の記録", "account": "口座の識別子", "symbol": "銘柄"},
+#   "戻り値": {"name": "版の名前。固定していなければNone"}
+# }
+def fixed_model_name(changes: Sequence[ModeChange], account: str, symbol: str) -> str | None:
+    return restore(changes_for(changes, account)).model_of(symbol)[1]
 
 
 # {
@@ -71,9 +110,20 @@ def build_parser() -> argparse.ArgumentParser:
 
     version = sub.add_parser("version", help="設計の内容を版として登録し、版IDを出す")
     version.add_argument("--symbol", required=True, help="銘柄")
+    source = version.add_mutually_exclusive_group(required=True)
+    source.add_argument("--content-file", type=Path, help="設計の内容のJSONファイル")
+    source.add_argument("--model", help="模型の版の名前。その模型の情報から設計の内容を作る")
     version.add_argument(
-        "--content-file", type=Path, required=True, help="設計の内容のJSONファイル"
+        "--models-root", type=Path, default=None, help="模型の保存先(--model の時に必要)"
     )
+
+    model = sub.add_parser(
+        "model", help="運用モードが今固定している版の版IDを出す(登録と判定で同じID)"
+    )
+    model.add_argument("--symbol", required=True, help="銘柄")
+    model.add_argument("--models-root", type=Path, required=True, help="模型の保存先")
+    model.add_argument("--db", type=Path, default=None, help="記録の保存先(省略時は db_path)")
+    model.add_argument("--account", default=ACCOUNT_MAIN, help="口座の識別子")
 
     trial = sub.add_parser("trial", help="試行のシャープを1件登録する")
     trial.add_argument("--key", required=True, help="銘柄・足・予想の型・手法の組み合わせ")
@@ -134,11 +184,33 @@ def run(argv: Sequence[str] | None = None, now_ms: int | None = None) -> int:
     today = day_of(now)
     try:
         if args.command == "version":
-            content = json.loads(args.content_file.read_text(encoding="utf-8"))
-            if not isinstance(content, dict):
-                print("設計の内容はJSONのオブジェクトにします", file=sys.stderr)
-                return EXIT_INPUT
+            if args.model is not None:
+                # 模型の情報から設計の内容を作る。判定が使うのと同じ関数なので版IDが一致する
+                if args.models_root is None:
+                    print("--model には --models-root が必要です", file=sys.stderr)
+                    return EXIT_INPUT
+                meta = load_meta(args.models_root, args.model)
+                if meta.get("symbol") != args.symbol:
+                    print(
+                        f"銘柄が模型と違います: 指定={args.symbol} 模型={meta.get('symbol')}",
+                        file=sys.stderr,
+                    )
+                    return EXIT_INPUT
+                content = design_of(meta)
+            else:
+                content = json.loads(args.content_file.read_text(encoding="utf-8"))
+                if not isinstance(content, dict):
+                    print("設計の内容はJSONのオブジェクトにします", file=sys.stderr)
+                    return EXIT_INPUT
             print(ledger.register_version(args.symbol, content))
+        elif args.command == "model":
+            # 今の運用モードが固定している版を、記録から読んでその版IDを出す(登録はしない)
+            db = args.db if args.db is not None else default_db_path(CONFIG)
+            name = fixed_model_name(load_mode_changes(db), args.account, args.symbol)
+            if name is None:
+                print(f"{args.symbol}は、運用モードで版が固定されていません", file=sys.stderr)
+                return EXIT_INPUT
+            print(ledger_version_of(load_meta(args.models_root, name)))
         elif args.command == "trial":
             ledger.register_trial(args.key, args.version, args.sharpe)
             print("試行を登録しました")

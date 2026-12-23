@@ -41,6 +41,9 @@ def _state(version):
 
 def _data(ledger, trades=(), *, state=None, symbols=(SYMBOL,)):
     state = state or _state(version_id(CONTENT))
+    # この試験では版の名前を台帳の版IDと同じ値にして、台帳の判定だけを確かめる。
+    # 名前から版IDを作る経路は tests/modes/test_model_identity.py で確かめる
+    name = state.model_of(SYMBOL)[1]
     return build_mode_data(
         ledger,
         trades=list(trades),
@@ -48,6 +51,7 @@ def _data(ledger, trades=(), *, state=None, symbols=(SYMBOL,)):
         open_days=open_every_day(),
         state=state,
         symbols=symbols,
+        model_ids={} if name is None else {name: name},
     )
 
 

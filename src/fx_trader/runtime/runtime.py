@@ -244,7 +244,8 @@ class Runtime:
     #     "targets": "対象の一覧", "providers": "差し替える部品",
     #     "accounts": "口座の設定の一覧。Noneは識別子mainの1口座",
     #     "strategies": "口座の識別子から外部の戦略への辞書",
-    #     "promotion": "昇格の登録台帳(試行、確認期間)。Noneなら台帳を使わず、C6とC9は欠損になる"
+    #     "promotion": "昇格の登録台帳(試行、確認期間)。Noneなら台帳を使わず、C6とC9は欠損になる",
+    #     "model_ids": "運用の版の名前から台帳の版IDへの対応。無い版は確認期間を引けない"
     #   },
     #   "戻り値": []
     # }
@@ -258,6 +259,7 @@ class Runtime:
         accounts: Sequence[AccountSpec] | None = None,
         strategies: Mapping[str, ExternalStrategy] | None = None,
         promotion: PromotionLedger | None = None,
+        model_ids: Mapping[str, str] | None = None,
     ) -> None:
         if not targets:
             raise ValueError("対象がありません")
@@ -269,6 +271,7 @@ class Runtime:
             raise ValueError(f"手数料の設定がありません: {self.source}")
         self.ledger = ledger
         self.promotion = promotion
+        self.model_ids: dict[str, str] = dict(model_ids or {})
         self.status = status
         self.config = config
         self.providers = providers
@@ -1126,6 +1129,7 @@ class Runtime:
             open_days=self._open_days,
             state=slot.manager.state,
             symbols=slot.manager.symbols,
+            model_ids=self.model_ids,
         )
 
     # {
@@ -1276,7 +1280,10 @@ class Runtime:
                 if found is not None and slot.manager.mode(scope) == "evaluation":
                     if self.promotion is None:
                         return False, "昇格の台帳がありません"
-                    self.promotion.claim_holdout(scope, found.version, found.period, day_of(now_ms))
+                    # 台帳には版IDで記録する(版の名前では台帳に登録が無い)
+                    self.promotion.claim_holdout(
+                        scope, found.ledger_id, found.period, day_of(now_ms)
+                    )
                 slot.manager.approve_symbol(scope, now_ms, data)
         except ModeError as error:
             return False, str(error)
