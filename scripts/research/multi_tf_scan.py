@@ -5,7 +5,7 @@
 「今の状態→次の状態」の遷移表と相互情報量を出す。帰無は次の状態の並べ替え
 (同じ行和・列和の表の抽出と同値)。全セルを1つの族として BH(5%)で補正し、
 発見期間で有意かつ確認期間で同じ向き・有意なものを合格とする。
-費用の後の円は、予想の規則を作っていないため段階1では出さない。
+費用の後の円は、状態→次の足の向きの単純な規則でJSONのunits内のruleに出す(判定には使わない。HTMLには出さない)。
 """
 
 import argparse
@@ -512,9 +512,30 @@ def cell_kind(rep: str, i: int, j: int, edges) -> str:
 
 
 # {
+#   "責務": {"next_bar_index": "損益用の「今の足」の位置を返す(次の足の状態が有効かは見ない)"},
+#   "処理": ["今の状態が有効で、次の足が連続し次の足の変化があり、今の足の開始が期間の始め以後・次の足の終わりが期間の終わり以前の位置",
+#            "次の足の状態(将来の値)では絞らない(変化が0などの取引も損益と費用に数える)"],
+#   "引数": {"code": "状態", "r": "対数の変化", "k": "足の番号", "t": "足の開始ms", "start_ms": "期間の始め",
+#            "end_ms": "期間の終わり(含まない)", "step_ms": "足の長さ"},
+#   "戻り値": {"idx": "今の足の位置(int64配列)"}
+# }
+def next_bar_index(code, r, k, t, start_ms: int, end_ms: int, step_ms: int) -> np.ndarray:
+    if len(code) < 2:
+        return np.empty(0, np.int64)
+    ok = (
+        (code[:-1] >= 0)
+        & (np.diff(k) == 1)
+        & (t[:-1] >= start_ms)
+        & (t[1:] + step_ms <= end_ms)
+        & np.isfinite(r[1:])
+    )
+    return np.flatnonzero(ok).astype(np.int64)
+
+
+# {
 #   "責務": {"rule_pnl": "状態→向きの規則の、費用の後の損益(bp・円)を出す。発見で規則を決め、確認で測る"},
 #   "処理": ["規則: 発見期間で、今の状態ごとに次の足の対数の変化の平均を出し、その符号の向きに建てる(平均0の状態は建てない)",
-#            "確認期間の各遷移で、損益(bp)=向き×次の足の変化(bp) − 往復費用COST_BP。1遷移を1取引とする",
+#            "確認期間の、今の状態が有効で次の足がある各足で、損益(bp)=向き×次の足の変化(bp) − 往復費用COST_BP(次の足の状態では絞らない)。1足を1取引とする",
 #            "1取引の円=元手RULE_CAPITAL_YEN×損益(bp)/1万(倍率1倍・複利なし)。1年の円=取引数/確認期間の年数×1取引の円",
 #            "状態ごとの次の足の平均(bp)は発見期間の値で、各状態の件数を添える"],
 #   "引数": {"code": "状態", "r": "対数の変化", "k": "足の番号", "t": "足の開始ms", "K": "状態数",
@@ -526,15 +547,8 @@ def rule_pnl(code, r, k, t, K: int, disc, conf, step_ms: int) -> dict:
     out = {}
     cur = {}
     for name, (lo, hi) in (("disc", disc), ("conf", conf)):
-        ok = (
-            (code[:-1] >= 0)
-            & (code[1:] >= 0)
-            & (np.diff(k) == 1)
-            & (t[:-1] >= lo)
-            & (t[1:] + step_ms <= hi)
-            & np.isfinite(nxt[:-1])
-        )
-        cur[name] = (code[:-1][ok].astype(np.int64), nxt[:-1][ok] * 1e4)
+        idx = next_bar_index(code, r, k, t, lo, hi, step_ms)
+        cur[name] = (code[idx].astype(np.int64), nxt[idx] * 1e4)
     a, x = cur["disc"]
     cm = np.zeros(K)
     cn = np.bincount(a, minlength=K)
@@ -673,7 +687,7 @@ def unit_seed(base: int, key: str) -> int:
 # {
 #   "責務": {"run_scan": "指定の銘柄・足・持ち方をすべて走査して結果を返す"},
 #   "処理": ["銘柄ごとに1分足を読み(保留期間は読まない)", "足ごとに集約し、持ち方ごとにscan_seriesを呼ぶ",
-#            "全単位をfinalizeでBH補正する"],
+#            "全単位をfinalizeでBH補正する", "periodsには実際に使った発見の始めを記録する"],
 #   "引数": {"args": "解析済みの引数"},
 #   "戻り値": {"result": "出力JSONにするdict"}
 # }
@@ -685,12 +699,13 @@ def run_scan(args) -> dict:
     for asset in args.assets:
         cfg = ASSETS[asset]
         syms = [s for s in (args.symbols or cfg["symbols"]) if s in cfg["symbols"]]
-        d0 = to_ms(args.disc_start.get(asset) or cfg["disc_start"])
+        disc_start = args.disc_start.get(asset) or cfg["disc_start"]
+        d0 = to_ms(disc_start)
         d1 = to_ms(cfg["disc_end"])
         c0 = to_ms(CONF_START)
         c1 = min(to_ms(args.conf_end), hold)
         periods[asset] = {
-            "discovery": [cfg["disc_start"], cfg["disc_end"]],
+            "discovery": [disc_start, cfg["disc_end"]],
             "confirm": [CONF_START, args.conf_end],
             "source": cfg["source"],
             "price_types": list(cfg["price_types"]),
@@ -779,7 +794,7 @@ def build_html(res: dict) -> str:
     out.append(
         f"<p>試したセル数 {s['trials']}(判定に使えたもの {s['judged']})。BH補正(偽発見率 {int(res['fdr'] * 100)}%)。"
         f"発見で有意 {s['discovery_significant']}、合格 {s['passed']}。乱数の種 {res['seed']}。"
-        f"費用の後の円は段階1では出していません。</p>"
+        f"費用の後の円はこのHTMLに表示していません(結果JSONのunits内のruleにあります。判定には使いません)。</p>"
     )
     out.append(
         "<p>"
@@ -835,9 +850,38 @@ def build_html(res: dict) -> str:
 
 
 # {
+#   "責務": {"all_shifts_done": "循環シフト帰無で、取れるずらし量を全部数えたかを返す(早期打ち切りは含めない)"},
+#   "処理": ["ずらし量はceil(sqrt(n))(最低2)以上n-その値以下。通り数が回数以下で、実行回数が通り数と同じなら全列挙"],
+#   "引数": {"n": "遷移数", "n_null": "実行した回数", "perms": "指定の回数"},
+#   "戻り値": {"full": "全列挙ならTrue"}
+# }
+def all_shifts_done(n: int, n_null: int, perms: int) -> bool:
+    ways = n - 2 * max(2, math.ceil(math.sqrt(n))) + 1
+    return bool(0 < ways <= perms and n_null == ways)
+
+
+# {
+#   "責務": {"write_new": "出力ファイルを排他的に作って書く(既存なら書かない)"},
+#   "引数": {"path": "出力先", "text": "内容"},
+#   "戻り値": {"ok": "書けたらTrue、既にあればFalse"},
+#   "副作用": ["親ディレクトリを作り、ファイルを作る"]
+# }
+def write_new(path, text: str) -> bool:
+    p = Path(path)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        with p.open("x", encoding="utf-8") as f:
+            f.write(text)
+    except FileExistsError:
+        return False
+    return True
+
+
+# {
 #   "責務": {"build_comparison": "新しい帰無の結果の件数・既存との差・足と持ち方ごとの合格件数・費用後の円を集計する"},
 #   "処理": ["判定ごとの件数", "既存JSON(--compare)があれば同じkeyで合格の残り・消えた・増えたを出す",
-#            "足ごと・持ち方ごとの合格件数", "合格のうち費用後の1年の円が正の件数(判定は変えない)"],
+#            "足ごと・持ち方ごとの合格件数", "合格のうち費用後の1年の円が正の件数(判定は変えない)",
+#            "全列挙の件数は循環シフトで全ずらし量を数えた判定対象だけ", "単位が0件でも0件の集計を返す"],
 #   "引数": {"res": "run_scanの結果", "old": "既存のJSONを読んだdict。なければNone"},
 #   "戻り値": {"comp": "集計のdict"}
 # }
@@ -861,9 +905,12 @@ def build_comparison(res: dict, old) -> dict:
         "pass_by_frame": by_frame,
         "pass_by_rep": by_rep,
         "pass_by_kind": by_kind,
-        "n_null_min": min(u["disc"]["n_null"] for u in units),
+        "n_null_min": min((u["disc"]["n_null"] for u in units), default=0),
         "cells_fully_enumerated": sum(
-            u["disc"]["n_null"] < res["perms"] and u["judged"] for u in units
+            res["null"] == NULL_LABELS["shift"]
+            and u["judged"]
+            and all_shifts_done(u["disc"]["n"], u["disc"]["n_null"], res["perms"])
+            for u in units
         ),
         "pass_positive_yen_per_year": sum(u["rule"]["yen_per_year"] > 0 for u in passed),
         "all_positive_yen_per_year": sum(u["rule"]["yen_per_year"] > 0 for u in units),

@@ -3,6 +3,7 @@
 事前登録: docs/verification/20261214-multi-tf-holdout-preregistration.md
 先に発見期間の再現(426件・平均30.67bp)を保留を読まずに確かめ、一致したときだけ保留を読む。
 条件は文書どおり(取引30件以上・平均>0・HAC片側p<0.05・円/年>0)。結果を見て直さない。
+読取は出力先と無関係な固定の記録(LEDGER_PATH)で1回に限る。この候補は読取済み。
 """
 
 import argparse
@@ -26,6 +27,29 @@ ALPHA = 0.05
 MIN_TRADES = 30
 FAR_FUTURE = "2100-01-01"
 DEFAULT_OUT = "results/discovery/multi_tf_holdout.json"
+# 候補ごとの読取済みの記録。引数では変えられない(出力先を変えた再読取を防ぐ)。消さない
+LEDGER_PATH = (
+    Path(__file__).resolve().parents[2]
+    / "results"
+    / "holdout_reads"
+    / "crypto_SOL_1m_bin3_H20_range0.json"
+)
+
+
+# {
+#   "責務": {"reserve_holdout": "保留を読む前に、読取済みの記録を排他的に作る"},
+#   "処理": ["記録は読取や保存が失敗しても残す(消費済みのまま)"],
+#   "引数": {},
+#   "戻り値": {"ok": "予約できたらTrue、読取済みならFalse"},
+#   "副作用": ["LEDGER_PATHを作る"]
+# }
+def reserve_holdout() -> bool:
+    note = {
+        "candidate": f"{ASSET}/{SYMBOL}/{FRAME}/{REP}/H={H}/{REGION_FAMILY}={REGION_VALUE}",
+        "design": "docs/verification/20261214-multi-tf-holdout-preregistration.md",
+        "reserved_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
+    }
+    return m.write_new(LEDGER_PATH, json.dumps(note, ensure_ascii=False, indent=1))
 
 
 # {
@@ -43,8 +67,7 @@ def region_trades(agg: dict, bounds) -> dict:
     edges = m.fit_edges(REP, r, z, t + step <= d1)
     K = m.n_states(REP, edges)
     code = m.state_codes(REP, r, z, edges)
-    code_b, _ = hold.hold_return_codes(REP, k, c, t, step, H, d1)
-    td = hold.select_trades(code, k, t, c, step, H, d0, d1, code_b)
+    td = hold.select_trades(code, k, t, c, step, H, d0, d1)
     direction, _, _ = hold.fit_directions(td["a"], td["x"], K)
     thr = rg.fit_vol_threshold(agg, d0, d1)
     lab = rg.regime_labels(agg, ASSET, thr)[REGION_FAMILY][0]
@@ -58,7 +81,7 @@ def region_trades(agg: dict, bounds) -> dict:
     disc_net, _ = pick(td)
     out = {"disc_net": disc_net, "vol_threshold": thr}
     if h1 is not None:
-        th = hold.select_trades(code, k, t, c, step, H, h0, h1, code_b)
+        th = hold.select_trades(code, k, t, c, step, H, h0, h1)
         out["hold_net"], out["hold_t"] = pick(th)
     return out
 
@@ -111,7 +134,7 @@ def judge(net, years: float) -> dict:
 # {
 #   "責務": {"run": "再現検査→保留の読み取り→判定を1回だけ行う"},
 #   "処理": ["段階1: 保留の始めより前だけを読み、発見の取引数と平均が段階2cと一致するか確かめる(不一致なら保留を読まず止める)",
-#            "段階2: 一致したときだけ保留の終わりまで読み、保留の取引を判定する", "保留の取引に保留の始めより前の時刻がないことを確かめる"],
+#            "段階2: 一致したときだけ、読取済みの記録を排他的に作ってから保留の終わりまで読み、保留の取引を判定する(記録があれば読まない)", "保留の取引に保留の始めより前の時刻がないことを確かめる"],
 #   "引数": {"args": "解析済みの引数"},
 #   "戻り値": {"result": "出力JSONにするdict。再現が不一致ならholdout_readがFalse"}
 # }
@@ -142,7 +165,10 @@ def run(args) -> dict:
     }
     if not repro["match"]:
         return res
-    # 段階2: 保留を読む(この1回だけ)
+    # 段階2: 保留を読む(この1回だけ)。読む前に消費を記録する
+    if not reserve_holdout():
+        res["refused"] = "保留は読取済みです"
+        return res
     ts, o, hi, lo, c = m.load_minutes(db, ASSET, SYMBOL, d0, m.to_ms(FAR_FUTURE))
     max_read = int(ts.max())
     agg = m.aggregate(ts, o, hi, lo, c, m.FRAMES[FRAME], 0)
@@ -173,8 +199,8 @@ def run(args) -> dict:
 # {
 #   "責務": {"main": "段階2dを実行してJSONを書き出す"},
 #   "引数": {"argv": "引数のリスト"},
-#   "戻り値": {"code": "終了コード(0=成功、2=既存ファイルあり、3=再現が不一致)"},
-#   "副作用": ["--out-jsonのファイルを書く(既存なら書かず保留も読まない)"]
+#   "戻り値": {"code": "終了コード(0=成功、2=既存ファイルあり・読取済み、3=再現が不一致)"},
+#   "副作用": ["--out-jsonのファイルを書く(既存か読取済みなら書かず保留も読まない)", "保留を読むときはLEDGER_PATHを作る"]
 # }
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
@@ -185,10 +211,17 @@ def main(argv=None) -> int:
     if out.exists():
         print(f"既存のファイルを上書きしません(保留は1回だけ): {out}", file=sys.stderr)
         return 2
+    if LEDGER_PATH.exists():
+        print(f"保留は読取済みです: {LEDGER_PATH.name}", file=sys.stderr)
+        return 2
     res = run(a)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(json.dumps(res.get("judgement", res["reproduction"]), ensure_ascii=False))
+    # 保存に失敗しても判定が失われないよう、先に表示する
+    print(json.dumps(res.get("judgement", res["reproduction"]), ensure_ascii=False), flush=True)
+    if res.get("refused"):
+        return 2
+    if not m.write_new(out, json.dumps(res, ensure_ascii=False, indent=1)):
+        print(f"既存のファイルを上書きしません: {out}", file=sys.stderr)
+        return 2
     return 0 if res["holdout_read"] else 3
 
 

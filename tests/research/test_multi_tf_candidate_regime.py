@@ -1,4 +1,5 @@
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -169,8 +170,9 @@ def test_finalize_four_conditions():
 
 
 # {
-#   "責務": {"test_reproduces_stage_2b": "13候補の全体の取引数と純損益が段階2bと一致する"},
-#   "処理": ["実データで13件を作り直して照合する。DBか結果が無ければ飛ばす"],
+#   "責務": {"test_reproduces_stage_2b": "13候補の取引列(向きを掛ける前の件数)が段階2bと一致する"},
+#   "処理": ["実データの建てる前の取引数を、段階2bの件数と照合する。データが無ければ飛ばす",
+#            "向きは2b(次の1足)と2c(H足)で違うため、損益は比べない"],
 #   "引数": {},
 #   "戻り値": []
 # }
@@ -178,7 +180,10 @@ def test_reproduces_stage_2b():
     hold_json = _root / "results" / "discovery" / "multi_tf_hold.json"
     if not hold_json.exists() or not Path(scan.DEFAULT_DB).exists():
         pytest.skip("データか段階2bの結果が無い")
-    exp = cr.load_expected(str(hold_json))
+    exp = {
+        (u["asset"], u["symbol"], u["frame"], u["rep"], u["H"]): sum(u["cond_n_conf"])
+        for u in json.loads(hold_json.read_text(encoding="utf-8"))["units"]
+    }
     db = scan.open_readonly(scan.DEFAULT_DB)
     cfg = scan.ASSETS["crypto"]
     d0, d1 = scan.to_ms(cfg["disc_start"]), scan.to_ms(cfg["disc_end"])
@@ -196,9 +201,6 @@ def test_reproduces_stage_2b():
             if fr not in aggs:
                 aggs[fr] = scan.aggregate(ts, o, h, lo, c, scan.FRAMES[fr], 0)
             tr = cr.candidate_trades(aggs[fr], rep, H, (d0, d1, c0, c1))
-            st = cr.overall_stats(tr["conf"]["net"], tr["years_conf"])
-            en, enet = exp[cand]
-            assert st["n_trades"] == en, cand
-            assert st["net_bp"] == pytest.approx(enet, rel=1e-9, abs=1e-9), cand
+            assert tr["conf"]["nominal"] == exp[cand], cand
             checked += 1
     assert checked == 13

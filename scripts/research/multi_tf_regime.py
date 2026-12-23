@@ -326,7 +326,7 @@ def _state_dir(a, x, K: int) -> np.ndarray:
 
 # {
 #   "責務": {"_regime_pnl": "局面の値ごとに、発見で決めた向きを確認で測った費用後の損益を出す"},
-#   "処理": ["向きは発見の部分集合で、今の状態ごとの次の足の平均の符号", "確認の部分集合で 向き×次の足の変化(bp) − 往復費用 の平均",
+#   "処理": ["渡す標本は損益用(次の足の状態では絞らないnext_bar_index)", "向きは発見の部分集合で、今の状態ごとの次の足の平均の符号", "確認の部分集合で 向き×次の足の変化(bp) − 往復費用 の平均",
 #            "1取引の円=元手×損益(bp)/1万。1年の円=取引数/確認の年数×1取引の円(複利なし)"],
 #   "引数": {"ad,xd,rd": "発見の今の状態・次の変化(bp)・局面", "ac,xc,rc": "確認の同じもの", "K,V": "状態数・局面の値の数",
 #            "v": "局面の値", "years": "確認期間の年数"},
@@ -377,6 +377,7 @@ def _same_direction(Td, Tc) -> dict:
 #   "責務": {"evaluate_cell": "1セルを局面で分け、各単位の発見・確認の検定と損益を出す(BH補正前)"},
 #   "処理": ["段階1と同じ区切り(発見だけで決める)で状態を作る", "荒れの閾値は発見期間だけで決める",
 #            "局面ごとに、発見の遷移を局面の値で分けて循環シフト帰無を行う",
+#            "費用後の損益は遷移検定と別の標本(次の足の状態で絞らない)で測る",
 #            "確認の検定は、発見でp<=5%(BH補正後の有意の必要条件)かつ両期間とも件数30以上の単位だけに行う"],
 #   "引数": {"agg": "aggregateの結果", "asset": "資産", "rep": "持ち方", "bounds": "(発見始,発見終,確認始,確認終)ms",
 #            "perms": "回数", "seed": "セルごとの乱数の種", "cell_key": "セルの名前"},
@@ -395,14 +396,21 @@ def evaluate_cell(agg: dict, asset: str, rep: str, bounds, perms: int, seed: int
     nxt = np.r_[r[1:], np.nan] * 1e4
     idx_d = transition_index(code, k, t, d0, d1, step)
     idx_c = transition_index(code, k, t, c0, c1, step)
-    ad, bd, xd = code[idx_d].astype(np.int64), code[idx_d + 1].astype(np.int64), nxt[idx_d]
-    ac, bc, xc = code[idx_c].astype(np.int64), code[idx_c + 1].astype(np.int64), nxt[idx_c]
+    ad, bd = code[idx_d].astype(np.int64), code[idx_d + 1].astype(np.int64)
+    ac, bc = code[idx_c].astype(np.int64), code[idx_c + 1].astype(np.int64)
+    # 損益用の標本(次の足の状態では絞らない)
+    pd_i = m.next_bar_index(code, r, k, t, d0, d1, step)
+    pc_i = m.next_bar_index(code, r, k, t, c0, c1, step)
+    pad, pxd = code[pd_i].astype(np.int64), nxt[pd_i]
+    pac, pxc = code[pc_i].astype(np.int64), nxt[pc_i]
     years = (c1 - c0) / (365.25 * 86400000)
     units = []
     names_of = {f: labels[f][1] for f in FAMILIES}
     Vs = [len(names_of[f]) for f in FAMILIES]
     rds = [labels[f][0][idx_d].astype(np.int64) for f in FAMILIES]
     rcs = [labels[f][0][idx_c].astype(np.int64) for f in FAMILIES]
+    prd = [labels[f][0][pd_i].astype(np.int64) for f in FAMILIES]
+    prc = [labels[f][0][pc_i].astype(np.int64) for f in FAMILIES]
     judged_all = []
     for fi in range(len(FAMILIES)):
         V = Vs[fi]
@@ -419,11 +427,10 @@ def evaluate_cell(agg: dict, asset: str, rep: str, bounds, perms: int, seed: int
     conf_all = regime_null_multi(ac, bc, rcs, K, Vs, perms, cseed + 1, want_all)
     for fi, fam in enumerate(FAMILIES):
         names, V = names_of[fam], Vs[fi]
-        rd, rc = rds[fi], rcs[fi]
         judged, disc, conf = judged_all[fi], disc_all[fi], conf_all[fi]
         for v in range(V):
             sd = _same_direction(disc[v]["table"], conf[v]["table"])
-            pnl = _regime_pnl(ad, xd, rd, ac, xc, rc, K, v, years)
+            pnl = _regime_pnl(pad, pxd, prd[fi], pac, pxc, prc[fi], K, v, years)
             units.append(
                 {
                     "key": f"{cell_key}|{fam}={names[v]}",
@@ -610,7 +617,7 @@ def parse_args(argv=None):
 # {
 #   "責務": {"main": "局面分割を実行してJSONを書き出す"},
 #   "引数": {"argv": "引数のリスト"},
-#   "戻り値": {"code": "終了コード(0=成功)"},
+#   "戻り値": {"code": "終了コード(0=成功、2=既存ファイルがあり中止)"},
 #   "副作用": ["--out-jsonのファイルを書く(既存なら書かずに失敗する)"]
 # }
 def main(argv=None) -> int:
@@ -620,8 +627,9 @@ def main(argv=None) -> int:
         print(f"既存のファイルを上書きしません: {out}", file=sys.stderr)
         return 2
     res = run(args)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+    if not m.write_new(out, json.dumps(res, ensure_ascii=False)):
+        print(f"既存のファイルを上書きしません: {out}", file=sys.stderr)
+        return 2
     print(json.dumps(res["summary"], ensure_ascii=False))
     return 0
 

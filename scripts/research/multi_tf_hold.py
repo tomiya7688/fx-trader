@@ -37,38 +37,35 @@ def is_judged(n_disc: int, n_conf: int, K: int, states_disc: int, states_conf: i
 
 
 # {
-#   "責務": {"select_trades": "重ならない取引の建て位置・建てる時点の状態・閉じた時の状態・損益(bp)を、期間を限って選ぶ"},
+#   "責務": {"select_trades": "重ならない取引(損益用)か、終了状態が要る遷移検定の標本を、期間を限って選ぶ"},
 #   "処理": ["候補: 状態が有効な足iで、i+Hの足が連続(足の番号の差がH)し、閉じる足の終わりが期間の終わり以前、建てる足の開始が期間の始め以後、終値が正",
+#            "損益用(end_code=None)は将来の状態では絞らない。遷移検定の標本(end_code指定)は閉じる足の状態が有効な候補だけ",
 #            "候補を時刻順に見て、前の取引が閉じる位置(i+H)以後の最初の候補で建てる(重ならない・閉じた次の判断から建て直す)",
 #            "建てる時点の状態は足iまでの値だけ。損益は建てる足の終値から閉じる足の終値までの対数の変化(bp)。向きと費用はここでは掛けない",
-#            "H=1は段階1のtransitionsと同じ遷移(今と次の状態がどちらも有効)をすべて使う"],
+#            "H=1でend_codeにcodeを渡すと段階1のtransitionsと同じ遷移になる"],
 #   "引数": {"code": "状態", "k": "足の番号", "t": "足の開始ms", "c": "終値", "step_ms": "足の長さ",
 #            "H": "保有期間(足の数)", "lo": "期間の始め", "hi": "期間の終わり(含まない)",
-#            "code_b": "閉じる足で読む状態(H足の変化の符号化)。Noneならcodeと同じ(H=1の段階1と同じ)"},
-#   "戻り値": {"trades": "dict(idx=建ての位置, a=建てる時点の状態, b=閉じる時のH足の変化の状態, x=損益のbp)"}
+#            "end_code": "閉じる足で読む状態(H足の変化の符号化)。Noneなら損益用"},
+#   "戻り値": {"trades": "dict(idx=建ての位置, a=建てる時点の状態, x=損益のbp, b=閉じる時の状態(end_code指定時だけ))"}
 # }
-def select_trades(code, k, t, c, step_ms: int, H: int, lo: int, hi: int, code_b=None) -> dict:
-    if code_b is None:
-        code_b = code
+def select_trades(code, k, t, c, step_ms: int, H: int, lo: int, hi: int, end_code=None) -> dict:
     n = len(code)
-    empty = {
-        "idx": np.empty(0, np.int64),
-        "a": np.empty(0, np.int64),
-        "b": np.empty(0, np.int64),
-        "x": np.empty(0),
-    }
     if n <= H:
-        return empty
+        out = {"idx": np.empty(0, np.int64), "a": np.empty(0, np.int64), "x": np.empty(0)}
+        if end_code is not None:
+            out["b"] = np.empty(0, np.int64)
+        return out
     i0 = np.arange(n - H)
     ok = (
         (code[:-H] >= 0)
-        & (code_b[H:] >= 0)
         & ((k[H:] - k[:-H]) == H)
         & (t[:-H] >= lo)
         & (t[H:] + step_ms <= hi)
         & (c[:-H] > 0)
         & (c[H:] > 0)
     )
+    if end_code is not None:
+        ok &= end_code[H:] >= 0
     cand = i0[ok]
     if H > 1 and len(cand):
         taken = []
@@ -80,12 +77,10 @@ def select_trades(code, k, t, c, step_ms: int, H: int, lo: int, hi: int, code_b=
         cand = np.array(taken, dtype=np.int64)
     with np.errstate(divide="ignore", invalid="ignore"):
         x = np.log(c[cand + H] / c[cand]) * 1e4
-    return {
-        "idx": cand.astype(np.int64),
-        "a": code[cand].astype(np.int64),
-        "b": code_b[cand + H].astype(np.int64),
-        "x": x,
-    }
+    out = {"idx": cand.astype(np.int64), "a": code[cand].astype(np.int64), "x": x}
+    if end_code is not None:
+        out["b"] = end_code[cand + H].astype(np.int64)
+    return out
 
 
 # {
@@ -148,9 +143,10 @@ def apply_rule(direction, a, x, years: float) -> dict:
 
 # {
 #   "責務": {"evaluate_unit": "1セル・1Hの単位について、発見の検定と確認の損益を出す(BH補正前)"},
-#   "処理": ["段階1と同じ区切り(発見だけで決める)で建てる時点の状態を作る", "発見・確認それぞれで重ならない取引を選ぶ",
-#            "発見の取引の(建てる時点の状態, 閉じる時のH足の変化の状態)で循環シフト帰無の相互情報量のp値を出す(Hごとに作り直す。H=1は段階1と同じ表)",
-#            "向きは発見の取引の状態ごとの平均(H足の損益)の符号。確認の取引に当てて費用の後を測る",
+#   "処理": ["段階1と同じ区切り(発見だけで決める)で建てる時点の状態を作る", "発見・確認それぞれで重ならない取引を選ぶ(将来の状態では絞らない)",
+#            "発見の遷移検定の標本(終了状態が有効なもの)の(建てる時点の状態, H足の変化の状態)で循環シフト帰無のp値を出す(Hごと。H=1は段階1と同じ表)",
+#            "向きは事前登録どおり、発見の次の1足の平均の符号(全Hで共通。段階1と同じ)。確認の取引に当てて費用の後を測る",
+#            "cond_mean_bp_disc・confはH足の損益の状態ごとの平均(向きの決定には使わない)",
 #            "同じ向き=確認の費用前の平均損益(発見の向き掛け)が正"],
 #   "引数": {"agg": "aggregate互換のdict(k,t,c,step_ms)", "rep": "持ち方", "bounds": "(発見始,発見終,確認始,確認終)ms",
 #            "H": "保有期間(足の数)", "perms": "帰無の回数", "seed": "乱数の種"},
@@ -165,12 +161,16 @@ def evaluate_unit(agg: dict, rep: str, bounds, H: int, perms: int, seed: int) ->
     K = m.n_states(rep, edges)
     code = m.state_codes(rep, r, z, edges)
     code_b, K_b = hold_return_codes(rep, k, c, t, step, H, d1)
-    td = select_trades(code, k, t, c, step, H, d0, d1, code_b)
-    tc = select_trades(code, k, t, c, step, H, c0, c1, code_b)
-    direction, cm, cn = fit_directions(td["a"], td["x"], K)
+    td = select_trades(code, k, t, c, step, H, d0, d1)
+    tc = select_trades(code, k, t, c, step, H, c0, c1)
+    test = select_trades(code, k, t, c, step, H, d0, d1, end_code=code_b)
+    idx = m.next_bar_index(code, r, k, t, d0, d1, step)
+    nxt = np.r_[r[1:], np.nan] * 1e4
+    direction, _, _ = fit_directions(code[idx].astype(np.int64), nxt[idx], K)
+    _, cm, cn = fit_directions(td["a"], td["x"], K)
     years = (c1 - c0) / YEAR_MS
     pnl = apply_rule(direction, tc["a"], tc["x"], years)
-    mi, p = m.dep_null_test(td["a"], td["b"], max(K, K_b), perms, seed, "shift")
+    mi, p = m.dep_null_test(test["a"], test["b"], max(K, K_b), perms, seed, "shift")
     cm2, cn2 = np.zeros(K), np.bincount(tc["a"], minlength=K)
     if len(tc["a"]):
         cm2 = np.bincount(tc["a"], weights=tc["x"], minlength=K) / np.maximum(cn2, 1)
@@ -187,6 +187,7 @@ def evaluate_unit(agg: dict, rep: str, bounds, H: int, perms: int, seed: int) ->
         "K": K,
         "judged": judged,
         "n_disc": int(len(td["a"])),
+        "n_test_disc": int(len(test["a"])),
         "n_conf": int(len(tc["a"])),
         "mi_disc": mi,
         "p_disc": p,
@@ -409,8 +410,9 @@ def main(argv=None) -> int:
         print(f"既存のファイルを上書きしません: {out}", file=sys.stderr)
         return 2
     res = run(args)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+    if not m.write_new(out, json.dumps(res, ensure_ascii=False)):
+        print(f"既存のファイルを上書きしません: {out}", file=sys.stderr)
+        return 2
     print(json.dumps(res["summary"], ensure_ascii=False))
     return 0
 

@@ -110,8 +110,8 @@ def diff_test(y, ind, lags: int) -> dict:
 
 # {
 #   "責務": {"candidate_trades": "候補の発見・確認の取引を、段階2bと同じ方法で作り、建てる取引ごとの損益と局面を返す"},
-#   "処理": ["段階2bのevaluate_unitと同じ区切り・状態・H足の変化で重ならない取引を選ぶ",
-#            "向きは発見の全取引の状態ごとの平均の符号(局面で分けない)。0の状態は建てない",
+#   "処理": ["段階2bと同じ区切り・状態で、重ならない取引を選ぶ(将来の状態では絞らない)",
+#            "向きは段階2cの事前登録どおり、発見の全取引のH足の損益の状態ごとの平均の符号(局面で分けない)。0の状態は建てない",
 #            "損益(bp)=向き×損益−往復費用。局面は建てた足までの値だけ(regime_labels)。閾値は発見だけ"],
 #   "引数": {"agg": "足の集約", "rep": "持ち方", "H": "保有足", "bounds": "(発見始,発見終,確認始,確認終)ms"},
 #   "戻り値": {"res": "dict(disc, conf, years_disc, years_conf)。各々 net(損益bp), lab(局面名→値配列), nominal(建てる前の取引数)"}
@@ -124,9 +124,8 @@ def candidate_trades(agg: dict, rep: str, H: int, bounds) -> dict:
     edges = m.fit_edges(rep, r, z, t + step <= d1)
     K = m.n_states(rep, edges)
     code = m.state_codes(rep, r, z, edges)
-    code_b, _ = hold.hold_return_codes(rep, k, c, t, step, H, d1)
-    td = hold.select_trades(code, k, t, c, step, H, d0, d1, code_b)
-    tc = hold.select_trades(code, k, t, c, step, H, c0, c1, code_b)
+    td = hold.select_trades(code, k, t, c, step, H, d0, d1)
+    tc = hold.select_trades(code, k, t, c, step, H, c0, c1)
     direction, _, _ = hold.fit_directions(td["a"], td["x"], K)
     thr = rg.fit_vol_threshold(agg, d0, d1)
     labels = rg.regime_labels(agg, ASSET, thr)
@@ -394,8 +393,9 @@ def main(argv=None) -> int:
         print(f"既存のファイルを上書きしません: {out}", file=sys.stderr)
         return 2
     res = run(args)
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
+    if not m.write_new(out, json.dumps(res, ensure_ascii=False)):
+        print(f"既存のファイルを上書きしません: {out}", file=sys.stderr)
+        return 2
     print(json.dumps(res["summary"], ensure_ascii=False))
     return 0 if res["reproduction_all_match"] else 3
 
