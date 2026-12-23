@@ -39,6 +39,8 @@ from fx_trader.modes.gate import guarded_submit
 from fx_trader.modes.manager import ModeError, ModeManager
 from fx_trader.modes.market_days import market_open_days
 from fx_trader.modes.promotion import ModeData
+from fx_trader.modes.promotion_ledger import LedgerError as PromotionLedgerError
+from fx_trader.modes.promotion_ledger import PromotionLedger, build_mode_data
 from fx_trader.modes.rules import day_of
 from fx_trader.modes.state import DATA_EMERGENCY_CODES, changes_for, restore
 from fx_trader.predict.backtest import Costs
@@ -241,7 +243,8 @@ class Runtime:
     #     "ledger": "記録の保存先", "status": "状態の保存先", "config": "設定",
     #     "targets": "対象の一覧", "providers": "差し替える部品",
     #     "accounts": "口座の設定の一覧。Noneは識別子mainの1口座",
-    #     "strategies": "口座の識別子から外部の戦略への辞書"
+    #     "strategies": "口座の識別子から外部の戦略への辞書",
+    #     "promotion": "昇格の登録台帳(試行、確認期間)。Noneなら台帳を使わず、C6とC9は欠損になる"
     #   },
     #   "戻り値": []
     # }
@@ -254,6 +257,7 @@ class Runtime:
         providers: Providers,
         accounts: Sequence[AccountSpec] | None = None,
         strategies: Mapping[str, ExternalStrategy] | None = None,
+        promotion: PromotionLedger | None = None,
     ) -> None:
         if not targets:
             raise ValueError("対象がありません")
@@ -264,6 +268,7 @@ class Runtime:
         if self.source not in config.predict.fee_rates:
             raise ValueError(f"手数料の設定がありません: {self.source}")
         self.ledger = ledger
+        self.promotion = promotion
         self.status = status
         self.config = config
         self.providers = providers
@@ -1093,12 +1098,35 @@ class Runtime:
             self._flush_account(slot, now_ms)
 
     # {
-    #   "責務": {"_mode_data"},
+    #   "責務": {"_mode_data": "運用モードが読む、口座の取引と予測の結果と、市場が開いた取引日"},
     #   "引数": {"slot": "口座"},
     #   "戻り値": {"data": "運用モードが読む、口座の取引と予測の結果と、市場が開いた取引日"}
     # }
     def _mode_data(self, slot: AccountSlot) -> ModeData:
         return ModeData(slot.trades, slot.pairs, self._open_days)
+
+    # {
+    #   "責務": {"_promotion_data": "昇格の判定が読む成績の元を、全口座の取引と登録台帳から作る"},
+    #   "処理": [
+    #     "C7が2つの仮想口座の両方を見られるよう、全口座の仮想の取引を渡す",
+    #     "試行の数、分散、確認期間は登録台帳から読む。読めなければ欠損になる"
+    #   ],
+    #   "引数": {"slot": "口座"},
+    #   "戻り値": {"data": "昇格の判定に使う成績の元"},
+    #   "補足": [
+    #     "停止と見直しの判定は _mode_data の、口座ごとの取引を使う(口座どうしで影響させない)"
+    #   ]
+    # }
+    def _promotion_data(self, slot: AccountSlot) -> ModeData:
+        trades = [item for other in self.slots.values() for item in other.trades]
+        return build_mode_data(
+            self.promotion,
+            trades=trades,
+            pairs=slot.pairs,
+            open_days=self._open_days,
+            state=slot.manager.state,
+            symbols=slot.manager.symbols,
+        )
 
     # {
     #   "責務": {"_judge"},
@@ -1242,12 +1270,21 @@ class Runtime:
             if scope == "all":
                 slot.manager.approve_global(now_ms)
             else:
-                slot.manager.approve_symbol(scope, now_ms, self._mode_data(slot))
+                data = self._promotion_data(slot)
+                # 確認期間は判定の前に一度だけ使う。判定に入る前に記録し、二度目は使わせない
+                found = data.holdouts.get(scope)
+                if found is not None and slot.manager.mode(scope) == "evaluation":
+                    if self.promotion is None:
+                        return False, "昇格の台帳がありません"
+                    self.promotion.claim_holdout(scope, found.version, found.period, day_of(now_ms))
+                slot.manager.approve_symbol(scope, now_ms, data)
         except ModeError as error:
             return False, str(error)
         except LedgerWriteError as error:
             self._ledger_failed(now_ms, error)
             return False, f"記録に書けませんでした: {error}"
+        except PromotionLedgerError as error:
+            return False, str(error)
         return True, f"{scope}を実践にしました"
 
     # {
@@ -1349,7 +1386,7 @@ class Runtime:
             return
         slot.resume_ms = now_ms
         try:
-            found = slot.manager.candidates(now_ms, self._mode_data(slot))
+            found = slot.manager.candidates(now_ms, self._promotion_data(slot))
         except Exception:
             _logger.exception("再開の基準を計算できません")
             slot.resume = {}

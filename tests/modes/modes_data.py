@@ -150,4 +150,6 @@ def long_data(first=D0 + 1, version=VERSION):
     held_first, held_last = last + 1, last + HOLDOUT
     held = [trade(day, 120, seq=0, version=version) for day in range(held_first, held_last + 1)]
     holdout = Holdout(version, held_first, held_last, held)
-    return ModeData(trades, [], open_every_day(), trials=10, var_sr=0.01, holdout=holdout)
+    return ModeData(
+        trades, [], open_every_day(), trials=10, var_sr=0.01, holdouts={SYMBOL: holdout}
+    )
