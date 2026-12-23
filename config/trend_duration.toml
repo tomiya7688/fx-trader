@@ -1,0 +1,74 @@
+# 流れの長さと速さの予想(trend_duration.py)を実データで測る時の、固定する条件と合否の事前登録。結果を見る前に固定する(2026-12-24)。
+# 設計は docs/features/trend-duration.md。測るのは scripts/research/trend_duration_run.py だけ。結果を見た後はこの値を変えない。変える時は version を上げる。
+version = 1
+registered = "2026-12-24"
+# 読むのはこの日より前の価格だけ(2026-08-29は含まない)。保留期間は読まない
+end = "2026-08-29"
+# 評価の時刻の揃え方: 同じ時刻に揃った銘柄だけを使う(外側の結合はしない。欠けた足のある時刻は落とす)
+alignment = "inner"
+
+# 合否の定義(測る前に固定)
+# 指標は2つ。(A) 残りの長さの平均絶対誤差: 基準(全体の完了した流れの中央値)の誤差 − 予想の誤差。正なら予想が良い
+#            (B) ペース継続のBrier: 基準(速さを見ない継続)のBrier − 予想のBrier。正なら予想が良い
+# 区間: 時間のブロックの再標本化(同じ時刻の全銘柄をひとまとめにする)、2,000回、seed 20261224。
+# 多重性: 測る区画(市場×足)の数×指標の数(K)で Bonferroni 補正。区間は両側 1−0.05/K の百分位区間を使う。
+# 合格: 区間の下限が0を超える。かつ件数が足りる(残りの長さの標本 ≥ 200 かつ 時間ブロック ≥ 20)。
+# 件数が足りない時は「件数不足」と書き、合否は付けない(効いていないとは書かない)。
+bootstrap_n = 2000
+bootstrap_seed = 20261224
+alpha = 0.05
+min_n = 200
+min_blocks = 20
+# 半分ずつの期間は、安定性を見る記述であり合否には使わない
+split_halves = true
+
+# 時間の足ごとの固定値。流れの見方(lag・荒さ・崩れ・似た流れの幅・上限)は trend_duration.TrendConfig の既定の考え方を、足の単位ごとに決めた値。
+# step は判断時点の間隔(本数)。計算量の上限のため決める。1時間足は step=48 で全体の見積もりを約30分と見込む(テストでは未測定)。
+# 日足は step=1 で全日を判断する。
+
+[timeframes.h1]
+lag = 60
+scale_window = 240
+horizon = 60
+rho = 0.5
+band = 0.25
+min_ref = 30
+cap = 2000
+step = 48
+block_bars = 168   # 1週間(168時間)
+
+[timeframes.d1]
+lag = 5
+scale_window = 60
+horizon = 20
+rho = 0.5
+band = 0.25
+min_ref = 30
+cap = 500
+step = 1
+block_bars = 20    # 約1か月(20営業日)
+
+# 市場の定義。FX・暗号資産は1時間足の終値から日足を作る(日は UTC の日付、最後の足の終値)。株は手元の日足の終値。
+[markets.fx]
+source = "fxcm_mid_1h"
+symbols = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY", "EUR_USD"]
+timeframes = ["h1", "d1"]
+start = "2012-01-01"
+
+[markets.crypto]
+source = "gmo_trade_1h"
+symbols = ["BTC_JPY", "ETH_JPY", "XRP_JPY", "SOL_JPY"]
+timeframes = ["h1", "d1"]
+start = "2021-04-15"
+
+[markets.jp]
+source = "yahoo_1d"
+symbols = ["1321.T", "1306.T", "7203.T", "6758.T", "9984.T", "8306.T"]
+timeframes = ["d1"]
+start = "2021-12-01"
+
+[markets.us]
+source = "yahoo_1d"
+symbols = ["SPY", "QQQ", "IWM", "AAPL", "MSFT", "NVDA"]
+timeframes = ["d1"]
+start = "2021-12-01"
