@@ -20,7 +20,7 @@
 | --- | --- | --- | --- | --- |
 | `src/fx_trader/modes/criteria.py` | 昇格の基準C1〜C10の統計（HAC下限、年ごとの安定、破産確率、DSR、費用率、全体への効き目）と版ID。口座や登録台帳は読まない | [銘柄の昇格](features/symbol-promotion.md) | - | `tests/modes/test_modes_criteria.py` |
 | `src/fx_trader/modes/promotion.py` | 銘柄の昇格と再開の判定。strict=Trueで設計書のC1〜C10を加える（承認の門）。再開は従来の条件 | [銘柄の昇格](features/symbol-promotion.md)、[運用モード](features/modes.md) | - | `tests/modes/test_modes_promotion.py`、`tests/modes/test_modes_manager.py` |
-| `src/fx_trader/modes/promotion_ledger.py` | 昇格の登録台帳（1ファイル、JSON Lines）。版ID、試行の記録（C6）、確認期間の登録と一度だけの消費（C9）。台帳が読めない時は欠損にする | [銘柄の昇格](features/symbol-promotion.md) | `runtime/runtime.py`（判定の元と確認期間の消費）、`runtime/app.py`（台帳の場所） | `tests/modes/test_promotion_ledger.py` |
+| `src/fx_trader/modes/promotion_ledger.py` | 昇格の登録台帳（1ファイル、JSON Lines）。版ID、試行の記録（C6）、確認期間の登録と一度だけの消費（C9）、版の日次の列（C3、SPA）の一度だけの登録。台帳が読めない時は欠損にする | [銘柄の昇格](features/symbol-promotion.md) | `runtime/runtime.py`（判定の元と確認期間の消費）、`runtime/app.py`（台帳の場所） | `tests/modes/test_promotion_ledger.py`、`tests/modes/test_frozen_series.py` |
 | `src/fx_trader/trading/stage_a_discovery.py` | 集約方法を発見期間(CONFIRM_START前)だけで採点する。確認・保留の行は拒否 | [段階A 取引器](features/stage-a-trader.md) | - | `tests/trading/test_stage_a_discovery.py` |
 | `src/fx_trader/trading/stage_a_trader.py`、`src/fx_trader/predict/accuracy_stage_a_store.py` | 段階Aの予想の保存（JSONL）と、保存した予想だけを受ける取引器。精度の表と円の表を分ける | [段階A 取引器](features/stage-a-trader.md) | [予想の精度の事前登録](verification/20261215-prediction-accuracy-preregistration.md) | `tests/trading/test_stage_a_trader.py`、`tests/predict/test_accuracy_stage_a_store.py` |
 | `src/fx_trader/allocation/` |  | [2026-11-29-allocation](plans/2026-11-29-allocation.md) | | |

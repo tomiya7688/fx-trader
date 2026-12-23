@@ -10,7 +10,7 @@ import hashlib
 import json
 import math
 from collections.abc import Iterable, Mapping, Sequence
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 
 import numpy as np
 
@@ -26,6 +26,59 @@ C6_METHOD_SPA = "spa"
 _HALF = 0.5
 # 1日の長さ(ミリ秒)
 _DAY_MS = 86_400_000
+# 取引日の番号の起点の日
+_EPOCH = date(1970, 1, 1)
+# C3の登録列に要る暦の年の数
+C3_MIN_YEARS = 3
+# プロジェクトの保留期間の始め(2026-08-29)。これ以降の日は登録列に入れない
+HOLDOUT_FIRST_DAY = (date(2026, 8, 29) - _EPOCH).days
+
+
+# {
+#   "責務": {"day_of_date": "暦の日付(日本時間の7時で区切る取引日の日付)を、取引日の番号にする"},
+#   "処理": ["1970-01-01からの日数にする"],
+#   "引数": {"value": "取引日の日付"},
+#   "戻り値": {"day": "取引日の番号"}
+# }
+def day_of_date(value: date) -> int:
+    return (value - _EPOCH).days
+
+
+# {
+#   "責務": {"date_of_day": "取引日の番号を、暦の日付に戻す"},
+#   "引数": {"day": "取引日の番号"},
+#   "戻り値": {"value": "取引日の日付"}
+# }
+def date_of_day(day: int) -> date:
+    return date.fromordinal(_EPOCH.toordinal() + day)
+
+
+# {
+#   "責務": {"check_series": "版の登録列(取引日の番号と、費用の後の円)を検査して、辞書にする"},
+#   "処理": [
+#     "空の列、整数でない日や負の日、有限でない数、同じ日の重複を拒否する",
+#     "before以降の日(未来の日や保留期間の日)を拒否する"
+#   ],
+#   "引数": {"rows": "(取引日の番号, 円)の組の一覧", "before": "この番号より前の日だけを許す"},
+#   "戻り値": {"series": "取引日の番号から円へ(日の昇順)"},
+#   "エラー": {"ValueError": "上の条件に当たる"}
+# }
+def check_series(rows: Iterable[Sequence[object]], before: int) -> dict[int, float]:
+    series: dict[int, float] = {}
+    for row in rows:
+        day, yen = row
+        if isinstance(day, bool) or not isinstance(day, int) or day < 0:
+            raise ValueError(f"日は0以上の整数にします: {day!r}")
+        if isinstance(yen, bool) or not isinstance(yen, int | float) or not math.isfinite(yen):
+            raise ValueError(f"円は有限の数にします: {yen!r}")
+        if day in series:
+            raise ValueError(f"同じ日が重複しています: {date_of_day(day)}")
+        if day >= before:
+            raise ValueError(f"{date_of_day(before)}以降の日は登録できません: {day}")
+        series[day] = float(yen)
+    if not series:
+        raise ValueError("日次の列が空です")
+    return dict(sorted(series.items()))
 
 
 # {
@@ -117,6 +170,38 @@ def c2_status(first: int | None, last: int, min_days: int) -> str:
 
 
 # {
+#   "責務": {"second_half_total": "評価期間の後半(中央以降の取引日)の利益の合計を返す"},
+#   "処理": ["期間の暦の日数の半分の日を中央とし、それ以降の日の損益を足す"],
+#   "引数": {
+#     "days": "評価の取引日の一覧", "daily": "取引日の番号から損益へ(無い日は0)",
+#     "first": "始めの取引日", "last": "終わりの取引日"
+#   },
+#   "戻り値": {"total": "後半の損益の合計(円)"}
+# }
+def second_half_total(
+    days: Sequence[int], daily: Mapping[int, float], first: int, last: int
+) -> float:
+    middle = first + (last - first + 1) // 2
+    return sum(daily.get(day, 0.0) for day in days if day >= middle)
+
+
+# {
+#   "責務": {"c3_series_status": "C3: 版の登録列(歩進検証の日次損益)で、年ごとの利益の安定を判定する"},
+#   "処理": [
+#     "列が無い、または暦の年がC3_MIN_YEARS未満なら欠損",
+#     "列の始めから終わりを評価期間として c3_status で判定する"
+#   ],
+#   "引数": {"series": "取引日の番号から費用の後の円へ。無ければNone"},
+#   "戻り値": {"status": "pass、fail、missing", "detail": "判定の内訳"}
+# }
+def c3_series_status(series: Mapping[int, float] | None) -> tuple[str, dict[str, object]]:
+    if not series or len({year_of(day) for day in series}) < C3_MIN_YEARS:
+        return MISSING, {}
+    days = sorted(series)
+    return c3_status(days, series, days[0], days[-1])
+
+
+# {
 #   "責務": {"c3_status": "C3: 年ごとの利益の安定を判定する"},
 #   "処理": [
 #     "年ごとの利益が正の年が半分以上",
@@ -139,8 +224,7 @@ def c3_status(
         year = year_of(day)
         years[year] = years.get(year, 0.0) + daily.get(day, 0.0)
     total = sum(daily.get(day, 0.0) for day in days)
-    middle = first + (last - first + 1) // 2
-    second_half = sum(daily.get(day, 0.0) for day in days if day >= middle)
+    second_half = second_half_total(days, daily, first, last)
     positive_years = sum(1 for value in years.values() if value > 0)
     largest = max(years.values())
     checks = {
@@ -246,7 +330,7 @@ def c6_status(
 #     "block": "平均ブロック長(日)", "seed": "乱数の種"
 #   },
 #   "戻り値": {"status": "pass、fail、missing", "p": "SPAのp値。欠損ならNone"},
-#   "補足": ["試行ごとの日次の系列は登録台帳に無いため、本番の判定では今は欠損になる"]
+#   "補足": ["系列は登録台帳の日次の列から作る。列を持たない試行の版が1つでもあれば欠損になる"]
 # }
 def c6_spa_status(
     returns: Sequence[Sequence[float]] | None,
@@ -291,9 +375,9 @@ def c6_by_method(method: str, dsr: str, spa: str) -> str:
 
 
 # {
-#   "責務": {"c7_status": "C7: 2つの仮想口座が、どちらもC1とC3を満たすかを判定する"},
+#   "責務": {"c7_status": "C7: 2つの仮想口座が、どちらも口座の条件(C1と後半の利益)を満たすかを判定する"},
 #   "処理": ["口座が2つ未満なら欠損。どの口座も満たさなければ不合格"],
-#   "引数": {"per_account": "口座の識別子ごとの、C1とC3の判定の結果(真偽)"},
+#   "引数": {"per_account": "口座の識別子ごとの、C1が合格で後半の利益が正か(真偽)"},
 #   "戻り値": {"status": "pass、fail、missing"}
 # }
 def c7_status(per_account: Mapping[str, bool]) -> str:

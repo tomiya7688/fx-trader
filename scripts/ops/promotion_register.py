@@ -1,4 +1,4 @@
-"""昇格の登録台帳へ、版・試行・確認期間を登録し、台帳の現在の内容を一覧で出します。
+"""昇格の登録台帳へ、版・試行・確認期間・日次の列を登録し、台帳の現在の内容を一覧で出します。
 
 使い方(リポジトリの直下で実行):
   .venv/Scripts/python.exe scripts/ops/promotion_register.py version --symbol USDJPY --content-file design.json
@@ -6,28 +6,36 @@
   .venv/Scripts/python.exe scripts/ops/promotion_register.py model --symbol USDJPY --models-root data/models
   .venv/Scripts/python.exe scripts/ops/promotion_register.py trial --key USDJPY/H1/ma --version <版ID> --sharpe 0.42
   .venv/Scripts/python.exe scripts/ops/promotion_register.py holdout --symbol USDJPY --version <版ID> --period h1 --first-day 20300 --last-day 20320
+  .venv/Scripts/python.exe scripts/ops/promotion_register.py series --symbol USDJPY --version <版ID> --file series.csv
   .venv/Scripts/python.exe scripts/ops/promotion_register.py list
 
 台帳の場所は --ledger で指定します。省略時は config/default.toml の db_path の親にある promotion_ledger.jsonl です(runtime/app.py と同じ)。
 確認期間の始めの日は、今日の取引日の番号より後でなければ登録できません(結果を見る前に固定するため)。
+日次の列は、歩進検証の各日の費用の後の円です。CSVは見出しが date,yen、JSONは {"date": "YYYY-MM-DD", "yen": 数} の配列です。
+日付は取引日(日本時間7時区切り)の日付です。今日以降、2026-08-29以降、重複は拒否します。一度だけ書け、上書きできません。
 確認期間の使用(claim)は運用モードの承認の判定が行うため、この道具では行いません。
 終了コード: 0 は成功、1 は台帳の拒否(LedgerError)、2 は入力の誤り。価格データは読みません。
 設計: docs/features/symbol-promotion.md
 """
 
 import argparse
+import csv
+import io
 import json
 import sys
 import time
 import tomllib
 from collections.abc import Sequence
+from datetime import date
 from pathlib import Path
 
 from fx_trader.ledger.journal import load
 from fx_trader.ledger.records import ACCOUNT_MAIN, ModeChange
+from fx_trader.modes.criteria import date_of_day, day_of_date
 from fx_trader.modes.promotion_ledger import (
     KIND_CLAIM,
     KIND_HOLDOUT,
+    KIND_SERIES,
     KIND_TRIAL,
     KIND_VERSION,
     LedgerError,
@@ -97,8 +105,49 @@ def fixed_model_name(changes: Sequence[ModeChange], account: str, symbol: str) -
 
 
 # {
+#   "責務": {"read_series": "日次の列のファイル(CSVかJSON)を、(取引日の番号, 円)の一覧にする"},
+#   "処理": [
+#     "拡張子が.csvなら見出し date,yen の表、.jsonなら date と yen を持つオブジェクトの配列として読む",
+#     "日付は YYYY-MM-DD を取引日の番号にする"
+#   ],
+#   "引数": {"path": "ファイル"},
+#   "戻り値": {"rows": "(取引日の番号, 円)の一覧"},
+#   "エラー": {"ValueError": "拡張子、見出し、行、日付、円の形が違う", "OSError": "読めない"}
+# }
+def read_series(path: Path) -> list[tuple[int, float]]:
+    text = path.read_text(encoding="utf-8-sig")
+    suffix = path.suffix.lower()
+    if suffix == ".csv":
+        table = list(csv.reader(io.StringIO(text)))
+        if not table or table[0] != ["date", "yen"]:
+            raise ValueError("CSVの見出しは date,yen にします")
+        items = []
+        for row in table[1:]:
+            if not row:
+                continue
+            if len(row) != 2:
+                raise ValueError(f"CSVの行は date,yen の2列にします: {row}")
+            items.append((row[0], float(row[1])))
+    elif suffix == ".json":
+        data = json.loads(text)
+        if not isinstance(data, list) or not all(
+            isinstance(item, dict) and set(item) == {"date", "yen"} for item in data
+        ):
+            raise ValueError('JSONは {"date": ..., "yen": ...} の配列にします')
+        items = [(item["date"], item["yen"]) for item in data]
+    else:
+        raise ValueError("日次の列のファイルは .csv か .json にします")
+    rows = []
+    for day, yen in items:
+        if not isinstance(day, str):
+            raise ValueError(f"日付は YYYY-MM-DD の文字にします: {day!r}")
+        rows.append((day_of_date(date.fromisoformat(day)), yen))
+    return rows
+
+
+# {
 #   "責務": {"build_parser": "道具のコマンドの引数の型を作る"},
-#   "処理": ["version・trial・holdout・list の4つの小命令と、それぞれの引数を登録する"],
+#   "処理": ["version・model・trial・holdout・series・list の小命令と、それぞれの引数を登録する"],
 #   "戻り値": {"parser": "引数の解析器"}
 # }
 def build_parser() -> argparse.ArgumentParser:
@@ -139,6 +188,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     holdout.add_argument("--last-day", required=True, type=int, help="終わりの取引日の番号")
 
+    series = sub.add_parser("series", help="版の日次の列(歩進検証の円)を一度だけ登録する")
+    series.add_argument("--symbol", required=True, help="銘柄")
+    series.add_argument("--version", required=True, help="版ID")
+    series.add_argument("--file", required=True, type=Path, help="CSVかJSONの日付と円")
+
     sub.add_parser("list", help="台帳の現在の内容と今日の取引日の番号を出す")
     return parser
 
@@ -158,6 +212,13 @@ def describe(record: dict) -> str:
         return (
             f"確認期間 {record['symbol']} 版={record['version']} 期間={record['period']} "
             f"取引日 {record['first_day']}〜{record['last_day']}"
+        )
+    if kind == KIND_SERIES:
+        days = record["days"]
+        first, last = date_of_day(days[0][0]), date_of_day(days[-1][0])
+        return (
+            f"日次列 {record['symbol']} 版={record['version']} 件数={len(days)} "
+            f"日付 {first}〜{last}"
         )
     if kind == KIND_CLAIM:
         return f"使用 {record['symbol']} 版={record['version']} 期間={record['period']}"
@@ -225,6 +286,9 @@ def run(argv: Sequence[str] | None = None, now_ms: int | None = None) -> int:
                 args.symbol, args.version, args.period, args.first_day, args.last_day
             )
             print("確認期間を登録しました")
+        elif args.command == "series":
+            ledger.register_series(args.symbol, args.version, read_series(args.file), today)
+            print("日次の列を登録しました")
         else:
             print(f"今日の取引日の番号: {today}")
             for record in ledger.read():

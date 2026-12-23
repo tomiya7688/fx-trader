@@ -73,6 +73,21 @@ class Holdout:
 
 
 # {
+#   "責務": {"FrozenSeries": "固定した版の登録列(歩進検証の日次損益)を保持する"},
+#   "フィールド": {
+#     "version": "固定した版(運用モードの版の名前)",
+#     "daily": "取引日の番号から費用の後の円へ(日の昇順)",
+#     "others": "SPA用の、他の試行の版の系列の一覧(各系列はdailyと同じ日の順)。揃わなければNone"
+#   }
+# }
+@dataclass(frozen=True)
+class FrozenSeries:
+    version: str
+    daily: Mapping[int, float]
+    others: tuple[tuple[float, ...], ...] | None = None
+
+
+# {
 #   "責務": {"ModeData": "運用モードが判定に使う成績の元を保持する"},
 #   "フィールド": {
 #     "trades": "取引の一覧(仮想と実際、全銘柄が混ざってよい)",
@@ -81,7 +96,7 @@ class Holdout:
 #     "trials": "C6の試行の数(登録台帳)。無ければNone",
 #     "var_sr": "C6の試行間のシャープの分散(登録台帳)。無ければNone",
 #     "holdouts": "銘柄から、その銘柄のC9の確認期間(未消費で終わったもの)への辞書。無ければ空",
-#     "trial_returns": "C6のSPA用の、他の試行の日次の系列の一覧(各系列は評価の取引日と同じ長さ)。台帳に無ければNone",
+#     "frozen": "銘柄から、固定した版の登録列(C3とC6のSPAに使う)への辞書。無ければ空",
 #     "c6_methods": "銘柄ごとに、版の登録で固定したC6の手法(dsr か spa)。版に無ければ dsr",
 #     "paper_trades": "paperの口座の仮想の取引。C7だけが使う。記録が無い・読めない時はNone"
 #   }
@@ -94,7 +109,7 @@ class ModeData:
     trials: int | None = None
     var_sr: float | None = None
     holdouts: Mapping[str, Holdout] = field(default_factory=dict)
-    trial_returns: Sequence[Sequence[float]] | None = None
+    frozen: Mapping[str, FrozenSeries] = field(default_factory=dict)
     c6_methods: Mapping[str, str] = field(default_factory=dict)
     paper_trades: Sequence[Trade] | None = None
 
@@ -205,7 +220,8 @@ def _daily(trades: Sequence[Trade]) -> dict[int, float]:
 # {
 #   "責務": {"_strict": "昇格のC1〜C10を判定する"},
 #   "処理": [
-#     "数えた取引から、C1(HAC下限)、C2(期間の暦の日数)、C3(年ごとの安定)、C4(10%)、C5(破産)を計算する",
+#     "数えた取引から、C1(HAC下限)、C2(期間の暦の日数)、C4(10%)、C5(破産)を計算する",
+#     "C3(年ごとの安定)は、固定した版の登録列で判定する(列が無い、版が違う時は欠損)",
 #     "C6(試行数)、C7(2口座)、C8(費用率)、C9(確認期間)、C10(全体への効き目)を計算する",
 #     "データが無い条件は欠損(missing)として、合格にしない"
 #   ],
@@ -235,7 +251,10 @@ def _strict(
     pnls = [item.pnl for item in counted]
     c1, _ = criteria.c1_status(pnls, config.promote_hac_z)
     c2 = criteria.c2_status(first if first <= last else None, last, config.promote_span_days)
-    c3, _ = criteria.c3_status(days, daily, first, last)
+    frozen = data.frozen.get(symbol)
+    if frozen is not None and frozen.version != version:
+        frozen = None
+    c3, _ = criteria.c3_series_status(None if frozen is None else frozen.daily)
     c4, _ = criteria.c4_status(series, budget, config.promote_max_drawdown_share)
     c5, _ = criteria.c5_status(
         series,
@@ -245,7 +264,7 @@ def _strict(
         config.promote_bootstrap_runs,
         config.promote_bootstrap_seed,
     )
-    c6 = _c6_status(config, data, symbol, days, series)
+    c6 = _c6_status(config, data, symbol, frozen, series)
     c7 = _c7_status(config, state, data, symbol, days, first, last, version, counted)
     c8, _ = criteria.c8_status([item.cost for item in counted], pnls, config.promote_cost_share)
     c9 = _holdout_status(config, state, data, symbol, first, today, version)
@@ -266,7 +285,7 @@ def _strict(
 
 
 # {
-#   "責務": {"_c7_status": "C7: runtimeの仮想口座とpaperの口座の、両方がC1とC3を満たすかを判定する"},
+#   "責務": {"_c7_status": "C7: runtimeの仮想口座とpaperの口座の、両方がC1を満たし後半の利益が正かを判定する"},
 #   "処理": [
 #     "runtime側は数えた取引をまとめて1口座にする(runtimeの口座を増やしても2口座にならない)",
 #     "paper側にも同じ期間、緊急停止の除外、固定した版の条件をかける",
@@ -298,8 +317,8 @@ def _c7_status(
         if not mine:
             continue
         account_c1, _ = criteria.c1_status([item.pnl for item in mine], config.promote_hac_z)
-        account_c3, _ = criteria.c3_status(days, _daily(mine), first, last)
-        per_account[name] = account_c1 == criteria.PASS and account_c3 == criteria.PASS
+        second_half = criteria.second_half_total(days, _daily(mine), first, last)
+        per_account[name] = account_c1 == criteria.PASS and second_half > 0
     return criteria.c7_status(per_account)
 
 
@@ -311,13 +330,18 @@ def _c7_status(
 #     "SPAを固定した時だけSPAを計算する(DSRを固定した時はSPAを計算しない)"
 #   ],
 #   "引数": {
-#     "config": "設定", "data": "成績の元", "symbol": "銘柄", "days": "評価の取引日の一覧",
-#     "series": "候補の日ごとの損益"
+#     "config": "設定", "data": "成績の元", "symbol": "銘柄",
+#     "frozen": "固定した版の登録列(SPAの系列)。無ければNone",
+#     "series": "仮想取引の日ごとの損益(DSRに使う)"
 #   },
 #   "戻り値": {"status": "pass、fail、missing"}
 # }
 def _c6_status(
-    config: ModesConfig, data: ModeData, symbol: str, days: Sequence[int], series: Sequence[float]
+    config: ModesConfig,
+    data: ModeData,
+    symbol: str,
+    frozen: FrozenSeries | None,
+    series: Sequence[float],
 ) -> str:
     method = data.c6_methods.get(symbol, criteria.C6_METHOD_DSR)
     dsr = criteria.MISSING
@@ -325,29 +349,26 @@ def _c6_status(
     if method == criteria.C6_METHOD_DSR:
         dsr, _ = criteria.c6_status(series, data.trials, data.var_sr, config.promote_pvalue)
     elif method == criteria.C6_METHOD_SPA:
-        spa = _spa_status(config, data, days, series)
+        spa = _spa_status(config, frozen)
     return criteria.c6_by_method(method, dsr, spa)
 
 
 # {
-#   "責務": {"_spa_status": "C6のSPA: 候補と台帳の他の試行の系列で、候補が最良で有意かを判定する"},
+#   "責務": {"_spa_status": "C6のSPA: 版の登録列と他の試行の系列で、候補が最良で有意かを判定する"},
 #   "処理": [
-#     "台帳の試行の系列が無い、または長さが評価の取引日と違えば欠損(合格にしない)",
-#     "候補の系列を列0に、他の試行を列1以降にして criteria.c6_spa_status へ渡す"
+#     "登録列か他の試行の系列が無い、または長さが登録列の日数と違えば欠損(合格にしない)",
+#     "登録列を列0に、他の試行を列1以降にして criteria.c6_spa_status へ渡す"
 #   ],
-#   "引数": {
-#     "config": "設定", "data": "成績の元", "days": "評価の取引日の一覧", "series": "候補の日ごとの損益"
-#   },
+#   "引数": {"config": "設定", "frozen": "固定した版の登録列。無ければNone"},
 #   "戻り値": {"status": "pass、fail、missing"}
 # }
-def _spa_status(
-    config: ModesConfig, data: ModeData, days: Sequence[int], series: Sequence[float]
-) -> str:
-    if data.trial_returns is None or any(len(item) != len(days) for item in data.trial_returns):
+def _spa_status(config: ModesConfig, frozen: FrozenSeries | None) -> str:
+    if frozen is None or frozen.others is None:
         return criteria.MISSING
-    matrix = [
-        [series[row], *(item[row] for item in data.trial_returns)] for row in range(len(days))
-    ]
+    series = [frozen.daily[day] for day in sorted(frozen.daily)]
+    if any(len(item) != len(series) for item in frozen.others):
+        return criteria.MISSING
+    matrix = [[value, *(item[row] for item in frozen.others)] for row, value in enumerate(series)]
     status, _ = criteria.c6_spa_status(
         matrix,
         0,

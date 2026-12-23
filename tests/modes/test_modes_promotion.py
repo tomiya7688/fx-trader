@@ -12,7 +12,7 @@ from modes_data import (
     winning_trades,
 )
 
-from fx_trader.modes.promotion import ModeData, evaluate_candidate
+from fx_trader.modes.promotion import FrozenSeries, ModeData, evaluate_candidate
 from fx_trader.modes.state import make_reason, restore
 
 # 20取引日(D0+1からD0+20)がそろう「今」。D0の1時にモデルを固定した
@@ -186,17 +186,27 @@ def test_the_requirement_is_a_parameter_so_resume_can_use_shorter_periods():
 
 
 # {
-#   "責務": {"test_spa_missing_without_series": "系列が無い、長さが違う時は欠損"},
+#   "責務": {"_with_series": "版の登録列と、他の試行の系列を持つ成績の元を作る"},
+#   "引数": {"series": "候補の日ごとの損益の一覧", "others": "他の試行の系列。無ければNone"},
+#   "戻り値": {"data": "成績の元"}
+# }
+def _with_series(series, others):
+    frozen = FrozenSeries("v1", dict(enumerate(series)), others)
+    return replace(data(), frozen={SYMBOL: frozen})
+
+
+# {
+#   "責務": {"test_spa_missing_without_series": "登録列か他の試行の系列が無い、長さが違う時は欠損"},
 #   "戻り値": []
 # }
 def test_spa_is_missing_unless_the_trial_series_match_the_days():
     from fx_trader.modes.promotion import _spa_status
 
     config = cfg()
-    days = [1, 2, 3]
-    assert _spa_status(config, data(), days, [1.0, 2.0, 3.0]) == "missing"
-    short = replace(data(), trial_returns=[[1.0, 2.0]])
-    assert _spa_status(config, short, days, [1.0, 2.0, 3.0]) == "missing"
+    assert _spa_status(config, None) == "missing"
+    assert _spa_status(config, FrozenSeries("v1", {1: 1.0, 2: 2.0}, None)) == "missing"
+    short = FrozenSeries("v1", {1: 1.0, 2: 2.0, 3: 3.0}, ((1.0, 2.0),))
+    assert _spa_status(config, short) == "missing"
 
 
 # {
@@ -207,19 +217,19 @@ def test_c6_uses_only_the_fixed_method_even_if_the_other_passes():
     from fx_trader.modes.promotion import _c6_status
 
     config = cfg()
-    days = list(range(300))
     varied = [100.0 + (i % 3) for i in range(300)]
     dsr_ok = replace(data(), trials=10, var_sr=0.01)
-    assert _c6_status(config, dsr_ok, SYMBOL, days, varied) == "pass"
+    assert _c6_status(config, dsr_ok, SYMBOL, None, varied) == "pass"
     # 固定した手法がSPAなら、SPAの系列が無い時はDSRが合格でも欠損
     assert (
-        _c6_status(config, replace(dsr_ok, c6_methods={SYMBOL: "spa"}), SYMBOL, days, varied)
+        _c6_status(config, replace(dsr_ok, c6_methods={SYMBOL: "spa"}), SYMBOL, None, varied)
         == "missing"
     )
     # 既定(DSR)で試行の数が無ければ、SPAが合格でも欠損(合格にしない)
     steps = [1.3 if i % 2 else 0.7 for i in range(300)]
     worse = [-1.0 + 0.3 * (-1) ** i for i in range(300)]
-    only_spa = replace(data(), trial_returns=[worse])
-    assert _c6_status(config, only_spa, SYMBOL, days, steps) == "missing"
+    only_spa = _with_series(steps, (tuple(worse),))
+    frozen = only_spa.frozen[SYMBOL]
+    assert _c6_status(config, only_spa, SYMBOL, frozen, steps) == "missing"
     spa_fixed = replace(only_spa, c6_methods={SYMBOL: "spa"})
-    assert _c6_status(config, spa_fixed, SYMBOL, days, steps) == "pass"
+    assert _c6_status(config, spa_fixed, SYMBOL, frozen, steps) == "pass"
