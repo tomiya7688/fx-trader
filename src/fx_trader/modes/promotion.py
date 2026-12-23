@@ -8,14 +8,17 @@
 #     "数える取引は、仮想口座の、その銘柄の、固定した版の予測から建てたものです。",
 #     "データの異常による緊急停止の間に建てた取引と、決済した取引は数えません",
 #     "期間と件数は、昇格は設定の値、再開は評価に入った理由で変えた値を、呼ぶ側が渡します",
-#     "モデルを固定していなければ、期間が決まらないので、候補にしません"
+#     "モデルを固定していなければ、期間が決まらないので、候補にしません",
+#     "昇格(strict=True)は、設計書の基準C1〜C10も全部満たす必要があります。再開には使いません",
+#     "C6の試行数・C9の保留の結果は登録台帳から渡します。無い時は欠損として不合格にします"
 #   ]
 # }
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from fx_trader.ledger.analytics import Pair
 from fx_trader.ledger.records import Trade
+from fx_trader.modes import criteria
 from fx_trader.modes.config import ModesConfig
 from fx_trader.modes.rules import day_of, symbol_day_end, symbol_live
 from fx_trader.modes.state import ModeState
@@ -35,14 +38,45 @@ CHECKS = (
     "no_symbol_hit",
     "order_confirmed",
 )
+# 設計書(symbol-promotion.md)の基準C1〜C10。昇格のときだけ追加して判定する
+STRICT_CHECKS = (
+    "c1_hac",
+    "c2_span",
+    "c3_stable",
+    "c4_drawdown",
+    "c5_ruin",
+    "c6_multiple",
+    "c7_both_accounts",
+    "c8_cost",
+    "c9_holdout",
+    "c10_portfolio",
+)
 
 
 # {
-#   "責務": {"ModeData"},
+#   "責務": {"Holdout": "固定した版の、見ていない期間(確認期間)の結果を保持する"},
+#   "フィールド": {
+#     "version": "固定した版", "first_day": "確認期間の始めの取引日", "last_day": "確認期間の終わりの取引日",
+#     "trades": "確認期間の取引の一覧(全銘柄が混ざってよい)"
+#   }
+# }
+@dataclass(frozen=True)
+class Holdout:
+    version: str
+    first_day: int
+    last_day: int
+    trades: Sequence[Trade]
+
+
+# {
+#   "責務": {"ModeData": "運用モードが判定に使う成績の元を保持する"},
 #   "フィールド": {
 #     "trades": "取引の一覧(仮想と実際、全銘柄が混ざってよい)",
 #     "pairs": "(予測, 結果)の一覧",
-#     "open_days": "(銘柄, 始めの日, 終わりの日)から、市場が開いた取引日の一覧を返す関数"
+#     "open_days": "(銘柄, 始めの日, 終わりの日)から、市場が開いた取引日の一覧を返す関数",
+#     "trials": "C6の試行の数(登録台帳)。無ければNone",
+#     "var_sr": "C6の試行間のシャープの分散(登録台帳)。無ければNone",
+#     "holdout": "C9の確認期間の結果(登録台帳)。無ければNone"
 #   }
 # }
 @dataclass(frozen=True)
@@ -50,6 +84,9 @@ class ModeData:
     trades: Sequence[Trade]
     pairs: Sequence[Pair]
     open_days: Callable[[str, int, int], Sequence[int]]
+    trials: int | None = None
+    var_sr: float | None = None
+    holdout: Holdout | None = None
 
 
 # {
@@ -62,7 +99,8 @@ class ModeData:
 #     "profit_factor": "利益合計÷損失合計。損失がなければNone",
 #     "max_drawdown": "資産の最大の下落(円)",
 #     "interval": "取引日ごとの平均損益の90%の区間。取引がなければNone",
-#     "requirement": "必要な(取引日数, 件数)"
+#     "requirement": "必要な(取引日数, 件数)",
+#     "criteria": "昇格のC1〜C10の判定の文字(pass、fail、missing)。昇格以外は空"
 #   }
 # }
 @dataclass(frozen=True)
@@ -79,6 +117,7 @@ class Candidate:
     max_drawdown: float
     interval: tuple[float, float] | None
     requirement: tuple[int, int]
+    criteria: dict[str, str] = field(default_factory=dict)
 
 
 # {
@@ -103,7 +142,7 @@ def _version_of(key: str | None) -> str | None:
 #     "last": "終わりの日",
 #     "version": "固定した版"
 #   },
-#   "戻り値": {"trades": "数える取引"}
+#   "戻り値": {"trades": "数える取引(決済の時刻順)"}
 # }
 def _counted_trades(
     state: ModeState,
@@ -125,7 +164,162 @@ def _counted_trades(
         if state.excluded(item.entry_ms) or state.excluded(item.exit_ms):
             continue
         kept.append(item)
-    return kept
+    return sorted(kept, key=lambda item: item.exit_ms)
+
+
+# {
+#   "責務": {"_daily": "取引を決済の取引日ごとの損益の合計にする"},
+#   "引数": {"trades": "数える取引"},
+#   "戻り値": {"daily": "取引日の番号から損益の合計(円)へ。取引のない日は含まない"}
+# }
+def _daily(trades: Sequence[Trade]) -> dict[int, float]:
+    daily: dict[int, float] = {}
+    for item in trades:
+        daily[day_of(item.exit_ms)] = daily.get(day_of(item.exit_ms), 0.0) + item.pnl
+    return daily
+
+
+# {
+#   "責務": {"_strict": "昇格のC1〜C10を判定する"},
+#   "処理": [
+#     "数えた取引から、C1(HAC下限)、C2(期間の暦の日数)、C3(年ごとの安定)、C4(10%)、C5(破産)を計算する",
+#     "C6(試行数)、C7(2口座)、C8(費用率)、C9(確認期間)、C10(全体への効き目)を計算する",
+#     "データが無い条件は欠損(missing)として、合格にしない"
+#   ],
+#   "引数": {
+#     "config": "設定", "state": "状態", "data": "成績の元", "symbol": "銘柄",
+#     "first": "期間の始めの取引日", "last": "期間の終わりの取引日", "version": "固定した版",
+#     "counted": "数えた取引", "practice": "実践中の銘柄の一覧(候補自身は含まない)"
+#   },
+#   "戻り値": {"found": "(判定の真偽, 判定の文字)の組。キーはSTRICT_CHECKS"}
+# }
+def _strict(
+    config: ModesConfig,
+    state: ModeState,
+    data: ModeData,
+    symbol: str,
+    first: int,
+    last: int,
+    version: str | None,
+    counted: list[Trade],
+    practice: Sequence[str],
+    today: int,
+) -> dict[str, tuple[bool, str]]:
+    days = list(data.open_days(symbol, first, last)) if first <= last else []
+    daily = _daily(counted)
+    series = [daily.get(day, 0.0) for day in days]
+    budget = config.budget_yen
+    pnls = [item.pnl for item in counted]
+    c1, _ = criteria.c1_status(pnls, config.promote_hac_z)
+    c2 = criteria.c2_status(first if first <= last else None, last, config.promote_span_days)
+    c3, _ = criteria.c3_status(days, daily, first, last)
+    c4, _ = criteria.c4_status(series, budget, config.promote_max_drawdown_share)
+    c5, _ = criteria.c5_status(
+        series,
+        budget,
+        config.promote_ruin_share,
+        config.promote_bootstrap_block,
+        config.promote_bootstrap_runs,
+        config.promote_bootstrap_seed,
+    )
+    c6, _ = criteria.c6_status(series, data.trials, data.var_sr, config.promote_pvalue)
+    per_account = {}
+    for account in sorted({item.account_id for item in counted}):
+        mine = [item for item in counted if item.account_id == account]
+        account_c1, _ = criteria.c1_status([item.pnl for item in mine], config.promote_hac_z)
+        account_c3, _ = criteria.c3_status(days, _daily(mine), first, last)
+        per_account[account] = account_c1 == criteria.PASS and account_c3 == criteria.PASS
+    c7 = criteria.c7_status(per_account)
+    c8, _ = criteria.c8_status([item.cost for item in counted], pnls, config.promote_cost_share)
+    c9 = _holdout_status(config, state, data, symbol, first, today, version)
+    c10 = _portfolio_status(config, state, data, symbol, first, last, days, daily, practice)
+    results = {
+        "c1_hac": c1,
+        "c2_span": c2,
+        "c3_stable": c3,
+        "c4_drawdown": c4,
+        "c5_ruin": c5,
+        "c6_multiple": c6,
+        "c7_both_accounts": c7,
+        "c8_cost": c8,
+        "c9_holdout": c9,
+        "c10_portfolio": c10,
+    }
+    return {name: (status == criteria.PASS, status) for name, status in results.items()}
+
+
+# {
+#   "責務": {"_holdout_status": "C9: 固定した版の確認期間で、C1が正のままかを判定する"},
+#   "処理": [
+#     "確認期間の結果が無い、または版が違えば欠損か不合格",
+#     "確認期間が評価期間より後でなければ不合格",
+#     "確認期間の数えた取引でC1(HAC下限)を判定する"
+#   ],
+#   "引数": {
+#     "config": "設定", "state": "状態", "data": "成績の元", "symbol": "銘柄",
+#     "last": "評価期間の終わりの取引日", "version": "固定した版"
+#   },
+#   "戻り値": {"status": "pass、fail、missing"}
+# }
+def _holdout_status(
+    config: ModesConfig,
+    state: ModeState,
+    data: ModeData,
+    symbol: str,
+    first: int,
+    today: int,
+    version: str | None,
+) -> str:
+    holdout = data.holdout
+    if holdout is None or version is None:
+        return criteria.MISSING
+    # 確認期間は評価の期間の後ろ。版が違うか、評価の期間より前なら不合格
+    if holdout.version != version or holdout.first_day <= first:
+        return criteria.FAIL
+    # 確認期間が終わっていなければ、まだ判定できない(欠損)
+    if holdout.last_day > today - 1:
+        return criteria.MISSING
+    mine = _counted_trades(
+        state, holdout.trades, symbol, holdout.first_day, holdout.last_day, version
+    )
+    status, _ = criteria.c1_status([item.pnl for item in mine], config.promote_hac_z)
+    return status
+
+
+# {
+#   "責務": {"_portfolio_status": "C10: 候補を実践中の銘柄に足したとき、全体が悪くならないかを判定する"},
+#   "処理": [
+#     "実践中の銘柄それぞれの、同じ評価期間の取引を、その銘柄の固定した版で数える",
+#     "候補の取引日の集合と、銘柄ごとの日の損益を、criteria.c10_statusへ渡す"
+#   ],
+#   "引数": {
+#     "config": "設定", "state": "状態", "data": "成績の元", "symbol": "候補の銘柄",
+#     "first": "期間の始めの取引日", "last": "期間の終わりの取引日", "days": "候補の取引日の一覧",
+#     "daily": "候補の日ごとの損益", "practice": "実践中の銘柄の一覧"
+#   },
+#   "戻り値": {"status": "pass、fail、missing"}
+# }
+def _portfolio_status(
+    config: ModesConfig,
+    state: ModeState,
+    data: ModeData,
+    symbol: str,
+    first: int,
+    last: int,
+    days: list[int],
+    daily: dict[int, float],
+    practice: Sequence[str],
+) -> str:
+    existing = []
+    for other in practice:
+        if other == symbol:
+            continue
+        other_version = state.model_of(other)[1]
+        mine = _counted_trades(state, data.trades, other, first, last, other_version)
+        calendar = set(data.open_days(other, first, last)) if first <= last else set()
+        existing.append((calendar, _daily(mine)))
+    status, _, _ = criteria.c10_status((set(days), daily), existing)
+    return status
 
 
 # {
@@ -134,12 +328,15 @@ def _counted_trades(
 #     "モデルの固定と、評価に変わった時刻のうち遅いほうの翌取引日から、前の取引日までを期間にする",
 #     "期間の取引日数、仮想の取引の件数、損益の合計、利益合計÷損失合計、最大の下落を求める",
 #     "期間に全体の停止ルールの該当がないか、銘柄の停止ルールが今当てはまっていないかを調べる",
-#     "注文の確認が済んでいるかを調べる"
+#     "注文の確認が済んでいるかを調べる",
+#     "strictなら、設計書のC1〜C10も判定に加える(欠損は不合格)"
 #   ],
 #   "引数": {
 #     "config": "設定", "state": "状態", "symbol": "銘柄", "now_ms": "判定の時刻",
 #     "data": "成績の元",
-#     "requirement": "必要な(取引日数, 件数)", "floor_ms": "評価に変わった時刻。なければNone"
+#     "requirement": "必要な(取引日数, 件数)", "floor_ms": "評価に変わった時刻。なければNone",
+#     "strict": "真なら昇格のC1〜C10も判定する(再開は偽)",
+#     "practice": "strictの時の、実践中の銘柄の一覧(C10に使う)"
 #   },
 #   "戻り値": {"candidate": "判定の結果"}
 # }
@@ -151,19 +348,28 @@ def evaluate_candidate(
     data: ModeData,
     requirement: tuple[int, int],
     floor_ms: int | None,
+    *,
+    strict: bool = False,
+    practice: Sequence[str] = (),
 ) -> Candidate:
     today = day_of(now_ms)
     last = today - 1
     model_ms, version = state.model_of(symbol)
     checks = dict.fromkeys(CHECKS, False)
+    extra = dict.fromkeys(STRICT_CHECKS, False) if strict else {}
+    marks = dict.fromkeys(STRICT_CHECKS, criteria.MISSING) if strict else {}
     if model_ms is None:
-        return Candidate(symbol, False, checks, None, last, 0, 0, 0.0, None, 0.0, None, requirement)
+        checks.update(extra)
+        return Candidate(
+            symbol, False, checks, None, last, 0, 0, 0.0, None, 0.0, None, requirement, marks
+        )
     first = day_of(max(model_ms, floor_ms if floor_ms is not None else model_ms)) + 1
+    if strict and data.holdout is not None:
+        # 確認期間は見ていない期間として残すため、評価の期間は確認期間の前で終える
+        last = min(last, data.holdout.first_day - 1)
     days = list(data.open_days(symbol, first, last)) if first <= last else []
     counted = _counted_trades(state, data.trades, symbol, first, last, version)
-    daily: dict[int, float] = {}
-    for item in counted:
-        daily[day_of(item.exit_ms)] = daily.get(day_of(item.exit_ms), 0.0) + item.pnl
+    daily = _daily(counted)
     series = [daily[day] for day in sorted(daily)]
     profit = sum(item.pnl for item in counted if item.pnl > 0)
     loss = -sum(item.pnl for item in counted if item.pnl < 0)
@@ -189,6 +395,11 @@ def evaluate_candidate(
         no_symbol_hit=not (live or ended),
         order_confirmed=config.order_confirmed,
     )
+    if strict:
+        found = _strict(config, state, data, symbol, first, last, version, counted, practice, today)
+        extra = {name: ok for name, (ok, _) in found.items()}
+        marks = {name: status for name, (_, status) in found.items()}
+        checks.update(extra)
     interval = bootstrap_interval(series) if series else None
     return Candidate(
         symbol,
@@ -203,4 +414,5 @@ def evaluate_candidate(
         drawdown,
         interval,
         requirement,
+        marks,
     )

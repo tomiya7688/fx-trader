@@ -2,8 +2,11 @@
 #   "責務": {"modes_data": "運用モードのテストで使う、手計算できる時刻と記録を作る"},
 #   "補足": ["取引日の番号dは、日本時間の7時から翌日7時までを表します。dの7時はUTCの22時です"]
 # }
+from dataclasses import replace
+
 from fx_trader.ledger.records import ModeChange, Prediction, Trade, judge_outcome
 from fx_trader.modes.config import ModesConfig
+from fx_trader.modes.promotion import Holdout, ModeData
 from fx_trader.predict.sessions import trading_day
 
 HOUR_MS = 3_600_000
@@ -123,3 +126,28 @@ def open_every_day():
 # }
 def change(ts_ms, scope, mode, reason):
     return ModeChange(ts_ms, scope, mode, reason)
+
+
+# 昇格のC1〜C10は2年分の取引を要する(C2は1年、C3は暦の2年以上で判定する)。
+# 2年分(2口座、1日1件ずつ)と、その後の確認期間(C9)を作る
+SPAN = 1095
+HOLDOUT = 60
+ELIGIBLE_NOW = at(D0 + 1 + SPAN + HOLDOUT, 3)
+
+
+# {
+#   "責務": {"long_data": "昇格の条件を満たす、2年分の仮想取引と確認期間の結果を作る"},
+#   "引数": {"first": "評価の始めの取引日", "version": "固定した版"},
+#   "戻り値": {"data": "成績の元。試行の数と分散は登録台帳の代わりに入れる"}
+# }
+def long_data(first=D0 + 1, version=VERSION):
+    last = first + SPAN - 1
+    trades = []
+    for day in range(first, last + 1):
+        pnl = 100 + (day % 7) * 10
+        trades.append(trade(day, pnl, seq=0, version=version))
+        trades.append(replace(trade(day, pnl + 5, seq=1, version=version), account_id="paper"))
+    held_first, held_last = last + 1, last + HOLDOUT
+    held = [trade(day, 120, seq=0, version=version) for day in range(held_first, held_last + 1)]
+    holdout = Holdout(version, held_first, held_last, held)
+    return ModeData(trades, [], open_every_day(), trials=10, var_sr=0.01, holdout=holdout)
