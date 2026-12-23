@@ -3771,6 +3771,12 @@ record = "docs/verification/20261224-equity-daily-v1.md"
 measure_needed = "費用の業者条件の確定後の再測定。買い持ちの基準を買える銘柄へ全額割りする形で作り直す（未実施）"
 
 [[part]]
+path = "scripts/research/equity_holding_run.py"
+kind = "予想"
+state = "未接続"
+basis = "株・ETFの保有日数版(版2、[equity_holding])の物差し。測定の前に登録した。版1の関数を再利用する。測定後に状態を更新する"
+
+[[part]]
 path = "scripts/research/scoreboard_seeds.py"
 kind = "予想"
 state = "未接続"
