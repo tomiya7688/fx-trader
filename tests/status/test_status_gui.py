@@ -24,7 +24,7 @@ from fx_trader.storage import Store  # noqa: E402
 #   "引数": {"tmp_path": "一時フォルダ", "alive": "取引の処理が動いているか", "run": "確認の結果"},
 #   "戻り値": {"window": "(窓, 記録のファイル, 状態のファイル)"}
 # }
-def window(tmp_path, alive=True, run=True):
+def window(tmp_path, alive=True, run=True, **extra):
     QApplication.instance() or QApplication([])
     ledger_path = tmp_path / "ledger.sqlite3"
     status_path = tmp_path / "status.sqlite3"
@@ -32,12 +32,14 @@ def window(tmp_path, alive=True, run=True):
         fill_ledger(ledger)
     with StatusStore(status_path) as status:
         status.publish(sample_snapshot(), NOW - 1000 if alive else NOW - 60_000)
+    options = {"pick_scopes": lambda scopes: scopes[:1]}
+    options.update(extra)
     win = StatusWindow(
         ledger_path,
         status_path,
         now_ms=lambda: NOW,
         confirm=lambda *_: run,
-        pick_scope=lambda scopes: scopes[0],
+        **options,
     )
     return win, ledger_path, status_path
 
@@ -164,3 +166,77 @@ def test_window_starts_outside_the_repository_root(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     win, *_ = window(tmp_path)
     assert win.findChild(QLabel, "status-overall-mode") is not None
+
+
+# {
+#   "責務": {"test_batch_approve_order": "対象ごとに依頼し全体を最後にする検査"},
+#   "処理": ["3つの対象を選び、確認で実行を選ぶ。依頼の順と件数を見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_batch_approve_order(tmp_path):
+    shown = []
+
+    def confirm_approve(items, down):
+        shown.extend(items)
+        return True
+
+    win, _, status_path = window(
+        tmp_path,
+        pick_scopes=lambda scopes: list(reversed(scopes)),
+        confirm_approve=confirm_approve,
+    )
+    chosen = list(reversed(win._scopes))
+    assert win.run_operation("approve")
+    with StatusStore(status_path) as status:
+        approved = [r.params["scope"] for r in status.requests() if r.kind == "approve"]
+    assert approved == [s for s in chosen if s != "all"] + ["all"]
+    assert [scope for scope, _ in shown] == approved
+
+
+# {
+#   "責務": {"test_batch_approve_cancel_creates_nothing": "取りやめで依頼を作らない検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_batch_approve_cancel_creates_nothing(tmp_path):
+    win, _, status_path = window(
+        tmp_path,
+        pick_scopes=lambda scopes: list(scopes),
+        confirm_approve=lambda items, down: False,
+    )
+    assert win.run_operation("approve") is None
+    assert "取りやめ" in win.findChild(QLabel, "status-banner").text()
+    with StatusStore(status_path) as status:
+        assert not any(r.kind == "approve" for r in status.requests())
+
+
+# {
+#   "責務": {"test_batch_approve_with_trader_down_asks_nothing": "停止中は画面を出さない検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_batch_approve_with_trader_down_asks_nothing(tmp_path):
+    def must_not_ask(*_):
+        raise AssertionError("停止中は選ぶ画面を出さない")
+
+    win, _, status_path = window(
+        tmp_path, alive=False, pick_scopes=must_not_ask, confirm_approve=must_not_ask
+    )
+    message = win.run_operation("approve")
+    assert "1件も作りませんでした" in message
+    with StatusStore(status_path) as status:
+        assert not any(r.kind == "approve" for r in status.requests())
+
+
+# {
+#   "責務": {"test_detail_lists_every_target_and_the_disclaimer": "全対象と許可の文が出る検査"},
+#   "戻り値": []
+# }
+def test_detail_lists_every_target_and_the_disclaimer():
+    from fx_trader.status.gui import approve_detail_text
+
+    text = approve_detail_text([("USD_JPY", [("勝率", "60.0%")]), ("all", [("勝率", "55.0%")])])
+    assert "USD_JPY" in text and "全体" in text
+    assert "  勝率: 60.0%" in text and "  勝率: 55.0%" in text
+    assert "取引してもよい" in text and "仮想口座" in text
