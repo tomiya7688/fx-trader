@@ -1,0 +1,2698 @@
+{
+ "note": "発見期間だけ。的中率0.52と0.55は仮定で、予想できる根拠はない",
+ "capital_jpy": 100000,
+ "discovery_end_ms": {
+  "fx": 1556668800000,
+  "crypto": 1703203200000
+ },
+ "symbols": [
+  {
+   "asset": "fx",
+   "symbol": "USD_JPY",
+   "stored_symbol": "USD_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 2709766,
+     "exact_next_share": 0.9953579017524022,
+     "years": 7.32613316602023,
+     "trades_per_year": 369876.70556799666,
+     "mean_abs_bp": 0.9404546829271875,
+     "median_abs_bp": 0.593207771188986,
+     "cost_bp": 1.4941251657892232,
+     "cost_p75_bp": 2.2316504731404856,
+     "carry_bp": 0.0,
+     "p_star": 1.2943631909720112,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -5387280.028340706,
+      "0.55": -5178568.660426444
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "5m": {
+     "n": 544354,
+     "exact_next_share": 0.9982878788435466,
+     "years": 7.326127462164423,
+     "trades_per_year": 74303.10253422437,
+     "mean_abs_bp": 2.1307628325260515,
+     "median_abs_bp": 1.3992579442101416,
+     "cost_bp": 1.50852799465054,
+     "cost_p75_bp": 2.253497402425628,
+     "carry_bp": 0.0,
+     "p_star": 0.8539877764955561,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1057554.1869341505,
+      "0.55": -962560.8134013718
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "15m": {
+     "n": 181608,
+     "exact_next_share": 0.9975771992423241,
+     "years": 7.326089436459046,
+     "trades_per_year": 24789.21416058735,
+     "mean_abs_bp": 3.67176391239408,
+     "median_abs_bp": 2.4148047778993487,
+     "cost_bp": 1.5127053543896742,
+     "cost_p75_bp": 2.259603772961544,
+     "carry_bp": 0.0,
+     "p_star": 0.7059916419576324,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -338579.713129747,
+      "0.55": -283967.6279468752
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1h": {
+     "n": 45416,
+     "exact_next_share": 0.9913686806411838,
+     "years": 7.326032397900981,
+     "trades_per_year": 6199.262784179384,
+     "mean_abs_bp": 7.441560232102067,
+     "median_abs_bp": 4.905773413672598,
+     "cost_bp": 1.5148069843227057,
+     "cost_p75_bp": 2.2625566100052845,
+     "carry_bp": 0.0,
+     "p_star": 0.6017802004603817,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -75453.99067002766,
+      "0.55": -47774.67822816784
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "4h": {
+     "n": 11352,
+     "exact_next_share": 0.9658210007047217,
+     "years": 7.325576089436459,
+     "trades_per_year": 1549.6392176404634,
+     "mean_abs_bp": 15.40139149837789,
+     "median_abs_bp": 10.401513035018795,
+     "cost_bp": 1.5708267265680058,
+     "cost_p75_bp": 2.0186662262156445,
+     "carry_bp": 0.0,
+     "p_star": 0.5509962598747473,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -14795.506887227419,
+      "0.55": -475.54672395492827
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "12h": {
+     "n": 3788,
+     "exact_next_share": 0.8975712777191129,
+     "years": 7.325119780971937,
+     "trades_per_year": 517.1246495982059,
+     "mean_abs_bp": 28.76987224549023,
+     "median_abs_bp": 20.46801833561318,
+     "cost_bp": 0.6014944561774024,
+     "cost_p75_bp": 0.7144992080253433,
+     "carry_bp": 0.0,
+     "p_star": 0.5104535475695706,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2840.5679427136934,
+      "0.55": 11767.134005074271
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1d": {
+     "n": 1884,
+     "exact_next_share": 0.7956475583864119,
+     "years": 7.321013004791239,
+     "trades_per_year": 257.3414360508601,
+     "mean_abs_bp": 40.93950530478432,
+     "median_abs_bp": 29.91994777306939,
+     "cost_bp": 0.6039999999999999,
+     "cost_p75_bp": 0.715,
+     "carry_bp": 0.0,
+     "p_star": 0.5073767378904969,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2659.83016079081,
+      "0.55": 8981.088812597816
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1w": {
+     "n": 380,
+     "exact_next_share": 1.0,
+     "years": 7.282683093771389,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 101.46589906533355,
+     "median_abs_bp": 77.47030076093341,
+     "cost_bp": 0.6050000000000001,
+     "cost_p75_bp": 0.7150000000000001,
+     "carry_bp": 0.0,
+     "p_star": 0.5029812971923229,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 1802.057907635035,
+      "0.55": 4978.6653048018725
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    }
+   },
+   "first": "2012-01-02",
+   "last": "2019-04-30",
+   "last_close": 111.3995,
+   "min_order_jpy": 11139.95,
+   "affordable": true
+  },
+  {
+   "asset": "fx",
+   "symbol": "EUR_JPY",
+   "stored_symbol": "EUR_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 2720913,
+     "exact_next_share": 0.998775778571384,
+     "years": 7.32613316602023,
+     "trades_per_year": 371398.2449322689,
+     "mean_abs_bp": 1.1200736505770665,
+     "median_abs_bp": 0.7397653467666743,
+     "cost_bp": 1.4667716556905717,
+     "cost_p75_bp": 1.8635827628446773,
+     "carry_bp": 0.0,
+     "p_star": 1.1547657178324322,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -5281166.831191084,
+      "0.55": -5031570.798379563
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "5m": {
+     "n": 544788,
+     "exact_next_share": 0.9990253089275094,
+     "years": 7.326127462164423,
+     "trades_per_year": 74362.3425627717,
+     "mean_abs_bp": 2.493375118686425,
+     "median_abs_bp": 1.6821354306228997,
+     "cost_bp": 1.4711841138204218,
+     "cost_p75_bp": 1.8689102237934758,
+     "carry_bp": 0.0,
+     "p_star": 0.7950186080695871,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1019841.6845629185,
+      "0.55": -908593.7557349675
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "15m": {
+     "n": 181655,
+     "exact_next_share": 0.9977539842008203,
+     "years": 7.326117955738079,
+     "trades_per_year": 24795.533063690473,
+     "mean_abs_bp": 4.273101510573779,
+     "median_abs_bp": 2.875246662057407,
+     "cost_bp": 1.472825058489995,
+     "cost_p75_bp": 1.8708174231372658,
+     "carry_bp": 0.0,
+     "p_star": 0.672336773985534,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -322813.29243223,
+      "0.55": -259240.99455826732
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1h": {
+     "n": 45419,
+     "exact_next_share": 0.9913912679715537,
+     "years": 7.326032397900981,
+     "trades_per_year": 6199.67228277795,
+     "mean_abs_bp": 8.570656361569334,
+     "median_abs_bp": 5.7100733207882115,
+     "cost_bp": 1.473463902771968,
+     "cost_p75_bp": 1.8715611087870714,
+     "carry_bp": 0.0,
+     "p_star": 0.5859598052127579,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -70095.82890087758,
+      "0.55": -38214.67248685598
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "4h": {
+     "n": 11363,
+     "exact_next_share": 0.9658540878289185,
+     "years": 7.325576089436459,
+     "trades_per_year": 1551.1408060296499,
+     "mean_abs_bp": 17.594102495762513,
+     "median_abs_bp": 12.010097430579236,
+     "cost_bp": 1.6462239725424626,
+     "cost_p75_bp": 1.7439258118454637,
+     "carry_bp": 0.0,
+     "p_star": 0.5467834029311512,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -14618.87966609033,
+      "0.55": 1755.6785298968882
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "12h": {
+     "n": 3788,
+     "exact_next_share": 0.8975712777191129,
+     "years": 7.325119780971937,
+     "trades_per_year": 517.1246495982059,
+     "mean_abs_bp": 32.170364521565176,
+     "median_abs_bp": 23.858562088272528,
+     "cost_bp": 0.672,
+     "cost_p75_bp": 0.7899746568109823,
+     "carry_bp": 0.0,
+     "p_star": 0.5104443951754033,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 3179.3577469644406,
+      "0.55": 13161.010835361016
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1d": {
+     "n": 1884,
+     "exact_next_share": 0.7956475583864119,
+     "years": 7.321013004791239,
+     "trades_per_year": 257.3414360508601,
+     "mean_abs_bp": 45.57941733388892,
+     "median_abs_bp": 34.25832958546149,
+     "cost_bp": 0.6719999999999999,
+     "cost_p75_bp": 0.8009999999999999,
+     "carry_bp": 0.0,
+     "p_star": 0.5073717484701188,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2962.454634164001,
+      "0.55": 10000.138260802672
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1w": {
+     "n": 380,
+     "exact_next_share": 1.0,
+     "years": 7.282683093771389,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 116.75317753880762,
+     "median_abs_bp": 92.1179664571481,
+     "cost_bp": 0.6719999999999998,
+     "cost_p75_bp": 0.8059999999999999,
+     "carry_bp": 0.0,
+     "p_star": 0.5028778659997354,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2086.1656054885443,
+      "0.55": 5741.374013721361
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    }
+   },
+   "first": "2012-01-02",
+   "last": "2019-04-30",
+   "last_close": 124.9985,
+   "min_order_jpy": 12499.85,
+   "affordable": true
+  },
+  {
+   "asset": "fx",
+   "symbol": "GBP_JPY",
+   "stored_symbol": "GBP_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 2719087,
+     "exact_next_share": 0.9983700411204202,
+     "years": 7.326129363449692,
+     "trades_per_year": 371149.1928555913,
+     "mean_abs_bp": 1.2275374834159534,
+     "median_abs_bp": 0.8076696312553366,
+     "cost_bp": 1.8537875654585527,
+     "cost_p75_bp": 2.4268776876208817,
+     "carry_bp": 0.0,
+     "p_star": 1.255083893772388,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -6698077.767988808,
+      "0.55": -6424718.040286919
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "5m": {
+     "n": 544631,
+     "exact_next_share": 0.9988652867721448,
+     "years": 7.326117955738079,
+     "trades_per_year": 74341.00887952882,
+     "mean_abs_bp": 2.7264695189774297,
+     "median_abs_bp": 1.8380784254823368,
+     "cost_bp": 1.861695839935663,
+     "cost_p75_bp": 2.437724330785431,
+     "carry_bp": 0.0,
+     "p_star": 0.8414114529756227,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1302928.0717883636,
+      "0.55": -1181314.9749563236
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "15m": {
+     "n": 181637,
+     "exact_next_share": 0.9976932012750707,
+     "years": 7.326089436459046,
+     "trades_per_year": 24793.172616220676,
+     "mean_abs_bp": 4.65313783753455,
+     "median_abs_bp": 3.1119851405492227,
+     "cost_bp": 1.8652375066754021,
+     "cost_p75_bp": 2.4424307051977294,
+     "carry_bp": 0.0,
+     "p_star": 0.7004279232424041,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -416305.1348872983,
+      "0.55": -347085.50511946104
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1h": {
+     "n": 45419,
+     "exact_next_share": 0.9913912679715537,
+     "years": 7.326032397900981,
+     "trades_per_year": 6199.67228277795,
+     "mean_abs_bp": 9.296230691629809,
+     "median_abs_bp": 6.097301778460462,
+     "cost_bp": 1.866973205046346,
+     "cost_p75_bp": 2.444713247759748,
+     "carry_bp": 0.0,
+     "p_star": 0.6004156021390121,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -92692.78681886663,
+      "0.55": -58112.63656694238
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "4h": {
+     "n": 11324,
+     "exact_next_share": 0.9657364888731896,
+     "years": 7.325576089436459,
+     "trades_per_year": 1545.816992649807,
+     "mean_abs_bp": 19.20603106140598,
+     "median_abs_bp": 13.058035251498623,
+     "cost_bp": 1.836131049099258,
+     "cost_p75_bp": 2.1944078064288237,
+     "carry_bp": 0.0,
+     "p_star": 0.5478008976250412,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -16507.62209386294,
+      "0.55": 1305.7834117858986
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "12h": {
+     "n": 3788,
+     "exact_next_share": 0.8975712777191129,
+     "years": 7.325119780971937,
+     "trades_per_year": 517.1246495982059,
+     "mean_abs_bp": 35.275142225498676,
+     "median_abs_bp": 25.375975023425035,
+     "cost_bp": 0.8369999999999999,
+     "cost_p75_bp": 0.8789984160506865,
+     "carry_bp": 0.0,
+     "p_star": 0.5118638784593613,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2968.3249080181754,
+      "0.55": 13913.312245750913
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1d": {
+     "n": 1884,
+     "exact_next_share": 0.7956475583864119,
+     "years": 7.321013004791239,
+     "trades_per_year": 257.3414360508601,
+     "mean_abs_bp": 51.43134401257267,
+     "median_abs_bp": 38.287207328893125,
+     "cost_bp": 0.843,
+     "cost_p75_bp": 0.8859999999999999,
+     "carry_bp": 0.0,
+     "p_star": 0.5081953915086675,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 3124.7780645797575,
+      "0.55": 11066.027620312518
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1w": {
+     "n": 380,
+     "exact_next_share": 1.0,
+     "years": 7.282683093771389,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 123.46158888440759,
+     "median_abs_bp": 90.87013674509149,
+     "cost_bp": 0.8369999999999999,
+     "cost_p75_bp": 0.8800000000000001,
+     "carry_bp": 0.0,
+     "p_star": 0.503389718241775,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2140.0850908588523,
+      "0.55": 6005.314691432845
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    }
+   },
+   "first": "2012-01-02",
+   "last": "2019-04-30",
+   "last_close": 145.3025,
+   "min_order_jpy": 14530.25,
+   "affordable": true
+  },
+  {
+   "asset": "fx",
+   "symbol": "AUD_JPY",
+   "stored_symbol": "AUD_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 2720213,
+     "exact_next_share": 0.9984949707982427,
+     "years": 7.32613316602023,
+     "trades_per_year": 371302.6965735185,
+     "mean_abs_bp": 1.375316397906378,
+     "median_abs_bp": 0.9370314849466155,
+     "cost_bp": 1.845284492059997,
+     "cost_p75_bp": 2.3743565684010774,
+     "carry_bp": 0.0,
+     "p_star": 1.1708581730244196,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -6647327.603597957,
+      "0.55": -6340932.391287306
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "5m": {
+     "n": 544825,
+     "exact_next_share": 0.999040058734456,
+     "years": 7.326127462164423,
+     "trades_per_year": 74367.392979952,
+     "mean_abs_bp": 3.056273820256396,
+     "median_abs_bp": 2.127851123923108,
+     "cost_bp": 1.8511553177625844,
+     "cost_p75_bp": 2.3825591153122563,
+     "carry_bp": 0.0,
+     "p_star": 0.8028451353889632,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1285741.1033316415,
+      "0.55": -1149368.8335844334
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "15m": {
+     "n": 181668,
+     "exact_next_share": 0.9977706585639738,
+     "years": 7.326117955738079,
+     "trades_per_year": 24797.30753689423,
+     "mean_abs_bp": 5.202983275446548,
+     "median_abs_bp": 3.5948160653065386,
+     "cost_bp": 1.8529046722592863,
+     "cost_p75_bp": 2.3849643800779448,
+     "carry_bp": 0.0,
+     "p_star": 0.6780617555512188,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -407862.4793893912,
+      "0.55": -330450.4935550519
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1h": {
+     "n": 45421,
+     "exact_next_share": 0.9913916470355122,
+     "years": 7.326032397900981,
+     "trades_per_year": 6199.945281843662,
+     "mean_abs_bp": 10.404678981507434,
+     "median_abs_bp": 7.1426081073600045,
+     "cost_bp": 1.8532800246581977,
+     "cost_p75_bp": 2.3854984478545167,
+     "carry_bp": 0.0,
+     "p_star": 0.5890599329374837,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -89098.97130394899,
+      "0.55": -50393.907087652
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "4h": {
+     "n": 11350,
+     "exact_next_share": 0.9658149779735683,
+     "years": 7.325576089436459,
+     "trades_per_year": 1549.3662015697023,
+     "mean_abs_bp": 21.218944744136007,
+     "median_abs_bp": 14.81694820260504,
+     "cost_bp": 1.9223008810572686,
+     "cost_p75_bp": 2.0529934801762115,
+     "carry_bp": 0.0,
+     "p_star": 0.5452968067978147,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -16633.11381576215,
+      "0.55": 3092.435675961506
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "12h": {
+     "n": 3788,
+     "exact_next_share": 0.8975712777191129,
+     "years": 7.325119780971937,
+     "trades_per_year": 517.1246495982059,
+     "mean_abs_bp": 38.42828866451913,
+     "median_abs_bp": 27.964171663215076,
+     "cost_bp": 1.0009809926082367,
+     "cost_p75_bp": 1.0754865364308341,
+     "carry_bp": 0.0,
+     "p_star": 0.5130240120936278,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2772.566673549284,
+      "0.55": 14695.895859728193
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1d": {
+     "n": 1884,
+     "exact_next_share": 0.7956475583864119,
+     "years": 7.321013004791239,
+     "trades_per_year": 257.3414360508601,
+     "mean_abs_bp": 54.21691392090536,
+     "median_abs_bp": 40.553367415592234,
+     "cost_bp": 1.011,
+     "cost_p75_bp": 1.08,
+     "carry_bp": 0.0,
+     "p_star": 0.5093236586784975,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2979.1814761864707,
+      "0.55": 11350.536568177473
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1w": {
+     "n": 380,
+     "exact_next_share": 1.0,
+     "years": 7.282683093771389,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 126.36940136167476,
+     "median_abs_bp": 96.22604039331684,
+     "cost_bp": 1.013,
+     "cost_p75_bp": 1.0839999999999999,
+     "carry_bp": 0.0,
+     "p_star": 0.5040080905230403,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 2108.941005562957,
+      "0.55": 6065.205906764536
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    }
+   },
+   "first": "2012-01-02",
+   "last": "2019-04-30",
+   "last_close": 78.54,
+   "min_order_jpy": 7854.000000000001,
+   "affordable": true
+  },
+  {
+   "asset": "fx",
+   "symbol": "NZD_JPY",
+   "stored_symbol": "NZD_JPY",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "CAD_JPY",
+   "stored_symbol": "CAD_JPY",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "CHF_JPY",
+   "stored_symbol": "CHF_JPY",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "EUR_USD",
+   "stored_symbol": "EUR_USD",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 2711789,
+     "exact_next_share": 0.9957806451755649,
+     "years": 7.32613316602023,
+     "trades_per_year": 370152.8403247853,
+     "mean_abs_bp": 0.8687016633642102,
+     "median_abs_bp": 0.5365718426265931,
+     "cost_bp": 1.4981970215971818,
+     "cost_p75_bp": 1.818668112452702,
+     "carry_bp": 0.0,
+     "p_star": 1.3623196459617293,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -5416997.873867654,
+      "0.55": -5224066.441014178
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "5m": {
+     "n": 544610,
+     "exact_next_share": 0.9986228677402178,
+     "years": 7.326127462164423,
+     "trades_per_year": 74338.04596120158,
+     "mean_abs_bp": 1.9682339634825181,
+     "median_abs_bp": 1.27025219521959,
+     "cost_bp": 1.5088098676116855,
+     "cost_p75_bp": 1.8310933475330973,
+     "carry_bp": 0.0,
+     "p_star": 0.8832902733123391,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1063093.9061164148,
+      "0.55": -975305.106012558
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "15m": {
+     "n": 181652,
+     "exact_next_share": 0.9977154118864642,
+     "years": 7.326117955738079,
+     "trades_per_year": 24795.123569874224,
+     "mean_abs_bp": 3.375625835348856,
+     "median_abs_bp": 2.159557794807823,
+     "cost_bp": 1.5112522680730185,
+     "cost_p75_bp": 1.8337416488670648,
+     "carry_bp": 0.0,
+     "p_star": 0.723847716214205,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -341237.24343597784,
+      "0.55": -291017.8076080969
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1h": {
+     "n": 45421,
+     "exact_next_share": 0.9913916470355122,
+     "years": 7.326032397900981,
+     "trades_per_year": 6199.945281843662,
+     "mean_abs_bp": 6.760725991747684,
+     "median_abs_bp": 4.26706557739659,
+     "cost_bp": 1.5120509676140994,
+     "cost_p75_bp": 1.834568019198168,
+     "carry_bp": 0.0,
+     "p_star": 0.6118260797331343,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -76979.88013991223,
+      "0.55": -51830.20141128788
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "4h": {
+     "n": 11337,
+     "exact_next_share": 0.9657757784246274,
+     "years": 7.325576089436459,
+     "trades_per_year": 1547.5915971097545,
+     "mean_abs_bp": 14.107439350155701,
+     "median_abs_bp": 9.22457037649177,
+     "cost_bp": 1.6912629443415363,
+     "cost_p75_bp": 1.8059558084149245,
+     "carry_bp": 0.0,
+     "p_star": 0.5599422369419178,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -17440.82137364605,
+      "0.55": -4341.288616624164
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "12h": {
+     "n": 3788,
+     "exact_next_share": 0.8975712777191129,
+     "years": 7.325119780971937,
+     "trades_per_year": 517.1246495982059,
+     "mean_abs_bp": 26.37286157743186,
+     "median_abs_bp": 19.577413884105944,
+     "cost_bp": 0.7365752375923972,
+     "cost_p75_bp": 0.8330015839493137,
+     "carry_bp": 0.0,
+     "p_star": 0.5139646438333926,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 1646.2106044257437,
+      "0.55": 9829.044685704614
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1d": {
+     "n": 1884,
+     "exact_next_share": 0.7956475583864119,
+     "years": 7.321013004791239,
+     "trades_per_year": 257.3414360508601,
+     "mean_abs_bp": 38.044018663609506,
+     "median_abs_bp": 28.91446472148791,
+     "cost_bp": 0.8200000000000002,
+     "cost_p75_bp": 0.8350000000000002,
+     "carry_bp": 0.0,
+     "p_star": 0.5107769897713824,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 1805.9211827985482,
+      "0.55": 7680.102620421951
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    },
+    "1w": {
+     "n": 380,
+     "exact_next_share": 1.0,
+     "years": 7.282683093771389,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 92.00213658666134,
+     "median_abs_bp": 74.96664779217309,
+     "cost_bp": 0.689,
+     "cost_p75_bp": 0.8320000000000001,
+     "carry_bp": 0.0,
+     "p_star": 0.5037444782564968,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 1560.705665044462,
+      "0.55": 4441.029698325441
+     },
+     "assumed_flags": [
+      "slip_assumed"
+     ]
+    }
+   },
+   "first": "2012-01-02",
+   "last": "2019-04-30",
+   "last_close": 1.12158,
+   "min_order_jpy": 12499.85,
+   "affordable": true
+  },
+  {
+   "asset": "fx",
+   "symbol": "TRY_JPY",
+   "stored_symbol": "TRY_JPY",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "ZAR_JPY",
+   "stored_symbol": "ZAR_JPY",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "MXN_JPY",
+   "stored_symbol": "MXN_JPY",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "GBP_USD",
+   "stored_symbol": "GBP_USD",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "AUD_USD",
+   "stored_symbol": "AUD_USD",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "NZD_USD",
+   "stored_symbol": "NZD_USD",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "HUF_JPY",
+   "stored_symbol": "HUF_JPY",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "SEK_JPY",
+   "stored_symbol": "SEK_JPY",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "EUR_GBP",
+   "stored_symbol": "EUR_GBP",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "AUD_NZD",
+   "stored_symbol": "AUD_NZD",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "AUD_CAD",
+   "stored_symbol": "AUD_CAD",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "NZD_CAD",
+   "stored_symbol": "NZD_CAD",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "fx",
+   "symbol": "NOK_SEK",
+   "stored_symbol": "NOK_SEK",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "crypto",
+   "symbol": "BTC",
+   "stored_symbol": "BTC_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 1343237,
+     "exact_next_share": 0.969173719901998,
+     "years": 2.6858297208913227,
+     "trades_per_year": 500119.94042356184,
+     "mean_abs_bp": 5.424541920352854,
+     "median_abs_bp": 3.4220996751876953,
+     "cost_bp": 3.0059134612879186,
+     "cost_p75_bp": 3.52827934310922,
+     "carry_bp": 0.00292130130423745,
+     "p_star": 0.7770661104129131,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -13948003.97896417,
+      "0.55": -12320251.029744979
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 275479,
+     "exact_next_share": 0.9878466235175821,
+     "years": 2.685822115750247,
+     "trades_per_year": 102567.8500391113,
+     "mean_abs_bp": 11.936900913330815,
+     "median_abs_bp": 7.303230418607143,
+     "cost_bp": 3.0167651980731747,
+     "cost_p75_bp": 3.5392275636255395,
+     "carry_bp": 0.014244279963263988,
+     "p_star": 0.6263629990722354,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -2604494.299267694,
+      "0.55": -1869888.9415815459
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 92534,
+     "exact_next_share": 0.9930728164782674,
+     "years": 2.685803102897559,
+     "trades_per_year": 34453.009567294925,
+     "mean_abs_bp": 20.406996902785597,
+     "median_abs_bp": 12.454006277593521,
+     "cost_bp": 3.0448005057600445,
+     "cost_p75_bp": 3.5672338816002767,
+     "carry_bp": 0.04240603453865606,
+     "p_star": 0.5746018760198964,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -767792.4257419802,
+      "0.55": -345942.9500231217
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 23266,
+     "exact_next_share": 0.9914037651508639,
+     "years": 2.6857175450604607,
+     "trades_per_year": 8662.861827294739,
+     "mean_abs_bp": 40.82791058185257,
+     "median_abs_bp": 24.355596112517475,
+     "cost_bp": 3.1708058970171065,
+     "cost_p75_bp": 3.6930787415112185,
+     "carry_bp": 0.16865812774004985,
+     "p_star": 0.5388313515414929,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -133207.9144432119,
+      "0.55": 79004.01439742841
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "4h": {
+     "n": 5844,
+     "exact_next_share": 0.9931553730321697,
+     "years": 2.6853753137120693,
+     "trades_per_year": 2176.2321155480035,
+     "mean_abs_bp": 84.02217782448646,
+     "median_abs_bp": 48.39873810111861,
+     "cost_bp": 3.6525821355236143,
+     "cost_p75_bp": 4.170850444900753,
+     "carry_bp": 0.6714579055441479,
+     "p_star": 0.5217358216014912,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -6347.960760060847,
+      "0.55": 103363.09631989889
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "12h": {
+     "n": 1959,
+     "exact_next_share": 0.9989790709545686,
+     "years": 2.6844626967830254,
+     "trades_per_year": 729.7549719530851,
+     "mean_abs_bp": 150.2547449495513,
+     "median_abs_bp": 90.66856192646355,
+     "cost_bp": 4.993057682491067,
+     "cost_p75_bp": 5.483052577845839,
+     "carry_bp": 2.003062787136294,
+     "p_star": 0.5166153078365928,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 7422.572184127104,
+      "0.55": 73212.06049601383
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1d": {
+     "n": 980,
+     "exact_next_share": 1.0,
+     "years": 2.6830937713894594,
+     "trades_per_year": 365.25,
+     "mean_abs_bp": 219.36155944899437,
+     "median_abs_bp": 136.13772914193413,
+     "cost_bp": 7.180000000000003,
+     "cost_p75_bp": 7.689999999999999,
+     "carry_bp": 4.0,
+     "p_star": 0.5163656750481606,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 5823.773835498093,
+      "0.55": 53896.859588745254
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 138,
+     "exact_next_share": 1.0,
+     "years": 2.64476386036961,
+     "trades_per_year": 52.17857142857142,
+     "mean_abs_bp": 603.8458922029716,
+     "median_abs_bp": 394.34691314569113,
+     "cost_bp": 30.979999999999997,
+     "cost_p75_bp": 31.460000000000004,
+     "carry_bp": 28.0,
+     "p_star": 0.5256522404143362,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -3561.795021306537,
+      "0.55": 15342.894589590795
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2021-04-15",
+   "last": "2023-12-21",
+   "last_close": 6232382.0,
+   "min_order_jpy": 6232.3820000000005,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "ETH",
+   "stored_symbol": "ETH_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 886607,
+     "exact_next_share": 0.7599996390734565,
+     "years": 2.6858297208913227,
+     "trades_per_year": 330105.43933729705,
+     "mean_abs_bp": 10.22576499190237,
+     "median_abs_bp": 6.585796869966742,
+     "cost_bp": 7.351052134711321,
+     "cost_p75_bp": 8.187996541872554,
+     "carry_bp": 0.004425861740320119,
+     "p_star": 0.8594377604283157,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -22915990.687117808,
+      "0.55": -20890642.299990676
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 184813,
+     "exact_next_share": 0.8038016806177055,
+     "years": 2.685822115750247,
+     "trades_per_year": 68810.58835438736,
+     "mean_abs_bp": 21.117837525994947,
+     "median_abs_bp": 13.705672866723972,
+     "cost_bp": 7.366261410182185,
+     "cost_p75_bp": 8.203739401449033,
+     "carry_bp": 0.02123227262151472,
+     "p_star": 0.6744085160498726,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -4487515.486094125,
+      "0.55": -3615636.991132479
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 63069,
+     "exact_next_share": 0.840349458529547,
+     "years": 2.685803102897559,
+     "trades_per_year": 23482.36173082028,
+     "mean_abs_bp": 35.082678236415994,
+     "median_abs_bp": 22.92363890134652,
+     "cost_bp": 7.406234600199782,
+     "cost_p75_bp": 8.24395757028017,
+     "carry_bp": 0.062217571231508347,
+     "p_star": 0.6055540080248502,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1409629.143118685,
+      "0.55": -915334.6586185868
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 16470,
+     "exact_next_share": 0.8678202792956892,
+     "years": 2.6857175450604607,
+     "trades_per_year": 6132.439366265982,
+     "mean_abs_bp": 67.52070714340041,
+     "median_abs_bp": 43.72533896334296,
+     "cost_bp": 7.5838214936247725,
+     "cost_p75_bp": 8.420856102003643,
+     "carry_bp": 0.23825136612021858,
+     "p_star": 0.5561592274020343,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -299446.597732664,
+      "0.55": -51006.61221808057
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "4h": {
+     "n": 4212,
+     "exact_next_share": 0.8592117758784426,
+     "years": 2.6830937713894594,
+     "trades_per_year": 1569.8295918367346,
+     "mean_abs_bp": 137.50301510272203,
+     "median_abs_bp": 88.169102979192,
+     "cost_bp": 8.25641500474834,
+     "cost_p75_bp": 9.045491452991453,
+     "carry_bp": 0.9078822412155746,
+     "p_star": 0.5300226689523149,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -43269.125139377094,
+      "0.55": 86244.65610563892
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "12h": {
+     "n": 1461,
+     "exact_next_share": 0.9014373716632443,
+     "years": 2.6817248459958933,
+     "trades_per_year": 544.7986217457886,
+     "mean_abs_bp": 239.83441365516336,
+     "median_abs_bp": 161.1753945751282,
+     "cost_bp": 9.572826830937714,
+     "cost_p75_bp": 10.343175906913073,
+     "carry_bp": 2.485968514715948,
+     "p_star": 0.5199571585350167,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 111.95456555725934,
+      "0.55": 78508.82936948273
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1d": {
+     "n": 734,
+     "exact_next_share": 0.9100817438692098,
+     "years": 2.6803559206023273,
+     "trades_per_year": 273.84422880490297,
+     "mean_abs_bp": 343.31550216575664,
+     "median_abs_bp": 247.61040856875027,
+     "cost_bp": 11.86040871934605,
+     "cost_p75_bp": 12.790408719346049,
+     "carry_bp": 4.550408719346049,
+     "p_star": 0.5172733369808913,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 5126.942780337219,
+      "0.55": 61535.92413674704
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 138,
+     "exact_next_share": 1.0,
+     "years": 2.64476386036961,
+     "trades_per_year": 52.17857142857142,
+     "mean_abs_bp": 797.1073260049299,
+     "median_abs_bp": 606.7305847317516,
+     "cost_bp": 35.0,
+     "cost_p75_bp": 35.78,
+     "carry_bp": 28.0,
+     "p_star": 0.5219543835931221,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1625.7313815256643,
+      "0.55": 23329.42154618584
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2021-04-15",
+   "last": "2023-12-21",
+   "last_close": 318834.0,
+   "min_order_jpy": 3188.34,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "BCH",
+   "stored_symbol": "BCH_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 527689,
+     "exact_next_share": 0.6926769366047046,
+     "years": 2.6857688797627195,
+     "trades_per_year": 196475.9529295834,
+     "mean_abs_bp": 13.315143577212607,
+     "median_abs_bp": 6.639104568328946,
+     "cost_bp": 23.91607158762074,
+     "cost_p75_bp": 27.174016456662923,
+     "carry_bp": 0.007436198215236626,
+     "p_star": 1.3980778708443837,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -45942887.34600836,
+      "0.55": -44373224.032372124
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 96518,
+     "exact_next_share": 0.7545328332539009,
+     "years": 2.6851566659061525,
+     "trades_per_year": 35945.01625380146,
+     "mean_abs_bp": 29.708685143911577,
+     "median_abs_bp": 15.697856950112055,
+     "cost_bp": 23.945466027062313,
+     "cost_p75_bp": 27.205051078555297,
+     "carry_bp": 0.04061418595495141,
+     "p_star": 0.9030044734573122,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -8180049.987325267,
+      "0.55": -7539322.485099083
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 30305,
+     "exact_next_share": 0.8030358026728263,
+     "years": 2.684776408852384,
+     "trades_per_year": 11287.718373893922,
+     "mean_abs_bp": 51.00577739370734,
+     "median_abs_bp": 26.190491161415252,
+     "cost_bp": 24.034107902986307,
+     "cost_p75_bp": 27.295061870978387,
+     "carry_bp": 0.12644778089424188,
+     "p_star": 0.7356018193534232,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -2482606.8735021986,
+      "0.55": -2137163.5631051827
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 7243,
+     "exact_next_share": 0.8488195499102582,
+     "years": 2.6571982660278346,
+     "trades_per_year": 2725.8033744043278,
+     "mean_abs_bp": 94.67299986900412,
+     "median_abs_bp": 47.6744378310201,
+     "cost_bp": 24.297336738920336,
+     "cost_p75_bp": 27.549150904321415,
+     "carry_bp": 0.37111694049427035,
+     "p_star": 0.6283224191297401,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -559073.6317167082,
+      "0.55": -404237.64221196086
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "4h": {
+     "n": 1683,
+     "exact_next_share": 0.8793820558526441,
+     "years": 2.642938626511522,
+     "trades_per_year": 636.7911774861878,
+     "mean_abs_bp": 164.6378995799575,
+     "median_abs_bp": 89.6968189038283,
+     "cost_bp": 25.295323826500297,
+     "cost_p75_bp": 28.42032085561497,
+     "carry_bp": 0.9506833036244801,
+     "p_star": 0.5768210840002106,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -119142.40567076587,
+      "0.55": -56238.428511341495
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "12h": {
+     "n": 541,
+     "exact_next_share": 0.9353049907578558,
+     "years": 2.521560574948665,
+     "trades_per_year": 214.54967426710098,
+     "mean_abs_bp": 272.9727026707562,
+     "median_abs_bp": 156.54762376469122,
+     "cost_bp": 25.530554528650647,
+     "cost_p75_bp": 29.16497227356746,
+     "carry_bp": 2.3142329020332717,
+     "p_star": 0.5467639333143214,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -31349.23980307616,
+      "0.55": 3790.4828620164353
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1d": {
+     "n": 260,
+     "exact_next_share": 0.9615384615384616,
+     "years": 2.239561943874059,
+     "trades_per_year": 116.09413202933985,
+     "mean_abs_bp": 338.31976785213226,
+     "median_abs_bp": 210.32076926949196,
+     "cost_bp": 27.50615384615384,
+     "cost_p75_bp": 30.59615384615385,
+     "carry_bp": 4.246153846153846,
+     "p_star": 0.5406511183499272,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -16222.254643482744,
+      "0.55": 7343.909234813907
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 138,
+     "exact_next_share": 1.0,
+     "years": 2.64476386036961,
+     "trades_per_year": 52.17857142857142,
+     "mean_abs_bp": 888.3533256658227,
+     "median_abs_bp": 585.9039040961189,
+     "cost_bp": 51.93,
+     "cost_p75_bp": 55.25,
+     "carry_bp": 28.0,
+     "p_star": 0.5292282352638678,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -8555.129160031885,
+      "0.55": 19256.675314206004
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2021-04-15",
+   "last": "2023-12-21",
+   "last_close": 33233.0,
+   "min_order_jpy": 3323.3,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "LTC",
+   "stored_symbol": "LTC_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 455038,
+     "exact_next_share": 0.6751128477182126,
+     "years": 2.685776484903795,
+     "trades_per_year": 169425.11879066494,
+     "mean_abs_bp": 13.759687664069048,
+     "median_abs_bp": 7.241129932626933,
+     "cost_bp": 29.14098040163678,
+     "cost_p75_bp": 33.390759958508966,
+     "carry_bp": 0.00862345562348639,
+     "p_star": 1.5589259405114702,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -48439645.97543457,
+      "0.55": -47040903.94523016
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 80082,
+     "exact_next_share": 0.7506930396343747,
+     "years": 2.684728876720663,
+     "trades_per_year": 29828.710338087618,
+     "mean_abs_bp": 31.082936674342953,
+     "median_abs_bp": 16.485156711487647,
+     "cost_bp": 29.184687819984514,
+     "cost_p75_bp": 33.42700244749132,
+     "carry_bp": 0.04894982642791139,
+     "p_star": 0.96946477621715,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -8334550.42709188,
+      "0.55": -7778252.078382221
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 24594,
+     "exact_next_share": 0.8058876148654144,
+     "years": 2.681810403832991,
+     "trades_per_year": 9170.670665177859,
+     "mean_abs_bp": 51.769243385244295,
+     "median_abs_bp": 26.924218781605447,
+     "cost_bp": 29.284529966658535,
+     "cost_p75_bp": 33.519261201919164,
+     "carry_bp": 0.1501179149386029,
+     "p_star": 0.7828371447186869,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -2495684.3264189684,
+      "0.55": -2210829.1174160605
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 5692,
+     "exact_next_share": 0.8592761770906535,
+     "years": 2.65389002966005,
+     "trades_per_year": 2144.77613480055,
+     "mean_abs_bp": 91.78037326777252,
+     "median_abs_bp": 47.51379131509026,
+     "cost_bp": 29.534286718200978,
+     "cost_p75_bp": 33.74642129304287,
+     "carry_bp": 0.3928320449754041,
+     "p_star": 0.6608965275834826,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -554704.9914244211,
+      "0.55": -436595.9788877381
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "4h": {
+     "n": 1310,
+     "exact_next_share": 0.8893129770992366,
+     "years": 1.9055441478439425,
+     "trades_per_year": 687.4676724137931,
+     "mean_abs_bp": 153.2132430316157,
+     "median_abs_bp": 90.48638449033142,
+     "cost_bp": 29.837709923664125,
+     "cost_p75_bp": 34.11705343511451,
+     "carry_bp": 0.9893129770992366,
+     "p_star": 0.5973731425993871,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -162992.94928582764,
+      "0.55": -99795.4583438794
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "12h": {
+     "n": 413,
+     "exact_next_share": 0.937046004842615,
+     "years": 1.8206707734428473,
+     "trades_per_year": 226.83947368421053,
+     "mean_abs_bp": 223.65062709548653,
+     "median_abs_bp": 139.67577284041965,
+     "cost_bp": 30.587651331719123,
+     "cost_p75_bp": 34.81307506053269,
+     "carry_bp": 2.324455205811138,
+     "p_star": 0.5683826639096788,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -49091.75107743953,
+      "0.55": -18652.076753749225
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1d": {
+     "n": 204,
+     "exact_next_share": 0.9509803921568627,
+     "years": 1.5222450376454484,
+     "trades_per_year": 134.01258992805754,
+     "mean_abs_bp": 304.9320149715093,
+     "median_abs_bp": 214.7381520033864,
+     "cost_bp": 34.3921568627451,
+     "cost_p75_bp": 37.622156862745115,
+     "carry_bp": 4.392156862745098,
+     "p_star": 0.5563931551528928,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -29743.9285125596,
+      "0.55": -5225.091065571668
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 138,
+     "exact_next_share": 1.0,
+     "years": 2.64476386036961,
+     "trades_per_year": 52.17857142857142,
+     "mean_abs_bp": 908.9872791595766,
+     "median_abs_bp": 596.5393166170596,
+     "cost_bp": 55.51999999999999,
+     "cost_p75_bp": 59.92000000000001,
+     "carry_bp": 28.0,
+     "p_star": 0.5305394812847833,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -9997.679787826528,
+      "0.55": 18460.11481614795
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2021-04-15",
+   "last": "2023-12-21",
+   "last_close": 10064.0,
+   "min_order_jpy": 10064.0,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "XRP",
+   "stored_symbol": "XRP_JPY",
+   "spot_proxy": false,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 1227820,
+     "exact_next_share": 0.9098695248489193,
+     "years": 2.6858297208913227,
+     "trades_per_year": 457147.3725417463,
+     "mean_abs_bp": 10.083599024547054,
+     "median_abs_bp": 6.631837764512483,
+     "cost_bp": 5.744067078236223,
+     "cost_p75_bp": 6.700928588881106,
+     "carry_bp": 0.0031959081950122983,
+     "p_star": 0.7848222675382632,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -24414975.405257862,
+      "0.55": -21649160.925356142
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 260621,
+     "exact_next_share": 0.9493824365649737,
+     "years": 2.685822115750247,
+     "trades_per_year": 97035.83810396882,
+     "mean_abs_bp": 20.127413571109706,
+     "median_abs_bp": 12.812937031076999,
+     "cost_bp": 5.75565261433269,
+     "cost_p75_bp": 6.712635321021714,
+     "carry_bp": 0.015056346188526635,
+     "p_star": 0.642980432980077,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -4803813.574775587,
+      "0.55": -3631965.3079328905
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 89386,
+     "exact_next_share": 0.9697827400264023,
+     "years": 2.685803102897559,
+     "trades_per_year": 33280.920668967345,
+     "mean_abs_bp": 33.07568731207069,
+     "median_abs_bp": 20.986366569211157,
+     "cost_bp": 5.7838737609916535,
+     "cost_p75_bp": 6.740877766093125,
+     "carry_bp": 0.043899492090483966,
+     "p_star": 0.5874339164356666,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1484610.7077870118,
+      "0.55": -824137.1124842546
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 22888,
+     "exact_next_share": 0.9809944075498077,
+     "years": 2.6857175450604607,
+     "trades_per_year": 8522.117317249289,
+     "mean_abs_bp": 62.93160614627327,
+     "median_abs_bp": 39.6067262993105,
+     "cost_bp": 5.910386228591401,
+     "cost_p75_bp": 6.867146102761273,
+     "carry_bp": 0.17144355120587207,
+     "p_star": 0.5469588064767786,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -289165.8360865179,
+      "0.55": 32620.482238362772
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "4h": {
+     "n": 5777,
+     "exact_next_share": 0.9844209797472737,
+     "years": 2.6853753137120693,
+     "trades_per_year": 2151.282158028887,
+     "mean_abs_bp": 125.1496449918506,
+     "median_abs_bp": 77.47699006341868,
+     "cost_bp": 6.356617621602908,
+     "cost_p75_bp": 7.26022676129479,
+     "carry_bp": 0.6792452830188679,
+     "p_star": 0.5253960673321001,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -29055.901405816476,
+      "0.55": 132483.41760695414
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "12h": {
+     "n": 1944,
+     "exact_next_share": 0.9938271604938271,
+     "years": 2.6844626967830254,
+     "trades_per_year": 724.1672616012238,
+     "mean_abs_bp": 218.8409849539722,
+     "median_abs_bp": 132.74931885572715,
+     "cost_bp": 7.598549382716048,
+     "cost_p75_bp": 8.498425925925925,
+     "carry_bp": 2.0185185185185186,
+     "p_star": 0.5173608919378475,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 8364.783733861621,
+      "0.55": 103451.26981400132
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1d": {
+     "n": 978,
+     "exact_next_share": 0.9979550102249489,
+     "years": 2.6830937713894594,
+     "trades_per_year": 364.5045918367347,
+     "mean_abs_bp": 301.050708691827,
+     "median_abs_bp": 200.7347454910624,
+     "cost_bp": 10.158179959100206,
+     "cost_p75_bp": 11.148179959100203,
+     "carry_bp": 4.008179959100205,
+     "p_star": 0.5168712108389333,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 6866.713879590503,
+      "0.55": 72707.33329591503
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 138,
+     "exact_next_share": 1.0,
+     "years": 2.64476386036961,
+     "trades_per_year": 52.17857142857142,
+     "mean_abs_bp": 831.265200393692,
+     "median_abs_bp": 587.6153933202244,
+     "cost_bp": 33.59000000000001,
+     "cost_p75_bp": 34.44999999999999,
+     "carry_bp": 28.0,
+     "p_star": 0.5202041418214618,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -177.08988892593322,
+      "0.55": 25847.448491970885
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2021-04-15",
+   "last": "2023-12-21",
+   "last_close": 88.526,
+   "min_order_jpy": 885.26,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "DOT",
+   "stored_symbol": "DOT",
+   "spot_proxy": true,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 74335,
+     "exact_next_share": 0.24164929037465527,
+     "years": 1.5378526884173702,
+     "trades_per_year": 48336.8794422692,
+     "mean_abs_bp": 22.863604789413355,
+     "median_abs_bp": 13.20132204923219,
+     "cost_bp": 109.76881738077623,
+     "cost_p75_bp": 111.67597013519877,
+     "carry_bp": 0.030241474406403443,
+     "p_star": 2.9005142319378048,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -52616758.79922181,
+      "0.55": -51953665.61422888
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 5001,
+     "exact_next_share": 0.21415716856628675,
+     "years": 1.5378450832762949,
+     "trades_per_year": 3251.953044155555,
+     "mean_abs_bp": 81.93155903640714,
+     "median_abs_bp": 54.49604767565397,
+     "cost_bp": 110.19208358328336,
+     "cost_p75_bp": 112.08660267946412,
+     "carry_bp": 0.4495100979804039,
+     "p_star": 1.1724642181794587,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -3476819.783376674,
+      "0.55": -3316957.233684162
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 591,
+     "exact_next_share": 0.25042301184433163,
+     "years": 1.533025325119781,
+     "trades_per_year": 385.512222346244,
+     "mean_abs_bp": 209.0613518707318,
+     "median_abs_bp": 129.39182371197512,
+     "cost_bp": 111.606717428088,
+     "cost_p75_bp": 113.58622673434857,
+     "carry_bp": 1.9289340101522843,
+     "p_star": 0.7669233610837296,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -398019.2540981565,
+      "0.55": -349661.8302783189
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 28,
+     "exact_next_share": 0.39285714285714285,
+     "years": 1.5229295003422314,
+     "trades_per_year": 18.38561797752809,
+     "mean_abs_bp": 428.16101408320463,
+     "median_abs_bp": 234.20788139320692,
+     "cost_bp": 111.96214285714287,
+     "cost_p75_bp": 114.22499999999998,
+     "carry_bp": 2.4285714285714284,
+     "p_star": 0.6307477084256266,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -17436.12993004661,
+      "0.55": -12712.927027363707
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 78,
+     "exact_next_share": 1.0,
+     "years": 1.4948665297741273,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 695.7983919532259,
+     "median_abs_bp": 587.8335087483277,
+     "cost_bp": 138.76000000000002,
+     "cost_p75_bp": 138.76000000000002,
+     "carry_bp": 28.0,
+     "p_star": 0.5997127915246231,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -57880.679276519106,
+      "0.55": -36097.21961986916
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2022-06-08",
+   "last": "2023-12-21",
+   "last_close": 1192.0,
+   "min_order_jpy": 1192.0,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "ATOM",
+   "stored_symbol": "ATOM",
+   "spot_proxy": true,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 68041,
+     "exact_next_share": 0.25959348040152264,
+     "years": 1.5378469845615637,
+     "trades_per_year": 44244.323839148616,
+     "mean_abs_bp": 21.744978827956352,
+     "median_abs_bp": 8.227067514638975,
+     "cost_bp": 117.87054599432696,
+     "cost_p75_bp": 120.20077085874694,
+     "carry_bp": 0.03303890301435899,
+     "p_star": 3.2102934182393206,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -51766189.32664683,
+      "0.55": -51188934.19556311
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 4730,
+     "exact_next_share": 0.21627906976744185,
+     "years": 1.537807057570918,
+     "trades_per_year": 3075.8084876209314,
+     "mean_abs_bp": 84.54528567840092,
+     "median_abs_bp": 49.66310313917255,
+     "cost_bp": 118.28550317124737,
+     "cost_p75_bp": 120.59667019027484,
+     "carry_bp": 0.4710359408033827,
+     "p_star": 1.1995393192069264,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -3534217.5032551675,
+      "0.55": -3378190.43888839
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 534,
+     "exact_next_share": 0.23595505617977527,
+     "years": 1.5339949806068902,
+     "trades_per_year": 348.11065665204137,
+     "mean_abs_bp": 201.15896542064772,
+     "median_abs_bp": 124.3814447870406,
+     "cost_bp": 119.75911985018726,
+     "cost_p75_bp": 122.08308988764045,
+     "carry_bp": 1.9775280898876404,
+     "p_star": 0.7976728370017128,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -388884.0266935813,
+      "0.55": -346868.67896716506
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 13,
+     "exact_next_share": 0.38461538461538464,
+     "years": 0.5077572438968743,
+     "trades_per_year": 25.602785890811056,
+     "mean_abs_bp": 546.5128967463552,
+     "median_abs_bp": 261.8659790610245,
+     "cost_bp": 119.9976923076923,
+     "cost_p75_bp": 121.84307692307691,
+     "carry_bp": 2.4615384615384617,
+     "p_star": 0.6097848678613937,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -25125.851162667157,
+      "0.55": -16730.499553488833
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 78,
+     "exact_next_share": 1.0,
+     "years": 1.4948665297741273,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 714.3675677744186,
+     "median_abs_bp": 549.0530028908979,
+     "cost_bp": 147.02,
+     "cost_p75_bp": 148.73,
+     "carry_bp": 28.0,
+     "p_star": 0.6029022079333994,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -61803.06404973678,
+      "0.55": -39438.25655291334
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2022-06-08",
+   "last": "2023-12-21",
+   "last_close": 1618.0,
+   "min_order_jpy": 1618.0,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "ADA",
+   "stored_symbol": "ADA",
+   "spot_proxy": true,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 75674,
+     "exact_next_share": 0.2726431799561276,
+     "years": 1.4420260095824777,
+     "trades_per_year": 52477.55553445985,
+     "mean_abs_bp": 20.251576944543878,
+     "median_abs_bp": 9.235538578933333,
+     "cost_bp": 27.41712847213045,
+     "cost_p75_bp": 31.24976055184079,
+     "carry_bp": 0.027856331104474455,
+     "p_star": 1.176913421290807,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -13962737.518409384,
+      "0.55": -13325085.566148771
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 5669,
+     "exact_next_share": 0.266713706121009,
+     "years": 1.4419822800212945,
+     "trades_per_year": 3931.393664502093,
+     "mean_abs_bp": 72.31120753901494,
+     "median_abs_bp": 46.249679301109126,
+     "cost_bp": 27.762466043393893,
+     "cost_p75_bp": 31.596163344505207,
+     "carry_bp": 0.3718468865761157,
+     "p_star": 0.6919651668685997,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -977738.3018629806,
+      "0.55": -807168.0079481528
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 805,
+     "exact_next_share": 0.36024844720496896,
+     "years": 1.427846224047456,
+     "trades_per_year": 563.7862022130787,
+     "mean_abs_bp": 159.9029134487025,
+     "median_abs_bp": 99.82286200898471,
+     "cost_bp": 28.77833540372671,
+     "cost_p75_bp": 32.61680745341615,
+     "carry_bp": 1.3863354037267082,
+     "p_star": 0.589986901373623,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -126187.86171439242,
+      "0.55": -72097.227936762
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 76,
+     "exact_next_share": 0.5263157894736842,
+     "years": 1.3599133013917408,
+     "trades_per_year": 55.88591561110645,
+     "mean_abs_bp": 299.0947446873755,
+     "median_abs_bp": 179.19882258549126,
+     "cost_bp": 28.2546052631579,
+     "cost_p75_bp": 32.249605263157896,
+     "carry_bp": 1.3157894736842106,
+     "p_star": 0.5472335368056878,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -9104.27138909002,
+      "0.55": 924.8388077044472
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "4h": {
+     "n": 7,
+     "exact_next_share": 0.5714285714285714,
+     "years": 0.5101528633356148,
+     "trades_per_year": 13.721377459749554,
+     "mean_abs_bp": 617.3550638147107,
+     "median_abs_bp": 537.5761298546511,
+     "cost_bp": 29.365714285714283,
+     "cost_p75_bp": 33.15714285714286,
+     "carry_bp": 2.857142857142857,
+     "p_star": 0.5237834886331538,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -640.9957579786842,
+      "0.55": 4441.581356394971
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 73,
+     "exact_next_share": 1.0,
+     "years": 1.3990417522245038,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 695.397592925612,
+     "median_abs_bp": 495.9362103664811,
+     "cost_bp": 55.93,
+     "cost_p75_bp": 59.17000000000001,
+     "carry_bp": 28.0,
+     "p_star": 0.5402144043702369,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -14669.533810509713,
+      "0.55": 7101.377973725715
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2022-07-13",
+   "last": "2023-12-21",
+   "last_close": 90.151,
+   "min_order_jpy": 901.51,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "LINK",
+   "stored_symbol": "LINK",
+   "spot_proxy": true,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 34779,
+     "exact_next_share": 0.21199574455849796,
+     "years": 1.4420279108677465,
+     "trades_per_year": 24118.118475995092,
+     "mean_abs_bp": 29.05116297110945,
+     "median_abs_bp": 11.280317044981558,
+     "cost_bp": 36.71807383766066,
+     "cost_p75_bp": 46.06333735875097,
+     "carry_bp": 0.0606112884211737,
+     "p_star": 1.1319553174889374,
+     "reachable": false,
+     "yen_per_year": {
+      "0.52": -8575444.794109292,
+      "0.55": -8155049.1598676955
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 1793,
+     "exact_next_share": 0.2030117122141662,
+     "years": 1.4403566811164348,
+     "trades_per_year": 1244.8305503121824,
+     "mean_abs_bp": 131.3316258744588,
+     "median_abs_bp": 80.32171697264445,
+     "cost_bp": 37.62051310652539,
+     "cost_p75_bp": 47.07330172894591,
+     "carry_bp": 1.0217512548800893,
+     "p_star": 0.6432271657951116,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -402917.3922899482,
+      "0.55": -304826.0202235303
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 165,
+     "exact_next_share": 0.24848484848484848,
+     "years": 1.3400068446269677,
+     "trades_per_year": 123.13369939982124,
+     "mean_abs_bp": 297.851482875436,
+     "median_abs_bp": 169.18388090061853,
+     "cost_bp": 38.51533333333334,
+     "cost_p75_bp": 48.3079393939394,
+     "carry_bp": 2.1333333333333333,
+     "p_star": 0.5646552653717034,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -32755.132786235834,
+      "0.55": -10749.799811330853
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 7,
+     "exact_next_share": 0.42857142857142855,
+     "years": 1.0861282226785307,
+     "trades_per_year": 6.444911248818402,
+     "mean_abs_bp": 424.10925033585124,
+     "median_abs_bp": 338.2803037285065,
+     "cost_bp": 38.43000000000001,
+     "cost_p75_bp": 47.89142857142857,
+     "carry_bp": 1.7142857142857142,
+     "p_star": 0.54530672222967,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -1383.4408016339244,
+      "0.55": 256.56708529655765
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 73,
+     "exact_next_share": 1.0,
+     "years": 1.3990417522245038,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 826.1549043110382,
+     "median_abs_bp": 580.6380095476094,
+     "cost_bp": 62.22000000000002,
+     "cost_p75_bp": 75.86,
+     "carry_bp": 28.0,
+     "p_star": 0.537656376349837,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -15222.474068593901,
+      "0.55": 10642.075542800987
+     },
+     "assumed_flags": [
+      "slip_assumed",
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2022-07-13",
+   "last": "2023-12-21",
+   "last_close": 2175.0,
+   "min_order_jpy": 2175.0,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "DOGE",
+   "stored_symbol": "DOGE",
+   "spot_proxy": true,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 25502,
+     "exact_next_share": 0.33699317700572506,
+     "years": 0.38031219104114383,
+     "trades_per_year": 67055.43656169855,
+     "mean_abs_bp": 18.109643232603894,
+     "median_abs_bp": 5.321414231338473,
+     "cost_bp": 13.144618853423264,
+     "cost_p75_bp": 14.787974276527331,
+     "carry_bp": 0.021802211591247744,
+     "p_star": 0.8629176644893315,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -8328441.543358756,
+      "0.55": -7599831.523595438
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 2551,
+     "exact_next_share": 0.30693845550764404,
+     "years": 0.38020952163662636,
+     "trades_per_year": 6709.458482310289,
+     "mean_abs_bp": 54.41425730098402,
+     "median_abs_bp": 36.81308390928173,
+     "cost_bp": 13.363833790670325,
+     "cost_p75_bp": 14.97285770286162,
+     "carry_bp": 0.21795374362994904,
+     "p_star": 0.6227971716746068,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -750604.7997472979,
+      "0.55": -531550.6796232766
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 477,
+     "exact_next_share": 0.33542976939203356,
+     "years": 0.37990531599361166,
+     "trades_per_year": 1255.5760078072217,
+     "mean_abs_bp": 123.27531367468936,
+     "median_abs_bp": 80.84518542169405,
+     "cost_bp": 13.813123689727467,
+     "cost_p75_bp": 15.417735849056601,
+     "carry_bp": 0.6792452830188679,
+     "p_star": 0.5560255061535632,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -111521.65649501387,
+      "0.55": -18652.74077210413
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 52,
+     "exact_next_share": 0.4230769230769231,
+     "years": 0.3448551220625143,
+     "trades_per_year": 150.78795898114456,
+     "mean_abs_bp": 299.88504547968125,
+     "median_abs_bp": 215.13320361632228,
+     "cost_bp": 15.307884615384618,
+     "cost_p75_bp": 16.830576923076926,
+     "carry_bp": 2.076923076923077,
+     "p_star": 0.5255229209427548,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -4994.825199987539,
+      "0.55": 22136.60716212179
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "4h": {
+     "n": 7,
+     "exact_next_share": 0.2857142857142857,
+     "years": 0.06616472735569245,
+     "trades_per_year": 105.79655172413793,
+     "mean_abs_bp": 406.0418284530146,
+     "median_abs_bp": 389.6782957672196,
+     "cost_bp": 16.861428571428572,
+     "cost_p75_bp": 18.305714285714288,
+     "carry_bp": 3.4285714285714284,
+     "p_star": 0.5207631669816742,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -655.679877562824,
+      "0.55": 25119.015306092933
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 18,
+     "exact_next_share": 1.0,
+     "years": 0.34496919917864477,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 529.1583643832464,
+     "median_abs_bp": 280.46712715808167,
+     "cost_bp": 40.67999999999999,
+     "cost_p75_bp": 41.879999999999995,
+     "carry_bp": 28.0,
+     "p_star": 0.5384383983492484,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -10181.951851943944,
+      "0.55": 6384.484655854422
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2023-08-05",
+   "last": "2023-12-21",
+   "last_close": 13.518,
+   "min_order_jpy": 135.18,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "SOL",
+   "stored_symbol": "SOL",
+   "spot_proxy": true,
+   "status": "ok",
+   "frames": {
+    "1m": {
+     "n": 41353,
+     "exact_next_share": 0.47084854786835295,
+     "years": 0.3803083884706061,
+     "trades_per_year": 108735.44011558441,
+     "mean_abs_bp": 16.07765388990059,
+     "median_abs_bp": 3.663227344219422,
+     "cost_bp": 14.489825163833338,
+     "cost_p75_bp": 16.40035813604817,
+     "carry_bp": 0.013445215582908133,
+     "p_star": 0.9506200115719412,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -15056290.855175126,
+      "0.55": -14007364.392128501
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "5m": {
+     "n": 6213,
+     "exact_next_share": 0.504909061644938,
+     "years": 0.38029507947372426,
+     "trades_per_year": 16337.313668633136,
+     "mean_abs_bp": 47.882690992755,
+     "median_abs_bp": 30.972105640216796,
+     "cost_bp": 14.566758409785932,
+     "cost_p75_bp": 16.475501368099145,
+     "carry_bp": 0.08948977949460808,
+     "p_star": 0.6521088112193818,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -2066907.1959399744,
+      "0.55": -1597542.4707118499
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "15m": {
+     "n": 1711,
+     "exact_next_share": 0.5862068965517241,
+     "years": 0.3680127766370066,
+     "trades_per_year": 4649.295102293862,
+     "mean_abs_bp": 83.19392205002258,
+     "median_abs_bp": 56.61155434738774,
+     "cost_bp": 14.654465225014611,
+     "cost_p75_bp": 16.559842197545294,
+     "carry_bp": 0.17533606078316774,
+     "p_star": 0.5880741336861317,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -526612.0962428466,
+      "0.55": -294536.23964617396
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1h": {
+     "n": 381,
+     "exact_next_share": 0.6456692913385826,
+     "years": 0.17134382842801735,
+     "trades_per_year": 2223.5992010652462,
+     "mean_abs_bp": 170.51912364115873,
+     "median_abs_bp": 122.90657510119374,
+     "cost_bp": 15.054671916010498,
+     "cost_p75_bp": 16.971469816272965,
+     "carry_bp": 0.5669291338582677,
+     "p_star": 0.5441436467492398,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -183089.08960947266,
+      "0.55": 44410.62264742341
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "4h": {
+     "n": 87,
+     "exact_next_share": 0.5402298850574713,
+     "years": 0.1437371663244353,
+     "trades_per_year": 605.2714285714286,
+     "mean_abs_bp": 384.6263812731314,
+     "median_abs_bp": 352.4261489749492,
+     "cost_bp": 16.37954022988506,
+     "cost_p75_bp": 18.244367816091955,
+     "carry_bp": 1.9310344827586208,
+     "p_star": 0.5212927935099876,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": -6019.333439078189,
+      "0.55": 133662.6821165903
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "12h": {
+     "n": 18,
+     "exact_next_share": 0.5,
+     "years": 0.13826146475017112,
+     "trades_per_year": 130.1881188118812,
+     "mean_abs_bp": 743.6369031902314,
+     "median_abs_bp": 680.9627297176046,
+     "cost_bp": 19.046666666666667,
+     "cost_p75_bp": 20.735555555555557,
+     "carry_bp": 4.444444444444445,
+     "p_star": 0.5128064291759565,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 13928.578772468756,
+      "0.55": 72016.19247572635
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1d": {
+     "n": 4,
+     "exact_next_share": 0.5,
+     "years": 0.10951403148528405,
+     "trades_per_year": 36.525,
+     "mean_abs_bp": 1047.212409732854,
+     "median_abs_bp": 882.0551942086396,
+     "cost_bp": 23.64,
+     "cost_p75_bp": 25.409999999999997,
+     "carry_bp": 9.0,
+     "p_star": 0.5112871084129105,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 6665.263306197011,
+      "0.55": 29614.923265492525
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    },
+    "1w": {
+     "n": 18,
+     "exact_next_share": 1.0,
+     "years": 0.34496919917864477,
+     "trades_per_year": 52.17857142857143,
+     "mean_abs_bp": 1125.6432121935559,
+     "median_abs_bp": 689.1027113321124,
+     "cost_bp": 42.59,
+     "cost_p75_bp": 44.45000000000001,
+     "carry_bp": 28.0,
+     "p_star": 0.5189180725911385,
+     "reachable": true,
+     "yen_per_year": {
+      "0.52": 1270.9283287826652,
+      "0.55": 36511.601179099525
+     },
+     "assumed_flags": [
+      "carry_assumed"
+     ]
+    }
+   },
+   "first": "2023-08-05",
+   "last": "2023-12-21",
+   "last_close": 13303.0,
+   "min_order_jpy": 1330.3000000000002,
+   "affordable": true
+  },
+  {
+   "asset": "crypto",
+   "symbol": "SUI",
+   "stored_symbol": "SUI",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "crypto",
+   "symbol": "MNT",
+   "stored_symbol": "MNT",
+   "spot_proxy": false,
+   "status": "no_data"
+  },
+  {
+   "asset": "crypto",
+   "symbol": "BNB",
+   "stored_symbol": "BNB",
+   "spot_proxy": false,
+   "status": "no_data"
+  }
+ ]
+}
