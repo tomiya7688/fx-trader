@@ -70,6 +70,7 @@ def trades(p: sb.Predictions, mask: np.ndarray) -> dict:
         "cost_bp": cost,
         "net_bp": gross - cost,
         "day": FX_CRYPTO_RULE.trading_day(p.ts_ms[mask]),
+        "symbol": p.symbol[mask],
         "overlap": p.overlap,
     }
 
@@ -113,33 +114,59 @@ def block_interval(sums, counts, block=BLOCK_DAYS, reps=REPS, seed=SEED) -> tupl
 #   "引数": {"table": "trades の戻り値", "split_ms": "期間の境目（ミリ秒）", "capital_jpy": "元手（円）"},
 #   "戻り値": {"stats": "all、early、late をキーにした辞書"}
 # }
-def period_stats(table: dict, split_ms: int = SPLIT_MS, capital_jpy: float = CAPITAL_JPY) -> dict:
-    masks = {
-        "all": np.ones(len(table["ts"]), bool),
-        "early": table["ts"] < split_ms,
-        "late": table["ts"] >= split_ms,
+def aligned_day_sums(universe: np.ndarray, day: np.ndarray, values: np.ndarray):
+    # 日の一覧に合わせて、日ごとの和と件数を作る。取引の無い日は和0・件数0。
+    at = np.searchsorted(universe, day)
+    counts = np.bincount(at, minlength=len(universe)).astype(float)
+    sums = np.bincount(at, weights=values, minlength=len(universe))
+    return sums, counts
+
+
+def period_stats(
+    table: dict,
+    split_ms: int = SPLIT_MS,
+    capital_jpy: float = CAPITAL_JPY,
+    all_ts: np.ndarray | None = None,
+) -> dict:
+    # all_ts は取引の候補になった全予想の時刻（保留より前）。取引日の一覧に使う。
+    if all_ts is None:
+        all_ts = table["ts"]
+    all_day = FX_CRYPTO_RULE.trading_day(np.asarray(all_ts))
+    windows = {
+        "all": lambda ts: np.ones(len(ts), bool),
+        "early": lambda ts: ts < split_ms,
+        "late": lambda ts: ts >= split_ms,
     }
     out = {}
-    for name, keep in masks.items():
+    for name, rule in windows.items():
+        keep = rule(table["ts"])
         n = int(keep.sum())
         if n == 0:
             out[name] = {"n": 0}
             continue
+        universe = np.unique(all_day[rule(np.asarray(all_ts))])
         day = table["day"][keep]
-        days, at = np.unique(day, return_inverse=True)
-        counts = np.bincount(at, minlength=len(days)).astype(float)
-        gross_sums = np.bincount(at, table["gross_bp"][keep], minlength=len(days))
-        net_sums = np.bincount(at, table["net_bp"][keep], minlength=len(days))
+        counts = aligned_day_sums(universe, day, np.ones(n))[1]
+        gross_sums = aligned_day_sums(universe, day, table["gross_bp"][keep])[0]
+        net_sums = aligned_day_sums(universe, day, table["net_bp"][keep])[0]
         gross_low, gross_high = block_interval(gross_sums, counts)
         net_low, net_high = block_interval(net_sums, counts)
+        # 円は日ごとに、その日の銘柄数で割ってから合計する（scoreboard.py の money と同じ配分）
+        at = np.searchsorted(universe, day)
+        codes = np.unique(table["symbol"][keep], return_inverse=True)[1]
+        pairs = np.unique(np.column_stack([at, codes]), axis=0)
+        symbols_per_day = np.bincount(pairs[:, 0], minlength=len(universe))
+        yen = float(
+            (net_sums / np.maximum(symbols_per_day, 1)).sum() * capital_jpy / 1e4 / table["overlap"]
+        )
         net = table["net_bp"][keep]
         out[name] = {
             "n": n,
-            "days": int(len(days)),
+            "days": int(len(universe)),
             "gross_bp": float(table["gross_bp"][keep].mean()),
             "cost_bp": float(table["cost_bp"][keep].mean()),
             "net_bp": float(net.mean()),
-            "yen": float(net.sum() * capital_jpy / 1e4 / table["overlap"]),
+            "yen": yen,
             "gross_ci": [gross_low, gross_high],
             "net_ci": [net_low, net_high],
         }
@@ -212,7 +239,7 @@ def main() -> None:
         found = {}
         for multiple in sorted(set(REPRODUCE) | set(COMPARE)):
             table = trades(p, select_mask(p, multiple, HOLDOUT_MS))
-            stats = period_stats(table)
+            stats = period_stats(table, all_ts=p.ts_ms[p.ts_ms < HOLDOUT_MS])
             found[str(multiple)] = stats
         if not reproduce_ok(variant, found["3"]):
             raise SystemExit(f"再現が記録と一致しません: {variant} {found['3']}")

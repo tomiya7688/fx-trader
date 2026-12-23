@@ -22,13 +22,13 @@ DAY = 24 * HOUR
 T0 = 1_640_995_200_000  # 2022-01-01 00:00 UTC（ミリ秒）
 
 
-def make(ts, p_up, size, close, cost, change, overlap=4):
-    # 予想の行を作る。使わない列は同じ長さの0で埋める。
+def make(ts, p_up, size, close, cost, change, overlap=4, symbols=None):
+    # 予想の行を作る。使わない列は同じ長さの0で埋める。銘柄は省くと全部 USD_JPY。
     n = len(ts)
     zeros = np.zeros(n)
     return Predictions(
         ts_ms=np.asarray(ts, dtype=np.int64),
-        symbol=np.array(["USD_JPY"] * n),
+        symbol=np.array(symbols if symbols is not None else ["USD_JPY"] * n),
         change=np.asarray(change, dtype=float),
         close=np.asarray(close, dtype=float),
         spread=zeros,
@@ -85,6 +85,49 @@ def test_yen_uses_capital_and_divides_by_overlap():
     got = sr.period_stats(t, split_ms=T0 + DAY, capital_jpy=100_000)
     assert got["all"]["n"] == 1
     assert got["all"]["yen"] == pytest.approx(25.0)
+
+
+def test_yen_splits_each_day_across_symbols_then_divides_by_overlap():
+    # 同時刻の5組が各+10bp。日の和50bpを銘柄数5で割って10bp、
+    # 10万円 × 10bp ÷ 1e4 ÷ 同時の数4 = 25円。
+    symbols = ["EUR_JPY", "GBP_JPY", "AUD_JPY", "USD_JPY", "EUR_USD"]
+    p = make(
+        ts=[T0] * 5,
+        p_up=[0.9] * 5,
+        size=[0.001] * 5,
+        close=[1.0] * 5,
+        cost=[0.0] * 5,
+        change=[0.001] * 5,
+        symbols=symbols,
+    )
+    t = sr.trades(p, np.array([True] * 5))
+    assert t["net_bp"].tolist() == pytest.approx([10.0] * 5)
+    got = sr.period_stats(t, split_ms=T0 + DAY, capital_jpy=100_000)
+    assert got["all"]["yen"] == pytest.approx(25.0)
+
+
+def test_days_without_trades_count_as_zero_in_the_block_bootstrap():
+    # 3取引日のうち真ん中の日は取引が無い。日の一覧は全取引日(3日)で、空の日は和0・件数0。
+    day_a, day_b, day_c = T0, T0 + 2 * DAY, T0 + 4 * DAY
+    all_ts = [day_a, day_b, day_c]
+    p = make(
+        ts=[day_a, day_c],
+        p_up=[0.9, 0.9],
+        size=[0.001, 0.001],
+        close=[1.0, 1.0],
+        cost=[0.0, 0.0],
+        change=[0.001, 0.001],
+    )
+    t = sr.trades(p, np.array([True, True]))
+    got = sr.period_stats(t, split_ms=T0 - DAY, capital_jpy=100_000, all_ts=np.asarray(all_ts))
+    assert got["all"]["days"] == 3
+    sums, counts = sr.aligned_day_sums(
+        np.unique(sr.FX_CRYPTO_RULE.trading_day(np.asarray(all_ts))),
+        sr.FX_CRYPTO_RULE.trading_day(np.asarray([day_a, day_c])),
+        np.array([10.0, 10.0]),
+    )
+    assert sums.tolist() == pytest.approx([10.0, 0.0, 10.0])
+    assert counts.tolist() == pytest.approx([1.0, 0.0, 1.0])
 
 
 def test_split_puts_rows_before_and_after_cut_in_separate_periods():
