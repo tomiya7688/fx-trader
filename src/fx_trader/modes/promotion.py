@@ -147,13 +147,21 @@ class Candidate:
 
 # {
 #   "責務": {"_version_of": "取引の元の予測の鍵から、モデルの版を取り出す"},
-#   "引数": {"key": "予測の鍵(時刻|銘柄|時間幅|版)。なければNone"},
+#   "処理": [
+#     "鍵を|で分け、先頭から4番目(時刻、銘柄、時間幅の次)を版とする",
+#     "main以外の口座の鍵は末尾に口座の識別子が付くが、版の位置は変わらないので読み違えない",
+#     "版に|は使わない(版は16文字の16進、または戦略名)ので、この位置で一意に決まる"
+#   ],
+#   "引数": {"key": "予測の鍵(時刻|銘柄|時間幅|版[|口座])。なければNone"},
 #   "戻り値": {"version": "版。分からなければNone"}
 # }
 def _version_of(key: str | None) -> str | None:
-    if key is None or key.count("|") < 3:
+    if key is None:
         return None
-    return key.rsplit("|", 1)[-1]
+    parts = key.split("|")
+    if len(parts) not in (4, 5):
+        return None
+    return parts[3]
 
 
 # {

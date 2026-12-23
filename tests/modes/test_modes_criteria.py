@@ -352,13 +352,41 @@ def test_paper_trades_in_the_holdout_period_are_not_used_by_c7():
     assert found.criteria["c7_both_accounts"] == "pass"
 
 
-def test_trades_of_a_non_main_runtime_account_are_not_counted_for_promotion():
+# {
+#   "責務": {"判定": "main以外の口座の取引も版が一致すれば判定に入る"},
+#   "処理": [
+#     "main口座と同じ取引を、口座の識別子つきの鍵(版はv1)にして判定する",
+#     "判定の結果は、main口座の取引で判定した結果と一致しなければならない"
+#   ],
+#   "補足": ["修正前は鍵の末尾の口座名を版として読み、取引が0件になっていた"]
+# }
+def test_non_main_runtime_account_trades_match_their_version():
     base = long_data()
     keyed = [
         replace(
             item,
             account_id="sub",
             prediction_key=led.prediction_key(item.entry_ms, SYMBOL, 15, "v1", "sub"),
+        )
+        for item in base.trades
+    ]
+    main = _strict_marks(base)
+    found = _strict_marks(replace(base, trades=keyed))
+    assert main.trades > 0
+    assert (found.trades, found.criteria) == (main.trades, main.criteria)
+
+
+# {
+#   "責務": {"判定": "版が違う取引は除く"},
+#   "処理": ["版v0の鍵の取引を、版v1の判定に入れて0件になることを確かめる"]
+# }
+def test_non_main_runtime_account_trades_of_another_version_are_excluded():
+    base = long_data()
+    keyed = [
+        replace(
+            item,
+            account_id="sub",
+            prediction_key=led.prediction_key(item.entry_ms, SYMBOL, 15, "v0", "sub"),
         )
         for item in base.trades
     ]
