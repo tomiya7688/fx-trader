@@ -12,13 +12,15 @@ import json
 import subprocess
 import time
 import tomllib
-from dataclasses import fields
+from dataclasses import fields, replace
 from pathlib import Path
 
 import numpy as np
 
+from fx_trader.macro import macro_store, parse_macro
 from fx_trader.predict import context, ensemble
 from fx_trader.predict import scoreboard as sb
+from fx_trader.predict.macro import LEAD_MS, load_macro, macro_matrix
 from fx_trader.predict.series import (
     Series,
     load_equity_series,
@@ -32,9 +34,11 @@ ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "features" / "prediction-scoreboard.md"
 DEFAULT_CONFIG = ROOT / "config" / "scoreboard.toml"
 BEGIN, END = "<!-- scoreboard:begin -->", "<!-- scoreboard:end -->"
-# 控えに入れる配列。関係と局面の列は市場の全銘柄から毎回作るので、控えない
+# 控えに入れる配列。関係・局面・外部の日足の列は市場や取得元から毎回作るので、控えない
 _ARRAYS = [
-    f.name for f in fields(sb.Rows) if f.name not in ("horizon_min", "step_min", "cross", "regime")
+    f.name
+    for f in fields(sb.Rows)
+    if f.name not in ("horizon_min", "step_min", "cross", "regime", "macro")
 ]
 
 
@@ -152,6 +156,30 @@ def add_context(config: dict, name: str, db: Path, parts: list) -> list:
     symbols = config["markets"][name]["symbols"]
     series = [read_series(config, name, i, db) for i in range(len(symbols))]
     return context.attach(parts, context.market_context(name, symbols, series))
+
+
+# {
+#   "責務": {"add_macro": "外部市場の日足の列(版6のmacro)を、予測の時刻ごとに行へ付ける"},
+#   "処理": [
+#     "設定の系列を読み、日足の保存先から終わりの前の日足だけを読む",
+#     "各行の予測の時刻に確定済みの最新の日足だけで列を作る(欠けはnan、行は落とさない)"
+#   ],
+#   "引数": {
+#     "config": "条件(macroの系列を含む)", "macro_db": "日足の保存先(yahoo_aux)",
+#     "parts": "銘柄ごとの行"
+#   },
+#   "戻り値": {"parts": "macroの列を付けた行"},
+#   "エラー": {"ValueError": "保存先に日足がない系列がある"}
+# }
+def add_macro(config: dict, macro_db: Path, parts: list) -> list:
+    specs = list(parse_macro(config["macro"]).values())
+    end = _ms(config["end"])
+    start = min(_ms(market["start"]) for market in config["markets"].values())
+    with macro_store(macro_db) as store:
+        if store is None:
+            raise ValueError(f"外部市場の日足の保存先がありません: {macro_db}")
+        daily = load_macro(store, specs, start - LEAD_MS, end)
+    return [replace(part, macro=macro_matrix(daily, part.ts_ms)) for part in parts]
 
 
 # {
@@ -351,6 +379,12 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--db", type=Path, required=True)
     parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument(
+        "--macro-db",
+        type=Path,
+        default=None,
+        help="外部市場の日足の保存先(yahoo_aux)。macroの版に要る",
+    )
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
     parser.add_argument("--markets", default="")
@@ -403,6 +437,13 @@ def main() -> None:
             started = time.time()
             parts = add_context(config, name, args.db, parts)
             print(f"{name}: 関係と局面の列 ({time.time() - started:.0f}秒)", flush=True)
+        if any(spec.get("macro") for spec in config["variants"]):
+            # 外部の日足は市場によらないので、版に要る時だけ日足の保存先を必須にする
+            if args.macro_db is None:
+                raise SystemExit("macroの版には --macro-db(yahoo_aux)が要ります")
+            started = time.time()
+            parts = add_macro(config, args.macro_db, parts)
+            print(f"{name}: 外部市場の日足の列 ({time.time() - started:.0f}秒)", flush=True)
         # 抜けの多い銘柄は行が作れないので、銘柄ごとの作った行の数を記録と表に残す
         counts = {s: len(p.ts_ms) for s, p in zip(market["symbols"], parts, strict=True)}
         entry = {"variants": {}, "leverage": market["leverage_limit"], "symbol_rows": counts}
