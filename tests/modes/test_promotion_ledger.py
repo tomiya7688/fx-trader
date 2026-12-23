@@ -318,3 +318,20 @@ def test_c7_fails_to_pass_with_only_one_virtual_account(tmp_path):
     )
     assert found.criteria["c7_both_accounts"] == criteria.MISSING
     assert found.eligible is False
+
+
+# {
+#   "責務": {
+#     "test_c6_method_is_fixed_by_the_version_registration": "C6の手法は版の登録内容で固定され、無ければDSR"
+#   },
+#   "処理": ["c6_method=spaで版を登録すると、成績の元の手法はspa", "登録に無い版はdsr"],
+#   "戻り値": []
+# }
+def test_c6_method_is_fixed_by_the_version_registration(tmp_path):
+    ledger = _ledger(tmp_path)
+    spa_content = {**CONTENT, "c6_method": "spa"}
+    ledger.register_version(SYMBOL, spa_content)
+    assert _data(ledger, state=_state(version_id(spa_content))).c6_methods[SYMBOL] == "spa"
+    ledger.register_version(SYMBOL, CONTENT)
+    assert _data(ledger).c6_methods[SYMBOL] == "dsr"
+    assert _data(None).c6_methods == {}

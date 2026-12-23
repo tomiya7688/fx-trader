@@ -221,3 +221,74 @@ def test_the_promotion_settings_are_checked_when_the_config_is_made():
     ):
         with pytest.raises(ConfigError):
             cfg(**bad)
+
+
+# {
+#   "責務": {"test_c3_two_years_need_exact_tie": "2暦年は年の利益が等しい時だけ合格"},
+#   "戻り値": []
+# }
+def test_c3_two_calendar_years_pass_only_on_an_exact_tie():
+    # 暦の2026年(12月の31日)と2027年の取引日から、それぞれ30日と31日を使う
+    span = range(D0 + 1, D0 + 120)
+    in_2026 = [day for day in span if c.year_of(day) == 2026]
+    in_2027 = [day for day in span if c.year_of(day) == 2027]
+    even = in_2026[-30:] + in_2027[:30]
+    uneven = in_2026[-30:] + in_2027[:31]
+    # 年の利益が等しい(各300円)時だけ、最大の年がちょうど半分になり合格する
+    assert c.c3_status(even, {day: 10.0 for day in even}, even[0], even[-1])[0] == "pass"
+    # 2027年が1日多い(310円対300円)と、最大の年が半分を超えて不合格
+    assert c.c3_status(uneven, {day: 10.0 for day in uneven}, uneven[0], uneven[-1])[0] == "fail"
+
+
+# {
+#   "責務": {"test_c6_spa_needs_best_and_significant": "SPAは候補が最良で有意な時だけ合格にする"},
+#   "戻り値": []
+# }
+def test_c6_spa_needs_the_candidate_to_be_the_best_and_significant():
+    steps = [1.3 if i % 2 else 0.7 for i in range(300)]
+    worse = [-1.0 + 0.3 * (-1) ** i for i in range(300)]
+    good = [list(steps), list(worse)]
+    status, p = c.c6_spa_status(list(zip(*good, strict=True)), 0, 0.05, 200, 5, 0)
+    assert status == "pass" and p is not None and p <= 0.05
+    # 候補が最良でなければ、有意でも不合格
+    other = [list(worse), list(steps)]
+    assert c.c6_spa_status(list(zip(*other, strict=True)), 0, 0.05, 200, 5, 0)[0] == "fail"
+    assert c.c6_spa_status(None, 0, 0.05, 200, 5, 0) == ("missing", None)
+    assert c.c6_spa_status([[1.0, 2.0]], 0, 0.05, 200, 5, 0) == ("missing", None)
+
+
+# {
+#   "責務": {"test_c6_uses_only_the_fixed_method": "C6は固定した手法の判定だけを使う"},
+#   "戻り値": []
+# }
+def test_c6_uses_only_the_fixed_method():
+    assert c.c6_by_method("dsr", "pass", "missing") == "pass"
+    assert c.c6_by_method("dsr", "missing", "pass") == "missing"
+    assert c.c6_by_method("dsr", "fail", "pass") == "fail"
+    assert c.c6_by_method("spa", "pass", "fail") == "fail"
+    assert c.c6_by_method("spa", "pass", "missing") == "missing"
+    assert c.c6_by_method("spa", "missing", "pass") == "pass"
+    assert c.c6_by_method("unknown", "pass", "pass") == "missing"
+
+
+# {
+#   "責務": {"test_strict_ignores_keyless_trades": "鍵が無い取引は昇格で数えない"},
+#   "戻り値": []
+# }
+def test_strict_ignores_trades_without_the_fixed_version():
+    from dataclasses import replace as swap
+
+    base = long_data()
+    keyless = swap(base, trades=[swap(item, prediction_key=None) for item in base.trades])
+    found = evaluate_candidate(
+        cfg(order_confirmed=True),
+        restore([MODEL]),
+        SYMBOL,
+        ELIGIBLE_NOW,
+        keyless,
+        REQUIREMENT,
+        None,
+        strict=True,
+    )
+    assert found.eligible is False
+    assert found.criteria["c1_hac"] == "missing" and found.trades == 0

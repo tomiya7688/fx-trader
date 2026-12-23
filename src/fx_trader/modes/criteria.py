@@ -19,6 +19,9 @@ PASS = "pass"
 FAIL = "fail"
 MISSING = "missing"
 
+C6_METHOD_DSR = "dsr"
+C6_METHOD_SPA = "spa"
+
 # 日の損益の平均の下限の計算で、C3の「半分」の基準
 _HALF = 0.5
 # 1日の長さ(ミリ秒)
@@ -228,6 +231,63 @@ def c6_status(
     kurt = float(np.mean(centered**4))
     value = float(dsr(sr_hat, trials, var_sr, n, skew, kurt))
     return status_of(value >= 1.0 - pvalue), value
+
+
+# {
+#   "責務": {"c6_spa_status": "C6: Hansen(2005)のSPA検定で、候補が試行の中で最良かつ有意かを判定する"},
+#   "処理": [
+#     "行は取引日、列は試行の日次の損益。候補は列の番号candidateで指定する(欠損のある行列は欠損)",
+#     "p値は p_consistent(Hansenの推奨の統計量)を使う",
+#     "最良の列が候補でなければ不合格。候補が最良で、p値が有意水準以下なら合格"
+#   ],
+#   "引数": {
+#     "returns": "行が取引日、列が試行の日次の損益の行列。台帳に無い時はNone",
+#     "candidate": "候補の列の番号", "pvalue": "有意水準", "b": "再抽出の回数",
+#     "block": "平均ブロック長(日)", "seed": "乱数の種"
+#   },
+#   "戻り値": {"status": "pass、fail、missing", "p": "SPAのp値。欠損ならNone"},
+#   "補足": ["試行ごとの日次の系列は登録台帳に無いため、本番の判定では今は欠損になる"]
+# }
+def c6_spa_status(
+    returns: Sequence[Sequence[float]] | None,
+    candidate: int,
+    pvalue: float,
+    b: int,
+    block: int,
+    seed: int,
+) -> tuple[str, float | None]:
+    from fx_trader.analysis.inference_overfit import hansen_spa
+
+    if returns is None:
+        return MISSING, None
+    matrix = np.asarray(returns, dtype=float)
+    if matrix.ndim != 2 or matrix.shape[0] < 2 or matrix.shape[1] < 2:
+        return MISSING, None
+    if not np.all(np.isfinite(matrix)) or not 0 <= candidate < matrix.shape[1]:
+        return MISSING, None
+    out = hansen_spa(matrix, b=b, mean_block=block, seed=seed)
+    value = float(out["p_consistent"])
+    if out["best"] != candidate:
+        return FAIL, value
+    return status_of(value <= pvalue), value
+
+
+# {
+#   "責務": {"c6_by_method": "C6は、登録で固定した手法(DSRかSPA)の判定だけで決める"},
+#   "処理": [
+#     "固定した手法がdsrならDSR、spaならSPAの判定をそのまま返す",
+#     "もう一方の判定は見ない。固定した手法の判定が欠損なら欠損のまま(合格にしない)",
+#     "手法の名前が dsr と spa 以外なら欠損"
+#   ],
+#   "引数": {"method": "固定した手法(dsr か spa)", "dsr": "DSRの判定の文字", "spa": "SPAの判定の文字"},
+#   "戻り値": {"status": "pass、fail、missing"}
+# }
+def c6_by_method(method: str, dsr: str, spa: str) -> str:
+    if method == C6_METHOD_DSR:
+        return dsr
+    if method == C6_METHOD_SPA:
+        return spa
+    return MISSING
 
 
 # {

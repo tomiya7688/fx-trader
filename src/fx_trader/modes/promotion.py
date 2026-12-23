@@ -80,7 +80,9 @@ class Holdout:
 #     "open_days": "(銘柄, 始めの日, 終わりの日)から、市場が開いた取引日の一覧を返す関数",
 #     "trials": "C6の試行の数(登録台帳)。無ければNone",
 #     "var_sr": "C6の試行間のシャープの分散(登録台帳)。無ければNone",
-#     "holdouts": "銘柄から、その銘柄のC9の確認期間(未消費で終わったもの)への辞書。無ければ空"
+#     "holdouts": "銘柄から、その銘柄のC9の確認期間(未消費で終わったもの)への辞書。無ければ空",
+#     "trial_returns": "C6のSPA用の、他の試行の日次の系列の一覧(各系列は評価の取引日と同じ長さ)。台帳に無ければNone",
+#     "c6_methods": "銘柄ごとに、版の登録で固定したC6の手法(dsr か spa)。版に無ければ dsr"
 #   }
 # }
 @dataclass(frozen=True)
@@ -91,6 +93,8 @@ class ModeData:
     trials: int | None = None
     var_sr: float | None = None
     holdouts: Mapping[str, Holdout] = field(default_factory=dict)
+    trial_returns: Sequence[Sequence[float]] | None = None
+    c6_methods: Mapping[str, str] = field(default_factory=dict)
 
 
 # {
@@ -172,6 +176,19 @@ def _counted_trades(
 
 
 # {
+#   "責務": {"_exact": "取引のうち、予測の版が固定した版と一致するものだけを残す"},
+#   "処理": [
+#     "予測の鍵から版を取り出せない取引(鍵がないもの)は、版が確かめられないので除く",
+#     "昇格の判定(C1〜C10)だけで使う。再開の判定は従来どおり _counted_trades の結果を使う"
+#   ],
+#   "引数": {"trades": "数えた取引", "version": "固定した版"},
+#   "戻り値": {"trades": "版が一致した取引(順序は保つ)"}
+# }
+def _exact(trades: Sequence[Trade], version: str | None) -> list[Trade]:
+    return [item for item in trades if _version_of(item.prediction_key) == version]
+
+
+# {
 #   "責務": {"_daily": "取引を決済の取引日ごとの損益の合計にする"},
 #   "引数": {"trades": "数える取引"},
 #   "戻り値": {"daily": "取引日の番号から損益の合計(円)へ。取引のない日は含まない"}
@@ -226,7 +243,7 @@ def _strict(
         config.promote_bootstrap_runs,
         config.promote_bootstrap_seed,
     )
-    c6, _ = criteria.c6_status(series, data.trials, data.var_sr, config.promote_pvalue)
+    c6 = _c6_status(config, data, symbol, days, series)
     per_account = {}
     for account in sorted({item.account_id for item in counted}):
         mine = [item for item in counted if item.account_id == account]
@@ -250,6 +267,62 @@ def _strict(
         "c10_portfolio": c10,
     }
     return {name: (status == criteria.PASS, status) for name, status in results.items()}
+
+
+# {
+#   "責務": {"_c6_status": "C6: 登録で固定した手法(DSRかSPA)だけで、試行を考えた多重検定を判定する"},
+#   "処理": [
+#     "銘柄の固定した手法を取る。登録が無ければ dsr",
+#     "固定した手法の判定だけを criteria.c6_by_method で返す。もう一方が合格でも使わない",
+#     "SPAを固定した時だけSPAを計算する(DSRを固定した時はSPAを計算しない)"
+#   ],
+#   "引数": {
+#     "config": "設定", "data": "成績の元", "symbol": "銘柄", "days": "評価の取引日の一覧",
+#     "series": "候補の日ごとの損益"
+#   },
+#   "戻り値": {"status": "pass、fail、missing"}
+# }
+def _c6_status(
+    config: ModesConfig, data: ModeData, symbol: str, days: Sequence[int], series: Sequence[float]
+) -> str:
+    method = data.c6_methods.get(symbol, criteria.C6_METHOD_DSR)
+    dsr = criteria.MISSING
+    spa = criteria.MISSING
+    if method == criteria.C6_METHOD_DSR:
+        dsr, _ = criteria.c6_status(series, data.trials, data.var_sr, config.promote_pvalue)
+    elif method == criteria.C6_METHOD_SPA:
+        spa = _spa_status(config, data, days, series)
+    return criteria.c6_by_method(method, dsr, spa)
+
+
+# {
+#   "責務": {"_spa_status": "C6のSPA: 候補と台帳の他の試行の系列で、候補が最良で有意かを判定する"},
+#   "処理": [
+#     "台帳の試行の系列が無い、または長さが評価の取引日と違えば欠損(合格にしない)",
+#     "候補の系列を列0に、他の試行を列1以降にして criteria.c6_spa_status へ渡す"
+#   ],
+#   "引数": {
+#     "config": "設定", "data": "成績の元", "days": "評価の取引日の一覧", "series": "候補の日ごとの損益"
+#   },
+#   "戻り値": {"status": "pass、fail、missing"}
+# }
+def _spa_status(
+    config: ModesConfig, data: ModeData, days: Sequence[int], series: Sequence[float]
+) -> str:
+    if data.trial_returns is None or any(len(item) != len(days) for item in data.trial_returns):
+        return criteria.MISSING
+    matrix = [
+        [series[row], *(item[row] for item in data.trial_returns)] for row in range(len(days))
+    ]
+    status, _ = criteria.c6_spa_status(
+        matrix,
+        0,
+        config.promote_pvalue,
+        config.promote_bootstrap_runs,
+        config.promote_bootstrap_block,
+        config.promote_bootstrap_seed,
+    )
+    return status
 
 
 # {
@@ -283,8 +356,11 @@ def _holdout_status(
     # 確認期間が終わっていなければ、まだ判定できない(欠損)
     if holdout.last_day > today - 1:
         return criteria.MISSING
-    mine = _counted_trades(
-        state, holdout.trades, symbol, holdout.first_day, holdout.last_day, version
+    mine = _exact(
+        _counted_trades(
+            state, holdout.trades, symbol, holdout.first_day, holdout.last_day, version
+        ),
+        version,
     )
     status, _ = criteria.c1_status([item.pnl for item in mine], config.promote_hac_z)
     return status
@@ -319,7 +395,9 @@ def _portfolio_status(
         if other == symbol:
             continue
         other_version = state.model_of(other)[1]
-        mine = _counted_trades(state, data.trades, other, first, last, other_version)
+        mine = _exact(
+            _counted_trades(state, data.trades, other, first, last, other_version), other_version
+        )
         calendar = set(data.open_days(other, first, last)) if first <= last else set()
         existing.append((calendar, _daily(mine)))
     status, _, _ = criteria.c10_status((set(days), daily), existing)
@@ -374,6 +452,9 @@ def evaluate_candidate(
         last = min(last, holdout.first_day - 1)
     days = list(data.open_days(symbol, first, last)) if first <= last else []
     counted = _counted_trades(state, data.trades, symbol, first, last, version)
+    # 昇格は、固定した版の予測から建てた取引だけで判定する(鍵の無い取引は数えない)
+    if strict:
+        counted = _exact(counted, version)
     daily = _daily(counted)
     series = [daily[day] for day in sorted(daily)]
     profit = sum(item.pnl for item in counted if item.pnl > 0)

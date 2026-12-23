@@ -183,3 +183,43 @@ def test_the_requirement_is_a_parameter_so_resume_can_use_shorter_periods():
     )
     assert (found.days, found.trades, found.eligible) == (3, 30, True)
     assert replace(found, eligible=False).requirement == (3, 30)
+
+
+# {
+#   "責務": {"test_spa_missing_without_series": "系列が無い、長さが違う時は欠損"},
+#   "戻り値": []
+# }
+def test_spa_is_missing_unless_the_trial_series_match_the_days():
+    from fx_trader.modes.promotion import _spa_status
+
+    config = cfg()
+    days = [1, 2, 3]
+    assert _spa_status(config, data(), days, [1.0, 2.0, 3.0]) == "missing"
+    short = replace(data(), trial_returns=[[1.0, 2.0]])
+    assert _spa_status(config, short, days, [1.0, 2.0, 3.0]) == "missing"
+
+
+# {
+#   "責務": {"test_c6_uses_only_the_fixed_method": "C6は固定した手法だけで判定する"},
+#   "戻り値": []
+# }
+def test_c6_uses_only_the_fixed_method_even_if_the_other_passes():
+    from fx_trader.modes.promotion import _c6_status
+
+    config = cfg()
+    days = list(range(300))
+    varied = [100.0 + (i % 3) for i in range(300)]
+    dsr_ok = replace(data(), trials=10, var_sr=0.01)
+    assert _c6_status(config, dsr_ok, SYMBOL, days, varied) == "pass"
+    # 固定した手法がSPAなら、SPAの系列が無い時はDSRが合格でも欠損
+    assert (
+        _c6_status(config, replace(dsr_ok, c6_methods={SYMBOL: "spa"}), SYMBOL, days, varied)
+        == "missing"
+    )
+    # 既定(DSR)で試行の数が無ければ、SPAが合格でも欠損(合格にしない)
+    steps = [1.3 if i % 2 else 0.7 for i in range(300)]
+    worse = [-1.0 + 0.3 * (-1) ** i for i in range(300)]
+    only_spa = replace(data(), trial_returns=[worse])
+    assert _c6_status(config, only_spa, SYMBOL, days, steps) == "missing"
+    spa_fixed = replace(only_spa, c6_methods={SYMBOL: "spa"})
+    assert _c6_status(config, spa_fixed, SYMBOL, days, steps) == "pass"
