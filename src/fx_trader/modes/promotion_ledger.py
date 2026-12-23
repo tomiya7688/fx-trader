@@ -1,5 +1,5 @@
 # {
-#   "責務": {"promotion_ledger": "昇格の判定に要る登録台帳(版ID、試行の記録、確認期間の登録と一度だけの消費)を1つのファイルで永続化する"},
+#   "責務": {"promotion_ledger": "昇格の判定に要る登録台帳(版ID、試行の記録、確認期間の登録と一度だけの消費、版の日次の列)を1つのファイルで永続化する"},
 #   "補足": [
 #     "台帳は1ファイル(JSON Lines)。1行が1件の記録で、追記のみ行い、書き換えない",
 #     "読み書きは排他ロックの中で行う。台帳が壊れている、または読めない時は LedgerError にする",
@@ -13,14 +13,19 @@ import logging
 import math
 import statistics
 import time
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from contextlib import ExitStack, contextmanager
 from pathlib import Path
 
 from fx_trader.ledger.records import Trade
 from fx_trader.locks import AlreadyRunning, single_instance
-from fx_trader.modes.criteria import C6_METHOD_DSR, version_id
-from fx_trader.modes.promotion import Holdout, ModeData
+from fx_trader.modes.criteria import (
+    C6_METHOD_DSR,
+    HOLDOUT_FIRST_DAY,
+    check_series,
+    version_id,
+)
+from fx_trader.modes.promotion import FrozenSeries, Holdout, ModeData
 from fx_trader.modes.state import ModeState
 
 _logger = logging.getLogger(__name__)
@@ -30,7 +35,8 @@ KIND_VERSION = "version"
 KIND_TRIAL = "trial"
 KIND_HOLDOUT = "holdout"
 KIND_CLAIM = "claim"
-_KINDS = (KIND_VERSION, KIND_TRIAL, KIND_HOLDOUT, KIND_CLAIM)
+KIND_SERIES = "series"
+_KINDS = (KIND_VERSION, KIND_TRIAL, KIND_HOLDOUT, KIND_CLAIM, KIND_SERIES)
 # ロックの待ち: 最大この回数、この秒数ごとに取り直す
 _LOCK_TRIES = 50
 _LOCK_WAIT_S = 0.1
@@ -213,6 +219,63 @@ def _spent(records: Sequence[dict], symbol: str, version: str, period: str) -> b
 
 
 # {
+#   "責務": {"_series_of": "版の日次の列を記録から取り出し、使えるものだけを返す"},
+#   "処理": [
+#     "版の列の記録がちょうど1件でなければ無い扱い",
+#     "銘柄が版の登録と違う、値や日の順が壊れている、保留期間の日を含む列は使わない(警告を出す)",
+#     "登録済みの確認期間の始め以降の日を含む列は使わない(後から確認期間を登録した場合の守り)"
+#   ],
+#   "引数": {"records": "台帳の記録", "version": "版ID"},
+#   "戻り値": {"series": "取引日の番号から円へ。使えなければNone"}
+# }
+def _series_of(records: Sequence[dict], version: str) -> dict[int, float] | None:
+    found = [i for i in records if i["kind"] == KIND_SERIES and i.get("version") == version]
+    if not found:
+        return None
+    symbols = [
+        i["symbol"] for i in records if i["kind"] == KIND_VERSION and i["version"] == version
+    ]
+    try:
+        if len(found) != 1 or found[0]["symbol"] not in symbols:
+            raise ValueError("版の列は1件で、銘柄が版の登録と同じである必要があります")
+        days = found[0]["days"]
+        series = check_series(days, HOLDOUT_FIRST_DAY)
+        if list(series) != [day for day, _ in days]:
+            raise ValueError("日が昇順ではありません")
+        held = _registration(records, found[0]["symbol"], version)
+        if held is not None and max(series) >= held["first_day"]:
+            raise ValueError("列が確認期間と重なっています")
+    except (KeyError, TypeError, ValueError) as error:
+        _logger.warning("版%sの日次の列は使いません: %s", version, error)
+        return None
+    return series
+
+
+# {
+#   "責務": {"_other_series": "SPA用に、候補以外の試行の版の列を、候補と同じ日の順で集める"},
+#   "処理": [
+#     "試行の記録にある版のうち、候補以外の版を重複なく取る",
+#     "列が無い、または日の集合が候補と違う版が1つでもあれば、試行を落とさずNoneにする"
+#   ],
+#   "引数": {"records": "台帳の記録", "version": "候補の版ID", "days": "候補の列の日(昇順)"},
+#   "戻り値": {"others": "系列の組。揃わなければNone"}
+# }
+def _other_series(
+    records: Sequence[dict], version: str, days: Sequence[int]
+) -> tuple[tuple[float, ...], ...] | None:
+    versions = dict.fromkeys(i["version"] for i in records if i["kind"] == KIND_TRIAL)
+    others = []
+    for other in versions:
+        if other == version:
+            continue
+        series = _series_of(records, other)
+        if series is None or list(series) != list(days):
+            return None
+        others.append(tuple(series.values()))
+    return tuple(others) or None
+
+
+# {
 #   "責務": {"_Exists": "同じ登録がすでにあることを、追記せず終えるための内部の例外"},
 #   "フィールド": {}
 # }
@@ -366,6 +429,56 @@ class PromotionLedger:
         self._append({"kind": KIND_TRIAL, "key": name, "version": version, "sharpe": value}, check)
 
     # {
+    #   "責務": {"register_series": "版の日次の列(歩進検証の費用の後の円)を、一度だけ登録する"},
+    #   "処理": [
+    #     "重複、有限でない値、今日以降の日、保留期間(2026-08-29以降)の日を拒否する",
+    #     "版が同じ銘柄で登録済みで、確認期間の始め以降の日が無いか調べる",
+    #     "同じ内容の列が既にあれば何もせず、違う内容なら拒否する(上書きしない)"
+    #   ],
+    #   "引数": {
+    #     "symbol": "銘柄", "version": "版ID", "rows": "(取引日の番号, 円)の一覧",
+    #     "today": "今日の取引日の番号"
+    #   },
+    #   "戻り値": [],
+    #   "副作用": {"ファイル": "列の記録を1件追記する"},
+    #   "エラー": {
+    #     "ValueError": "列の内容が不正",
+    #     "LedgerError": "版が未登録か銘柄が違う、確認期間と重なる",
+    #     "LedgerConflict": "別の列が登録済み"
+    #   }
+    # }
+    def register_series(
+        self, symbol: str, version: str, rows: Iterable[Sequence[object]], today: int
+    ) -> None:
+        name = _check_text(symbol, "銘柄")
+        series = check_series(rows, min(_check_int(today, "今日の日"), HOLDOUT_FIRST_DAY))
+        days = [[day, yen] for day, yen in series.items()]
+
+        def check(records: list[dict]) -> None:
+            if not any(
+                item["kind"] == KIND_VERSION
+                and item["version"] == version
+                and item["symbol"] == name
+                for item in records
+            ):
+                raise LedgerError(f"{name}の版が登録されていません: {version}")
+            held = _registration(records, name, version)
+            if held is not None and max(series) >= held["first_day"]:
+                raise LedgerError("日次の列が確認期間と重なっています")
+            for item in records:
+                if item["kind"] == KIND_SERIES and item["version"] == version:
+                    if item["symbol"] == name and item["days"] == days:
+                        raise _Exists
+                    raise LedgerConflict(f"版{version}の日次の列は登録済みです。上書きできません")
+
+        try:
+            self._append(
+                {"kind": KIND_SERIES, "symbol": name, "version": version, "days": days}, check
+            )
+        except _Exists:
+            pass
+
+    # {
     #   "責務": {"register_holdout": "銘柄と版の確認期間を、判定の前に固定して登録する"},
     #   "処理": [
     #     "版が登録済みで、期間の日が整数で始まりが終わり以下か調べる",
@@ -457,6 +570,7 @@ class PromotionLedger:
 #   "責務": {"build_mode_data": "台帳の値と取引から、昇格の判定に渡す成績の元を作る"},
 #   "処理": [
 #     "台帳を読み、試行の数と分散を作る。台帳が無い・壊れている時は無い扱いにする",
+#     "銘柄ごとに、版の日次の列(使えるもの)を、SPA用の他の試行の系列と一緒に渡す",
 #     "銘柄ごとに、版の確認期間が登録済みで未使用なら、確認期間の結果として渡す",
 #     "台帳が読めない時は、警告を出して、試行と確認期間を無い扱いにする(不合格になる)"
 #   ],
@@ -484,6 +598,7 @@ def build_mode_data(
     var_sr: float | None = None
     holdouts: dict[str, Holdout] = {}
     methods: dict[str, str] = {}
+    frozen: dict[str, FrozenSeries] = {}
     # 運用モードの版の名前から、台帳の版IDへの対応。対応が無い版は台帳を引けないので確認期間は無い扱い
     ids = model_ids or {}
     if ledger is not None:
@@ -496,6 +611,10 @@ def build_mode_data(
                     continue
                 ledger_id = ids[name]
                 methods[symbol] = _c6_method(records, ledger_id)
+                series = _series_of(records, ledger_id)
+                if series is not None:
+                    others = _other_series(records, ledger_id, list(series))
+                    frozen[symbol] = FrozenSeries(name, series, others)
                 found = _registration(records, symbol, ledger_id)
                 if found is None or _spent(records, symbol, ledger_id, found["period"]):
                     continue
@@ -509,7 +628,7 @@ def build_mode_data(
                 )
         except LedgerError as error:
             _logger.warning("昇格の台帳を使えません。C6とC9は欠損として扱います: %s", error)
-            trials, var_sr, holdouts, methods = None, None, {}, {}
+            trials, var_sr, holdouts, methods, frozen = None, None, {}, {}, {}
     return ModeData(
         trades,
         pairs,
@@ -518,5 +637,6 @@ def build_mode_data(
         var_sr=var_sr,
         holdouts=holdouts,
         c6_methods=methods,
+        frozen=frozen,
         paper_trades=paper_trades,
     )

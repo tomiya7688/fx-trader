@@ -3,10 +3,11 @@
 #   "補足": ["取引日の番号dは、日本時間の7時から翌日7時までを表します。dの7時はUTCの22時です"]
 # }
 from dataclasses import replace
+from datetime import date
 
 from fx_trader.ledger.records import ModeChange, Prediction, Trade, judge_outcome
 from fx_trader.modes.config import ModesConfig
-from fx_trader.modes.promotion import Holdout, ModeData
+from fx_trader.modes.promotion import FrozenSeries, Holdout, ModeData
 from fx_trader.predict.sessions import trading_day
 
 HOUR_MS = 3_600_000
@@ -128,15 +129,25 @@ def change(ts_ms, scope, mode, reason):
     return ModeChange(ts_ms, scope, mode, reason)
 
 
-# 昇格のC1〜C10は2年分の取引を要する(C2は1年、C3は暦の2年以上で判定する)。
-# 2年分(2口座、1日1件ずつ)と、その後の確認期間(C9)を作る
+# {
+#   "責務": {"series_days": "C3の登録列に使う、合成の取引日の番号(暦年で指定した期間の全部の日)"},
+#   "引数": {"first": "始めの日(date)", "last": "終わりの日(date)"},
+#   "戻り値": {"days": "取引日の番号の一覧"}
+# }
+def series_days(first=date(2023, 1, 1), last=date(2025, 12, 31)) -> list[int]:
+    epoch = date(1970, 1, 1)
+    return list(range((first - epoch).days, (last - epoch).days + 1))
+
+
+# C2は1年以上の仮想取引、C3は暦の3年以上の登録列で判定する。
+# 仮想取引(2口座、1日1件ずつ)と、その後の確認期間(C9)、版の登録列を作る
 SPAN = 1095
 HOLDOUT = 60
 ELIGIBLE_NOW = at(D0 + 1 + SPAN + HOLDOUT, 3)
 
 
 # {
-#   "責務": {"long_data": "昇格の条件を満たす、2年分の仮想取引と確認期間の結果を作る"},
+#   "責務": {"long_data": "昇格の条件を満たす、仮想取引と確認期間の結果と版の登録列を作る"},
 #   "引数": {"first": "評価の始めの取引日", "version": "固定した版"},
 #   "戻り値": {"data": "成績の元。試行の数と分散は登録台帳の代わりに入れる"}
 # }
@@ -151,6 +162,7 @@ def long_data(first=D0 + 1, version=VERSION):
     held_first, held_last = last + 1, last + HOLDOUT
     held = [trade(day, 120, seq=0, version=version) for day in range(held_first, held_last + 1)]
     holdout = Holdout(version, held_first, held_last, held)
+    series = {day: 100.0 + (day % 7) * 10 for day in series_days()}
     return ModeData(
         trades,
         [],
@@ -159,4 +171,5 @@ def long_data(first=D0 + 1, version=VERSION):
         var_sr=0.01,
         holdouts={SYMBOL: holdout},
         paper_trades=paper,
+        frozen={SYMBOL: FrozenSeries(version, series)},
     )

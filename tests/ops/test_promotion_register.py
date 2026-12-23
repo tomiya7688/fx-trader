@@ -1,3 +1,4 @@
+# ruff: noqa: E501  (JSON風コメントは日本語の長い文を含むため、行の長さの検査を外す)
 """昇格の登録の道具が、台帳へ正しく登録し、確認期間の規則を守ることを確かめます。
 
 合成データと一時フォルダだけを使い、価格データは読みません。
@@ -160,3 +161,80 @@ def test_list_prints_today_and_records(tmp_path, capsys):
     out = capsys.readouterr().out.splitlines()
     assert out[0] == f"今日の取引日の番号: {TODAY}"
     assert out[1].startswith(f"版 {version}")
+
+
+# {
+#   "責務": {"_series_file": "合成の日次の列を、拡張子で形式を決めてファイルに書く"},
+#   "引数": {"tmp_path": "一時の置き場", "name": "ファイル名", "text": "中身"},
+#   "戻り値": {"path": "書いたファイル"}
+# }
+def _series_file(tmp_path, name, text):
+    path = tmp_path / name
+    path.write_text(text, encoding="utf-8")
+    return str(path)
+
+
+# {
+#   "責務": {"_series_args": "日次の列の登録のコマンドの引数を作る"},
+#   "処理": ["引数の一覧を組み立てる"],
+#   "引数": {"version": "版ID", "path": "列のファイル"},
+#   "戻り値": {"argv": "引数の一覧"}
+# }
+def _series_args(version, path):
+    return ["series", "--symbol", "USDJPY", "--version", version, "--file", path]
+
+
+GOOD_JSON = json.dumps([{"date": "2024-01-05", "yen": 120}, {"date": "2024-01-04", "yen": -3.5}])
+GOOD_CSV = "date,yen\n2024-01-04,-3.5\n2024-01-05,120\n"
+
+
+# {
+#   "責務": {"test_series_is_registered_once_from_csv_or_json": "CSVとJSONから一度だけ登録できることを確かめる"},
+#   "処理": ["登録の後に違う列を拒否し、一覧を確かめる"],
+#   "引数": {"tmp_path": "一時の置き場", "capsys": "出力の取得", "name": "ファイル名", "text": "中身"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(("name", "text"), [("s.json", GOOD_JSON), ("s.csv", GOOD_CSV)])
+def test_series_is_registered_once_from_csv_or_json(tmp_path, capsys, name, text):
+    version = _version(tmp_path, capsys)
+    path = _series_file(tmp_path, name, text)
+    assert _cli(tmp_path, _series_args(version, path)) == 0
+    records = PromotionLedger(tmp_path / "promotion" / "ledger.jsonl").read()
+    assert records[-1]["kind"] == "series"
+    assert [item[1] for item in records[-1]["days"]] == [-3.5, 120.0]
+    other = _series_file(tmp_path, "o.csv", "date,yen\n2024-01-04,1\n")
+    assert _cli(tmp_path, _series_args(version, other)) == 1
+    capsys.readouterr()
+    assert _cli(tmp_path, ["list"]) == 0
+    out = capsys.readouterr().out
+    assert "日次列 USDJPY" in out and "件数=2" in out and "2024-01-04〜2024-01-05" in out
+
+
+# {
+#   "責務": {"test_bad_series_file_is_an_input_error": "不正なファイルが入力の誤りになることを確かめる"},
+#   "処理": ["終了コード2で、台帳に書かないことを確かめる"],
+#   "引数": {"tmp_path": "一時の置き場", "capsys": "出力の取得", "name": "ファイル名", "text": "中身"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("dup.csv", "date,yen\n2024-01-04,1\n2024-01-04,2\n"),
+        ("future.csv", "date,yen\n2099-01-04,1\n"),
+        ("holdout.csv", "date,yen\n2026-08-29,1\n"),
+        ("header.csv", "day,pnl\n2024-01-04,1\n"),
+        ("short.csv", "date,yen\n2024-01-04\n"),
+        ("date.csv", "date,yen\n2024-13-40,1\n"),
+        ("nan.csv", "date,yen\n2024-01-04,nan\n"),
+        ("empty.csv", "date,yen\n"),
+        ("object.json", '{"2024-01-04": 1}'),
+        ("text.json", '[{"date": "2024-01-04", "yen": "1"}]'),
+        ("key.json", '[{"date": "2024-01-04"}]'),
+        ("s.txt", "date,yen\n2024-01-04,1\n"),
+    ],
+)
+def test_bad_series_file_is_an_input_error(tmp_path, capsys, name, text):
+    version = _version(tmp_path, capsys)
+    assert _cli(tmp_path, _series_args(version, _series_file(tmp_path, name, text))) == 2
+    records = PromotionLedger(tmp_path / "promotion" / "ledger.jsonl").read()
+    assert [item["kind"] for item in records] == ["version"]
