@@ -1,0 +1,7 @@
+{
+ "candidate": "crypto/SOL/1m/bin3/H=20/range=0",
+ "design": "docs/verification/20261214-multi-tf-holdout-preregistration.md",
+ "consumed": true,
+ "max_minute_read_utc": "2026-12-14T08:54:00+00:00",
+ "result": "results/discovery/multi_tf_holdout.json"
+}
