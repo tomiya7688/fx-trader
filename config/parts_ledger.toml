@@ -3727,6 +3727,12 @@ state = "未接続"
 basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
 
 [[part]]
+path = "scripts/research/sb4_remeasure.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。SB4の再現と比の倍率の再測定(docs/verification/20261223-sb4-remeasure.md)。物差しからは import されない"
+
+[[part]]
 path = "scripts/research/settle_cost_interval_sim.py"
 kind = "費用"
 state = "未接続"
@@ -5129,16 +5135,16 @@ basis = "案の登録表(再検討済み・不採用の記載あり)。期待値
 reasons = ["調整不足の疑い"]
 evidence = "3倍の倍率は2021年以前で日の損益+0.75bp（勝率52.7%）、2022年以降で-0.62bp（勝率56.6%）。2022年以降の1取引あたりは、再計算でv0_current -1.43bp、v3_pooled -1.62bp。早い期間で選んだ倍率が遅い期間で負になった（記録の記載）。"
 verdict = "判定済み"
-n_samples = "記録なし（期間別の件数は記録なし）"
-period = "2021年以前と2022年以降（全期間の範囲は記録なし）"
-symbols_bars = "為替（v3_pooled、為替5組の再計算を含む。時間幅は記録なし）"
-configs = "5倍率（1・2・3・4・6倍以上）"
+n_samples = "v3_pooled: 2021年以前1,572取引、2022年以降3,724取引。v0_current: 7,406と6,139取引（為替5組、240分先）"
+period = "2021年以前と2022年以降（予想は2016-07-26〜2026-05-01。2026-08-29以降の保留は読まない）"
+symbols_bars = "為替5組、240分先（v3_pooled と v0_current の控え）"
+configs = "比の倍率（1・2・3・5。再現は1・2・3・4・6）"
 regimes_split = "期間で分けた（2021年以前・2022年以降）。局面分類は記録なし"
 control = "早い期間で選んだ倍率を遅い期間で確かめる（時期の前向き確認）"
-cost_stage = "費用の前は1取引あたり+0.15bp（why欄）。費用の後は2022年以降の1取引あたり-0.45bp（result欄）"
-ci_upper = "記録なし"
-remeasured = "あり: 2026-12-06に為替5組で再計算"
-record = "config/ideas/scoreboard.toml#SB4（src: prediction-scoreboard.md 分解）"
+cost_stage = "2022年以降のv3_pooled 3倍: 費用の前−0.71bp（区間−3.86〜+2.41）、費用0.91bp、費用の後−1.62bp（区間−4.79〜+1.50）。2021年以前の費用の後+0.11bp（区間−3.20〜+2.99）"
+ci_upper = "2022年以降のv3_pooled 3倍の費用の後の95%区間の上限+1.50bp（5取引日ブロック、取引の無い日を含む、2026-12-23）"
+remeasured = "あり: 2026-12-06に為替5組で再計算。2026-12-23に比の倍率1・2・3・5で再測定（docs/verification/20261223-sb4-remeasure.md）"
+record = "config/ideas/scoreboard.toml#SB4（src: prediction-scoreboard.md 分解）。再測定: docs/verification/20261223-sb4-remeasure.md"
 
 [[part]]
 path = "config/ideas/scoreboard.toml#SB5"
@@ -6051,3 +6057,51 @@ path = "docs/features/yen-equation-levers.md"
 kind = "特徴"
 state = "未接続"
 basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/multi-timeframe-relations.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書。多時間足・多表現の関係探索。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
+
+[[part]]
+path = "scripts/research/bar_cost_breakeven.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。足ごとの損益分岐。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
+
+[[part]]
+path = "scripts/research/bar_cost_methods.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。取引の方法の比較。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
+
+[[part]]
+path = "scripts/research/multi_tf_candidate_regime.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。多時間足の候補の局面分割。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
+
+[[part]]
+path = "scripts/research/multi_tf_hold.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。多時間足の保有期間を延ばした規則。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
+
+[[part]]
+path = "scripts/research/multi_tf_holdout.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。多時間足の候補の保留期間の1回読み。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
+
+[[part]]
+path = "scripts/research/multi_tf_regime.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。多時間足の局面による分割。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
+
+[[part]]
+path = "scripts/research/multi_tf_scan.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。多時間足スキャン。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
