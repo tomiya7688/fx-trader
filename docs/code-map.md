@@ -4,7 +4,7 @@
 
 - 目的: どのコードが、どの設計書・検証記録・テストに対応するかを1か所で引けるようにします。コードから設計を、設計からコードを、たどれます。
 - 状態: 運用開始（2026-12-03）。`src/fx_trader` の最上位は、設計書で言及されたパスから自動で推定した行です（設計書が無い行は空欄で、触る作業のたびに埋めます）。`scripts` は今回の作業の分だけを載せています。
-- 最終確認日: 2026-12-05
+- 最終確認日: 2026-12-24
 - 親ページ: [設計書の目次](README.md)
 - 関連: [検証のポータル](verification/README.md)、[手法の信頼の軸](features/method-reliability-axes.md)
 
@@ -62,6 +62,7 @@
 | `src/fx_trader/recorder.py` | 現在の気配を受け取り続け、気配と1分足を保存する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
 | `src/fx_trader/relative/` | 通貨・資産の相対値(強弱)を時間ごとに出す純粋関数の部品。通貨強弱の分解、三角の乖離、横断面(市場因子と固有の動き)、資 | [adoption-log](features/adoption-log.md)、[relative-value](features/relative-value.md) | | |
 | `src/fx_trader/predict/context.py` | 他の通貨との関係と局面の列を、市場の60分格子から作る(物差しの版5) | [予想の物差し](features/prediction-scoreboard.md) | `tests/predict/test_scoreboard_context.py` | [版5の記録](verification/20261223-predictor-context.md) |
+| `src/fx_trader/predict/trend_duration.py` | 流れの向き・経過・速さを判断時点までの価格から出し、残りの長さとペースの継続を過去の似た流れから見積もる（評価の基準つき） | [流れの長さとペース](features/trend-duration.md) | `tests/predict/test_trend_duration.py` | なし（合成データの試験のみ） |
 | `src/fx_trader/predict/macro.py` の `macro_matrix`、`scripts/research/scoreboard_run.py` の `add_macro` | 外部市場の日足の列を予測の時刻ごとに行へ付ける（物差しの版6、欠けはnanで行を落とさない） | [予想の物差し](features/prediction-scoreboard.md#版6の事前登録外部市場の日足実行の前に固定) | `tests/predict/test_scoreboard_macro.py` | [版6の記録](verification/20261223-predictor-macro.md) |
 | `src/fx_trader/reports.py` | 品質の判定結果をCSVに出力する |  | | |
 | `src/fx_trader/respawn.py` | 保存先の読み書きが壊れた記録を、新しいプロセスに入れ替える | [data-collection](features/data-collection.md) | | |
