@@ -1249,6 +1249,12 @@ state = "予想に接続"
 basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
 
 [[part]]
+path = "src/fx_trader/predict/trend_duration.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器から未到達。合成データの試験のみ（実データ未測定。設計は docs/features/trend-duration.md）"
+
+[[part]]
 path = "src/fx_trader/predict/context.py"
 kind = "特徴"
 state = "予想に接続"
@@ -5450,6 +5456,12 @@ path = "docs/features/adaptive-weighting.md"
 kind = "まとめ"
 state = "土台で接続不要"
 basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/trend-duration.md"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器から未到達。合成データの試験のみ（実データ未測定）。部品は src/fx_trader/predict/trend_duration.py"
 
 [[part]]
 path = "docs/features/adoption-log.md"
