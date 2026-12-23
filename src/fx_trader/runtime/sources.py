@@ -5,12 +5,14 @@
 #     "どの部品も、作れない時は例外ではなくNoneを返します(分からない値で建てないため)"
 #   ]
 # }
+import logging
 from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import numpy as np
 
 from fx_trader.models import MINUTE_MS
+from fx_trader.modes.promotion_ledger import ledger_version_of
 from fx_trader.predict.evaluate import stop_widths
 from fx_trader.predict.models import Prediction
 from fx_trader.predict.registry import load_meta, predict_latest
@@ -18,6 +20,8 @@ from fx_trader.predict.series import load_series
 from fx_trader.predict.sessions import stop_basis_min
 from fx_trader.runtime.types import FetchQuotes, Target
 from fx_trader.storage import Store
+
+_logger = logging.getLogger(__name__)
 
 _HOUR_MS = 3_600_000
 _DAY_MS = 24 * _HOUR_MS
@@ -169,3 +173,24 @@ def targets_from_versions(root: Path, versions: Sequence[str]) -> list[Target]:
         except (KeyError, TypeError) as error:
             raise ValueError(f"版の情報の項目が足りません: {version}: {error!r}") from error
     return targets
+
+
+# {
+#   "責務": {"ledger_ids_from_versions": "運用の版の名前から、登録台帳の版IDへの対応を作る"},
+#   "処理": [
+#     "版ごとに模型の情報を読み、登録と判定で同じ関数により版IDを作る",
+#     "情報が読めない、設計の項目が無い版は対応に入れず、警告を出す(その版は確認期間を使えない)"
+#   ],
+#   "引数": {"root": "模型の保存先", "versions": "版の名前の一覧"},
+#   "戻り値": {"ids": "版の名前から台帳の版IDへの辞書"}
+# }
+def ledger_ids_from_versions(root: Path, versions: Sequence[str]) -> dict[str, str]:
+    ids: dict[str, str] = {}
+    for version in versions:
+        try:
+            ids[version] = ledger_version_of(load_meta(root, version))
+        except (OSError, ValueError) as error:
+            _logger.warning(
+                "台帳の版IDを作れません。この版は確認期間を使えません: %s: %s", version, error
+            )
+    return ids

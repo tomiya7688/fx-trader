@@ -8,7 +8,6 @@
 #     "試行の数の定義は、台帳の試行の記録の件数。同じ行の別の期間や設定の評価し直しも1件として数える"
 #   ]
 # }
-import hashlib
 import json
 import logging
 import math
@@ -20,6 +19,7 @@ from pathlib import Path
 
 from fx_trader.ledger.records import Trade
 from fx_trader.locks import AlreadyRunning, single_instance
+from fx_trader.modes.criteria import version_id
 from fx_trader.modes.promotion import Holdout, ModeData
 from fx_trader.modes.state import ModeState
 
@@ -68,21 +68,48 @@ class HoldoutSpent(LedgerError):
     pass
 
 
+# 版の内容(設計)に入れる、模型の情報の項目。学習の結果(期間、評価の数字、採否)、
+# ライブラリの版、入力の価格の表は入れない。同じ設計で学び直しても版IDが変わらないようにする。
+# 費用の条件は config(手数料・スリッページ)と trading_venue に含まれる
+DESIGN_KEYS = (
+    "symbol",
+    "source",
+    "horizon_min",
+    "step_min",
+    "method",
+    "decision",
+    "feature_groups",
+    "features",
+    "macro",
+    "config",
+    "others",
+    "trading_venue",
+)
+
+
 # {
-#   "責務": {"version_id": "設計の内容から版IDを作る。内容が同じなら同じIDになる"},
-#   "処理": [
-#     "内容をキーの昇順に並べ、空白なしのJSON(UTF-8)にする",
-#     "そのSHA-256の先頭16文字を版IDとする"
-#   ],
-#   "引数": {"content": "予想の型・手法・パラメーター・費用の条件を正規化した内容"},
-#   "戻り値": {"version": "版ID(16文字の16進)"},
-#   "エラー": {"ValueError": "内容にNaNや無限大、JSONにできない値がある"}
+#   "責務": {"design_of": "模型の情報から、版IDの元になる設計の内容だけを取り出す"},
+#   "処理": ["DESIGN_KEYS の項目を、模型の情報から順に取り出す。学習の結果は含めない"],
+#   "引数": {"meta": "模型の情報(meta.json の内容)"},
+#   "戻り値": {"design": "設計の内容の辞書"},
+#   "エラー": {"ValueError": "設計の項目が1つでも無い"}
 # }
-def version_id(content: Mapping[str, object]) -> str:
-    text = json.dumps(
-        content, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
-    )
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+def design_of(meta: Mapping[str, object]) -> dict:
+    missing = [key for key in DESIGN_KEYS if key not in meta]
+    if missing:
+        raise ValueError(f"設計の項目がありません: {', '.join(missing)}")
+    return {key: meta[key] for key in DESIGN_KEYS}
+
+
+# {
+#   "責務": {"ledger_version_of": "模型の情報から、登録台帳の版IDを作る。登録と判定の両方がこれを使う"},
+#   "処理": ["design_of で設計の内容を取り、version_id で版IDにする"],
+#   "引数": {"meta": "模型の情報(meta.json の内容)"},
+#   "戻り値": {"version": "版ID(16文字の16進)"},
+#   "エラー": {"ValueError": "設計の項目が無い、または内容がJSONにできない"}
+# }
+def ledger_version_of(meta: Mapping[str, object]) -> str:
+    return version_id(design_of(meta))
 
 
 # {
@@ -432,23 +459,32 @@ def build_mode_data(
     open_days,
     state: ModeState,
     symbols: Sequence[str],
+    model_ids: Mapping[str, str] | None = None,
 ) -> ModeData:
     trials: int | None = None
     var_sr: float | None = None
     holdouts: dict[str, Holdout] = {}
+    # 運用モードの版の名前から、台帳の版IDへの対応。対応が無い版は台帳を引けないので確認期間は無い扱い
+    ids = model_ids or {}
     if ledger is not None:
         try:
             records = ledger.read()
             trials, var_sr = _summary(records)
             for symbol in symbols:
-                version = state.model_of(symbol)[1]
-                if version is None:
+                name = state.model_of(symbol)[1]
+                if name is None or name not in ids:
                     continue
-                found = _registration(records, symbol, version)
-                if found is None or _spent(records, symbol, version, found["period"]):
+                ledger_id = ids[name]
+                found = _registration(records, symbol, ledger_id)
+                if found is None or _spent(records, symbol, ledger_id, found["period"]):
                     continue
                 holdouts[symbol] = Holdout(
-                    version, found["first_day"], found["last_day"], trades, found["period"]
+                    name,
+                    found["first_day"],
+                    found["last_day"],
+                    trades,
+                    found["period"],
+                    ledger_id,
                 )
         except LedgerError as error:
             _logger.warning("昇格の台帳を使えません。C6とC9は欠損として扱います: %s", error)

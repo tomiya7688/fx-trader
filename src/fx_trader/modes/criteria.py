@@ -37,13 +37,20 @@ def status_of(ok: bool | None) -> str:
 
 
 # {
-#   "責務": {"version_id": "設計の内容から版IDを作る。同じ内容なら同じIDになる"},
-#   "処理": ["キーの昇順、空白なしのJSON(UTF-8)にし、SHA-256の先頭16文字を返す"],
-#   "引数": {"design": "予想の型・手法・パラメーター・費用の条件を並べた辞書"},
-#   "戻り値": {"version": "版ID(16文字の16進数)"}
+# {
+#   "責務": {"version_id": "設計の内容から版IDを作る。同じ内容なら同じIDになる。版IDの作り方の唯一の定義"},
+#   "処理": [
+#     "内容をキーの昇順、空白なしのJSON(UTF-8)にする。NaNや無限大は受け付けない",
+#     "そのSHA-256の先頭16文字を版IDとする"
+#   ],
+#   "引数": {"design": "予想の型・手法・パラメーター・費用の条件を正規化した内容"},
+#   "戻り値": {"version": "版ID(16文字の16進数)"},
+#   "エラー": {"ValueError": "内容にNaNや無限大、JSONにできない値がある"}
 # }
 def version_id(design: Mapping[str, object]) -> str:
-    text = json.dumps(design, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+    text = json.dumps(
+        design, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False
+    )
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 

@@ -23,6 +23,7 @@ from fx_trader.runtime.accounts import AccountSpec, ExternalStrategy
 from fx_trader.runtime.runtime import Providers, Runtime, RuntimeConfig, run_loop
 from fx_trader.runtime.sources import (
     atr_from_store,
+    ledger_ids_from_versions,
     predict_from_registry,
     spread_limit_from_quotes,
     store_quote_feed,
@@ -118,6 +119,8 @@ def run_virtual(
             accounts=accounts,
             strategies={**generated, **(strategies or {})},
             promotion=PromotionLedger(promotion_file),
+            # 運用の版の名前から台帳の版IDへの対応。登録と判定が同じ関数で作る
+            model_ids=ledger_ids_from_versions(models_root, versions),
         )
         problems = runtime.start(clock())
         for problem in problems:

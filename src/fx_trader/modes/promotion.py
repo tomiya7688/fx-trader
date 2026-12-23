@@ -58,7 +58,8 @@ STRICT_CHECKS = (
 #   "フィールド": {
 #     "version": "固定した版", "first_day": "確認期間の始めの取引日", "last_day": "確認期間の終わりの取引日",
 #     "trades": "確認期間の取引の一覧(全銘柄が混ざってよい)",
-#     "period": "登録台帳での確認期間ID。台帳を使わない時は空"
+#     "period": "登録台帳での確認期間ID。台帳を使わない時は空",
+#     "ledger_id": "登録台帳で使う版ID(模型の情報から作ったもの)。台帳を使わない時は空"
 #   }
 # }
 @dataclass(frozen=True)
@@ -68,6 +69,7 @@ class Holdout:
     last_day: int
     trades: Sequence[Trade]
     period: str = ""
+    ledger_id: str = ""
 
 
 # {
