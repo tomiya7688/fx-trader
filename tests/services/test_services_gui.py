@@ -47,3 +47,18 @@ def test_job_finishing_after_panel_is_gone_is_silent():
     job = gui._Job(lambda: "done", signals)
     shiboken6.delete(signals)
     job.run()
+
+
+# {
+#   "責務": {"test_missing_registry_is_reported_not_raised": "一覧が無くても落ちず理由を出す検査"},
+#   "処理": ["存在しない一覧で更新し、お知らせに読めないことが出るかを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_missing_registry_is_reported_not_raised(tmp_path):
+    QApplication.instance() or QApplication([])
+    panel = ServicesPanel(tmp_path / "none.toml", tmp_path, tmp_path, interval_ms=10**9)
+    panel.refresh()
+    assert "読めません" in panel.message.text()
+    panel.run_action("start")
+    assert "読めません" in panel.message.text()

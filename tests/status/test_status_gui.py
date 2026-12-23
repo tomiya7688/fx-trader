@@ -98,3 +98,69 @@ def test_unreadable_database_shows_no_last_display(tmp_path):
     win.refresh()
     assert "読めません" in win.findChild(QLabel, "status-trader").text()
     assert win.findChild(QTableWidget, "table-accounts").rowCount() == 0
+
+
+# {
+#   "責務": {"test_cancel_replaces_the_old_banner": "取りやめで前の受付の文を残さない検査"},
+#   "処理": ["緊急停止を受け付けさせた後、確認で取りやめた操作のお知らせを検査する"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_cancel_replaces_the_old_banner(tmp_path):
+    win, _, _ = window(tmp_path, run=False)
+    assert "受け付け" in win.run_operation("emergency_stop")
+    assert win.run_operation("close_all") is None
+    banner = win.findChild(QLabel, "status-banner").text()
+    assert "受け付け" not in banner
+    assert "取りやめ" in banner
+
+
+# {
+#   "責務": {"test_policy_is_shown_in_japanese": "売買の方針の内部の語を画面に出さない検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_policy_is_shown_in_japanese(tmp_path):
+    _, ledger_path, status_path = window(tmp_path)
+    tables = view_tables(load_view(ledger_path, status_path, NOW))
+    policies = {row[1] for row in tables["accounts"][1]}
+    assert "model" not in policies and "external" not in policies
+    assert policies == {"予測モデル"}
+
+
+# {
+#   "責務": {"test_table_columns_fit_their_text": "表の列の幅が中身の文字を切らない検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_table_columns_fit_their_text(tmp_path):
+    win, *_ = window(tmp_path)
+    for name, table in win._tables.items():
+        metrics = table.fontMetrics()
+        for column in range(table.columnCount()):
+            texts = [table.horizontalHeaderItem(column).text()]
+            texts += [table.item(r, column).text() for r in range(table.rowCount())]
+            widest = max(metrics.horizontalAdvance(text) for text in texts)
+            assert table.columnWidth(column) >= widest, (name, column)
+
+
+# {
+#   "責務": {"test_row_numbers_are_hidden": "表の左の行番号を出さない検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_row_numbers_are_hidden(tmp_path):
+    win, *_ = window(tmp_path)
+    assert all(table.verticalHeader().isHidden() for table in win._tables.values())
+
+
+# {
+#   "責務": {"test_window_starts_outside_the_repository_root": "リポジトリの外で窓が作れる検査"},
+#   "処理": ["作業フォルダを一時フォルダにしてから窓を作る"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "作業フォルダを変える道具"},
+#   "戻り値": []
+# }
+def test_window_starts_outside_the_repository_root(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    win, *_ = window(tmp_path)
+    assert win.findChild(QLabel, "status-overall-mode") is not None

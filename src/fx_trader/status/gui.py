@@ -41,6 +41,8 @@ from fx_trader.storage import Store
 _MODES = {"evaluation": "評価", "practice": "実践", "emergency": "緊急停止"}
 _SIDES = {1: "買い", -1: "売り"}
 _DIRECTIONS = {1: "上昇", -1: "下落", 0: "どちらとも言えない"}
+# 売買の方針の内部の語を、利用者の言葉にする(設計書の accounts-and-execution の定義による)
+_POLICIES = {"model": "予測モデル", "external": "外部の戦略"}
 _LEVELS = {"warning": "警告", "critical": "重大"}
 _REFRESH_MS = 1000
 
@@ -67,6 +69,36 @@ def _position_cells(position: PositionView) -> list[str]:
 
 
 # {
+#   "責務": {"_fit_columns": "表の各列を、見出しと中身の文字が切れない幅にする"},
+#   "処理": ["列ごとに見出しと全行の文字の幅を測り、その幅に余白を足して設定する"],
+#   "引数": {"table": "幅を合わせる表"},
+#   "戻り値": []
+# }
+def _fit_columns(table: QTableWidget) -> None:
+    metrics = table.fontMetrics()
+    for column in range(table.columnCount()):
+        texts = [table.horizontalHeaderItem(column).text()]
+        texts += [table.item(row, column).text() for row in range(table.rowCount())]
+        table.setColumnWidth(column, max(metrics.horizontalAdvance(t) for t in texts) + 24)
+
+
+# {
+#   "責務": {"_repo_root": "設定の置き場所(config/)のあるリポジトリの根を返す"},
+#   "処理": [
+#     "このファイルの場所から3つ上を見る。設定が無ければ作業フォルダを使う",
+#     "作業フォルダが別の場所でも、窓が落ちないようにする"
+#   ],
+#   "引数": {},
+#   "戻り値": {"root": "リポジトリの根"}
+# }
+def _repo_root() -> Path:
+    candidate = Path(__file__).resolve().parents[3]
+    if (candidate / "config" / "services.toml").exists():
+        return candidate
+    return Path.cwd()
+
+
+# {
 #   "責務": {"view_tables": "表示の値を、画面の表の内容にする"},
 #   "処理": [
 #     "口座の一覧、建玉、銘柄、異常、依頼の結果の5つの表を作る",
@@ -87,7 +119,7 @@ def view_tables(view: StatusView) -> dict[str, Table]:
         accounts.append(
             [
                 panel.account_id,
-                panel.policy,
+                _POLICIES.get(panel.policy, panel.policy),
                 _MODES.get(panel.mode, panel.mode),
                 pnl,
                 signed_yen(panel.total_pnl),
@@ -296,13 +328,14 @@ class StatusWindow(QMainWindow):
             table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
             table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
             table.horizontalHeader().setStretchLastSection(True)
+            table.verticalHeader().setVisible(False)
             inner.addWidget(table)
             layout.addWidget(box, 1)
             self._tables[name] = table
 
         from fx_trader.services.gui import ServicesPanel
 
-        root_dir = Path.cwd()
+        root_dir = _repo_root()
         self.services_panel = ServicesPanel(
             root_dir / "config" / "services.toml", root_dir, self.status_path.parent
         )
@@ -349,7 +382,7 @@ class StatusWindow(QMainWindow):
             for r, row in enumerate(rows):
                 for c, cell in enumerate(row):
                     table.setItem(r, c, QTableWidgetItem(cell))
-            table.resizeColumnsToContents()
+            _fit_columns(table)
 
     # {
     #   "責務": {"run_operation": "操作1つを、必要なら確認してから実行する"},
@@ -372,10 +405,10 @@ class StatusWindow(QMainWindow):
                 if kind == "approve":
                     scope = self._pick_scope(self._scopes)
                     if scope is None:
-                        return None
+                        return self._cancelled()
                     lines = judgement_lines(ledger, scope)
                 if op.confirm and not self._confirm(kind, op.description, lines, not alive):
-                    return None
+                    return self._cancelled()
                 result = submit_operation(ledger, status, kind, self.now_ms(), scope=scope)
             message = result.message
         except Exception as error:  # 画面は落とさず、読めないことを表示する
@@ -383,6 +416,16 @@ class StatusWindow(QMainWindow):
         self._banner.setText(message)
         self.refresh()
         return message
+
+    # {
+    #   "責務": {"_cancelled": "取りやめた時に、前の結果を消して取りやめたことを出す"},
+    #   "処理": ["依頼は作っていないことを文で出す。前の『受け付けました』を残さない"],
+    #   "引数": {},
+    #   "戻り値": {"message": "取りやめたのでNone"}
+    # }
+    def _cancelled(self) -> None:
+        self._banner.setText("取りやめました。依頼は作っていません。")
+        return None
 
     # {
     #   "責務": {"_ask_confirm": "確認の画面を出す"},
