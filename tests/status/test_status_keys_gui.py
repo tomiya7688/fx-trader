@@ -25,6 +25,17 @@ SECRET = "SECRET-VALUE-456"
 
 
 # {
+#   "責務": {"qapp": "ダイアログを作る前に QApplication を1つ用意する。テストの順番に依らず動かす"},
+#   "処理": ["既にあればそれを使い、なければ作る", "テストの間は同じ QApplication を使う"],
+#   "戻り値": {"app": "QApplication"}
+# }
+@pytest.fixture(autouse=True)
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+# {
 #   "責務": {"MemoryStore": "偽の保存先。資格情報マネージャーと同じ3つの操作を、辞書で行う"},
 #   "フィールド": {"items": "対象の名前から値への辞書", "calls": "呼ばれた操作の名前の一覧"}
 # }
@@ -110,6 +121,19 @@ def test_keys_are_masked_and_state_is_shown(tmp_path):
     edit = dialog.findChild(QLineEdit, "key-gmo-api_key")
     assert edit.echoMode() == QLineEdit.EchoMode.Password
     assert "未登録" in dialog.findChild(QLabel, "keys-state-gmo").text()
+
+
+def test_state_and_message_names_carry_their_text(tmp_path):
+    # 登録の状態とお知らせは、UIAの Name に今の文を含める(見出しだけでは読めないため)
+    store = MemoryStore()
+    dialog = KeysDialog(lambda: store)
+    dialog.refresh_state()
+    state = dialog.findChild(QLabel, "keys-state-gmo")
+    assert state.accessibleName() == f"GMOコインの登録の状態: {state.text()}"
+    assert "未登録" in state.accessibleName()
+    message = dialog.findChild(QLabel, "keys-message")
+    dialog._show_message("保存しました")
+    assert message.accessibleName() == "お知らせ: 保存しました"
 
 
 # {

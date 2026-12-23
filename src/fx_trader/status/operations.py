@@ -207,7 +207,7 @@ def submit_operation(
             ledger,
             now_ms,
             "emergency",
-            make_reason("emergency", ["user_stop"], "利用者の緊急停止の操作"),
+            make_reason("emergency", ["user_stop"]),
             targets,
         )
         if alive:

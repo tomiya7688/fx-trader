@@ -35,7 +35,7 @@ def test_emergency_stop_makes_a_request_and_records_the_mode(tmp_path):
     assert request.kind == "emergency_stop" and request.created_ms == NOW
     change = load(ledger, ModeChange)[-1]
     assert (change.scope, change.mode, change.ts_ms) == ("all", "emergency", NOW)
-    assert "利用者" in change.reason
+    assert change.reason == "emergency:user_stop"
 
 
 def test_emergency_stop_is_recorded_even_when_the_trader_is_down(tmp_path):

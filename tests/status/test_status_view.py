@@ -152,6 +152,25 @@ def test_load_view_reports_unreadable_database(tmp_path):
         load_view(broken, status, NOW)
 
 
+def test_broken_file_and_connection_failure_have_different_messages(tmp_path):
+    # 壊れたファイル(SQLITE_NOTADB)は「壊れている」、開けない時(SQLITE_CANTOPEN)は
+    # 「接続できない」と、別の文にする
+    ledger = tmp_path / "l.sqlite3"
+    Store(ledger).close()
+    broken = tmp_path / "broken.sqlite3"
+    broken.write_bytes(b"this is not a database" * 100)
+    with pytest.raises(StatusDataError) as broken_error:
+        load_view(broken, tmp_path / "s.sqlite3", NOW)
+    folder_as_file = tmp_path / "s-folder"
+    folder_as_file.mkdir()
+    with pytest.raises(StatusDataError) as cant_open:
+        # フォルダを同じ名前のファイルとして開くので、SQLITE_CANTOPEN になる
+        load_view(ledger, folder_as_file, NOW)
+    assert "壊れ" in str(broken_error.value), str(broken_error.value)
+    assert "壊れ" not in str(cant_open.value), str(cant_open.value)
+    assert "接続" in str(cant_open.value), str(cant_open.value)
+
+
 def test_load_view_reports_invalid_records(tmp_path):
     ledger = Store(tmp_path / "l.sqlite3")
     ledger.append_ledger([("mode", "", {"ts_ms": 1, "scope": "all", "mode": "bad", "reason": "x"})])

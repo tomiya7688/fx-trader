@@ -469,6 +469,28 @@ def judgement_lines(
 
 
 # {
+#   "責務": {"_sqlite_message": "sqlite3の失敗を、利用者に出す日本語の文に変える"},
+#   "処理": [
+#     "破損(SQLITE_CORRUPT・SQLITE_NOTADB)だけを「壊れている」の文にする",
+#     "それ以外(開けない・使用中など)は「接続できない」の文にする"
+#   ],
+#   "引数": {"error": "sqlite3.Error（sqlite_errorcodeを持つ）"},
+#   "戻り値": {"message": "利用者に出す日本語の文"}
+# }
+def _sqlite_message(error: sqlite3.Error) -> str:
+    # 拡張コードの下位8ビットが基本のコード。Python 3.11未満ではコードが無いので接続の文にする
+    code = getattr(error, "sqlite_errorcode", None)
+    base = code & 0xFF if code is not None else None
+    if base in _SQLITE_BROKEN_CODES:
+        return "データベースを読めません(ファイルが壊れているか、データベースではありません)"
+    return "データベースに接続できません(ファイルを開けない、または他の処理が使用中です)"
+
+
+# 破損を表すsqlite3の基本コード。11はSQLITE_CORRUPT、26はSQLITE_NOTADB
+_SQLITE_BROKEN_CODES = frozenset({11, 26})
+
+
+# {
 #   "責務": {"load_view": "保存先のファイルを開いて、画面の表示を作る"},
 #   "処理": [
 #     "記録のファイルがなければ読めないとする",
@@ -489,4 +511,9 @@ def load_view(ledger_path: Path, status_path: Path, now_ms: int) -> StatusView:
     except StatusDataError:
         raise
     except (sqlite3.Error, OSError, ValueError, TypeError, KeyError) as error:
-        raise StatusDataError(f"データベースを読めません: {error}") from error
+        # 例外の英語の文は利用者に出さない。原因の文は from で残す
+        if isinstance(error, sqlite3.Error):
+            raise StatusDataError(_sqlite_message(error)) from error
+        if isinstance(error, OSError):
+            raise StatusDataError("データベースを読めません(ファイルを開けません)") from error
+        raise StatusDataError("データベースを読めません(記録の内容が正しくありません)") from error

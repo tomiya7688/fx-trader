@@ -62,9 +62,82 @@ def test_widgets_carry_automation_names(tmp_path):
     for kind in ("emergency_stop", "close_all", "approve"):
         button = win.findChild(QPushButton, f"op-{kind}")
         assert button is not None and button.accessibleName()
-    assert win.findChild(QLabel, "status-overall-mode").accessibleName() == "モード"
+    assert win.findChild(QLabel, "status-overall-mode").accessibleName().startswith("モード")
     table = win.findChild(QTableWidget, "table-accounts")
     assert table.rowCount() >= 1 and table.accessibleName()
+
+
+def test_value_labels_expose_their_current_text_as_name(tmp_path):
+    # UIAの Name は見出しだけでなく、今の値も含むこと(値が読めないと状態を確認できないため)
+    win, *_ = window(tmp_path)
+    win.refresh()
+    assert win.findChild(QLabel, "status-overall-mode").accessibleName() == "モード: 評価"
+    assert win.findChild(QLabel, "status-trader").accessibleName() == "取引の処理: 動作中"
+
+
+def test_reason_and_change_time_are_not_double_parenthesised(tmp_path):
+    # 理由の文の後ろの「(変更: 時刻)」は、理由の括弧と続けると読みにくいので「、変更: 時刻」にする
+    _, ledger_path, status_path = window(tmp_path)
+    view = load_view(ledger_path, status_path, NOW)
+    text = overall_lines(view)["status-reason"]
+    assert ")(" not in text
+    assert text.endswith("、変更: 2026-11-30 09:00")
+
+
+def test_banner_and_help_names_carry_their_text(tmp_path):
+    # お知らせと操作の説明は、UI Automation の Name に文の中身を含める(見出しだけでは読めないため)
+    win, *_ = window(tmp_path, run=False)
+    win.run_operation("emergency_stop")
+    banner = win.findChild(QLabel, "status-banner")
+    assert banner.accessibleName() == f"お知らせ: {banner.text()}"
+    assert banner.text() != ""
+    help_label = win.findChild(QLabel, "op-help")
+    assert help_label.accessibleName().startswith("操作の説明: 緊急停止")
+
+
+def test_emergency_reason_is_not_repeated(tmp_path):
+    # 利用者の緊急停止は、理由の文を1回だけ出す(同じ意味の補足を付けない)
+    win, ledger_path, status_path = window(tmp_path, run=False)
+    win.run_operation("emergency_stop")
+    text = overall_lines(load_view(ledger_path, status_path, NOW))["status-reason"]
+    assert text.startswith("緊急停止にしました(利用者が緊急停止を操作した)")
+    assert "利用者の緊急停止の操作" not in text
+
+
+def test_request_status_is_shown_in_japanese(tmp_path):
+    # 依頼の結果の「状態」は内部の語(done など)でなく、日本語で出す
+    _, ledger_path, status_path = window(tmp_path)
+    with StatusStore(status_path) as status:
+        request_id = status.add_request("emergency_stop", {}, NOW)
+        status.claim(NOW)
+        status.finish(request_id, True, "受け付けました", NOW)
+    view = load_view(ledger_path, status_path, NOW)
+    rows = view_tables(view)["requests"][1]
+    assert rows[0][2] == "実行済み", rows
+    assert rows[0][3] == "受け付けました"
+
+
+def test_price_cell_separates_price_time_and_age(tmp_path):
+    # 現在の価格の欄は、値と時刻・経過を括弧で分けて読めるようにする(空白だけでつなげない)
+    _, ledger_path, status_path = window(tmp_path)
+    view = load_view(ledger_path, status_path, NOW)
+    rows = view_tables(view)["symbols"][1]
+    btc = next(row for row in rows if row[0] == "BTC_JPY")
+    assert btc[2] == "9,600,000(10:04:30、30秒前)", btc
+
+
+def test_unreadable_database_message_has_no_english(tmp_path):
+    # 壊れたDBの理由は、内部の英語の例外文を出さず、日本語で出す
+    QApplication.instance() or QApplication([])
+    ledger_path = tmp_path / "ledger.sqlite3"
+    status_path = tmp_path / "status.sqlite3"
+    ledger_path.write_bytes(b"not a database" * 100)
+    status_path.write_bytes(b"not a database" * 100)
+    win = StatusWindow(ledger_path, status_path, now_ms=lambda: NOW)
+    win.refresh()
+    text = win.findChild(QLabel, "status-trader").text()
+    assert "読めません" in text, text
+    assert not re.search(r"[A-Za-z]{4,}", text), text
 
 
 def test_emergency_stop_needs_no_confirmation(tmp_path):
