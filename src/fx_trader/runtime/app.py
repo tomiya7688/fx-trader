@@ -16,6 +16,7 @@ from pathlib import Path
 
 from fx_trader.macro import macro_store
 from fx_trader.modes.config import ModesConfig
+from fx_trader.modes.promotion_ledger import PromotionLedger
 from fx_trader.predict.config import PredictConfig
 from fx_trader.predict.sessions import rule_of
 from fx_trader.runtime.accounts import AccountSpec, ExternalStrategy
@@ -77,8 +78,13 @@ def run_virtual(
     accounts: Sequence[AccountSpec] | None = None,
     strategies: Mapping[str, ExternalStrategy] | None = None,
     macro_db_path: Path | None = None,
+    promotion_path: Path | None = None,
 ) -> int:
     targets = targets_from_versions(models_root, versions)
+    # 昇格の登録台帳(試行、確認期間)。既定は記録の保存先と同じフォルダの1ファイル
+    promotion_file = (
+        db_path.parent / "promotion_ledger.jsonl" if promotion_path is None else promotion_path
+    )
     with (
         Store(db_path, busy_timeout_s=_BUSY_TIMEOUT_S) as ledger,
         StatusStore(status_path, busy_timeout_s=_BUSY_TIMEOUT_S) as status,
@@ -111,6 +117,7 @@ def run_virtual(
             providers,
             accounts=accounts,
             strategies={**generated, **(strategies or {})},
+            promotion=PromotionLedger(promotion_file),
         )
         problems = runtime.start(clock())
         for problem in problems:

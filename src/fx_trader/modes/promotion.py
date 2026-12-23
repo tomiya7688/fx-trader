@@ -13,7 +13,7 @@
 #     "C6の試行数・C9の保留の結果は登録台帳から渡します。無い時は欠損として不合格にします"
 #   ]
 # }
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from fx_trader.ledger.analytics import Pair
@@ -57,7 +57,8 @@ STRICT_CHECKS = (
 #   "責務": {"Holdout": "固定した版の、見ていない期間(確認期間)の結果を保持する"},
 #   "フィールド": {
 #     "version": "固定した版", "first_day": "確認期間の始めの取引日", "last_day": "確認期間の終わりの取引日",
-#     "trades": "確認期間の取引の一覧(全銘柄が混ざってよい)"
+#     "trades": "確認期間の取引の一覧(全銘柄が混ざってよい)",
+#     "period": "登録台帳での確認期間ID。台帳を使わない時は空"
 #   }
 # }
 @dataclass(frozen=True)
@@ -66,6 +67,7 @@ class Holdout:
     first_day: int
     last_day: int
     trades: Sequence[Trade]
+    period: str = ""
 
 
 # {
@@ -76,7 +78,7 @@ class Holdout:
 #     "open_days": "(銘柄, 始めの日, 終わりの日)から、市場が開いた取引日の一覧を返す関数",
 #     "trials": "C6の試行の数(登録台帳)。無ければNone",
 #     "var_sr": "C6の試行間のシャープの分散(登録台帳)。無ければNone",
-#     "holdout": "C9の確認期間の結果(登録台帳)。無ければNone"
+#     "holdouts": "銘柄から、その銘柄のC9の確認期間(未消費で終わったもの)への辞書。無ければ空"
 #   }
 # }
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ class ModeData:
     open_days: Callable[[str, int, int], Sequence[int]]
     trials: int | None = None
     var_sr: float | None = None
-    holdout: Holdout | None = None
+    holdouts: Mapping[str, Holdout] = field(default_factory=dict)
 
 
 # {
@@ -270,7 +272,7 @@ def _holdout_status(
     today: int,
     version: str | None,
 ) -> str:
-    holdout = data.holdout
+    holdout = data.holdouts.get(symbol)
     if holdout is None or version is None:
         return criteria.MISSING
     # 確認期間は評価の期間の後ろ。版が違うか、評価の期間より前なら不合格
@@ -364,9 +366,10 @@ def evaluate_candidate(
             symbol, False, checks, None, last, 0, 0, 0.0, None, 0.0, None, requirement, marks
         )
     first = day_of(max(model_ms, floor_ms if floor_ms is not None else model_ms)) + 1
-    if strict and data.holdout is not None:
+    holdout = data.holdouts.get(symbol)
+    if strict and holdout is not None:
         # 確認期間は見ていない期間として残すため、評価の期間は確認期間の前で終える
-        last = min(last, data.holdout.first_day - 1)
+        last = min(last, holdout.first_day - 1)
     days = list(data.open_days(symbol, first, last)) if first <= last else []
     counted = _counted_trades(state, data.trades, symbol, first, last, version)
     daily = _daily(counted)

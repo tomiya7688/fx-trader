@@ -14,8 +14,9 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget, QTabWidget  # noqa: E402
 
 from fx_trader.modes.state import make_reason  # noqa: E402
-from fx_trader.status.gui import StatusWindow, overall_lines, reason_text, view_tables  # noqa: E402
+from fx_trader.status.gui import StatusWindow, overall_lines, view_tables
 from fx_trader.status.operations import OPERATIONS  # noqa: E402
+from fx_trader.status.reasons import reason_text  # noqa: E402
 from fx_trader.status.store import StatusStore  # noqa: E402
 from fx_trader.status.view import load_view  # noqa: E402
 from fx_trader.storage import Store  # noqa: E402
