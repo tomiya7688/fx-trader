@@ -19,7 +19,7 @@ from pathlib import Path
 
 from fx_trader.ledger.records import Trade
 from fx_trader.locks import AlreadyRunning, single_instance
-from fx_trader.modes.criteria import version_id
+from fx_trader.modes.criteria import C6_METHOD_DSR, version_id
 from fx_trader.modes.promotion import Holdout, ModeData
 from fx_trader.modes.state import ModeState
 
@@ -167,6 +167,22 @@ def _summary(records: Sequence[dict]) -> tuple[int | None, float | None]:
         return None, None
     var = statistics.variance(sharpes) if len(sharpes) >= 2 else None
     return len(sharpes), var
+
+
+# {
+#   "責務": {"_c6_method": "版の登録内容に固定したC6の手法を、記録から取る"},
+#   "処理": [
+#     "版の登録の内容に c6_method があれば、その値を返す(dsr か spa 以外の値はそのまま返し、判定で欠損になる)",
+#     "版の登録が無い、または c6_method が無ければ dsr"
+#   ],
+#   "引数": {"records": "台帳の記録", "version": "版ID"},
+#   "戻り値": {"method": "C6の手法の名前"}
+# }
+def _c6_method(records: Sequence[dict], version: str) -> str:
+    for item in records:
+        if item["kind"] == KIND_VERSION and item["version"] == version:
+            return str(dict(item["content"]).get("c6_method", C6_METHOD_DSR))
+    return C6_METHOD_DSR
 
 
 # {
@@ -464,6 +480,7 @@ def build_mode_data(
     trials: int | None = None
     var_sr: float | None = None
     holdouts: dict[str, Holdout] = {}
+    methods: dict[str, str] = {}
     # 運用モードの版の名前から、台帳の版IDへの対応。対応が無い版は台帳を引けないので確認期間は無い扱い
     ids = model_ids or {}
     if ledger is not None:
@@ -475,6 +492,7 @@ def build_mode_data(
                 if name is None or name not in ids:
                     continue
                 ledger_id = ids[name]
+                methods[symbol] = _c6_method(records, ledger_id)
                 found = _registration(records, symbol, ledger_id)
                 if found is None or _spent(records, symbol, ledger_id, found["period"]):
                     continue
@@ -488,5 +506,13 @@ def build_mode_data(
                 )
         except LedgerError as error:
             _logger.warning("昇格の台帳を使えません。C6とC9は欠損として扱います: %s", error)
-            trials, var_sr, holdouts = None, None, {}
-    return ModeData(trades, pairs, open_days, trials=trials, var_sr=var_sr, holdouts=holdouts)
+            trials, var_sr, holdouts, methods = None, None, {}, {}
+    return ModeData(
+        trades,
+        pairs,
+        open_days,
+        trials=trials,
+        var_sr=var_sr,
+        holdouts=holdouts,
+        c6_methods=methods,
+    )

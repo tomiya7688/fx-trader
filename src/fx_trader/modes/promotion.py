@@ -81,7 +81,8 @@ class Holdout:
 #     "trials": "C6の試行の数(登録台帳)。無ければNone",
 #     "var_sr": "C6の試行間のシャープの分散(登録台帳)。無ければNone",
 #     "holdouts": "銘柄から、その銘柄のC9の確認期間(未消費で終わったもの)への辞書。無ければ空",
-#     "trial_returns": "C6のSPA用の、他の試行の日次の系列の一覧(各系列は評価の取引日と同じ長さ)。台帳に無ければNone"
+#     "trial_returns": "C6のSPA用の、他の試行の日次の系列の一覧(各系列は評価の取引日と同じ長さ)。台帳に無ければNone",
+#     "c6_methods": "銘柄ごとに、版の登録で固定したC6の手法(dsr か spa)。版に無ければ dsr"
 #   }
 # }
 @dataclass(frozen=True)
@@ -93,6 +94,7 @@ class ModeData:
     var_sr: float | None = None
     holdouts: Mapping[str, Holdout] = field(default_factory=dict)
     trial_returns: Sequence[Sequence[float]] | None = None
+    c6_methods: Mapping[str, str] = field(default_factory=dict)
 
 
 # {
@@ -241,8 +243,7 @@ def _strict(
         config.promote_bootstrap_runs,
         config.promote_bootstrap_seed,
     )
-    c6_dsr, _ = criteria.c6_status(series, data.trials, data.var_sr, config.promote_pvalue)
-    c6 = criteria.c6_combined(c6_dsr, _spa_status(config, data, days, series))
+    c6 = _c6_status(config, data, symbol, days, series)
     per_account = {}
     for account in sorted({item.account_id for item in counted}):
         mine = [item for item in counted if item.account_id == account]
@@ -266,6 +267,32 @@ def _strict(
         "c10_portfolio": c10,
     }
     return {name: (status == criteria.PASS, status) for name, status in results.items()}
+
+
+# {
+#   "責務": {"_c6_status": "C6: 登録で固定した手法(DSRかSPA)だけで、試行を考えた多重検定を判定する"},
+#   "処理": [
+#     "銘柄の固定した手法を取る。登録が無ければ dsr",
+#     "固定した手法の判定だけを criteria.c6_by_method で返す。もう一方が合格でも使わない",
+#     "SPAを固定した時だけSPAを計算する(DSRを固定した時はSPAを計算しない)"
+#   ],
+#   "引数": {
+#     "config": "設定", "data": "成績の元", "symbol": "銘柄", "days": "評価の取引日の一覧",
+#     "series": "候補の日ごとの損益"
+#   },
+#   "戻り値": {"status": "pass、fail、missing"}
+# }
+def _c6_status(
+    config: ModesConfig, data: ModeData, symbol: str, days: Sequence[int], series: Sequence[float]
+) -> str:
+    method = data.c6_methods.get(symbol, criteria.C6_METHOD_DSR)
+    dsr = criteria.MISSING
+    spa = criteria.MISSING
+    if method == criteria.C6_METHOD_DSR:
+        dsr, _ = criteria.c6_status(series, data.trials, data.var_sr, config.promote_pvalue)
+    elif method == criteria.C6_METHOD_SPA:
+        spa = _spa_status(config, data, days, series)
+    return criteria.c6_by_method(method, dsr, spa)
 
 
 # {

@@ -258,15 +258,17 @@ def test_c6_spa_needs_the_candidate_to_be_the_best_and_significant():
 
 
 # {
-#   "責務": {"test_c6_combined_passes_if_either_passes": "DSRかSPAのどちらかが合格なら合格にする"},
+#   "責務": {"test_c6_uses_only_the_fixed_method": "C6は固定した手法の判定だけを使う"},
 #   "戻り値": []
 # }
-def test_c6_combined_passes_if_either_passes():
-    assert c.c6_combined("pass", "missing") == "pass"
-    assert c.c6_combined("fail", "pass") == "pass"
-    assert c.c6_combined("missing", "missing") == "missing"
-    assert c.c6_combined("fail", "missing") == "missing"
-    assert c.c6_combined("fail", "fail") == "fail"
+def test_c6_uses_only_the_fixed_method():
+    assert c.c6_by_method("dsr", "pass", "missing") == "pass"
+    assert c.c6_by_method("dsr", "missing", "pass") == "missing"
+    assert c.c6_by_method("dsr", "fail", "pass") == "fail"
+    assert c.c6_by_method("spa", "pass", "fail") == "fail"
+    assert c.c6_by_method("spa", "pass", "missing") == "missing"
+    assert c.c6_by_method("spa", "missing", "pass") == "pass"
+    assert c.c6_by_method("unknown", "pass", "pass") == "missing"
 
 
 # {

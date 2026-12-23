@@ -19,6 +19,9 @@ PASS = "pass"
 FAIL = "fail"
 MISSING = "missing"
 
+C6_METHOD_DSR = "dsr"
+C6_METHOD_SPA = "spa"
+
 # 日の損益の平均の下限の計算で、C3の「半分」の基準
 _HALF = 0.5
 # 1日の長さ(ミリ秒)
@@ -270,19 +273,21 @@ def c6_spa_status(
 
 
 # {
-#   "責務": {"c6_combined": "C6のDSRかSPAのどちらかが合格なら、C6を合格にする"},
+#   "責務": {"c6_by_method": "C6は、登録で固定した手法(DSRかSPA)の判定だけで決める"},
 #   "処理": [
-#     "どちらかが合格なら合格。合格がなく欠損があれば欠損。両方が不合格なら不合格"
+#     "固定した手法がdsrならDSR、spaならSPAの判定をそのまま返す",
+#     "もう一方の判定は見ない。固定した手法の判定が欠損なら欠損のまま(合格にしない)",
+#     "手法の名前が dsr と spa 以外なら欠損"
 #   ],
-#   "引数": {"dsr": "DSRの判定の文字", "spa": "SPAの判定の文字"},
+#   "引数": {"method": "固定した手法(dsr か spa)", "dsr": "DSRの判定の文字", "spa": "SPAの判定の文字"},
 #   "戻り値": {"status": "pass、fail、missing"}
 # }
-def c6_combined(dsr: str, spa: str) -> str:
-    if PASS in (dsr, spa):
-        return PASS
-    if MISSING in (dsr, spa):
-        return MISSING
-    return FAIL
+def c6_by_method(method: str, dsr: str, spa: str) -> str:
+    if method == C6_METHOD_DSR:
+        return dsr
+    if method == C6_METHOD_SPA:
+        return spa
+    return MISSING
 
 
 # {
