@@ -99,7 +99,7 @@
 - 窓は作業フォルダに依らず、このリポジトリの `config/services.toml` を読みます。一覧が読めない時は、窓を閉じずに常駐の欄へ理由を出します。
 - `fx-trader status web` は、同じ表示と操作をブラウザで開く補助です(127.0.0.1のみ)。
 - 入れ方: `uv pip install --python .venv/bin/python ".[gui]"`。Linuxの試験には libegl1 などが要ります。試験は `QT_QPA_PLATFORM=offscreen` で動きます。
-- 実機の確認に使う道具は `[uia]` の追加版（pywinauto 0.6.9、Pillow 13.0.0）です。作業コピーの `.venv` には pip がないため、本体の `.venv` に `pip install pywinauto==0.6.9 Pillow==13.0.0` で入れます。作業コピーの `.venv` は `scripts/setup-worktree.ps1` が本体の pywin32 の経路（`pywin32_bootstrap`）も足します。
+- 実機の確認に使う道具は `[uia]` の追加版（pywinauto 0.6.9、Pillow 13.0.0）です。作業コピーの `.venv` には pip がないため、本体の `.venv` に `.venv/Scripts/python.exe -m pip install pywinauto==0.6.9 Pillow==13.0.0` で入れます(Windows。本体のリポジトリで実行します)。作業コピーの `.venv` は `scripts/setup-worktree.ps1` が本体の pywin32 の経路（`pywin32_bootstrap`）も足します。
 
 ## 失敗時・運用
 

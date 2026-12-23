@@ -25,6 +25,17 @@ SECRET = "SECRET-VALUE-456"
 
 
 # {
+#   "責務": {"qapp": "ダイアログを作る前に QApplication を1つ用意する。テストの順番に依らず動かす"},
+#   "処理": ["既にあればそれを使い、なければ作る", "テストの間は同じ QApplication を使う"],
+#   "戻り値": {"app": "QApplication"}
+# }
+@pytest.fixture(autouse=True)
+def qapp():
+    app = QApplication.instance() or QApplication([])
+    yield app
+
+
+# {
 #   "責務": {"MemoryStore": "偽の保存先。資格情報マネージャーと同じ3つの操作を、辞書で行う"},
 #   "フィールド": {"items": "対象の名前から値への辞書", "calls": "呼ばれた操作の名前の一覧"}
 # }

@@ -13,8 +13,13 @@ if (-not (Test-Path "$root/.venv/Scripts/python.exe")) {
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 }
 # pywin32(win32api など)は本体の pywin32.pth と同じ経路を足す。足さないと UI Automation(pywinauto)が読めない
+# bootstrap の import は、本体に pywin32 がある時(pywin32.pth と win32/lib/pywin32_bootstrap.py の両方)だけ書く。無いのに書くと起動時に失敗する
 $site = "$main/.venv/Lib/site-packages"
-Set-Content -Path "$root/.venv/Lib/site-packages/work.pth" -Value "$root/src", $site, "$site/win32", "$site/win32/lib", "$site/pythonwin", "import pywin32_bootstrap" -Encoding utf8NoBOM
+$pth = @("$root/src", $site, "$site/win32", "$site/win32/lib", "$site/pythonwin")
+if ((Test-Path "$site/pywin32.pth") -and (Test-Path "$site/win32/lib/pywin32_bootstrap.py")) {
+    $pth += "import pywin32_bootstrap"
+}
+Set-Content -Path "$root/.venv/Lib/site-packages/work.pth" -Value $pth -Encoding utf8NoBOM
 Copy-Item "$main/.venv/Scripts/ruff.exe" "$root/.venv/Scripts/ruff.exe" -Force
 # 指定の版と実際の版が違うまま検査へ進まないようにする
 $pin = [regex]::Match((Get-Content "$root/pyproject.toml" -Raw), 'ruff==([0-9.]+)').Groups[1].Value
