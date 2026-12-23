@@ -72,7 +72,8 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     assert cost.cmd[1] == "scripts/ops/settle_cost_judge.py"
     assert cost.cmd[-1] == "results/flows/forward_daily.jsonl"
     carry = nodes["ペソ円キャリーの記録"]
-    assert set(carry.deps) == {"約定の足の取り込み", "VIXの取り込み", "金利の取り込み"}
+    # 金利は依存に入れない。取り込みが失敗しても、記録の検査(金利が184日以上古い等)で判断する
+    assert set(carry.deps) == {"約定の足の取り込み", "VIXの取り込み"}
     assert "carry-forward" in carry.cmd
     assert nodes["VIXの取り込み"].cmd[-1] == "^VIX"
     assert "IR3TIB01MXM156N" in nodes["金利の取り込み"].cmd[-1]
@@ -86,6 +87,24 @@ def test_graph_stops_judge_when_inputs_fail(tmp_path):
     # 足の取り込みが失敗した日は、足りない足で合図を作らない
     assert rebound.deps == ("約定の足の取り込み",)
     assert rebound.cmd[1:] == ("scripts/research/xrp_forward_run.py",)
+
+
+# {
+#   "責務": {"test_rate_failure_keeps_carry": "金利の失敗で記録と配分器を飛ばさない"},
+#   "処理": ["金利の節だけ失敗させて依存の順に実行する", "記録と配分器の状態を読む"],
+#   "引数": {"tmp_path": "一時の置き場"},
+#   "戻り値": []
+# }
+def test_rate_failure_keeps_carry(tmp_path):
+    from fx_trader.runtime import dag
+
+    daily = _daily()
+    (tmp_path / "metrics" / "BTCUSDT").mkdir(parents=True)
+    nodes = daily.graph(tmp_path / "metrics", dt.date(2026, 12, 23))
+    status = dag.run_graph(nodes, lambda n: 1 if n.name == daily.RATES else 0)
+    assert status[daily.RATES] == "failed"
+    assert status["ペソ円キャリーの記録"] == "ok"
+    assert status["配分器の前向き"] == "ok"
 
 
 # {
