@@ -6144,32 +6144,6 @@ state = "未接続"
 basis = "研究スクリプト。多時間足スキャン。origin/main で台帳に未登録だったため、検査を通すために登録（接続は未確認）"
 
 [[part]]
-path = "config/ideas/scoreboard.toml#SB9"
-kind = "特徴"
-state = "測って不採用"
-basis = "案の登録表(版5の記録あり)。cross・regimeの列を、版5の物差しで測った"
-reasons = ["効果が小さい"]
-evidence = "版5の記録: 為替の費用の前は+0.19〜+0.25bp、費用は0.91bp。暗号資産の区間は0を跨ぐ（docs/verification/20261223-predictor-context.md）"
-verdict = "判定済み"
-n_samples = "為替160,473行、暗号資産1,645行（版5の記録に件数あり）"
-period = "為替2016-07-22〜2026-05-01、暗号資産2024-02-28〜2026-08-28"
-symbols_bars = "為替5組と暗号資産4銘柄（1分足）"
-configs = "3版（cross、regime、両方）と基準v3_pooled"
-regimes_split = "局面の列そのものが版の一部。区切りの早い期間・遅い期間で分けて確認済み"
-control = "基準v3_pooled（同じ行・同じ日）と比較"
-cost_stage = "費用の前後を版5の記録に載せた"
-ci_upper = "区間は0を跨ぐ（版5の記録の区間）"
-remeasured = "版5の実行で測った（測り直しなし）"
-record = "docs/verification/20261223-predictor-context.md"
-measure_needed = "時間幅か費用の前提を変える版（未登録）"
-
-[[part]]
-path = "src/fx_trader/predict/context.py"
-kind = "特徴"
-state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py から import をたどって到達(版5のcross・regimeの列)"
-
-[[part]]
 path = "config/ideas/scoreboard.toml#SB10"
 kind = "特徴"
 state = "測って不採用"
