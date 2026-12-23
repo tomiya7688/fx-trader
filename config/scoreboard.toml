@@ -168,3 +168,49 @@ fx_per_side = 0.0017
 spread_rate = 0.0002
 # 円への換算は FRED の DEXJPUS(日次、NY昼)。建ては、シグナルの日tの値(寄りより前に分かる)、決済は日t+1の値(引けより前に分かる)を使う
 fx_source = "fred:DEXJPUS"
+
+# 株・ETFの保有日数版(版2)の事前登録。結果を見る前に固定する(2026-12-24)。版1([equity_daily])の市場・費用・元手・単元・終わりは同じ。
+# 版1の結果(保有1日)は版1の記録に残し、この節は保有5日と保有20日だけを測る。測るのは scripts/research/equity_holding_run.py だけ。
+# 目的: 日tの引けまでの値で予想し、翌日の寄りで買い、t+H営業日の引けで売る(H=保有日数)。
+# 学習: 検証の開始sに対し、目的が確定する行(t+H<=s-1)だけを使う。予想の模型は版1と同じ(ロジスティック回帰、730日、90日ごと)。
+# 建て方: 同じ銘柄は決済まで建てない。新規は日dの引けで判定し、翌日の寄りで買う。日dの空き現金(元手+実現損益-建玉の金額)を候補数で均等に割る。
+#   規則を満たす日だけ建てる(p>0.5 かつ (2p−1)×直近の荒さ > 往復の費用)。荒さは、日dまでに決済が確定したH日の目的の絶対値の直近20個の平均。
+# 比べる物: 同じ銘柄・費用・現金の規則・同じ保有日数で、候補を毎回(規則を使わず)建てる場合。
+# 損益は決済の日に計上する。損益の並びは検証の開始から終わりまでの全営業日(建てない日は0)。
+# 判定: 版1の4条件と同じ(日の損益の95%区間の下限(20日ブロック、2000回、seed 20261224)、全期間の費用の後の円、直近365日の費用の後の円、毎回買いの費用の後の円を上回る)。
+# 日本と米国は別々に、保有日数ごとに判定する。どちらかが通っても「探索」とする。
+[equity_holding]
+version = 2
+registered = "2026-12-24"
+end = "2026-08-29"
+capital_jpy = 100000
+holding_days = [5, 20]
+train_days = 730
+block_days = 90
+block_len_days = 20
+bootstrap_n = 2000
+bootstrap_seed = 20261224
+features = ["r1", "r5", "r20", "vol20"]
+entry = "next_open"
+exit = "close_after_hold"
+
+[equity_holding.markets.jp]
+venue = "yahoo_jp"
+symbols = ["1321.T", "1306.T", "7203.T", "6758.T", "9984.T", "8306.T"]
+start = "2021-12-01"
+currency = "JPY"
+lot = 100
+fee_per_side = 0.0005
+fx_per_side = 0.0
+spread_rate = 0.0003
+
+[equity_holding.markets.us]
+venue = "yahoo_us"
+symbols = ["SPY", "QQQ", "IWM", "AAPL", "MSFT", "NVDA"]
+start = "2021-12-01"
+currency = "USD"
+lot = 1
+fee_per_side = 0.00495
+fx_per_side = 0.0017
+spread_rate = 0.0002
+fx_source = "fred:DEXJPUS"

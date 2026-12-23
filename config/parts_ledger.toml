@@ -3771,6 +3771,26 @@ record = "docs/verification/20261224-equity-daily-v1.md"
 measure_needed = "費用の業者条件の確定後の再測定。買い持ちの基準を買える銘柄へ全額割りする形で作り直す（未実施）"
 
 [[part]]
+path = "scripts/research/equity_holding_run.py"
+kind = "予想"
+state = "測って不採用"
+basis = "株・ETFの保有日数版(版2、[equity_holding])の物差し。登録(728282a6)の後に1回測った"
+reasons = []
+verdict = "分からない"
+evidence = "版2の記録: 4組とも強くなっていません。日本20日は費用の後+2,667円だが区間の下限−1.42bp、米国20日は費用の後+1,618円だが毎回買い+2,919円に負ける"
+n_samples = "日本5日401日（建て11回）・20日386日（建て6回）、米国5日431日（建て18回）・20日416日（建て22回）"
+period = "2021-12-06〜2026-08-28（2026-08-29以降は読まない）"
+symbols_bars = "日本6銘柄・米国6銘柄の日足（yahoo_1d、各1,155〜1,187行）と為替の日次（FRED DEXJPUS）"
+configs = "1版（[equity_holding] version=2、保有5日と20日）"
+regimes_split = "直近365日の円を検証記録の表に載せた"
+control = "同じ銘柄・費用・現金の規則・同じ保有日数で候補を毎回建てる場合と比較"
+cost_stage = "費用の前と後の円を検証記録に載せた"
+ci_upper = "日の損益の95%区間の上限: 日本5日+1.69bp、20日+2.89bp、米国5日+7.45bp、20日+12.38bp（いずれも下限は負）"
+remeasured = "1回だけ測った（測り直しなし）"
+record = "docs/verification/20261224-equity-holding-v2.md"
+measure_needed = "件数を増やして測り直す（日本20日は建て6回、米国20日は建て22回で区間が広い。区間の下限が0より上かを件数を増やして確かめる。未実施）"
+
+[[part]]
 path = "scripts/research/scoreboard_seeds.py"
 kind = "予想"
 state = "未接続"
