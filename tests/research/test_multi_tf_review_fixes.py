@@ -200,6 +200,7 @@ def _fake_holdout(monkeypatch, tmp_path, match=True):
         return out
 
     monkeypatch.setattr(ho, "LEDGER_PATH", tmp_path / "ledger" / "cand.json")
+    monkeypatch.setattr(ho, "SHARED_LEDGER_PATH", tmp_path / "shared" / "cand.json")
     monkeypatch.setattr(ho.m, "open_readonly", lambda p: None)
     monkeypatch.setattr(ho.m, "load_minutes", load)
     monkeypatch.setattr(ho, "region_trades", trades)
@@ -217,6 +218,22 @@ def test_holdout_is_read_only_once_regardless_of_output(monkeypatch, tmp_path):
     assert ho.LEDGER_PATH.exists()
     ends.clear()
     assert ho.main(["--out-json", str(tmp_path / "2.json")]) == 2
+    assert ends == []
+    assert not ho.reserve_holdout()
+
+
+# {
+#   "責務": {"test_reservation_is_shared_between_checkouts": "別の作業コピーからも再読取しない"},
+#   "引数": {"monkeypatch": "pytest", "tmp_path": "一時ディレクトリ"},
+#   "戻り値": []
+# }
+def test_reservation_is_shared_between_checkouts(monkeypatch, tmp_path):
+    ends = _fake_holdout(monkeypatch, tmp_path)
+    assert ho.main(["--out-json", str(tmp_path / "1.json")]) == 0
+    # 記録がまだコミットされていない別の作業コピーを模す
+    monkeypatch.setattr(ho, "LEDGER_PATH", tmp_path / "other_checkout" / "cand.json")
+    ends.clear()
+    assert ho.main(["--db", "x.sqlite3", "--out-json", str(tmp_path / "2.json")]) == 2
     assert ends == []
     assert not ho.reserve_holdout()
 

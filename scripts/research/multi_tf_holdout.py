@@ -3,7 +3,7 @@
 事前登録: docs/verification/20261214-multi-tf-holdout-preregistration.md
 先に発見期間の再現(426件・平均30.67bp)を保留を読まずに確かめ、一致したときだけ保留を読む。
 条件は文書どおり(取引30件以上・平均>0・HAC片側p<0.05・円/年>0)。結果を見て直さない。
-読取は出力先と無関係な固定の記録(LEDGER_PATH)で1回に限る。この候補は読取済み。
+読取は出力先と無関係な固定の記録(LEDGER_PATHとSHARED_LEDGER_PATH)で1回に限る。この候補は読取済み。
 """
 
 import argparse
@@ -34,14 +34,26 @@ LEDGER_PATH = (
     / "holdout_reads"
     / "crypto_SOL_1m_bin3_H20_range0.json"
 )
+# データの置き場の記録。同じPCの全作業コピーで共通(コミット前の予約も見える)。--dbでは変わらない
+SHARED_LEDGER_PATH = Path(m.DEFAULT_DB).parent / "holdout_reads" / LEDGER_PATH.name
+
+
+# {
+#   "責務": {"holdout_consumed": "読取済みの記録がどちらかにあるかを返す"},
+#   "引数": {},
+#   "戻り値": {"consumed": "読取済みならTrue"}
+# }
+def holdout_consumed() -> bool:
+    return LEDGER_PATH.exists() or SHARED_LEDGER_PATH.exists()
 
 
 # {
 #   "責務": {"reserve_holdout": "保留を読む前に、読取済みの記録を排他的に作る"},
-#   "処理": ["記録は読取や保存が失敗しても残す(消費済みのまま)"],
+#   "処理": ["どちらかの記録があれば予約しない", "共通の記録、作業コピーの記録の順に排他的に作る",
+#            "記録は読取や保存が失敗しても残す(消費済みのまま)"],
 #   "引数": {},
 #   "戻り値": {"ok": "予約できたらTrue、読取済みならFalse"},
-#   "副作用": ["LEDGER_PATHを作る"]
+#   "副作用": ["SHARED_LEDGER_PATHとLEDGER_PATHを作る"]
 # }
 def reserve_holdout() -> bool:
     note = {
@@ -49,7 +61,10 @@ def reserve_holdout() -> bool:
         "design": "docs/verification/20261214-multi-tf-holdout-preregistration.md",
         "reserved_at_utc": pd.Timestamp.now(tz="UTC").isoformat(),
     }
-    return m.write_new(LEDGER_PATH, json.dumps(note, ensure_ascii=False, indent=1))
+    text = json.dumps(note, ensure_ascii=False, indent=1)
+    if holdout_consumed():
+        return False
+    return m.write_new(SHARED_LEDGER_PATH, text) and m.write_new(LEDGER_PATH, text)
 
 
 # {
@@ -200,7 +215,7 @@ def run(args) -> dict:
 #   "責務": {"main": "段階2dを実行してJSONを書き出す"},
 #   "引数": {"argv": "引数のリスト"},
 #   "戻り値": {"code": "終了コード(0=成功、2=既存ファイルあり・読取済み、3=再現が不一致)"},
-#   "副作用": ["--out-jsonのファイルを書く(既存か読取済みなら書かず保留も読まない)", "保留を読むときはLEDGER_PATHを作る"]
+#   "副作用": ["--out-jsonのファイルを書く(既存か読取済みなら書かず保留も読まない)", "保留を読むときは読取済みの記録を2か所に作る"]
 # }
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__)
@@ -211,7 +226,7 @@ def main(argv=None) -> int:
     if out.exists():
         print(f"既存のファイルを上書きしません(保留は1回だけ): {out}", file=sys.stderr)
         return 2
-    if LEDGER_PATH.exists():
+    if holdout_consumed():
         print(f"保留は読取済みです: {LEDGER_PATH.name}", file=sys.stderr)
         return 2
     res = run(a)
