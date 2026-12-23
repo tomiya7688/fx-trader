@@ -53,7 +53,8 @@ _LEGACY_REASON = re.compile(r"^([A-Z]\d):\s*(.*)$")
 #     "model:<版>|<変更種別>は、版の名前と変更種別の日本語を出す",
 #     "知らない番号は、符号のまま出して情報を落とさない",
 #     "旧形式(G1: 文)は、番号を日本語にして、後ろの文をメモとして足す",
-#     "読めない形式は、符号を出さずに読めないことを示す"
+#     "形式が読めない自由文は、情報を落とさず本文をそのまま出す",
+#     "空の理由だけは、読めないことを示す"
 #   ],
 #   "引数": {"reason": "記録の理由の文"},
 #   "戻り値": {"text": "画面に出す文"},
@@ -67,7 +68,7 @@ def reason_text(reason: str) -> str:
     except ModeStateError:
         legacy = _LEGACY_REASON.match(reason)
         if legacy is None:
-            return "理由の記録を読めません"
+            return reason if reason.strip() else "理由の記録を読めません"
         event, codes, note = "stop", [legacy.group(1)], legacy.group(2)
     if event == "approve" and codes == ["paper"]:
         return _PAPER_TEXT

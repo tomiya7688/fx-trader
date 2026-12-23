@@ -80,8 +80,8 @@ def test_emergency_is_shown_in_words(tmp_path):
     ledger, status = open_stores(tmp_path, sample_snapshot())
     save(ledger, [ModeChange(NOW, "all", "emergency", "利用者が停止した")])
     text = text_of(render_fragment(build_view(ledger, status, NOW)))
-    # 形式が読めない記録は、符号も本文も出さず「読めません」と示す
-    assert "緊急停止" in text and "理由の記録を読めません" in text
+    # 形式が読めない自由文は、情報を落とさず本文をそのまま出す
+    assert "緊急停止" in text and "利用者が停止した" in text
 
 
 def test_every_state_badge_has_text(tmp_path):
@@ -250,3 +250,16 @@ def test_reason_is_shown_in_words_and_escaped(tmp_path):
         in reason
     )
     assert "G1" not in reason and "<i>" not in reason
+
+
+def test_free_text_reason_is_shown_as_is_and_escaped(tmp_path):
+    # 形式が読めない自由文は本文を出し、空の理由だけ「読めません」と示す
+    ledger, status = open_stores(tmp_path, sample_snapshot(), NOW - 1000)
+    save(ledger, [ModeChange(NOW, "all", "evaluation", "<b>手動</b>の停止")])
+    html = render_fragment(build_view(ledger, status, NOW))
+    reason = re.search(r'<dd id="status-reason">.*?</dd>', html, re.S).group(0)
+    assert "&lt;b&gt;手動&lt;/b&gt;の停止" in reason and "<b>" not in reason
+    save(ledger, [ModeChange(NOW + 1, "all", "evaluation", " ")])
+    html = render_fragment(build_view(ledger, status, NOW + 1))
+    reason = re.search(r'<dd id="status-reason">.*?</dd>', html, re.S).group(0)
+    assert "理由の記録を読めません" in reason
