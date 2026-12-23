@@ -239,7 +239,7 @@ def summarize(book: dict, daily_book: dict, capital: float, end: str, cfg: dict)
     conditions = {
         "日の損益の95%区間の下限が0超": interval["下限"] is not None and interval["下限"] > 0,
         "全期間の費用の後の円が正": float(net.sum()) > 0,
-        "直近365日の費用の後の円が正": recent > 0,
+        "直近365日の費用の後の円が正": bool(recent > 0),
         "毎日の買い(同じ費用)の円を上回る": float(net.sum()) > float(base.sum()),
     }
     return {
