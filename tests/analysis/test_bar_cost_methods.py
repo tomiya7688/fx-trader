@@ -86,15 +86,16 @@ def test_positions_do_not_use_future():
     changed = close.copy()
     changed[601:] = changed[601:] * np.exp(np.cumsum(rng.normal(0, 0.05, len(changed) - 601)))
     n = len(close) - 1
-    s = np.where(rng.random(n) < 0.5, 1.0, -1.0)
+    true = np.sign(np.diff(close))
+    s = np.where(rng.random(n) < 0.6, true, -true)
     q = 0.5 + 0.3 * rng.random(n)
     s2, q2 = s.copy(), q.copy()
     s2[601:] = -s2[601:]
     q2[601:] = 0.99
     a, b = _case(close), _case(changed)
     for method in bm.METHODS:
-        pa = bm.positions(method, a, s, q, 0.55)
-        pb = bm.positions(method, b, s2, q2, 0.55)
+        pa = bm.positions(method, a, s, q)
+        pb = bm.positions(method, b, s2, q2)
         assert np.array_equal(pa[:601], pb[:601]), method
         assert np.any(pa != 0), method
 
@@ -146,12 +147,48 @@ def test_position_rules():
     case = _case(np.full(9, 100.0))
     s = np.array([1, -1, 1, -1, -1, -1, 1, 1], dtype=float)
     q = np.array([0.5, 0.9, 0.9, 0.5, 0.9, 0.5, 0.5, 0.9])
-    assert bm.positions("E2", case, s, q, 0.55).tolist() == [1, 1, 1, 1, -1, -1, -1, 1]
+    assert bm.positions("E2", case, s, q).tolist() == [1, 1, 1, 1, -1, -1, -1, 1]
     case["fc_bp"] = np.full(8, 10.0)  # (2×0.9−1)×10 = 8bp > 費用4bp
     case["cost_nom"] = np.full(8, 4.0)
-    assert bm.positions("Q2", case, s, q, 0.55).tolist() == [0, -1, 1, 1, -1, -1, -1, 1]
-    assert bm.positions("Q1", case, s, q, 0.55).tolist() == [0, -1, 1, 0, -1, 0, 0, 1]
-    assert bm.positions("Q5", case, s, q, 0.55).tolist() == [0, -1, 1, 0, -1, -1, 0, 1]
+    assert bm.positions("Q2", case, s, q).tolist() == [0, -1, 1, 1, -1, -1, -1, 1]
+    assert bm.positions("Q1", case, s, q).tolist() == [0, -1, 1, 0, -1, 0, 0, 1]
+    assert bm.positions("Q5", case, s, q).tolist() == [0, -1, 1, 0, -1, -1, 0, 1]
+
+
+# {
+#   "責務": {"test_hit_rate_uses_only_past_bars": "的中率の推定は前の足だけで、足りない間はNaN"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_hit_rate_uses_only_past_bars():
+    n = bm.MIN_HIT_BARS
+    ret = np.r_[np.full(n, 0.01), 0.0, -0.01, 0.01]
+    s = np.r_[np.full(n, 1.0), 1.0, 1.0, 1.0]
+    s[:10] = -1.0
+    p = bm.past_hit_rate(s, ret)
+    assert np.isnan(p[:n]).all()  # 前の足がMIN_HIT_BARS本に満たない
+    assert p[n] == pytest.approx((n - 10) / n)
+    assert p[n + 1] == p[n]  # 値動き0の足は数えない
+    assert p[n + 2] == pytest.approx((n - 10) / (n + 1))  # 直前の外れが入る
+
+
+# {
+#   "責務": {"test_c_and_d_wait_for_past_accuracy": "CとDは過去の的中率が分かるまで建てない"},
+#   "処理": ["全部当たる予想は推定できた足から建て、全部外れる予想は建てない"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_c_and_d_wait_for_past_accuracy():
+    rng = np.random.default_rng(7)
+    close = 100 * np.exp(np.cumsum(rng.normal(0, 0.01, 400)))
+    case = _case(close)
+    true = np.sign(case["ret"])
+    q = np.full(len(true), 0.9)
+    for method in ("C", "D"):
+        right = bm.positions(method, case, true, q)
+        assert not right[: bm.MIN_HIT_BARS].any(), method
+        assert right[bm.MIN_HIT_BARS :].any(), method
+        assert not bm.positions(method, case, -true, q).any(), method
 
 
 # {
@@ -274,4 +311,11 @@ def test_summary_counts_red_a_and_split_half():
     assert s["a_red_noconf_black"] == 1
     assert s["frames"]["1h"]["best"] == "Q1"
     assert s["split"]["chosen_positive"] == 0  # 前半はB、後半は-2
+    assert s["split"]["chosen_never_traded"] == 0
+    assert s["split"]["chosen_idle_second_half"] == 0
+    for trades, never, idle in ((0.0, 1, 0), (40.0, 0, 1)):
+        methods["B"] = row(0.0, 3.0, 0.0, trades)
+        s = bm.summarize_results(result)[bm.SCENARIOS[0]["name"]]
+        assert s["split"]["chosen_never_traded"] == never
+        assert s["split"]["chosen_idle_second_half"] == idle
     assert s["split"]["hindsight_positive"] == 1

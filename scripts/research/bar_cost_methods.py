@@ -37,6 +37,7 @@ QUANTILE_BARS = 500
 QUANTILE_MIN = 100
 KEEP_PROB = 0.6  # 向きが続く場合に、前の向きをそのまま出す確率
 SIZE_FULL = 0.2  # 2q-1がこの値以上なら建玉を上限にする
+MIN_HIT_BARS = 100  # 的中率の推定に要る、前の足の数(値動き0を除く)
 NO_CONF = ("A", "B", "C", "D", "E2", "E3", "E5", "F50", "F80", "F90")
 CONF = ("Q1", "Q2", "Q3", "Q4", "Q5")
 METHODS = NO_CONF + CONF
@@ -178,25 +179,41 @@ def _ffill(x):
 
 
 # {
+#   "責務": {"past_hit_rate": "各足で建てる時点までの結果だけから、予想の的中率を推定する"},
+#   "処理": [
+#     "それより前の足の当たりの割合。値動き0の足は数えない",
+#     "前の足がMIN_HIT_BARS本に満たない間はNaN(条件が成り立たず、建てない)"
+#   ],
+#   "引数": {"s": "予想の向き", "ret": "次の足の値動き(その足の値は推定に使わない)"},
+#   "戻り値": ["足ごとの推定の的中率"]
+# }
+def past_hit_rate(s, ret):
+    moved = ret != 0
+    count = np.r_[0, np.cumsum(moved)[:-1]]
+    hits = np.r_[0, np.cumsum(moved & (s * ret > 0))[:-1]]
+    return np.where(count >= MIN_HIT_BARS, hits / np.maximum(count, 1), np.nan)
+
+
+# {
 #   "責務": {"positions": "方法の規則で、足ごとの建玉(元手に対する符号つきの量)を作る"},
 #   "処理": [
 #     "A/Bは予想の向きそのまま。CとQ1は期待値が事前の費用を超える足だけ",
+#     "CとDの的中率は past_hit_rate で過去の足だけから推定する",
 #     "D/Q5は同じ向きが続く間に条件が一度でも成り立てば持つ",
 #     "Eは同じ向きがk回続いた時に入れ替える(穴の後は最初の予想で建てる)",
 #     "Q2は条件が成り立つ向きだけに入れ替え、ほかは持ち続ける。Q3/Q4は自信で量を変える"
 #   ],
 #   "引数": {
-#     "method": "方法の記号", "case": "prepareの結果", "s": "予想の向き", "q": "表示の自信",
-#     "p": "場面の平均の的中率(自信を使わない方法の見込み)"
+#     "method": "方法の記号", "case": "prepareの結果", "s": "予想の向き", "q": "表示の自信"
 #   },
 #   "戻り値": ["建玉の量の配列(-1〜1)"]
 # }
-def positions(method: str, case: dict, s, q, p: float):
+def positions(method: str, case: dict, s, q):
     fc, cost, gap = case["fc_bp"], case["cost_nom"], case["gap"]
     if method in ("A", "B", "G"):
         return s.copy()
     if method == "C":
-        return np.where((2 * p - 1) * fc > cost, s, 0.0)
+        return np.where((2 * past_hit_rate(s, case["ret"]) - 1) * fc > cost, s, 0.0)
     if method[0] == "F":
         return np.where(fc >= case["fc_q"][method], s, 0.0)
     confident = (2 * q - 1) * fc > cost
@@ -215,7 +232,10 @@ def positions(method: str, case: dict, s, q, p: float):
         long_enough = np.arange(len(s)) - start_at + 1 >= int(method[1:])
         return _ffill(np.where(long_enough | gap, s, np.nan))
     if method in ("D", "Q5"):
-        gate = confident if method == "Q5" else (2 * p - 1) * fc > cost
+        if method == "Q5":
+            gate = confident
+        else:
+            gate = (2 * past_hit_rate(s, case["ret"]) - 1) * fc > cost
         total = np.cumsum(gate)
         opened = total - (total[start_at] - gate[start_at]) > 0
         return np.where(opened, s, 0.0)
@@ -304,19 +324,19 @@ def metrics(net, trades, entry, hold) -> dict:
 
 # {
 #   "責務": {"run_method": "1つの方法を、全期間・前半・後半で測る"},
-#   "引数": {"method": "方法", "case": "材料", "s": "向き", "q": "自信", "p": "平均の的中率"},
+#   "引数": {"method": "方法", "case": "材料", "s": "向き", "q": "自信"},
 #   "戻り値": ["全期間の指標と、前半y1・後半y2の年の円"]
 # }
-def run_method(method: str, case: dict, s, q, p: float) -> dict:
+def run_method(method: str, case: dict, s, q) -> dict:
     mode = "hold" if method in HOLDING else "bar"
     if method == "O":
         gate = (2 * q - 1) * np.abs(case["ret"]) * 1e4 > case["cost"]
         pos = np.where(gate, s, 0.0)
     elif method in ("G", "GQ1"):
         mode = "maker"
-        pos = maker_fill(case, positions(method, case, s, q, p))
+        pos = maker_fill(case, positions(method, case, s, q))
     else:
-        pos = positions(method, case, s, q, p)
+        pos = positions(method, case, s, q)
     net, trades = evaluate(case, pos, mode, case["brk"])
     entry, hold, half = case["entry"], case["hold"], case["half"]
     out = metrics(net, trades, entry, hold)
@@ -350,7 +370,7 @@ def measure_case(case: dict, frame_index: int) -> dict:
             confs.append(float(q.mean()))
             flips.append(float(np.mean(s[1:] != s[:-1])) if n > 1 else 0.0)
             for method in runs:
-                runs[method].append(run_method(method, case, s, q, sc["p"]))
+                runs[method].append(run_method(method, case, s, q))
         methods = {}
         for method, rows in runs.items():
             row = {
@@ -421,7 +441,8 @@ def measure_symbol(store, asset, source, symbol, cost_symbol, model, min_order) 
 #   "処理": [
 #     "対象は疎でなく本数30以上の組。黒字は年の円が正・取引30回以上・破産なし",
 #     "足の最良は、銘柄の中央値の年の円が最大の方法(15の方法だけ)",
-#     "前半の円が最大の方法を選び、後半の円をAと後半の最良と並べる"
+#     "前半の円が最大の方法を選び、後半の円をAと後半の最良と並べる",
+#     "選んだ結果の0円は、全期間で取引なしと、後半だけ建てなかったに分ける"
 #   ],
 #   "引数": {"result": "runの結果"},
 #   "戻り値": ["場面名→要約"]
@@ -454,6 +475,7 @@ def summarize_results(result: dict) -> dict:
                     "y2": m[chosen]["y2"],
                     "a_y2": m["A"]["y2"],
                     "best_y2": max(m[k]["y2"] for k in METHODS),
+                    "trades": m[chosen]["trades"],
                 }  # fmt: skip
             )
         frames = {}
@@ -488,6 +510,8 @@ def summarize_results(result: dict) -> dict:
             "split": {
                 "chosen_positive": sum(x["y2"] > 0 for x in picks),
                 "chosen_zero": sum(x["y2"] == 0 for x in picks),
+                "chosen_never_traded": sum(x["trades"] == 0 for x in picks),
+                "chosen_idle_second_half": sum(x["y2"] == 0 and x["trades"] > 0 for x in picks),
                 "a_positive": sum(x["a_y2"] > 0 for x in picks),
                 "a_red_chosen_positive": sum(x["a_y2"] <= 0 < x["y2"] for x in picks),
                 "hindsight_positive": sum(x["best_y2"] > 0 for x in picks),
