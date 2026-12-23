@@ -37,7 +37,7 @@ SEED = 20261223
 #   "責務": {"prepare_rows": "使える行の数と、各行の結果が分かる時刻を出す"},
 #   "処理": [
 #     "行jの結果が分かる時刻は次の行の時刻(実際の決済より早くならない)",
-#     "結果が分かる時刻がend_ms以下で、t+足が保留の始めより前の行だけを先頭から使う"
+#     "結果が分かる時刻がend_ms(含まない)より前で、t+足が保留の始めより前の行だけを先頭から使う"
 #   ],
 #   "引数": {"t": "判断の時刻(昇順)", "frame_ms": "足の長さ", "end_ms": "使う期間の終わり"},
 #   "戻り値": ["使う行の数n", "先頭n行の結果が分かる時刻"],
@@ -48,7 +48,7 @@ def prepare_rows(t, frame_ms: int, end_ms: int):
     if np.any(np.diff(t) <= 0):
         raise ValueError("時刻は昇順にします")
     known = t[1:]
-    ok = (known <= end_ms) & (t[:-1] + frame_ms < confirm_end_ms())
+    ok = (known < end_ms) & (t[:-1] + frame_ms < confirm_end_ms())
     n = int(np.count_nonzero(ok))
     return n, known[:n]
 
@@ -228,7 +228,8 @@ def cost_by_hour(model, symbol: str):
 #   "処理": [
 #     "発見期間の行だけを取り出し、残りは使わない",
 #     "較正の値と値幅の見込みがそろい、データの穴でない行で全部の案を比べる",
-#     "(2q-1)×m>費用の行だけ、予想の向きに10万円を建てる"
+#     "(2q-1)×m>費用の行だけ、予想の向きに10万円を建てる",
+#     "件数と採点は判断の日、円と取引数は結果が分かる日(次の予想の行の時刻。実際の決済以降)に数える"
 #   ],
 #   "引数": {
 #     "path": "npzのパス", "frame_ms": "足の長さ", "asset": "fx", "cost": "UTCの時ごとの費用(bp)",
@@ -255,6 +256,7 @@ def measure_file(path, frame_ms: int, asset: str, cost, day0: int, days: int) ->
     use = np.isfinite(q["iso"]) & np.isfinite(move)
     use &= known - t <= max(4 * DAY_MS, int(1.5 * frame_ms))
     day = (t // DAY_MS - day0)[use]
+    booked = (known // DAY_MS - day0)[use]
     gross = (d * np.expm1(r) * CAPITAL)[use]
     c = cost[(t // 3_600_000 % 24)][use]
     move, p, hit = move[use], p[use], hit[use]
@@ -268,8 +270,8 @@ def measure_file(path, frame_ms: int, asset: str, cost, day0: int, days: int) ->
     for i, name in enumerate(ARMS):
         value = q[name][use]
         on = (2 * value - 1) * move > c
-        yen[i] = np.bincount(day[on], weights=gross[on] - c[on] * CAPITAL / 1e4, minlength=days)
-        trades[i] = np.bincount(day[on], minlength=days)
+        yen[i] = np.bincount(booked[on], weights=gross[on] - c[on] * CAPITAL / 1e4, minlength=days)
+        trades[i] = np.bincount(booked[on], minlength=days)
         error = (value[scored] - hit[scored]) ** 2
         brier[i] = np.bincount(day[scored], weights=error, minlength=days)
         slot = np.searchsorted(EDGES, value[scored], side="right")
@@ -293,7 +295,7 @@ def measure_file(path, frame_ms: int, asset: str, cost, day0: int, days: int) ->
 #   "戻り値": ["[下限, 上限]"]
 # }
 def _interval(sample) -> list:
-    return [float(v) for v in np.quantile(sample, [0.025, 0.975])]
+    return [float(v) for v in np.nanquantile(sample, [0.025, 0.975])]
 
 
 # {
@@ -316,24 +318,30 @@ def _top_decile(fine) -> dict:
 #   "責務": {"summarize": "ファイルの結果を束ね、ブライア・区画・円と区間を出す"},
 #   "処理": [
 #     "円はファイルの平均(各ファイルを10万円で動かした平均)の日の系列にする",
-#     "日は行のある日だけを使い、案の差は同じ日の組で再標本化する",
-#     "年数は最初と最後の行の日の間。最大ドローダウンと破産は単利の累積、複利は日ごとの再投資"
+#     "最初の行か決済の日から最後の日まで、行のない日も0として残した暦日で再標本化する",
+#     "案の差は同じ日の組で取る。評価できる行がなければ未評価(evaluated: false)を返す",
+#     "年数はその暦日の数÷365.25。最大ドローダウンと破産は単利の累積、複利は日ごとの再投資"
 #   ],
 #   "引数": {"files": "measure_fileの結果の列"},
 #   "戻り値": ["指標の辞書"]
 # }
 def summarize(files: list) -> dict:
     total = {k: sum(f[k] for f in files) for k in files[0]}
-    active = total["rows"] > 0
-    at = np.flatnonzero(active)
-    years = (at[-1] - at[0] + 1) / 365.25
-    per_year = len(at) / years
-    daily = total["yen"][:, active] / len(files)
+    if not total["rows"].any():
+        return {"files": len(files), "rows": 0, "evaluated": False}
+    at = np.flatnonzero((total["rows"] > 0) | (total["trades"].sum(axis=0) > 0))
+    span = slice(at[0], at[-1] + 1)
+    calendar_days = int(at[-1] - at[0] + 1)
+    years = calendar_days / 365.25
+    per_year = 365.25
+    daily = total["yen"][:, span] / len(files)
     means = block_means(daily)
-    error = total["brier"][:, active]
-    scored = total["scored"][active]
+    error = total["brier"][:, span]
+    scored = total["scored"][span]
     sums = block_means(np.vstack([error, scored]))
-    brier_samples = sums[:, :-1] / sums[:, -1:]
+    # 行が1つも入らない再標本は比が定義できないので除く
+    with np.errstate(invalid="ignore"):
+        brier_samples = sums[:, :-1] / sums[:, -1:]
     each = np.array([f["yen"].sum(axis=1) / years for f in files])
     arms = {}
     for i, name in enumerate(ARMS):
@@ -367,7 +375,7 @@ def summarize(files: list) -> dict:
     return {
         "files": len(files),
         "years": float(years),
-        "days": int(len(at)),
+        "days": calendar_days,
         "rows": int(total["rows"].sum()),
         "scored_rows": int(scored.sum()),
         "top10": _top_decile(total["fine"]),

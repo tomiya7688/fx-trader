@@ -155,18 +155,112 @@ def test_move_forecast_uses_only_settled_rows():
 
 # {
 #   "責務": {
-#     "test_prepare_rows_drops_boundary_and_holdout":
-#       "期間の終わりをまたぐ行と最後の行を使わない"
+#     "test_prepare_rows_drops_boundary":
+#       "決済が期間の終わりと一致する行、またぐ行、最後の行を使わない"
 #   },
 #   "引数": {},
 #   "戻り値": []
 # }
-def test_prepare_rows_drops_boundary_and_holdout():
+def test_prepare_rows_drops_boundary():
     t = np.arange(10, dtype=np.int64) * HOUR
     keep, known = cc.prepare_rows(t, HOUR, int(t[6]))
-    # 次の行の時刻が境界以下の行だけが残る
-    assert keep == 6
-    assert np.array_equal(known, t[1:7])
+    # 終わりは含まないので、次の行の時刻が終わりより前の行だけが残る
+    assert keep == 5
+    assert np.array_equal(known, t[1:6])
+
+
+# {
+#   "責務": {
+#     "test_prepare_rows_drops_holdout":
+#       "t+足が保留の始め以降になる行を使わない"
+#   },
+#   "引数": {"monkeypatch": "保留の始めを差し替える"},
+#   "戻り値": []
+# }
+def test_prepare_rows_drops_holdout(monkeypatch):
+    t = np.arange(10, dtype=np.int64) * HOUR
+    monkeypatch.setattr(cc, "confirm_end_ms", lambda: int(t[4]))
+    keep, _ = cc.prepare_rows(t, HOUR, int(t[9]) + HOUR)
+    # t[3]+足は保留の始めと一致するので使わない
+    assert keep == 3
+
+
+# {
+#   "責務": {"_daily_file": "1日足の合成の予想ファイルを作る"},
+#   "引数": {"path": "出力先", "n": "行数"},
+#   "戻り値": ["判断の時刻"]
+# }
+def _daily_file(path, n):
+    t = np.arange(n, dtype=np.int64) * cc.DAY_MS + 15 * HOUR
+    rng = np.random.default_rng(5)
+    r = np.where(rng.random(n) < 0.8, 0.001, -0.001)
+    np.savez(path, t=t, p=np.full(n, 0.8), d=np.ones(n, np.int8), r=r)
+    return t
+
+
+# {
+#   "責務": {
+#     "test_measure_file_books_yen_on_exit_day":
+#       "損益と取引は決済が分かる日、行と採点は判断の日に数え、期間の終わりを含めない"
+#   },
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "期間の終わりを差し替える"},
+#   "戻り値": []
+# }
+def test_measure_file_books_yen_on_exit_day(tmp_path, monkeypatch):
+    t = _daily_file(tmp_path / "a.npz", 200)
+    monkeypatch.setattr(cc, "discovery_end_ms", lambda asset: int(t[150]))
+    out = cc.measure_file(tmp_path / "a.npz", cc.DAY_MS, "fx", np.zeros(24), 0, 200)
+    decided = np.flatnonzero(out["rows"])
+    booked = np.flatnonzero(out["trades"][0])
+    assert np.array_equal(booked, decided + 1)
+    assert np.array_equal(np.flatnonzero(out["yen"][0]), booked)
+    assert np.array_equal(np.flatnonzero(out["scored"]), decided)
+    # 決済がt[150](終わり)になる行149は使わない
+    assert decided[-1] == 148
+
+
+# {
+#   "責務": {
+#     "test_summarize_keeps_calendar_days":
+#       "行のない日も残して再標本化し、決済だけの日も落とさない"
+#   },
+#   "引数": {"monkeypatch": "再標本化に渡る配列の形を記録する"},
+#   "戻り値": []
+# }
+def test_summarize_keeps_calendar_days(monkeypatch):
+    days, arms = 100, len(cc.ARMS)
+    one = {k: np.zeros((arms, days)) for k in ("yen", "trades", "brier")}
+    one |= {"rows": np.zeros(days), "scored": np.zeros(days)}
+    one["bins"] = np.zeros((arms, len(cc.EDGES) + 1, 3))
+    one["fine"] = np.zeros((cc.BINS, 2 + arms))
+    one["fine"][100] = 1.0
+    for day in (10, 17, 24):
+        one["rows"][day] = one["scored"][day] = 1
+        one["yen"][:, day + 7] = 100.0
+        one["trades"][:, day + 7] = 1
+    seen = []
+    real = cc.block_means
+    monkeypatch.setattr(cc, "block_means", lambda x: seen.append(x.shape[1]) or real(x, reps=20))
+    out = cc.summarize([one])
+    # 最初の行の日(10)から最後の決済の日(31)まで
+    assert seen == [22, 22]
+    assert out["days"] == 22
+    assert out["arms"]["raw"]["yen_per_year"] == pytest.approx(300 / (22 / 365.25))
+
+
+# {
+#   "責務": {
+#     "test_frame_without_scored_rows_is_reported_as_unevaluated":
+#       "評価できる行がない足は、例外にせず未評価と記録する"
+#   },
+#   "引数": {"tmp_path": "一時フォルダ", "n": "行数(0行と較正に足りない行数)"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("n", [1, 80])
+def test_frame_without_scored_rows_is_reported_as_unevaluated(tmp_path, n):
+    _daily_file(tmp_path / "a.npz", n)
+    out = cc.measure_file(tmp_path / "a.npz", cc.DAY_MS, "fx", np.zeros(24), 0, 100)
+    assert cc.summarize([out]) == {"files": 1, "rows": 0, "evaluated": False}
 
 
 # {
