@@ -14,7 +14,7 @@ import tomllib
 from collections.abc import Sequence
 from pathlib import Path
 
-from scoreboard_run import ROOT, _ms, load_rows
+from scoreboard_run import ROOT, _ms, add_context, load_rows
 
 from fx_trader.predict import scoreboard as sb
 
@@ -147,6 +147,8 @@ def main() -> None:
         load_rows(config, args.market, i, args.db, args.cache)
         for i in range(len(market["symbols"]))
     ]
+    if any(one.get("cross") or one.get("regime") for one in (base_spec, spec)):
+        parts = add_context(config, args.market, args.db, parts)
     folds = sb.FoldConfig(market["train_days"], market["calibrate_days"], market["test_days"])
     cost = sb.CostConfig(
         market["fee_per_side"], market["slippage_spreads"], market["holding_per_day"]
@@ -156,7 +158,7 @@ def main() -> None:
         learner = sb.Learner(device=args.device, seed=seed)
         daily = []
         for one in (base_spec, spec):
-            variant = sb.Variant(**{k: v for k, v in one.items() if k != "targets"})
+            variant = sb.variant_from_spec(one)
             found = sb.run_market(parts, variant, folds, _ms(config["end"]), cost, learner)
             daily.append(sb.daily_metrics(found))
         by_seed.append({args.market: sb.compare(*daily)})

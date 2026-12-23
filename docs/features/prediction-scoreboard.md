@@ -150,7 +150,7 @@
 
 | 群 | 為替 | 暗号資産 |
 | --- | --- | --- |
-| `cross`（他との関係） | 5組から分解した通貨の強弱の変化（組の基準通貨と相手通貨、ドル、円）、強弱の散らばり、市場因子に対する固有の動き、組の間の順位 | 市場の平均の変化、BTCの変化、BTCに対する残り（BTC自身は欠け）、散らばり、市場因子に対する固有の動き、順位 |
+| `cross`（他との関係） | 5組から分解した通貨の強弱の変化（組の基準通貨と相手通貨、ドル、円）、強弱の散らばり、市場因子に対する固有の動き、組の間の順位 | 市場の平均の変化、BTCの変化、BTCに対する残り（BTC自身は0）、散らばり、市場因子に対する固有の動き、順位 |
 | `regime`（局面） | 荒れ具合の順位（直前2,880本の中の位置）、流れの強さ（効率比と、荒さで割った変化）、流れの続いた長さと速さ | 同じ |
 
 為替の5組は、通貨の三角が USD_JPY、EUR_JPY、EUR_USD の1つだけです。分解の残りは他の組で常に0なので、「他の組に対する残り」は市場因子（5組の平均）に対する固有の動きにします。
@@ -188,6 +188,7 @@
 | 実行 | `scripts/research/scoreboard_run.py` | データの読み込み、版の実行、結果の保存、この文書の表の更新。`--coverage` は行を足す直しの判定 |
 | 条件 | `config/scoreboard.toml` | 固定する条件と版の事前登録 |
 | 種の揺れ | `scripts/research/scoreboard_seeds.py` | 種を変えて学び直し、合格と悪化の数を数える |
+| 版5の列 | `src/fx_trader/predict/context.py` | 他の通貨との関係と局面の列を作り、行に付ける |
 | 版4の部品 | `src/fx_trader/predict/ensemble.py` | 種の予想の平均と、学習の道具の固定の確認 |
 | 分解 | `scripts/research/scoreboard_decompose.py`、`scoreboard.decompose` | 建てた行を、費用の前後、時刻、曜日、荒さ、建てる条件、年、銘柄に分ける |
 | 結果 | `results/scoreboard/history.jsonl`（追記だけ）、`results/scoreboard/runs/`、`results/scoreboard/decompose-*.json`、`results/scoreboard/seeds-*.json` | 全部の実行の記録 |
@@ -206,6 +207,7 @@ python scripts/research/scoreboard_seeds.py --combine <市場ごとの種の結�
 
 ## 検証
 
+- `tests/predict/test_scoreboard_context.py`: 関係と局面の列が後の足を使わないこと(他の銘柄の足を書き換えても過去の値が変わらない)、古い終値が欠けになること、版の間で行が同じこと、基準との比べ方を確かめます。
 - `tests/predict/test_scoreboard_seeds.py`: 種が両方の学習の道具へ渡ることと、種ごとの合格と悪化の数え方、種の組ごとの採否、種の数の指定を確かめます。
 - `tests/predict/test_scoreboard_ensemble.py`: 平均が模型の出力だけを変えること、行がそろわない予想と違う道具を拒むことを確かめます。
 - `tests/predict/test_scoreboard.py`: 次の6点を確かめます。荒さと特徴が未来の足を使わないこと。価格の水準が変わる合成データで、割った目的が生の価格差に勝つこと。差の区間と判定の動き。自信の較正。元手10万円の円への換算。分解の集計。
