@@ -152,10 +152,11 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             ),
             3,
         ),
-        # 台帳の行は後から変えないため、材料の取り込みが成功した日だけ記録する
+        # 金利の取り込みは依存に入れない。外部サービスの停止で記録と配分器が毎日飛ばされるのを防ぐため。
+        # 金利が欠けたり184日以上古い時の判断は、記録の検査(carry-forward の input_problem)が行い、台帳へ書かない
         dag.Node(
             "ペソ円キャリーの記録",
-            (BARS, VIX, RATES),
+            (BARS, VIX),
             (PY, "-m", "fx_trader", "carry-forward", "--rates-db", "data/external.sqlite3"),
             4,
         ),
