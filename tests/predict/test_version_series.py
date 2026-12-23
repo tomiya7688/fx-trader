@@ -225,7 +225,7 @@ def test_series_is_accepted_by_the_ledger(trained_once, result, tmp_path):
 
 # {
 #   "責務": {
-#     "test_pooled_version_is_rebuilt_with_the_same_features": "まとめ学習の版も作れ、試行は増えない"
+#     "test_pooled_version_is_rebuilt_with_the_same_features": "まとめ学習の版も作れる"
 #   },
 #   "処理": ["列か補助の値を作って確かめる"],
 #   "引数": {
