@@ -77,7 +77,16 @@ def _resume_default() -> dict[str, tuple[int, int]]:
 #     "resume": "理由の分類ごとの、再開に必要な(取引日数, 件数)",
 #     "review_stops": "見直しが必要になる、停止の回数",
 #     "review_window_days": "その停止を数える取引日数",
-#     "review_stuck_days": "評価のまま基準を満たせない取引日数"
+#     "review_stuck_days": "評価のまま基準を満たせない取引日数",
+#     "promote_span_days": "昇格のC2: 評価期間の暦の日数の下限(1年)",
+#     "promote_max_drawdown_share": "昇格のC4: 資産の最大の下落の、基準予算に対する上限(10%)",
+#     "promote_hac_z": "昇格のC1: 平均の下限を求める、Newey-Westの標準誤差の倍率(両側95%は1.96)",
+#     "promote_ruin_share": "昇格のC5: 循環ブロック・ブートストラップで資産が0以下になる割合の上限",
+#     "promote_bootstrap_runs": "昇格のC5: ブートストラップの回数(1万回)",
+#     "promote_bootstrap_block": "昇格のC5: 循環ブロックの長さ(取引日)",
+#     "promote_bootstrap_seed": "昇格のC5: 乱数の種(判定の記録に残す)",
+#     "promote_pvalue": "昇格のC6: 多重検定の補正後の有意水準",
+#     "promote_cost_share": "昇格のC8: 費用率の上限(費用の合計÷費用の前の損益の合計)"
 #   },
 #   "エラー": {"ConfigError": "値が範囲の外(起動を中止する)"}
 # }
@@ -117,6 +126,15 @@ class ModesConfig:
     review_stops: int = 2
     review_window_days: int = 60
     review_stuck_days: int = 40
+    promote_span_days: int = 365
+    promote_max_drawdown_share: float = 0.10
+    promote_hac_z: float = 1.96
+    promote_ruin_share: float = 0.01
+    promote_bootstrap_runs: int = 10_000
+    promote_bootstrap_block: int = 5
+    promote_bootstrap_seed: int = 0
+    promote_pvalue: float = 0.05
+    promote_cost_share: float = 0.50
 
     # {
     #   "責務": {"__post_init__": "値の範囲を確かめる"},
@@ -157,6 +175,20 @@ class ModesConfig:
                 raise ConfigError(f"{name} は0より大きく1未満にします: {getattr(self, name)}")
         if not (math.isfinite(self.g3_z) and self.g3_z > 0):
             raise ConfigError("g3_z は正の数にします")
+        if not (math.isfinite(self.promote_hac_z) and self.promote_hac_z > 0):
+            raise ConfigError("promote_hac_z は正の数にします")
+        for name in ("promote_max_drawdown_share", "promote_ruin_share", "promote_pvalue"):
+            if not 0 < getattr(self, name) < 1:
+                raise ConfigError(f"{name} は0より大きく1未満にします: {getattr(self, name)}")
+        if not 0 < self.promote_cost_share <= 1:
+            raise ConfigError(
+                f"promote_cost_share は0より大きく1以下にします: {self.promote_cost_share}"
+            )
+        for name in ("promote_span_days", "promote_bootstrap_runs", "promote_bootstrap_block"):
+            if getattr(self, name) < 1:
+                raise ConfigError(f"{name} は1以上にします: {getattr(self, name)}")
+        if self.promote_bootstrap_seed < 0:
+            raise ConfigError("promote_bootstrap_seed は0以上にします")
         counts = (
             "g3_days",
             "g3_window",

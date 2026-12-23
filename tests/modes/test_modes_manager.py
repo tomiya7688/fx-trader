@@ -1,10 +1,14 @@
 import pytest
 from modes_data import (
     D0,
+    ELIGIBLE_NOW,
+    HOLDOUT,
+    SPAN,
     SYMBOL,
     at,
     cfg,
     change,
+    long_data,
     open_every_day,
     results,
     trade,
@@ -266,28 +270,27 @@ def test_price_gap_check_starts_an_emergency_but_not_during_maintenance(store):
 # ---- 昇格(承認)
 
 
-def eligible_data(version="v1", days=range(D0 + 1, D0 + 21)):
-    return data(winning_trades(days, version=version))
+def eligible_data(version="v1"):
+    return long_data(version=version)
 
 
 def test_candidates_list_eligible_symbols_but_nothing_is_approved_automatically(store):
     manager = make(store, MODEL)
-    now = at(D0 + 21, 3)
-    found = manager.candidates(now, eligible_data())
+    found = manager.candidates(ELIGIBLE_NOW, eligible_data())
     assert found[SYMBOL].eligible is True and found[OTHER].eligible is False
-    assert manager.on_day_end(at(D0 + 21, 0), eligible_data()) == []
+    assert manager.on_day_end(at(D0 + 1 + SPAN + HOLDOUT, 0), eligible_data()) == []
     assert manager.mode(SYMBOL) == "evaluation" and manager.may_enter("real", SYMBOL) is False
 
 
 def test_approving_a_symbol_needs_the_conditions_and_does_not_start_real_trading(store):
     manager = make(store, MODEL)
     with pytest.raises(NotEligible):
-        manager.approve_symbol(OTHER, at(D0 + 21, 3), eligible_data())
+        manager.approve_symbol(OTHER, ELIGIBLE_NOW, eligible_data())
     before = len(load(store, ModeChange))
     with pytest.raises(NotEligible):
-        manager.approve_symbol(SYMBOL, at(D0 + 21, 3), data())
+        manager.approve_symbol(SYMBOL, ELIGIBLE_NOW, data())
     assert len(load(store, ModeChange)) == before
-    (approved,) = manager.approve_symbol(SYMBOL, at(D0 + 21, 3), eligible_data())
+    (approved,) = manager.approve_symbol(SYMBOL, ELIGIBLE_NOW, eligible_data())
     assert (approved.scope, approved.mode) == (SYMBOL, "practice")
     # 全体が評価のままなので、実際の注文は出ない
     assert manager.can_trade_real(SYMBOL) is False
@@ -295,10 +298,11 @@ def test_approving_a_symbol_needs_the_conditions_and_does_not_start_real_trading
 
 def test_approving_the_whole_needs_a_practicing_symbol_and_a_user_action(store):
     manager = make(store, MODEL)
+    after = ELIGIBLE_NOW + 3_600_000
     with pytest.raises(ModeError):
-        manager.approve_global(at(D0 + 22, 1))
-    manager.approve_symbol(SYMBOL, at(D0 + 21, 3), eligible_data())
-    (approved,) = manager.approve_global(at(D0 + 22, 1))
+        manager.approve_global(after)
+    manager.approve_symbol(SYMBOL, ELIGIBLE_NOW, eligible_data())
+    (approved,) = manager.approve_global(after)
     assert (approved.scope, approved.mode) == ("all", "practice")
     assert manager.can_trade_real(SYMBOL) is True and manager.can_trade_real(OTHER) is False
 
@@ -306,7 +310,7 @@ def test_approving_the_whole_needs_a_practicing_symbol_and_a_user_action(store):
 def test_a_practicing_symbol_cannot_be_approved_again_and_emergency_blocks_global_approval(store):
     manager = make(store, MODEL, *PRACTICE)
     with pytest.raises(ModeError):
-        manager.approve_symbol(SYMBOL, at(D0 + 21, 3), eligible_data())
+        manager.approve_symbol(SYMBOL, ELIGIBLE_NOW, eligible_data())
     manager.emergency("price_gap", "x", at(D0 + 1, 1))
     with pytest.raises(ModeError):
         manager.approve_global(at(D0 + 1, 2))
@@ -358,7 +362,7 @@ def test_a_reason_added_during_evaluation_makes_the_period_longer(store):
 
 def test_a_never_approved_symbol_is_never_resumed_automatically(store):
     manager = make(store, MODEL, *PRACTICE)
-    changes = manager.on_day_end(day_end(D0 + 25), eligible_data(days=range(D0 + 1, D0 + 26)))
+    changes = manager.on_day_end(day_end(D0 + 25), eligible_data())
     assert [c for c in changes if c.scope == OTHER] == []
     assert manager.mode(OTHER) == "evaluation"
 
@@ -417,10 +421,11 @@ def test_a_changed_method_model_is_not_resumed_automatically_until_the_user_appr
     stop = change(at(D0 + 1, 5), SYMBOL, "evaluation", make_reason("stop", ["S1"]))
     manager = make(store, MODEL, *PRACTICE, stop)
     manager.fix_model("v2", at(D0 + 2, 1), method_changed=True)
-    trades = data(winning_trades(range(D0 + 3, D0 + 14), version="v2"))
-    assert manager.on_day_end(day_end(D0 + 13), trades) == []
+    trades = long_data(D0 + 3, version="v2")
+    end = day_end(D0 + 3 + SPAN + HOLDOUT)
+    assert manager.on_day_end(end, trades) == []
     assert manager.state.blocked(SYMBOL) == ["model"]
-    manager.approve_symbol(SYMBOL, day_end(D0 + 13), trades)
+    manager.approve_symbol(SYMBOL, end, trades)
     assert manager.mode(SYMBOL) == "practice"
 
 
@@ -462,10 +467,11 @@ def test_two_stops_within_sixty_open_days_need_a_review_and_stop_auto_resume(sto
     assert kinds(changes) == [(SYMBOL, "evaluation", ("review", ["repeat_stop"]))]
     assert manager.state.in_review(SYMBOL) is True
     # 条件を満たしても、自動では戻らない
-    trades = data(winning_trades(range(D0 + 62, D0 + 75)))
-    assert manager.on_day_end(day_end(D0 + 74), trades) == []
+    trades = long_data(D0 + 62)
+    end = day_end(D0 + 62 + SPAN + HOLDOUT)
+    assert manager.on_day_end(end, trades) == []
     # 利用者の承認で戻り、見直しの状態は外れる
-    manager.approve_symbol(SYMBOL, day_end(D0 + 74), trades)
+    manager.approve_symbol(SYMBOL, end, trades)
     assert manager.state.in_review(SYMBOL) is False
 
 

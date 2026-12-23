@@ -470,12 +470,17 @@ class ModeManager:
 
     # {
     #   "責務": {"candidates": "評価の銘柄の、昇格の候補の判定を返す"},
-    #   "処理": ["評価の銘柄ごとに、昇格か再開の条件を判定する。承認はしない"],
+    #   "処理": [
+    #     "評価の銘柄ごとに、昇格の条件(C1〜C10を含む)を判定する。承認はしない",
+    #     "実践中の銘柄を、C10の比べる相手として渡す"
+    #   ],
     #   "引数": {"now_ms": "今の時刻", "data": "成績の元"},
     #   "戻り値": {"found": "銘柄ごとの判定。画面と通知に表示する"}
     # }
     def candidates(self, now_ms: int, data: ModeData) -> dict[str, Candidate]:
         config = self._active(now_ms)
+        # C10の比べる相手は、判定の時点で実践中の銘柄(候補自身を除く)
+        practice = tuple(symbol for symbol in self.symbols if self.mode(symbol) == "practice")
         return {
             symbol: evaluate_candidate(
                 config,
@@ -485,6 +490,8 @@ class ModeManager:
                 data,
                 self._requirement(symbol, config),
                 self.state.scope(symbol).since_ms,
+                strict=True,
+                practice=practice,
             )
             for symbol in self.symbols
             if self.mode(symbol) == "evaluation"
