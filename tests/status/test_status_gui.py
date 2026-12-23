@@ -3,6 +3,7 @@
 #   "補足": ["PySide6が入っていない環境では、このファイルを飛ばします"]
 # }
 import os
+import re
 
 import pytest
 from status_data import NOW, fill_ledger, sample_snapshot
@@ -10,9 +11,11 @@ from status_data import NOW, fill_ledger, sample_snapshot
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget, QTabWidget  # noqa: E402
 
-from fx_trader.status.gui import StatusWindow, overall_lines, view_tables  # noqa: E402
+from fx_trader.modes.state import make_reason  # noqa: E402
+from fx_trader.status.gui import StatusWindow, overall_lines, reason_text, view_tables  # noqa: E402
+from fx_trader.status.operations import OPERATIONS  # noqa: E402
 from fx_trader.status.store import StatusStore  # noqa: E402
 from fx_trader.status.view import load_view  # noqa: E402
 from fx_trader.storage import Store  # noqa: E402
@@ -240,3 +243,152 @@ def test_detail_lists_every_target_and_the_disclaimer():
     assert "USD_JPY" in text and "全体" in text
     assert "  勝率: 60.0%" in text and "  勝率: 55.0%" in text
     assert "取引してもよい" in text and "仮想口座" in text
+
+
+# {
+#   "責務": {"test_reason_has_no_internal_codes": "停止の理由に内部の符号を出さない検査"},
+#   "処理": ["実データの形式と旧形式の理由を、利用者向けの文に直し、符号が残らないことを確かめる"],
+#   "戻り値": []
+# }
+def test_reason_has_no_internal_codes():
+    cases = [
+        "stop:G1+G2 日の損失が上限に達した",
+        "G1: 日の損失が上限に達した",
+        "emergency:user_stop 利用者の緊急停止の操作",
+    ]
+    for raw in cases:
+        text = reason_text(raw)
+        assert text
+        assert not re.search(r"G\d|S\d|user_stop|stop:|emergency:|:", text), text
+    assert reason_text("G1: 日の損失が上限に達した") == (
+        "停止ルールで評価に変えました(日の損失が上限に達した)"
+    )
+    assert reason_text("-") == "-"
+
+
+# {
+#   "責務": {"test_reason_texts_follow_the_rules": "停止の番号の説明が判定条件と一致するかを検査"},
+#   "処理": [
+#     "G3は連敗でなく直近の日の勝率で判定するので、説明に連続の語を使わない",
+#     "G4とG5は日数を設定で変えられるので、説明に固定の日数を書かない"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_reason_texts_follow_the_rules():
+    assert "勝率" in reason_text("stop:G3")
+    assert "連続" not in reason_text("stop:G3")
+    assert "2日" not in reason_text("stop:G4")
+    assert "2日" not in reason_text("stop:G5")
+
+
+# {
+#   "責務": {"test_paper_start_is_not_an_approval": "仮想の開始の文が承認と混ざらないか検査"},
+#   "処理": ["approve:paperの文は仮想の運用の開始だけを書き、承認・成績・実践へ変えた文を含めない"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_paper_start_is_not_an_approval():
+    text = reason_text(make_reason("approve", ["paper"]))
+    assert text == reason_text("approve:paper")
+    assert "成績は判定していません" in text
+    assert "承認" not in text
+    assert "成績で" not in text
+    assert "実践に変えました" not in text
+
+
+# {
+#   "責務": {"test_review_and_model_keep_their_information": "見直しの理由と版が消えないか検査"},
+#   "処理": [
+#     "review:の理由は、符号ではなく日本語の理由を出す",
+#     "model:の版は版の名前を残し、変更種別を日本語にする"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_review_and_model_keep_their_information():
+    assert "短い期間に停止を繰り返した" in reason_text("review:repeat_stop")
+    assert "基準を満たせない日が続いた" in reason_text("review:no_recovery")
+    changed = reason_text("model:v20261201|changed")
+    assert "v20261201" in changed
+    assert "手法や指標の組み合わせを変えた" in changed
+    same = reason_text("model:v20261201|same")
+    assert "v20261201" in same
+    assert "変えた" not in same
+    assert "same" not in same and "changed" not in changed
+
+
+# {
+#   "責務": {"test_every_reason_code_is_shown_in_japanese": "理由の符号が全て日本語で出るか検査"},
+#   "処理": [
+#     "manager.pyが使う番号と種類を、make_reasonで作って表示する",
+#     "表示に日本語が含まれ、符号がそのまま残らないことを確かめる"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_every_reason_code_is_shown_in_japanese():
+    codes = [f"G{n}" for n in range(1, 9)] + [f"S{n}" for n in range(1, 4)]
+    codes += ["user_stop", "order_failures", "price_gap", "auto", "repeat_stop", "no_recovery"]
+    japanese = re.compile(r"[ぁ-んァ-ヶ一-龠]")
+    for code in codes:
+        for event in ("stop", "hit", "resume", "emergency"):
+            text = reason_text(make_reason(event, [code], "メモ"))
+            assert japanese.search(text), (event, code, text)
+            assert f"{code}" not in text.replace("(", " ").split(" ")[0], text
+            assert code not in text, (event, code, text)
+    for kind in ("same", "changed"):
+        assert japanese.search(reason_text(make_reason("model", [f"v1|{kind}"])))
+    assert reason_text(make_reason("release")) == "緊急停止を解除しました"
+
+
+# {
+#   "責務": {"test_virtual_account_is_labelled": "仮想口座の識別子に仮想と付く検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_virtual_account_is_labelled(tmp_path):
+    _, ledger_path, status_path = window(tmp_path)
+    rows = view_tables(load_view(ledger_path, status_path, NOW))["accounts"][1]
+    assert rows and rows[0][0] == "main(仮想)"
+
+
+# {
+#   "責務": {"test_each_table_shows_six_rows": "既定の大きさで、各表が6行見えることを検査する"},
+#   "処理": ["1100x900で窓を出し、表のある各タブを選んで、表の表示域の高さを測る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_each_table_shows_six_rows(tmp_path):
+    win, *_ = window(tmp_path)
+    win.resize(1100, 900)
+    win.show()
+    app = QApplication.instance()
+    tabs = win.findChild(QTabWidget, "status-tabs")
+    assert tabs is not None and tabs.count() >= 5
+    for name, table in win._tables.items():
+        page = table
+        while page.parent() is not tabs:
+            page = page.parent()
+        tabs.setCurrentIndex(tabs.indexOf(page))
+        for _ in range(3):
+            app.processEvents()
+        rows = table.viewport().height() // table.verticalHeader().defaultSectionSize()
+        assert rows >= 6, (name, rows)
+    win.close()
+
+
+# {
+#   "責務": {"test_operation_buttons_explain_themselves": "操作ボタンに説明がある検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_operation_buttons_explain_themselves(tmp_path):
+    win, *_ = window(tmp_path)
+    help_label = win.findChild(QLabel, "op-help")
+    assert help_label is not None
+    for kind, op in OPERATIONS.items():
+        button = win.findChild(QPushButton, f"op-{kind}")
+        assert button.toolTip() == op.description
+        assert op.description in help_label.text()
+    assert win.findChild(QPushButton, "open-keys").toolTip()
