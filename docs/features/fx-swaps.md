@@ -144,7 +144,7 @@ python -m fx_trader carry-forward --fred-dir <フォルダ> --dry-run       # �
 ```
 
 - 引数: `--ledger`（台帳、既定 `data/carry_forward/mxn_jpy.csv`）、`--rates-db` か `--fred-dir`（どちらか1つ）、`--capital-yen`（元手、既定10万円）、`--dry-run`。
-- 日は日本時間の日付で、1日1回記録します。[毎日の確認](../ENGINEERING.md)（`scripts/ops/daily_forward.py`）が、VIXと金利を取り込んだ後に実行します。取り込みが失敗した日は実行しません。定期実行は毎日18時（日本時間）なので、平日の夕方に記録し、土日は休場で記録しません。
+- 日は日本時間の日付で、1日1回記録します。[毎日の確認](../ENGINEERING.md)（`scripts/ops/daily_forward.py`）が、約定の足とVIXを取り込んだ後に実行します。このどちらかの取り込みが失敗した日は実行しません。金利の取り込みだけが失敗した日は、保存済みの金利を[記録しない条件](#記録しない条件)で検査して実行します。定期実行は毎日18時（日本時間）なので、平日の夕方に記録し、土日は休場で記録しません。
 - 部品: `src/fx_trader/predict/carry_forward.py`（`decide`、`Ledger`、`update`、`summarize`、コマンドの登録）。試験: `tests/predict/test_carry_forward.py`。
 
 ### 読む値

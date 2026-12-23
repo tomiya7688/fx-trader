@@ -5179,8 +5179,21 @@ basis = "未実装・再検討中の案"
 [[part]]
 path = "config/ideas/scoreboard.toml#SB9"
 kind = "特徴"
-state = "未接続"
-basis = "版5(通貨間の関係と局面の列)の不採用後の再検討中の案"
+state = "測って不採用"
+basis = "版5(通貨間の関係と局面の列)の3版を固定の物差しで比べて全て不採用"
+reasons = []
+verdict = "分からない"
+n_samples = "暗号資産は検証1645行。為替の独立な予想の件数は記録なし"
+period = "2026-08-28まで(為替の円は約2016-07〜2026-05)"
+symbols_bars = "為替と暗号資産(ほぼBTC_JPY)、240分先"
+configs = "3版(関係の列、局面の列、両方)"
+regimes_split = "局面の列を入力に足した。結果の局面別の分割は記録なし"
+control = "同じ run の v3_pooled"
+cost_stage = "費用の後で落ちた。為替は費用の前+0.19〜+0.25bpで費用0.91bpに届かない"
+ci_upper = "為替の日の損益の差の上限 +0.49bp"
+remeasured = "していない"
+record = "docs/verification/20261223-predictor-context.md"
+measure_needed = "為替の件数の記録、時間幅を変えた版での比較"
 
 [[part]]
 path = "config/ideas/spot_cost_misc.toml#LL-SPOT"
