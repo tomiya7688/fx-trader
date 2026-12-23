@@ -3,6 +3,7 @@
 #   "補足": ["PySide6が入っていない環境では、このファイルを飛ばします"]
 # }
 import os
+import re
 
 import pytest
 from status_data import NOW, fill_ledger, sample_snapshot
@@ -10,9 +11,10 @@ from status_data import NOW, fill_ledger, sample_snapshot
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget, QTabWidget  # noqa: E402
 
-from fx_trader.status.gui import StatusWindow, overall_lines, view_tables  # noqa: E402
+from fx_trader.status.gui import StatusWindow, overall_lines, reason_text, view_tables  # noqa: E402
+from fx_trader.status.operations import OPERATIONS  # noqa: E402
 from fx_trader.status.store import StatusStore  # noqa: E402
 from fx_trader.status.view import load_view  # noqa: E402
 from fx_trader.storage import Store  # noqa: E402
@@ -240,3 +242,76 @@ def test_detail_lists_every_target_and_the_disclaimer():
     assert "USD_JPY" in text and "全体" in text
     assert "  勝率: 60.0%" in text and "  勝率: 55.0%" in text
     assert "取引してもよい" in text and "仮想口座" in text
+
+
+# {
+#   "責務": {"test_reason_has_no_internal_codes": "停止の理由に内部の符号を出さない検査"},
+#   "処理": ["実データの形式と旧形式の理由を、利用者向けの文に直し、符号が残らないことを確かめる"],
+#   "戻り値": []
+# }
+def test_reason_has_no_internal_codes():
+    cases = [
+        "stop:G1+G2 日の損失が上限に達した",
+        "G1: 日の損失が上限に達した",
+        "emergency:user_stop 利用者の緊急停止の操作",
+    ]
+    for raw in cases:
+        text = reason_text(raw)
+        assert text
+        assert not re.search(r"G\d|S\d|user_stop|stop:|emergency:|:", text), text
+    assert reason_text("G1: 日の損失が上限に達した") == (
+        "停止ルールで評価に変えました(日の損失が上限に達した)"
+    )
+    assert reason_text("-") == "-"
+
+
+# {
+#   "責務": {"test_virtual_account_is_labelled": "仮想口座の識別子に仮想と付く検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_virtual_account_is_labelled(tmp_path):
+    _, ledger_path, status_path = window(tmp_path)
+    rows = view_tables(load_view(ledger_path, status_path, NOW))["accounts"][1]
+    assert rows and rows[0][0] == "main(仮想)"
+
+
+# {
+#   "責務": {"test_each_table_shows_six_rows": "既定の大きさで、各表が6行見えることを検査する"},
+#   "処理": ["1100x900で窓を出し、表のある各タブを選んで、表の表示域の高さを測る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_each_table_shows_six_rows(tmp_path):
+    win, *_ = window(tmp_path)
+    win.resize(1100, 900)
+    win.show()
+    app = QApplication.instance()
+    tabs = win.findChild(QTabWidget, "status-tabs")
+    assert tabs is not None and tabs.count() >= 5
+    for name, table in win._tables.items():
+        page = table
+        while page.parent() is not tabs:
+            page = page.parent()
+        tabs.setCurrentIndex(tabs.indexOf(page))
+        for _ in range(3):
+            app.processEvents()
+        rows = table.viewport().height() // table.verticalHeader().defaultSectionSize()
+        assert rows >= 6, (name, rows)
+    win.close()
+
+
+# {
+#   "責務": {"test_operation_buttons_explain_themselves": "操作ボタンに説明がある検査"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_operation_buttons_explain_themselves(tmp_path):
+    win, *_ = window(tmp_path)
+    help_label = win.findChild(QLabel, "op-help")
+    assert help_label is not None
+    for kind, op in OPERATIONS.items():
+        button = win.findChild(QPushButton, f"op-{kind}")
+        assert button.toolTip() == op.description
+        assert op.description in help_label.text()
+    assert win.findChild(QPushButton, "open-keys").toolTip()
