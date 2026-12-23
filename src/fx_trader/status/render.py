@@ -14,6 +14,7 @@ from html import escape
 from fx_trader.reports import jst_text
 from fx_trader.status.fmt import age_text, clock, number, percent, signed_yen, yen
 from fx_trader.status.operations import NOTICES, OPERATIONS, operation
+from fx_trader.status.reasons import reason_text
 from fx_trader.status.snapshot import PositionView
 from fx_trader.status.store import Request
 from fx_trader.status.view import AccountPanel, AccountStatus, StatusView, SymbolStatus
@@ -156,7 +157,8 @@ def _overall(view: StatusView) -> str:
         '<section id="overall" aria-labelledby="h-overall"><h2 id="h-overall">全体</h2><dl>'
         f'<dt>モード</dt><dd class="mode mode-{_e(view.overall_mode)}" id="status-overall-mode">'
         f"{_e(_MODES.get(view.overall_mode, view.overall_mode))}</dd>"
-        f'<dt>停止の理由</dt><dd id="status-reason">{_e(view.overall_reason)}{_e(since)}</dd>'
+        "<dt>停止の理由</dt>"
+        f'<dd id="status-reason">{_e(reason_text(view.overall_reason))}{_e(since)}</dd>'
         f'<dt>見直し</dt><dd id="status-review">{review}</dd>'
         f'<dt>仮想口座の評価</dt><dd id="status-evaluation">{evaluation}</dd>'
         "</dl></section>"
