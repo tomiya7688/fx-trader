@@ -84,6 +84,7 @@
 | `scripts/ops/daily_forward.py` | 前向きの確認の毎日の入口(依存のグラフ、状態の保存) | [ハーネス・ループ・グラフ](ENGINEERING.md)、[3規則の仮想取引](features/discovery-forward.md) | [前向きの入力の不具合](verification/20261204-forward-inputs.md) | `tests/ops/test_daily_forward.py` |
 | `src/fx_trader/runtime/dag.py` | 手順の依存の実行と引き継ぎの行 | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/runtime/test_dag.py` |
 | `src/fx_trader/runtime/paper_account_trades.py` | `paper` の判定の口座の取引を読み、昇格の基準C7の2つ目の口座にする | [銘柄の昇格](features/symbol-promotion.md) | `runtime/runtime.py`（昇格の判定の元） | `tests/runtime/test_paper_account_trades.py` |
+| `src/fx_trader/runtime/version_series.py`、`scripts/ops/promotion_series.py` | 版を固定した歩進検証の日次の列（費用の後の円）を作り、CSVに書く | [銘柄の昇格](features/symbol-promotion.md) | 利用者が実行（登録は `scripts/ops/promotion_register.py`） | `tests/predict/test_version_series.py` |
 | `scripts/ops/check_research_rules.py` | 調査の決まりの静的検査と依存の向き | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/ops/test_check_research_rules.py` |
 | `scripts/research/stats_gate.py` | 合否の決まりが結果より前に固定されたかと、検証記録の抜けの検査 | [統計分析の作業手順](workflow/statistician.md) | なし（手順の道具） | `tests/analysis/test_stats_gate.py` |
 | `scripts/register-backup.ps1` | 記録の控えの定期実行の登録 | [データ収集の記録の控え](features/data-collection.md#記録の控え) | | |
