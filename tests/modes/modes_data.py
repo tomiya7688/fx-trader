@@ -143,13 +143,20 @@ ELIGIBLE_NOW = at(D0 + 1 + SPAN + HOLDOUT, 3)
 def long_data(first=D0 + 1, version=VERSION):
     last = first + SPAN - 1
     trades = []
+    paper = []
     for day in range(first, last + 1):
         pnl = 100 + (day % 7) * 10
         trades.append(trade(day, pnl, seq=0, version=version))
-        trades.append(replace(trade(day, pnl + 5, seq=1, version=version), account_id="paper"))
+        paper.append(replace(trade(day, pnl + 5, seq=1, version=version), account_id="paper"))
     held_first, held_last = last + 1, last + HOLDOUT
     held = [trade(day, 120, seq=0, version=version) for day in range(held_first, held_last + 1)]
     holdout = Holdout(version, held_first, held_last, held)
     return ModeData(
-        trades, [], open_every_day(), trials=10, var_sr=0.01, holdouts={SYMBOL: holdout}
+        trades,
+        [],
+        open_every_day(),
+        trials=10,
+        var_sr=0.01,
+        holdouts={SYMBOL: holdout},
+        paper_trades=paper,
     )

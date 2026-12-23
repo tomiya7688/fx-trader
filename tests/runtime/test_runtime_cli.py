@@ -44,6 +44,7 @@ def test_run_virtual_passes_the_settings_to_the_runner(config_path, monkeypatch)
     assert seen["db_path"] == config_path.parent / "data" / "fx.sqlite3"
     assert seen["status_path"] == config_path.parent / "data" / "status.sqlite3"
     assert seen["models_root"] == config_path.parent / "data" / "models"
+    assert seen["paper_db_path"] == Path("data/paper.sqlite")
     assert seen["clock"]() == NOW
     # 実際の業者へ注文を送る設定は、このコマンドにはない
     assert not any("live" in name or "real" in name for name in seen)

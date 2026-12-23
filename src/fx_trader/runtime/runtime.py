@@ -29,6 +29,7 @@ import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
+from pathlib import Path
 
 from fx_trader.ledger import records as led
 from fx_trader.ledger.analytics import Pair, by_account, join_outcomes
@@ -62,6 +63,7 @@ from fx_trader.runtime.convert import (
     trade_id,
 )
 from fx_trader.runtime.entry import Candidate, EntryContext, plan_entries
+from fx_trader.runtime.paper_account_trades import PaperTradesError, load_paper_trades
 from fx_trader.runtime.types import Providers, RuntimeConfig, Target
 from fx_trader.status.snapshot import (
     AccountDetail,
@@ -245,7 +247,8 @@ class Runtime:
     #     "accounts": "口座の設定の一覧。Noneは識別子mainの1口座",
     #     "strategies": "口座の識別子から外部の戦略への辞書",
     #     "promotion": "昇格の登録台帳(試行、確認期間)。Noneなら台帳を使わず、C6とC9は欠損になる",
-    #     "model_ids": "運用の版の名前から台帳の版IDへの対応。無い版は確認期間を引けない"
+    #     "model_ids": "運用の版の名前から台帳の版IDへの対応。無い版は確認期間を引けない",
+    #     "paper_db": "paperの仮想取引の記録の場所。NoneならC7は欠損になる"
     #   },
     #   "戻り値": []
     # }
@@ -260,6 +263,7 @@ class Runtime:
         strategies: Mapping[str, ExternalStrategy] | None = None,
         promotion: PromotionLedger | None = None,
         model_ids: Mapping[str, str] | None = None,
+        paper_db: Path | None = None,
     ) -> None:
         if not targets:
             raise ValueError("対象がありません")
@@ -272,6 +276,8 @@ class Runtime:
         self.ledger = ledger
         self.promotion = promotion
         self.model_ids: dict[str, str] = dict(model_ids or {})
+        self.paper_db = paper_db
+        self._paper_error: str | None = None
         self.status = status
         self.config = config
         self.providers = providers
@@ -1111,7 +1117,8 @@ class Runtime:
     # {
     #   "責務": {"_promotion_data": "昇格の判定が読む成績の元を、全口座の取引と登録台帳から作る"},
     #   "処理": [
-    #     "C7が2つの仮想口座の両方を見られるよう、全口座の仮想の取引を渡す",
+    #     "全口座の仮想の取引を渡す",
+    #     "C7の2つ目の口座として、paperの記録の取引を別の欄で渡す(他の基準には混ぜない)",
     #     "試行の数、分散、確認期間は登録台帳から読む。読めなければ欠損になる"
     #   ],
     #   "引数": {"slot": "口座"},
@@ -1130,7 +1137,25 @@ class Runtime:
             state=slot.manager.state,
             symbols=slot.manager.symbols,
             model_ids=self.model_ids,
+            paper_trades=self._paper_trades(slot.manager.symbols),
         )
+
+    # {
+    #   "責務": {"_paper_trades": "paperの記録から、昇格の判定に使う取引を読む"},
+    #   "処理": ["読めない時は欠損(None)にする。同じ理由の警告は1回だけ出す"],
+    #   "引数": {"symbols": "扱う銘柄"},
+    #   "戻り値": {"trades": "取引の一覧。記録の指定が無い、無い、壊れている時はNone"}
+    # }
+    def _paper_trades(self, symbols: Sequence[str]) -> list[led.Trade] | None:
+        if self.paper_db is None:
+            return None
+        try:
+            return load_paper_trades(self.paper_db, self.source, symbols)
+        except PaperTradesError as error:
+            if str(error) != self._paper_error:
+                self._paper_error = str(error)
+                _logger.warning("paperの記録を使えません。C7は欠損として扱います: %s", error)
+            return None
 
     # {
     #   "責務": {"_judge"},

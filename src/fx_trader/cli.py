@@ -2264,6 +2264,7 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
             fx_holidays=context.config.fx_holidays,
             accounts=accounts,
             macro_db_path=context.config.yahoo_aux_db_path,
+            paper_db_path=context.config.paper_db_path,
         )
 
 

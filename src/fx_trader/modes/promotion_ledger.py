@@ -463,7 +463,9 @@ class PromotionLedger:
 #   "引数": {
 #     "ledger": "台帳。Noneなら台帳を使わない", "trades": "仮想の取引(全口座ぶん)",
 #     "pairs": "(予測, 結果)の一覧", "open_days": "市場が開いた取引日の関数",
-#     "state": "運用モードの状態", "symbols": "扱う銘柄"
+#     "state": "運用モードの状態", "symbols": "扱う銘柄",
+#     "model_ids": "運用の版の名前から台帳の版IDへの対応",
+#     "paper_trades": "paperの口座の取引(C7だけが使う)。無ければNone"
 #   },
 #   "戻り値": {"data": "成績の元"}
 # }
@@ -476,6 +478,7 @@ def build_mode_data(
     state: ModeState,
     symbols: Sequence[str],
     model_ids: Mapping[str, str] | None = None,
+    paper_trades: Sequence[Trade] | None = None,
 ) -> ModeData:
     trials: int | None = None
     var_sr: float | None = None
@@ -515,4 +518,5 @@ def build_mode_data(
         var_sr=var_sr,
         holdouts=holdouts,
         c6_methods=methods,
+        paper_trades=paper_trades,
     )

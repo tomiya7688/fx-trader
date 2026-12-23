@@ -635,6 +635,20 @@ class PaperStore:
         )
 
     # {
+    #   "責務": {"trades_with_horizon": "口座の全部の取引を、建ての注文の時間幅つきで返す"},
+    #   "処理": ["建ての注文の行が無い取引は、時間幅をNoneにする"],
+    #   "引数": {"account": "口座の名前"},
+    #   "戻り値": {"rows": "取引の行(horizon_minを足したもの)。記録の順"}
+    # }
+    def trades_with_horizon(self, account: str) -> list[dict]:
+        return self._select(
+            "SELECT t.*, o.horizon_min FROM trades t LEFT JOIN orders o ON o.account=t.account"
+            " AND o.version=t.version AND o.pred_ms=t.pred_ms AND o.kind='open'"
+            " WHERE t.account=? ORDER BY t.rowid",
+            (account,),
+        )
+
+    # {
     #   "責務": {"daily_for_day": "1つの取引日の、全部の口座の記録を返す"},
     #   "処理": ["保存した順に読み出す"],
     #   "引数": {"day": "取引日"},

@@ -82,7 +82,8 @@ class Holdout:
 #     "var_sr": "C6の試行間のシャープの分散(登録台帳)。無ければNone",
 #     "holdouts": "銘柄から、その銘柄のC9の確認期間(未消費で終わったもの)への辞書。無ければ空",
 #     "trial_returns": "C6のSPA用の、他の試行の日次の系列の一覧(各系列は評価の取引日と同じ長さ)。台帳に無ければNone",
-#     "c6_methods": "銘柄ごとに、版の登録で固定したC6の手法(dsr か spa)。版に無ければ dsr"
+#     "c6_methods": "銘柄ごとに、版の登録で固定したC6の手法(dsr か spa)。版に無ければ dsr",
+#     "paper_trades": "paperの口座の仮想の取引。C7だけが使う。記録が無い・読めない時はNone"
 #   }
 # }
 @dataclass(frozen=True)
@@ -95,6 +96,7 @@ class ModeData:
     holdouts: Mapping[str, Holdout] = field(default_factory=dict)
     trial_returns: Sequence[Sequence[float]] | None = None
     c6_methods: Mapping[str, str] = field(default_factory=dict)
+    paper_trades: Sequence[Trade] | None = None
 
 
 # {
@@ -244,13 +246,7 @@ def _strict(
         config.promote_bootstrap_seed,
     )
     c6 = _c6_status(config, data, symbol, days, series)
-    per_account = {}
-    for account in sorted({item.account_id for item in counted}):
-        mine = [item for item in counted if item.account_id == account]
-        account_c1, _ = criteria.c1_status([item.pnl for item in mine], config.promote_hac_z)
-        account_c3, _ = criteria.c3_status(days, _daily(mine), first, last)
-        per_account[account] = account_c1 == criteria.PASS and account_c3 == criteria.PASS
-    c7 = criteria.c7_status(per_account)
+    c7 = _c7_status(config, state, data, symbol, days, first, last, version, counted)
     c8, _ = criteria.c8_status([item.cost for item in counted], pnls, config.promote_cost_share)
     c9 = _holdout_status(config, state, data, symbol, first, today, version)
     c10 = _portfolio_status(config, state, data, symbol, first, last, days, daily, practice)
@@ -267,6 +263,44 @@ def _strict(
         "c10_portfolio": c10,
     }
     return {name: (status == criteria.PASS, status) for name, status in results.items()}
+
+
+# {
+#   "責務": {"_c7_status": "C7: runtimeの仮想口座とpaperの口座の、両方がC1とC3を満たすかを判定する"},
+#   "処理": [
+#     "runtime側は数えた取引をまとめて1口座にする(runtimeの口座を増やしても2口座にならない)",
+#     "paper側にも同じ期間、緊急停止の除外、固定した版の条件をかける",
+#     "取引の無い口座は数えない。2口座そろわなければ欠損"
+#   ],
+#   "引数": {
+#     "config": "設定", "state": "状態", "data": "成績の元", "symbol": "銘柄",
+#     "days": "評価の取引日の一覧", "first": "期間の始めの取引日", "last": "期間の終わりの取引日",
+#     "version": "固定した版", "counted": "runtimeの口座の数えた取引"
+#   },
+#   "戻り値": {"status": "pass、fail、missing"}
+# }
+def _c7_status(
+    config: ModesConfig,
+    state: ModeState,
+    data: ModeData,
+    symbol: str,
+    days: Sequence[int],
+    first: int,
+    last: int,
+    version: str | None,
+    counted: Sequence[Trade],
+) -> str:
+    paper = _exact(
+        _counted_trades(state, data.paper_trades or (), symbol, first, last, version), version
+    )
+    per_account = {}
+    for name, mine in (("runtime", counted), ("paper", paper)):
+        if not mine:
+            continue
+        account_c1, _ = criteria.c1_status([item.pnl for item in mine], config.promote_hac_z)
+        account_c3, _ = criteria.c3_status(days, _daily(mine), first, last)
+        per_account[name] = account_c1 == criteria.PASS and account_c3 == criteria.PASS
+    return criteria.c7_status(per_account)
 
 
 # {
