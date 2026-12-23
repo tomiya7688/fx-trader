@@ -6194,3 +6194,9 @@ ci_upper = "為替の値幅の差の区間は負側、暗号資産の値幅の�
 remeasured = "版6の実行で1回測った（測り直しなし）"
 record = "docs/verification/20261223-predictor-macro.md"
 measure_needed = "日本の日々の政策金利を取り込んだ金利差の版（未取得）"
+
+[[part]]
+path = "src/fx_trader/status/reasons.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "状態の画面とWeb表示の停止理由の文章。予想と取引器からは使わない"
