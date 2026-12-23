@@ -31,7 +31,7 @@ def test_fragment_shows_the_sample_values(tmp_path):
     text = text_of(html)
     # 全体
     assert 'id="status-overall-mode">評価<' in html
-    assert "G1: 日の損失が上限に達した" in text
+    assert "日の損失が上限に達した" in text and "G1" not in text
     assert "見直しは不要です" in text
     # お金。仮想と実を分ける
     assert "仮想口座" in text and "実口座" in text and "使っていません" in text
@@ -80,7 +80,8 @@ def test_emergency_is_shown_in_words(tmp_path):
     ledger, status = open_stores(tmp_path, sample_snapshot())
     save(ledger, [ModeChange(NOW, "all", "emergency", "利用者が停止した")])
     text = text_of(render_fragment(build_view(ledger, status, NOW)))
-    assert "緊急停止" in text and "利用者が停止した" in text
+    # 形式が読めない記録は、符号も本文も出さず「読めません」と示す
+    assert "緊急停止" in text and "理由の記録を読めません" in text
 
 
 def test_every_state_badge_has_text(tmp_path):
@@ -236,3 +237,16 @@ def test_a_single_old_snapshot_still_lists_main(tmp_path):
     view, _ = view_of(tmp_path)
     html = render_fragment(view)
     assert 'id="account-main"' in html and "model" in text_of(html)
+
+
+def test_reason_is_shown_in_words_and_escaped(tmp_path):
+    # 停止の理由は符号を出さず日本語にし、知らない部分は出したうえでHTMLにエスケープする
+    ledger, status = open_stores(tmp_path, sample_snapshot(), NOW - 1000)
+    save(ledger, [ModeChange(NOW, "all", "evaluation", "stop:G1+<i>未知</i> メモ")])
+    html = render_fragment(build_view(ledger, status, NOW))
+    reason = re.search(r'<dd id="status-reason">.*?</dd>', html, re.S).group(0)
+    assert (
+        "停止ルールで評価に変えました(日の損失が上限に達した、&lt;i&gt;未知&lt;/i&gt;) メモ"
+        in reason
+    )
+    assert "G1" not in reason and "<i>" not in reason
