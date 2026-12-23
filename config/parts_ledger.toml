@@ -1237,6 +1237,12 @@ state = "予想に接続"
 basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
 
 [[part]]
+path = "src/fx_trader/predict/context.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(版5。比較用で、不採用)"
+
+[[part]]
 path = "src/fx_trader/predict/cot.py"
 kind = "特徴"
 state = "未接続"
@@ -5169,6 +5175,12 @@ path = "config/ideas/scoreboard.toml#SB8"
 kind = "特徴"
 state = "未接続"
 basis = "未実装・再検討中の案"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB9"
+kind = "特徴"
+state = "未接続"
+basis = "版5(通貨間の関係と局面の列)の不採用後の再検討中の案"
 
 [[part]]
 path = "config/ideas/spot_cost_misc.toml#LL-SPOT"
