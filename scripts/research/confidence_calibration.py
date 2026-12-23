@@ -89,6 +89,11 @@ def pava(y, w):
 def platt(z, w, hits, start=(0.0, 0.0)):
     x = np.stack([z, np.ones_like(z)])
 
+    # {
+    #   "責務": {"loss": "係数の負の対数尤度(小さい罰を含む)を出す"},
+    #   "引数": {"beta": "(傾き,切片)"},
+    #   "戻り値": ["損失"]
+    # }
     def loss(beta):
         eta = beta @ x
         return float(np.sum(w * np.logaddexp(0.0, eta) - hits * eta) + 5e-9 * beta @ beta)

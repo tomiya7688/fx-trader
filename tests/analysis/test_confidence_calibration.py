@@ -32,6 +32,14 @@ def _synthetic(n=4000, seed=1):
     return t, p, hit, known
 
 
+# {
+#   "責務": {
+#     "test_unsettled_and_future_results_do_not_change_values":
+#       "未決済の行と後の行の結果を変えても較正値は変わらない"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_unsettled_and_future_results_do_not_change_values():
     t, p, hit, known = _synthetic()
     base = cc.walk_forward(t, p, hit, known)
@@ -47,6 +55,14 @@ def test_unsettled_and_future_results_do_not_change_values():
     assert not np.array_equal(base["rate"], other["rate"], equal_nan=True)
 
 
+# {
+#   "責務": {
+#     "test_warmup_needs_min_settled_rows":
+#       "結果の分かった行がMIN_SETTLED未満の間は値を出さない"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_warmup_needs_min_settled_rows():
     t, p, hit, known = _synthetic()
     out = cc.walk_forward(t, p, hit, known)
@@ -56,6 +72,14 @@ def test_warmup_needs_min_settled_rows():
     assert np.isnan(out["platt"][: cc.MIN_SETTLED]).all()
 
 
+# {
+#   "責務": {
+#     "test_zero_moves_are_not_used_for_fit":
+#       "値動き0の行は当てはめに使わない"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_zero_moves_are_not_used_for_fit():
     t, p, hit, known = _synthetic()
     zero = hit.copy()
@@ -65,6 +89,14 @@ def test_zero_moves_are_not_used_for_fit():
     assert flipped[-1] == pytest.approx(zero[used].mean())
 
 
+# {
+#   "責務": {
+#     "test_calibrators_recover_true_rate":
+#       "過信の合成データで2案が真の当たる確率に近づく"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_calibrators_recover_true_rate():
     t, p, hit, known = _synthetic(n=60_000)
     out = cc.walk_forward(t, p, hit, known)
@@ -75,6 +107,14 @@ def test_calibrators_recover_true_rate():
     assert np.mean(np.abs(p[late] - truth[late])) > 0.1
 
 
+# {
+#   "責務": {
+#     "test_fits_match_sklearn_on_weighted_bins":
+#       "単調回帰とPlattがscikit-learnの重みつきの結果と一致する"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_fits_match_sklearn_on_weighted_bins():
     rng = np.random.default_rng(3)
     x = np.sort(rng.uniform(0.5, 0.95, 80))
@@ -93,6 +133,14 @@ def test_fits_match_sklearn_on_weighted_bins():
     assert b == pytest.approx(model.intercept_[0], abs=1e-4)
 
 
+# {
+#   "責務": {
+#     "test_move_forecast_uses_only_settled_rows":
+#       "値幅の見込みは結果の分かった行だけを使う"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_move_forecast_uses_only_settled_rows():
     t, _, _, known = _synthetic(n=300)
     move = np.arange(300, dtype=float)
@@ -105,6 +153,14 @@ def test_move_forecast_uses_only_settled_rows():
     assert m[200] == pytest.approx(move[order][-cc.FORECAST_ROWS :].mean())
 
 
+# {
+#   "責務": {
+#     "test_prepare_rows_drops_boundary_and_holdout":
+#       "期間の終わりをまたぐ行と最後の行を使わない"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_prepare_rows_drops_boundary_and_holdout():
     t = np.arange(10, dtype=np.int64) * HOUR
     keep, known = cc.prepare_rows(t, HOUR, int(t[6]))
@@ -113,6 +169,14 @@ def test_prepare_rows_drops_boundary_and_holdout():
     assert np.array_equal(known, t[1:7])
 
 
+# {
+#   "責務": {
+#     "test_block_means_constant_series":
+#       "一定の系列の再標本化の平均は同じ値になる"
+#   },
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_block_means_constant_series():
     x = np.full((2, 100), 3.0)
     out = cc.block_means(x, block=20, reps=50, seed=1)
