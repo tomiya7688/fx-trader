@@ -8,6 +8,7 @@
 #     "表示を作る関数(view_tables など)は、Qtに依存しないので、画面なしで試せます"
 #   ]
 # }
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -30,11 +31,13 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
 
 from fx_trader.ledger.records import SCOPE_ALL
+from fx_trader.modes.state import ModeStateError, parse_reason
 from fx_trader.reports import jst_text
 from fx_trader.status.credentials import CredentialStore, WindowsCredentialStore
 from fx_trader.status.fmt import age_text, clock, number, percent, signed_yen, yen
@@ -57,6 +60,42 @@ _DIRECTIONS = {1: "上昇", -1: "下落", 0: "どちらとも言えない"}
 _POLICIES = {"model": "予測モデル", "external": "外部の戦略"}
 _LEVELS = {"warning": "警告", "critical": "重大"}
 _REFRESH_MS = 1000
+# 停止の理由の番号と内部の種類を、利用者の言葉にする(設計書 modes.md の表と rules.py の定義による)
+_CODE_TEXT = {
+    "G1": "日の損失が上限に達した",
+    "G2": "日の損失が予算の一定割合に達した",
+    "G3": "直近の日の勝率が低い",
+    "G4": "大きな損失の日が続いた",
+    "G5": "大きな損失の日が予算の一定割合で続いた",
+    "G6": "日の正解率が低い",
+    "G7": "日の利益が上限を超えた",
+    "G8": "日の利益が予算の一定割合を超えた",
+    "S1": "直近の方向の正解率が低い",
+    "S2": "直近の利益÷損失が基準未満",
+    "S3": "銘柄の日の正解率が低い",
+    "user_stop": "利用者が緊急停止を操作した",
+    "order_failures": "注文の失敗が続いた",
+    "price_gap": "価格が届かない時間が続いた",
+    "auto": "再開の条件がそろった",
+    "repeat_stop": "短い期間に停止を繰り返した",
+    "no_recovery": "評価のまま基準を満たせない日が続いた",
+}
+# 仮想の運用の開始(approve:paper)の文。成績は判定せず、承認の文と連結しない
+_PAPER_TEXT = "仮想の運用を開始し、評価の対象を実践にしました(成績は判定していません)"
+# モデルの版の変更種別を、利用者の言葉にする
+_MODEL_KIND = {"changed": "手法や指標の組み合わせを変えた", "same": "手法や指標の組み合わせは同じ"}
+_EVENT_TEXT = {
+    "stop": "停止ルールで評価に変えました",
+    "approve": "利用者が実践に変えました",
+    "resume": "自動で実践に戻しました",
+    "emergency": "緊急停止にしました",
+    "release": "緊急停止を解除しました",
+    "hit": "停止ルールに当てはまりましたが、評価のため記録だけです",
+    "model": "モデルの版を固定しました",
+    "review": "見直しが必要な状態にしました",
+}
+# 旧形式の理由(「G1: 文」)を読むための形
+_LEGACY_REASON = re.compile(r"^([A-Z]\d):\s*(.*)$")
 
 Table = tuple[list[str], list[list[str]]]
 
@@ -111,6 +150,18 @@ def _repo_root() -> Path:
 
 
 # {
+#   "責務": {"_min_table_height": "表の表示域が既定で6行見える高さを返す"},
+#   "処理": ["見出しの高さと、6行分の行の高さと、枠の幅を足す"],
+#   "引数": {"table": "高さを決める表"},
+#   "戻り値": {"height": "表の最小の高さ(ピクセル)"}
+# }
+def _min_table_height(table: QTableWidget) -> int:
+    rows = 6
+    header = table.horizontalHeader().sizeHint().height()
+    return header + rows * table.verticalHeader().defaultSectionSize() + 2 * table.frameWidth() + 4
+
+
+# {
 #   "責務": {"scope_label": "承認の対象の名前を、画面に出す文字にする"},
 #   "処理": ["全体(all)は「全体」、銘柄はそのまま出す"],
 #   "引数": {"scope": "承認の対象"},
@@ -159,6 +210,60 @@ def approve_summary(results: list[tuple[str, OperationResult]]) -> str:
 
 
 # {
+#   "責務": {"reason_text": "停止の理由の記録を、利用者向けの日本語の文にする"},
+#   "処理": [
+#     "実データの形式(種類:番号 メモ)を読み、種類と番号を日本語にする",
+#     "approve:paperは仮想の運用の開始の文にし、承認の文と連結しない",
+#     "model:<版>|<変更種別>は、版の名前と変更種別の日本語を出す",
+#     "知らない番号は、符号のまま出して情報を落とさない",
+#     "旧形式(G1: 文)は、番号を日本語にして、後ろの文をメモとして足す",
+#     "読めない形式は、符号を出さずに読めないことを示す"
+#   ],
+#   "引数": {"reason": "記録の理由の文"},
+#   "戻り値": {"text": "画面に出す文"},
+#   "補足": ["番号の意味は modes/rules.py と docs/features/modes.md の表による"]
+# }
+def reason_text(reason: str) -> str:
+    if reason == "-":
+        return "-"
+    try:
+        event, codes, note = parse_reason(reason)
+    except ModeStateError:
+        legacy = _LEGACY_REASON.match(reason)
+        if legacy is None:
+            return "理由の記録を読めません"
+        event, codes, note = "stop", [legacy.group(1)], legacy.group(2)
+    if event == "approve" and codes == ["paper"]:
+        return _PAPER_TEXT
+    if event == "model" and codes:
+        return _model_text(codes[0])
+    text = _EVENT_TEXT.get(event, "モードを変えました")
+    named = [_CODE_TEXT.get(c, c) for c in codes]
+    if named:
+        text += "(" + "、".join(named) + ")"
+    if note and note not in text and note not in named:
+        text += f" {note}"
+    return text
+
+
+# {
+#   "責務": {"_model_text": "モードの版の記録(版|変更種別)を、版の名前と変更の文にする"},
+#   "処理": [
+#     "最後の|で版と変更種別に分ける。|が無ければ版を出さない",
+#     "変更種別は_MODEL_KINDで日本語にし、知らない種別は符号のまま出す"
+#   ],
+#   "引数": {"code": "版|変更種別の文"},
+#   "戻り値": {"text": "画面に出す文"}
+# }
+def _model_text(code: str) -> str:
+    version, bar, kind = code.rpartition("|")
+    if not bar:
+        return _EVENT_TEXT["model"]
+    detail = _MODEL_KIND.get(kind, kind)
+    return f"モードの版 {version} を固定しました({detail})"
+
+
+# {
 #   "責務": {"view_tables": "表示の値を、画面の表の内容にする"},
 #   "処理": [
 #     "口座の一覧、建玉、銘柄、異常、依頼の結果の5つの表を作る",
@@ -178,7 +283,8 @@ def view_tables(view: StatusView) -> dict[str, Table]:
         review = "、見直しが必要" if panel.needs_review else ""
         accounts.append(
             [
-                panel.account_id,
+                # 仮想口座だと一目で分かるように、識別子に文字を付ける
+                f"{panel.account_id}(仮想)",
                 _POLICIES.get(panel.policy, panel.policy),
                 _MODES.get(panel.mode, panel.mode),
                 pnl,
@@ -277,7 +383,7 @@ def overall_lines(view: StatusView) -> dict[str, str]:
         quote = f"{clock(view.quote_ms)}({age_text(view.now_ms - view.quote_ms)}) {state}"
     return {
         "status-overall-mode": _MODES.get(view.overall_mode, view.overall_mode),
-        "status-reason": f"{view.overall_reason}{since}",
+        "status-reason": f"{reason_text(view.overall_reason)}{since}",
         "status-review": "見直しが必要です" if view.needs_review else "見直しは不要です",
         "status-evaluation": evaluation,
         "status-trader": trader,
@@ -379,6 +485,9 @@ class StatusWindow(QMainWindow):
             self._lines[name] = value
         layout.addWidget(overall)
 
+        tabs = QTabWidget()
+        tabs.setObjectName("status-tabs")
+        tabs.setAccessibleName("表の切り替え")
         sections = [
             ("accounts", "仮想口座の一覧"),
             ("positions", "建玉"),
@@ -387,8 +496,6 @@ class StatusWindow(QMainWindow):
             ("requests", "依頼の結果"),
         ]
         for name, title in sections:
-            box = QGroupBox(title)
-            inner = QVBoxLayout(box)
             table = QTableWidget(0, 0)
             table.setObjectName(f"table-{name}")
             table.setAccessibleName(title)
@@ -396,8 +503,8 @@ class StatusWindow(QMainWindow):
             table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
             table.horizontalHeader().setStretchLastSection(True)
             table.verticalHeader().setVisible(False)
-            inner.addWidget(table)
-            layout.addWidget(box, 1)
+            table.setMinimumHeight(_min_table_height(table))
+            tabs.addTab(table, title)
             self._tables[name] = table
 
         from fx_trader.services.gui import ServicesPanel
@@ -406,22 +513,37 @@ class StatusWindow(QMainWindow):
         self.services_panel = ServicesPanel(
             root_dir / "config" / "services.toml", root_dir, self.status_path.parent
         )
-        layout.addWidget(self.services_panel, 1)
+        tabs.addTab(self.services_panel, "常駐する処理")
         self.services_panel.refresh()
+        layout.addWidget(tabs, 1)
 
+        # 操作ボタンの下に、各ボタンが何をするかを一文ずつ出す
+        help_lines = [f"{op.label}: {op.description}" for op in OPERATIONS.values()]
+        help_lines.append(
+            "APIキーの登録: 業者ごとのAPIキーを保存、削除します。キーを入れても注文は出ません。"
+        )
         buttons = QHBoxLayout()
         for kind, op in OPERATIONS.items():
             button = QPushButton(op.label)
             button.setObjectName(f"op-{kind}")
             button.setAccessibleName(op.label)
+            button.setToolTip(op.description)
+            button.setAccessibleDescription(op.description)
             button.clicked.connect(lambda _checked=False, k=kind: self.run_operation(k))
             buttons.addWidget(button)
         keys = QPushButton("APIキーの登録")
         keys.setObjectName("open-keys")
         keys.setAccessibleName("APIキーの登録")
+        keys.setToolTip("業者ごとのAPIキーを保存、削除します。キーを入れても注文は出ません。")
+        keys.setAccessibleDescription(keys.toolTip())
         keys.clicked.connect(lambda _checked=False: self.open_keys())
         buttons.addWidget(keys)
         layout.addLayout(buttons)
+        help_label = QLabel("\n".join(help_lines))
+        help_label.setObjectName("op-help")
+        help_label.setAccessibleName("操作の説明")
+        help_label.setWordWrap(True)
+        layout.addWidget(help_label)
         self.setCentralWidget(root)
 
     # {
