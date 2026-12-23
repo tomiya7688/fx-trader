@@ -19,6 +19,11 @@
 
 | 実施日 | 検証名 | 対象の設計書 | 結論 | 記録 |
 | --- | --- | --- | --- | --- |
+| 2026-12-14 | 多時間足スキャン第1段の依存を保つ帰無（循環シフト） | [多時間足・多表現の関係探索](../features/multi-timeframe-relations.md) | 合格は残った（159件）が、費用の後の円が正は0件。統計の有意と円の勝ちは別 | [検証記録](20261214-multi-tf-scan-stage1.md) |
+| 2026-12-14 | 多時間足スキャン段階2: 局面による分割（事前登録と結果） | [多時間足・多表現の関係探索](../features/multi-timeframe-relations.md) | 合格0件。局面を分けても確認期間で費用の後がプラスの合格は出ず | [事前登録](20261214-multi-tf-regime-preregistration.md)、[結果](20261214-multi-tf-regime-result.md) |
+| 2026-12-14 | 多時間足スキャン段階2b: 保有期間を延ばした規則（事前登録と結果） | [多時間足・多表現の関係探索](../features/multi-timeframe-relations.md) | 探索的な候補13件（すべて暗号資産）。統計量は実装者が選んだため採用不可、保留での確認は未実施 | [事前登録](20261214-multi-tf-hold-preregistration.md)、[結果](20261214-multi-tf-hold-result.md) |
+| 2026-12-14 | 多時間足スキャン段階2c: 候補の局面分割（事前登録と結果） | [多時間足・多表現の関係探索](../features/multi-timeframe-relations.md) | 候補1件（SOL 1m、range=下位、H=20）。発見期間の平均+30.67bp、確認期間の参考+7.12bp | [事前登録](20261214-multi-tf-candidate-regime-preregistration.md)、[結果](20261214-multi-tf-candidate-regime-result.md) |
+| 2026-12-14 | 多時間足スキャン段階2d: 候補1件の保留期間の1回読み（事前登録と結果） | [多時間足・多表現の関係探索](../features/multi-timeframe-relations.md) | 4条件すべて合格（54件、+25.97bp、片側p 0.025、年+47,711円）。確認期間は約0.3年・1レジームのみ | [事前登録](20261214-multi-tf-holdout-preregistration.md)、[結果](20261214-multi-tf-holdout-result.md) |
 | 2026-12-15 | 既存の取引の方法の組み合わせを商品ごとに発見期間で測る事前登録（測定前） | [既存の取引の方法の結果](../features/trade-method-results.md) | 測定前。C1とC3は取り下げ、C2だけ残す | [事前登録](20261215-combo-preregistration.md) |
 | 2026-12-15 | 予想の精度を値の持ち方と足ごとに、取引から分けて発見期間で測る事前登録（測定前） | [予想のスコアボード](../features/prediction-scoreboard.md) | 測定前。定義と試す数（段階Aは3,720予想器）を登録 | [事前登録](20261215-prediction-accuracy-preregistration.md) |
 | 2026-12-12 | 週末ギャップの再測定（事前に固定した決まりで判定） | [休場のギャップの設計](../features/commodity-tokens.md) | 不合格。費用の後の平均は−2.1bp、年−269円（元手10万円）。費用は再開直後の平均スプレッド10bp | [結果](20261212-weekend-gap-result.md)・[事前の固定](20261212-weekend-gap-preregistration.md) |
