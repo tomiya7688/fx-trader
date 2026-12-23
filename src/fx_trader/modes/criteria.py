@@ -231,6 +231,61 @@ def c6_status(
 
 
 # {
+#   "責務": {"c6_spa_status": "C6: Hansen(2005)のSPA検定で、候補が試行の中で最良かつ有意かを判定する"},
+#   "処理": [
+#     "行は取引日、列は試行の日次の損益。候補は列の番号candidateで指定する(欠損のある行列は欠損)",
+#     "p値は p_consistent(Hansenの推奨の統計量)を使う",
+#     "最良の列が候補でなければ不合格。候補が最良で、p値が有意水準以下なら合格"
+#   ],
+#   "引数": {
+#     "returns": "行が取引日、列が試行の日次の損益の行列。台帳に無い時はNone",
+#     "candidate": "候補の列の番号", "pvalue": "有意水準", "b": "再抽出の回数",
+#     "block": "平均ブロック長(日)", "seed": "乱数の種"
+#   },
+#   "戻り値": {"status": "pass、fail、missing", "p": "SPAのp値。欠損ならNone"},
+#   "補足": ["試行ごとの日次の系列は登録台帳に無いため、本番の判定では今は欠損になる"]
+# }
+def c6_spa_status(
+    returns: Sequence[Sequence[float]] | None,
+    candidate: int,
+    pvalue: float,
+    b: int,
+    block: int,
+    seed: int,
+) -> tuple[str, float | None]:
+    from fx_trader.analysis.inference_overfit import hansen_spa
+
+    if returns is None:
+        return MISSING, None
+    matrix = np.asarray(returns, dtype=float)
+    if matrix.ndim != 2 or matrix.shape[0] < 2 or matrix.shape[1] < 2:
+        return MISSING, None
+    if not np.all(np.isfinite(matrix)) or not 0 <= candidate < matrix.shape[1]:
+        return MISSING, None
+    out = hansen_spa(matrix, b=b, mean_block=block, seed=seed)
+    value = float(out["p_consistent"])
+    if out["best"] != candidate:
+        return FAIL, value
+    return status_of(value <= pvalue), value
+
+
+# {
+#   "責務": {"c6_combined": "C6のDSRかSPAのどちらかが合格なら、C6を合格にする"},
+#   "処理": [
+#     "どちらかが合格なら合格。合格がなく欠損があれば欠損。両方が不合格なら不合格"
+#   ],
+#   "引数": {"dsr": "DSRの判定の文字", "spa": "SPAの判定の文字"},
+#   "戻り値": {"status": "pass、fail、missing"}
+# }
+def c6_combined(dsr: str, spa: str) -> str:
+    if PASS in (dsr, spa):
+        return PASS
+    if MISSING in (dsr, spa):
+        return MISSING
+    return FAIL
+
+
+# {
 #   "責務": {"c7_status": "C7: 2つの仮想口座が、どちらもC1とC3を満たすかを判定する"},
 #   "処理": ["口座が2つ未満なら欠損。どの口座も満たさなければ不合格"],
 #   "引数": {"per_account": "口座の識別子ごとの、C1とC3の判定の結果(真偽)"},

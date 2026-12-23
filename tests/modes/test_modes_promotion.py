@@ -183,3 +183,17 @@ def test_the_requirement_is_a_parameter_so_resume_can_use_shorter_periods():
     )
     assert (found.days, found.trades, found.eligible) == (3, 30, True)
     assert replace(found, eligible=False).requirement == (3, 30)
+
+
+# {
+#   "責務": {"test_spa_missing_without_series": "系列が無い、長さが違う時は欠損"},
+#   "戻り値": []
+# }
+def test_spa_is_missing_unless_the_trial_series_match_the_days():
+    from fx_trader.modes.promotion import _spa_status
+
+    config = cfg()
+    days = [1, 2, 3]
+    assert _spa_status(config, data(), days, [1.0, 2.0, 3.0]) == "missing"
+    short = replace(data(), trial_returns=[[1.0, 2.0]])
+    assert _spa_status(config, short, days, [1.0, 2.0, 3.0]) == "missing"
