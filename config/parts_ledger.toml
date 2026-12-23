@@ -1,0 +1,6047 @@
+# 部品と案の台帳。生成元: 作業時の構造(import・ファイル名・案の表)。手で状態を直す時は basis に根拠を書く。
+# 「接続」は物差し(scripts/research/scoreboard_run.py)か取引器(config/parts_ledger.toml の roots)から import をたどって到達できるものだけ。
+# 「測って不採用」の行は、件数・期間・銘柄と足・設定数・局面・対照・費用の前後・区間の上限・測り直しの有無と分類(verdict)を必ず持つ。
+
+[roots]
+predict = ["scripts/research/scoreboard_run.py"]
+trade = ["src/fx_trader/trading/trader.py", "src/fx_trader/trading/stage_a_trader.py", "src/fx_trader/trading/virtual.py"]
+
+[[part]]
+path = "src/fx_trader/__main__.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/allocation/budget.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/allocation/cards.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/allocation/config.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/allocation/review.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/allocation/scoring.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/allocation/state.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/allocation/status.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/allocation/wiring.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/audit.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/capital_metrics.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/command.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/core.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/daily.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/data.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/errors.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/importance.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/inference_forecast.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/inference_overfit.py"
+kind = "道具"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/analysis/judge_null.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/analysis/leadlag_estimators.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/analysis/lowvol.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/measures.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/methods.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/new_methods.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/new_methods_c.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/pnl.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/portfolio_stats.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/analysis/report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/analysis/robust.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/scenes.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/timeseries.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/analysis/token_basis.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/backfill.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/bars.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/book.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/book_recorder.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/book_storage.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/cli.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/config.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/costs/canonical.py"
+kind = "道具"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/dbcheck.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/discovery/breakdown.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/discovery/dataset.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/discovery/export.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/discovery/forward3.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/discovery/forward_judge.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/discovery/forward_judge_v2.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/discovery/panel.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/discovery/rules.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/discovery/screening.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/discovery/series_features.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/discovery/stats.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/discovery/validate.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/discovery/yen_sim.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/engine/catalog.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/command.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/features.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/engine/interact.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/methods.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/registry.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/engine/retests.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/runner.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/screen.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/store.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/targets.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/engine/validate.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/equities.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/events/calendar.py"
+kind = "収集"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/events/fetch.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/evolve/regime.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/evolve/units.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/external/command.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/external/evaluate.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/external/experts.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/external/signals.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/analyze.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/calendar.py"
+kind = "収集"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/flows/capital.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達"
+
+[[part]]
+path = "src/fx_trader/flows/carry_gates.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/conditional.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/currency_resid.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/daycache.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/ev_model.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/event_calendar.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/expiry.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/features.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/forced.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/forward.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/fx_clock.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/prices.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/rollover.py"
+kind = "費用"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/settle_cost.py"
+kind = "費用"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/settle_early.py"
+kind = "費用"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/settle_sizing.py"
+kind = "費用"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/settlement_null.py"
+kind = "費用"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/stage2.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/trend_venue.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/flows/windows.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/flows/xlag.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/freshness.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/fxclock.py"
+kind = "局面"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/groups/dynamic.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/groups/features.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/groups/pooling.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/groups/seasonality.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/groups/taxonomy.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/http.py"
+kind = "収集"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/integration/admissibility.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/alloc_timing.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/allocation_growth.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/attribution.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/combiner.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/command.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/context_weights.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/day_prob.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/expected_profit.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/expected_profit_eval.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/gate_factory.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/gating.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/judge_integrator.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/limit_fill.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/market_context.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/method_flows.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/metrics.py"
+kind = "道具"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/integration/metrics_features.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/persistence.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/positions.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/regime.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/regime_alloc.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/regime_attrib.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/regime_forward.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/reliability_axes.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/residual_scale.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/review.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/risk_scale.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/sizing.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/integration/stops.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/stream_cost.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/stream_extension.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/stream_reverse.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/streams.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/integration/weighting.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/leadlag/command.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/leadlag/feeds.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/leadlag/recorder.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/leadlag/resources.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/leadlag/sim.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/leadlag/store.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/ledger/analytics.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/ledger/backup.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/ledger/journal.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/ledger/reconcile.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/ledger/records.py"
+kind = "収集"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/ledger/report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/live_bars.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/live_check.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/locks.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/macro.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/macro_context/breadth.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/macro_context/country.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/macro_context/features.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/macro_context/panel.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/macro_context/scene.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/macro_context/targets.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/macro_context/timing.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/macro_context/universe.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/macro_context/walkforward.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/market_hours.py"
+kind = "局面"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/models.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/modes/config.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/modes/emergency.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/modes/gate.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/modes/manager.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/modes/market_days.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/modes/promotion.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/modes/review.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/modes/rules.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/modes/state.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/modes/status.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/paper/account.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/paper/analysis.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/paper/modes.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/paper/runner.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/paper/signals.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/paper/store.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/accuracy_stage_a.py"
+kind = "予想"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/predict/accuracy_stage_a_data.py"
+kind = "予想"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/predict/accuracy_stage_a_store.py"
+kind = "収集"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/predict/adaptive.py"
+kind = "道具"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/predict/adaptive_command.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/analog.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/backtest.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/blend.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/calibration.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/capitulation_forward.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/carry.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/carry_command.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/carry_forward.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/carry_leverage.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/combos.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/compare.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/compare_guard.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/config.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/cot.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/criteria.py"
+kind = "道具"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/predict/decision.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/diagnose.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/diagnose_capitulation.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/diagnose_command.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/diagnose_extra.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/diagnose_frame.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/diagnose_methods.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/diagnose_stages.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/eligibility.py"
+kind = "道具"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/predict/ensemble.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達"
+
+[[part]]
+path = "src/fx_trader/predict/error_decomp.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/evaluate.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/execution.py"
+kind = "取引"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/predict/expected_value.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/experts.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/extra_features.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/features.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/forward.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/frozen_check.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/frozen_command.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/fx_factors.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/good_part.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/gpu_mlp.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/gpu_models.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/guard.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/improved_walk.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/indicators.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/labels.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/light_forest.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/linear.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/macro.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/meta.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/metalabel.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/metrics.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/models.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/orchestrate.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/orchestrate_blend.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/overfit.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/portfolio.py"
+kind = "まとめ"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/predict/preempt.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/rating.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/registry.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/scoreboard.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達"
+
+[[part]]
+path = "src/fx_trader/predict/selection.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/sequence.py"
+kind = "特徴"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/series.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/sessions.py"
+kind = "局面"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/splits.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/spread_profile.py"
+kind = "費用"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/predict/stream_sizing.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/predict/timeweight.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/predict/trials.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/probe.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/quality.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/reconcile.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/recorder.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/relative/cross_asset.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/relative/cross_section.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/relative/evaluate.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/relative/strength.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/relative/triangle.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/relative/weights.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/reports.py"
+kind = "まとめ"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/respawn.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/runtime/accounts.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/runtime/app.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/runtime/convert.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/runtime/dag.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/runtime/entry.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/runtime/leadlag_paper.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/runtime/mm_paper.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/runtime/runtime.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/runtime/sources.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/runtime/types.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/services/control.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/services/gui.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/services/registry.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/services/runner.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/binance_check.py"
+kind = "まとめ"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/sources/binance_stream.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/binance_vision.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/bitflyer.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/sources/book_feeds.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/dukascopy.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/external_data.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/fxcm.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/gmo.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/sources/gmo_swaps.py"
+kind = "費用"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/sources/gmo_trades.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/sources/histdata.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/public_candles.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/sources/yahoo.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/sources/yahoo_daily.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/stats.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/status/fmt.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/status/gui.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/status/operations.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/status/render.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/status/server.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/status/snapshot.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/status/store.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/status/view.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/storage.py"
+kind = "収集"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/strategies/command.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/strategies/discovered_crowd.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/strategies/experts.py"
+kind = "予想"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/strategies/external.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/leadlag.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/strategies/leadlag_engine.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/strategies/leadlag_multi.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/strategies/leadlag_ticks1s.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/literature.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/mm_engine.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/strategies/mm_sim.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/strategies/records.py"
+kind = "収集"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/strategies/relationship_scan.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/rule_scan.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/runs.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/strategies/signals.py"
+kind = "道具"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/strategies/slow_leadlag_engine.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/strategies/survey_common.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/survey_data.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/survey_fx.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/survey_gbdt.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/survey_perp.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/survey_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/strategies/tables.py"
+kind = "まとめ"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(取引器からも到達)"
+
+[[part]]
+path = "src/fx_trader/strategies/weekend_gap.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/streams.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が収集の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/trading/broker.py"
+kind = "取引"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/trading/records.py"
+kind = "収集"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/trading/risk.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/trading/stage_a_aggregate.py"
+kind = "局面"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/trading/stage_a_discovery.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/trading/stage_a_discovery_trade.py"
+kind = "取引"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/trading/stage_a_rows.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/trading/stage_a_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/trading/stage_a_run_discovery.py"
+kind = "特徴"
+state = "未接続"
+basis = "物差し・取引器のどちらからも import をたどって到達しない"
+
+[[part]]
+path = "src/fx_trader/trading/stage_a_split.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
+
+[[part]]
+path = "src/fx_trader/trading/stage_a_trader.py"
+kind = "取引"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/trading/trader.py"
+kind = "取引"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "src/fx_trader/trading/virtual.py"
+kind = "取引"
+state = "取引に接続"
+basis = "trading の取引器(trader.py・stage_a_trader.py・virtual.py)から import をたどって到達(config/parts_ledger.toml の roots)"
+
+[[part]]
+path = "scripts/research/accuracy_stage_a_discovery_trade.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/accuracy_stage_a_run.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/accuracy_stage_a_trade.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/adaptive_gate_check.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/alloc_timing_checks.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/alloc_timing_run.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/allocator_forward_power.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/audit_stats_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/barrier.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/baseline.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/baseline_review.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/binance_exp.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/candidate_robustness_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/capacity_curve_run.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/capacity_fetch.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/carry_volsize.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/catalog_regime.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/catalog_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/check_stage_a_preds.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/combine_all.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/combine_earnings_run.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/combos_data.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/combos_export.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/combos_regime.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/combos_report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/combos_scan.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/combos_select.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/commodity_dai.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/commodity_extra.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/commodity_fetch.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/commodity_gap.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/commodity_gap_periods.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/commodity_gap_stream.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/commodity_leadlag.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/commodity_lib.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/commodity_stream.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/cond.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/cx_cache.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/cx_eval.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/cx_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/daily.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/dayprob_eval.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/dip_buy_stream.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/disc3_axes.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_by_symbol.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_canonical_rescore.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_conf.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_forward_judge.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_forward_run.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_judge_null.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_margin_alloc.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_oos_split.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_regime_by_symbol.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_variants.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_yen.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_yen_compound.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_yen_decompose.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc3_yen_sensitivity.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_a_gp.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_b2_catch22.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_b_scan.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_b_tail.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_c_rules.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_c_seq.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_collect.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/disc_d_regimes.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_e_motif.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_f_anomaly.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_g_dependence.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_h_crowd.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_j_spike.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/disc_k_streams.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/disc_load.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/dsr_breakeven_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/edge_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/edge_scan.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/evalm.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/excursion_study.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/expected_profit_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/expiry_flow_decompose.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/expiry_flow_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_extension_cost_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_extension_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_forward_run.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_rollover_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_settlement_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_windows_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_xlag_forward_run.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_xlag_gate_run.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_xlag_latency_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_xlag_network_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_xlag_regime_run.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/flow_xlag_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/forced_flows_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/fw3_resid_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/fx_em_carry_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/fx_factors_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/fx_rollover_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/fx_stage2_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/fx_stage2b_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/gate_ll25.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/gate_report.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/grid.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/grid_crypto.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/groups_data.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/groups_geo_layers.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/groups_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/groups_leadlag.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/groups_predict.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/groups_report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/groups_season_test.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/groups_similarity.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/idea_registry_doc.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/idea_retest_all.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/idea_streams_export.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/impA_decompose.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/impA_improve.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/impA_streams_fix.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/impA_streams_weakness.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/integrate_methods.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/integrate_regime.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/integration_ctx_run.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/integration_decompose_run.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/integration_scale_run.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/inventory_complement.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/inventory_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/issue_audit_build.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/joint_stream.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/judge_integrator_run.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/layers_regime.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/lead_check.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/limit_capacity_run.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/literature_streams.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/ll.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll2.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll25_eval.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll25_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll25_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll25x_eval.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll3.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll4.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll5.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll6.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll6_stops.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll8_strength.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll9.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll9_report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ll_replay.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llm_judge_pilot.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llm_judge_pilot_v2.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llm_judge_pilot_v3.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_a1.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_a2.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_a3.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_a4.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_a5.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_extract.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_extract_h.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_f1.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_f2.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_f3.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_f4.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_lib.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_maker.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/llref_replay.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/lowvol_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/macro_analyze.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_axes.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_breadth.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_country.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_dirstream.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/macro_factory.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_fetch.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/macro_gate.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_intraday.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_map.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_rules_gate.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/macro_size.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/method_bands.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/method_combo.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/method_flows_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/method_review.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/method_streams.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/method_table.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/metrics_gross_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/ml_eqidx_reverse_run.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/ml_fx_monday_run.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/mm_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/mm_lib.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/mm_report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/mm_study.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/new_methods_report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/new_methods_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/newc_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/newc_report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/newc_slow_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/newc_ticks_run.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/newc_xl_residual_run.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/p7_selection_run.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/pair_compat.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/pair_judge.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/pool_yen_summary.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/prereg_relation_a.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/prereg_relation_b.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/r17_growth_frontier.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/r18_concentration.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/r18_exit_split.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/r29_carry_leverage.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r29_sensitivity.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/r30_one_account.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r31_forward_exit.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r32_gotobi_execution.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r33_spread_in_fills.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r36_pair_power.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r37_xlag_capital.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r38_xrp_dayshift_null.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r38_xrp_rebound_audit.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/r38_xrp_rebound_concentration.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/r41_fx_quote_check.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r42_carry_regime.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r46_fx_cost_period.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r51_monday_report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/r60_cost_by_hour.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/rank_equity_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/rank_persist_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/raw_cache.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/regime_alloc_run.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_attrib_run.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_cells_run.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_cost_split_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_forward_run.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_forward_why.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_neighbors_run.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_rules.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_scan.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_skip_discovery.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_skip_judge.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/regime_topk.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/rel_fetch.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/rel_fx_extract.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/rel_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/rel_measure.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/relative_cross_asset.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_fetch.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/relative_ic.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_lib.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_pred_streams.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/relative_print.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_report.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_run_bx.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_run_ideas.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_run_pred.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/relative_run_streams.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/relative_streams_stats.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/repair_split_streams.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/risk_budget_like_r30.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/risk_budget_run.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/robust.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/robust2.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/robust_tests.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/scan.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/scan2.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/scan3.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/scoreboard_decompose.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/scoreboard_run.py"
+kind = "予想"
+state = "予想に接続"
+basis = "物差しの実行口そのもの(台帳の予想の根)"
+
+[[part]]
+path = "scripts/research/scoreboard_seeds.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/settle_cost_interval_sim.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/settle_early_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/settle_sizing_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/settlement_null_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/sizing_grid.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/sizing_impact.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/sizing_improve.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_engine_check.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_eval.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_extract.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_frozen.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_frozen_stats.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_lib.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_multitest.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_report_frozen.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_report_groups.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_report_short.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_report_xcorr.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_scan.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_select.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/slow_xcorr.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/source_check.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/spread_profile.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/spread_profile_gmo_fx_bars.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/spread_profile_gmo_leverage.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/stat_apply_hy.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/stat_apply_integrate.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/stat_apply_regime.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/stat_apply_trials.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/stat_hy_collect.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/state_map.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/stats_gate.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/stream_cluster.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/stream_exposure_screen.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/stream_money_table.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/streams_from_npz.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/streams_integrate.py"
+kind = "収集"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が収集の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/timeweight_wf.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
+
+[[part]]
+path = "scripts/research/trend_venue_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/tri_check.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/tsmom_pillar.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/units_table_run.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/weekend_gap_prereg.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/wf_learn.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/wf_select.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xasset_followup.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xasset_map.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_canonical_rescore.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_condition_scan.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_day_macro_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_ev_compare_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_ev_overfit_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_ev_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_event_window_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_feature_interactions.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_forward_timing.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_multi_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_ruin_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_rule2_overfit.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_rule2_sweep.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_rule2_thresholds.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_symbol_check.py"
+kind = "まとめ"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_threshold_analysis.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xlag_trades_run.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xrp_forward_cost_yen.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xrp_forward_power.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/xrp_forward_run.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P3"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P4"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P5"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P6"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P7"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P8"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P12"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P13"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P16"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P17"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P19"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P22"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P23"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P25"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P34"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P40"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P41"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P42"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P44"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P45"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P47"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P50"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P53"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_leadlag.toml#P54"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P9"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P10"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P11"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P14"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P20"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P21"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P28"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P33"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P35"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P36"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P37"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P80"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P84"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・再検討中の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#P85"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PR1"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PR4"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PR5"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PR6"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PL1"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PL2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PL3"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PL4"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PL5"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#PL9"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#R14b"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/core_regime_groups.toml#E1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-ROLL"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-MEHEDGE"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-RELDRIFT"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-TKFADE"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-FACTORS"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-LOCALHOURS"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-EMCARRY"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・再検討中の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-ROLLWED"
+kind = "費用"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-DIPBUY"
+kind = "特徴"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-TREND-GMO"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-JUDGE-INT"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/flows.toml#FL-METRICS-GROSS"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-tsmom"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-tsmom_vt"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-donchian"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-lowvol_breakout"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-supertrend"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-ichimoku"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-rsi2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-ibs"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-reversal"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#LIT-crash_rebound"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P26"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P27"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P29"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P30a"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P30b"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P31"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P32"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P38"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P81"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P82"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P83"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#PR2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#PR3"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#PR7"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#PL6"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#PL7"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#PL8"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#R-R02"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#R-R19"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#R-R20"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#R-R21"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#R-R22"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#S01a"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#D-E"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#D-F"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#D-G"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#D-H"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#EQ4"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#EQ5"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#P18b"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#ST1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/granular.toml#ST2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/improve_a.toml#A1"
+kind = "特徴"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/improve_a.toml#A2"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。週末ギャップの日の損益に変動目標を当てる"
+reasons = []
+verdict = "分からない"
+n_samples = "77（取引日。独立な予想の件数は記録なし）"
+period = "記録なし（取引日数77日のみ）"
+symbols_bars = "AUDJPYの週末ギャップから、BTC・ETH（足は記録なし）"
+configs = "1版（同じ変動目標を当てた版）"
+regimes_split = "記録なし"
+control = "旧版（変動目標なし）と同じ日で比較（差のt=-1.5、補正後に有意な改善0/2）"
+cost_stage = "記録なし"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/improve_a.toml#A2（src: commodity-tokens.md / scripts/research/impA_streams_fix.py。結果: results/streams/impA_gap_vt.csv）"
+measure_needed = "区間の上限、費用の前後の値、局面分割、件数の拡大（ギャップの取引日が150日を超えた時に再測定という記録の再検討条件）"
+
+[[part]]
+path = "config/ideas/improve_a.toml#A3"
+kind = "特徴"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/improve_a.toml#A4"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。暗号資産の60分予測に、時間減衰・期待値順位・値幅つきの選別・小さな動きの除外を入れる"
+reasons = ["調整不足の疑い"]
+evidence = "27通り（最良hl365+ev_vol、費用後+1.18bp、補正p=1.00）。直近365日の日シャープはpay以外の全版で-0.03～-0.12。力は2024年（費用後+3.53bp）から2025年（-3.66bp）で符号が反転。"
+verdict = "判定済み"
+n_samples = "記録なし（日数の記録なし。日勝率の下限0.584のみ）"
+period = "記録なし（直近365日と2024・2025年の年別の記載のみ）"
+symbols_bars = "暗号資産（銘柄の内訳は記録なし。60分予測）"
+configs = "27通り（9版×選別3）"
+regimes_split = "年別（2024年・2025年）と直近365日の記載のみ。局面分類による分割は記録なし"
+control = "旧版（logit_qt）と比較。試した数27の補正p=1.00"
+cost_stage = "費用後（費用2bp）。費用の前の値は記録なし"
+ci_upper = "記録なし（日勝率の区間は下限0.584のみ）"
+remeasured = "記録なし"
+record = "config/ideas/improve_a.toml#A4（src: prediction.md「60分予測の外れの分解と改善」 / scripts/research/impA_improve.py）"
+
+[[part]]
+path = "config/ideas/improve_a.toml#A5"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。負ける日(取引が多い日)を、その日の最初のN件に絞って避ける"
+reasons = []
+verdict = "分からない"
+n_samples = "記録なし（分けた日数は、1日22件以上383日、8件以下447日。全体の日数は記録なし）"
+period = "記録なし"
+symbols_bars = "暗号資産（銘柄と足は記録なし。60分予測）"
+configs = "5通り（最初のN件、N=4・6・8・13・21）"
+regimes_split = "日の取引件数で分けた（1日22件以上と8件以下）。局面分類は記録なし"
+control = "旧版と同じ日で比較（差のt=-0.29～-2.31、補正p=1.00）"
+cost_stage = "記録なし（費用の前後の値は記録なし）"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/improve_a.toml#A5（src: prediction.md「60分予測の外れの分解と改善」 / 分解のスクリプト）"
+measure_needed = "その日の件数を前日までの情報で事前に判定できた場合の件数・期間・銘柄と足・費用の前後・区間の上限・対照。記録の再検討条件（失敗検知の担当がトレンド日を予測できた時）"
+
+[[part]]
+path = "config/ideas/improve_a.toml#A6"
+kind = "費用"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。為替の60分予測に、再学習の頻度・時間減衰・期待値順位・小さな動きの除外を入れる"
+reasons = ["他の要因に負けている"]
+evidence = "why欄の総損益は+0.01～+0.23bpで費用1bpに届かない（費用の前の値として読める記載。台帳の費用の前後の明記は記録なし）。費用後は最良base+pで-0.77bp、旧で-0.99bp（result欄、費用1bp）。全版の日シャープは-0.103～-0.141。"
+verdict = "判定済み"
+n_samples = "記録なし（日数の記録なし。日勝率の下限0.495のみ）"
+period = "2013〜2026"
+symbols_bars = "為替6組（60分予測）"
+configs = "15通り（5版×選別3）"
+regimes_split = "記録なし"
+control = "旧(logit_qt、2四半期ごと)と比較。試した数15の補正p=0.157（最良）"
+cost_stage = "費用1bp。費用後は最良-0.77bp、旧-0.99bp"
+ci_upper = "記録なし（日勝率の区間は下限0.495のみ）"
+remeasured = "記録なし"
+record = "config/ideas/improve_a.toml#A6（src: prediction.md「60分予測の外れの分解と改善」 / scripts/research/impA_improve.py）"
+
+[[part]]
+path = "config/ideas/new_methods.toml#NB-CAL"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。暗号資産の時間帯・曜日・月内位置の季節性(前向き符号)"
+reasons = []
+verdict = "分からない"
+n_samples = "52流れ（時間帯19・暦33。独立な標本数は記録なし）"
+period = "記録なし（窓120〜730日、91日ごとに再学習）"
+symbols_bars = "暗号資産5銘柄（足は記録なし）"
+configs = "52流れ（時間帯19・暦33）"
+regimes_split = "時間帯・曜日・月内位置の窓で分けた。局面分類は記録なし"
+control = "前向き符号の選択（族ごと）と未来を使わない再学習。帰無との比較は記録なし"
+cost_stage = "費用（往復2.7〜11bp）と平均収益の比較の記載のみ。費用の前の値は記録なし"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/new_methods.toml#NB-CAL（src: arXiv 2109.12142, 2009.04200）"
+measure_needed = "窓ごとの平均収益の符号と大きさ、費用の前の平均収益、区間の上限、件数（日数）と期間、帰無との比較"
+
+[[part]]
+path = "config/ideas/new_methods.toml#NB-REV"
+kind = "費用"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。動きの小さい日にも出る正規化した短期の逆張り・順張り"
+reasons = []
+verdict = "分からない"
+n_samples = "65流れ（正は5本）。日数と取引数は記録なし"
+period = "記録なし"
+symbols_bars = "暗号資産5銘柄（1分足、保有15・60・240分）"
+configs = "65流れ（60流れ＋低変動の日の逆張り5流れ）"
+regimes_split = "低変動の日だけの逆張り5流れを含む。局面分割の判定は記録なし"
+control = "q値（q<0.1は0本）。帰無との比較は記録なし"
+cost_stage = "費用（2.7〜11bp）と比較の記載のみ。費用の前の値は記録なし"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/new_methods.toml#NB-REV（src: 文献の平均回帰、暗号の1分足）"
+measure_needed = "費用の前の日シャープ・損益、区間の上限、件数（日数と取引数）と期間、局面分割、板の気配データでのメイカー約定の実測"
+
+[[part]]
+path = "config/ideas/new_methods.toml#NB-BASIS"
+kind = "特徴"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/new_methods.toml#NB-POSIT"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。Binance先物の建玉・ロング/ショート比・テイカー比・資金調達率の偏りで翌日の向きを決める"
+reasons = []
+verdict = "分からない"
+n_samples = "338日（SOLの標本。全体の件数は記録なし）"
+period = "記録なし（直近180日・直近90日の記載あり）"
+symbols_bars = "Binance先物4銘柄（日足）"
+configs = "40流れ（4銘柄×5特徴×向き2）"
+regimes_split = "直近365日・180日・90日の記載のみ。局面分類は記録なし"
+control = "q値（SOLの0.13）、先行遅行との相関+0.03"
+cost_stage = "記録なし"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/new_methods.toml#NB-POSIT（src: ROADMAP: Binance先物の資金調達率・建玉）"
+measure_needed = "区間の上限、費用の前後の値、全銘柄の集計での再測定、直近180日と90日の不安定さの分解（局面分割）、件数と期間"
+
+[[part]]
+path = "config/ideas/new_methods.toml#NB-PAIR"
+kind = "費用"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。暗号の2銘柄の価格比の収れん(市場に中立の組取引)"
+reasons = []
+verdict = "分からない"
+n_samples = "記録なし（16流れ）"
+period = "記録なし"
+symbols_bars = "BTC-ETH・ETH-SOL・XRP-DOGE・BTC-SOL（2銘柄の組、足は記録なし）"
+configs = "16流れ（4組×z2・3×保有6・24時間）"
+regimes_split = "記録なし"
+control = "前向き選択（族ごと）の結果のみ。帰無との比較は記録なし"
+cost_stage = "費用込みの結果のみ（費用8.4〜16bp）。粗利の値は記録なし"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/new_methods.toml#NB-PAIR（src: Fil & Kristoufek(IEEE Access 2020)、Frontiers FAMS 2026）"
+measure_needed = "費用の前の粗利、件数と期間、区間の上限、帰無との比較、局面分割（共和分の検定に通った期間）"
+
+[[part]]
+path = "config/ideas/new_methods.toml#NB-XSEC"
+kind = "費用"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/new_methods.toml#NB-FX"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。外貨の時間帯の季節性と五十日(東京仲値前の買い)"
+reasons = []
+verdict = "分からない"
+n_samples = "23流れ（前向き15・五十日8）。独立な標本数は記録なし"
+period = "2023年11月〜の約3年（why欄の記載）。文献は2006〜2019年"
+symbols_bars = "GMO外貨4本（時間帯・五十日、足は日）"
+configs = "23流れ（時間帯15・五十日8）"
+regimes_split = "時間帯の仕様4種。局面分割は記録なし"
+control = "前向き選択（族ごと）と固定規則。帰無との比較は記録なし"
+cost_stage = "費用はGMOの中央値の売買差（費用込み）。費用の前の値は記録なし"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/new_methods.toml#NB-FX（src: Ito & Yamada(NBER w22820)、BoC swp2021-48）"
+measure_needed = "件数（日数）、区間の上限、費用の前の値、帰無との比較、2023年11月以降の期間の分割"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-XL"
+kind = "費用"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。他の取引所(Bybit・OKX・bitbank)との価格差の遅れ(GMOが追う)"
+reasons = ["調整不足の疑い"]
+evidence = "第1ラウンド最大0.188（BTC OKX換算 L60 th8 h300）に対し、追加156流れで最大0.254（ETH OKX換算 L3600 th16 h300）。閾値4bp以下は件数が多く大きく負、閾値12〜16bp・保有300秒で156流れ中102本が正。追加ラウンドは事後の格子で2025年1年だけの当てはめ（記録の記載）。"
+verdict = "判定済み"
+n_samples = "記録なし（試した流れ数は498）"
+period = "2025年1年（追加ラウンドの当てはめ。直近90・180・365日の記載あり）"
+symbols_bars = "5銘柄（Bybit・OKX・bitbankとの価格差、保有300秒）"
+configs = "498流れ（第1ラウンド342・追加156）"
+regimes_split = "記録なし（直近90・180・365日の記載のみ）"
+control = "BH補正（q<0.1が19本）"
+cost_stage = "費用後（売買差2.7〜5.7bpと比較）"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/new_methods_c.toml#NC-XL（src: Binance先物と同様の先行遅行を、Bybit・OKX・bitbankへ広げる）"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-FLOW"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。買い売りの数量の偏り(テイカー比)の順張り・逆張り"
+reasons = []
+verdict = "分からない"
+n_samples = "188流れ（第1ラウンド128・追加60）。独立な標本数は記録なし"
+period = "記録なし（直近90・180・365日の記載あり）"
+symbols_bars = "BTC・ETH（記録上の主要銘柄。全銘柄は記録なし）、60秒・300秒"
+configs = "188流れ（第1ラウンド128・追加60）"
+regimes_split = "銘柄別（BTCは逆、ETHは順張りが効く）の記載のみ。局面分割は記録なし"
+control = "先行遅行との相関、前向き選択（族ごと）"
+cost_stage = "件数が多い設定は売買差で負ける、の記載のみ。費用の前の値は記録なし"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/new_methods_c.toml#NC-FLOW（src: 暗号の板外の注文フローの先行性）"
+measure_needed = "銘柄別・期間別の符号の分解（BTCで逆になる原因）、費用の前の値、区間の上限、件数、対照"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-REV"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。GMO自身の短期逆張り(成行・メイカー)と静かな日の絞り込み"
+reasons = []
+verdict = "分からない"
+n_samples = "80流れ。独立な標本数は記録なし"
+period = "記録なし"
+symbols_bars = "暗号資産5銘柄（1分足、保有60・300秒）"
+configs = "80流れ（5銘柄×閾値2×静かな日の絞り込み×成行・メイカー×保有2）"
+regimes_split = "静かな日の絞り込み（DVOL）を試した。局面分割の判定は記録なし"
+control = "成行とメイカーの比較。帰無との比較は記録なし"
+cost_stage = "成行は売買差、メイカーは逆選択の記載。費用の前の値は記録なし"
+ci_upper = "記録なし"
+remeasured = "記録なし"
+record = "config/ideas/new_methods_c.toml#NC-REV（src: 平均回帰・メイカー型（板貼り））"
+measure_needed = "費用の前の値（成行・メイカー別）、区間の上限、件数と期間、局面分割、板の厚みのデータ"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-FUND"
+kind = "費用"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-PREM"
+kind = "費用"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-DVOL"
+kind = "特徴"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-CB"
+kind = "費用"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-STABLE"
+kind = "特徴"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-CAL"
+kind = "特徴"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/new_methods_c.toml#NC-MACRO"
+kind = "費用"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB1"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。値幅と範囲の目的を、直前の荒さで割った比率にする"
+reasons = []
+verdict = "分からない"
+n_samples = "記録なし（行数と日数は記録なし）"
+period = "記録なし"
+symbols_bars = "為替5組と暗号資産（足は記録なし）"
+configs = "1版（今の版との比較）"
+regimes_split = "記録なし"
+control = "今の版（同じ行・同じ日）と比較"
+cost_stage = "記録なし"
+ci_upper = "区間は0を跨ぐと記録（上限の数値は記録なし）"
+remeasured = "記録なし"
+record = "config/ideas/scoreboard.toml#SB1（src: prediction-scoreboard.md v1_scaled）"
+measure_needed = "区間の上限の数値、件数（行数・日数）、期間、銘柄別の局面分割"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB2"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。荒さの材料を60、240、1440、10080分と、1日前・1週前の同じ時間帯にする"
+reasons = []
+verdict = "分からない"
+n_samples = "記録なし"
+period = "記録なし"
+symbols_bars = "為替5組と暗号資産（足は記録なし）"
+configs = "1版（v1_scaledに荒さの対数6列を足した版）"
+regimes_split = "記録なし"
+control = "v1_scaledと比較（為替の基準との比は-3.0%→-2.5%）"
+cost_stage = "記録なし"
+ci_upper = "記録なし（区間の下限が0を超えないという記載のみ）"
+remeasured = "記録なし"
+record = "config/ideas/scoreboard.toml#SB2（src: prediction-scoreboard.md v2_vol）"
+measure_needed = "区間の上限、件数（行数・日数）、期間、荒さの材料の局面分割"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB3"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。向きの目的を、スプレッドの2倍を超える動きだけにする"
+reasons = []
+verdict = "分からない"
+n_samples = "記録なし（暗号資産の学習の行は1948行、ほぼBTCだけ。独立とは未確認）"
+period = "記録なし（版3は2026-12-06に再計算）"
+symbols_bars = "為替5組と暗号資産（暗号資産はほぼBTC）"
+configs = "2版（v4_cost相当と版3のXGBoost）"
+regimes_split = "記録なし"
+control = "v3_pooledと比較。為替のブライアは0.2499→0.2500（悪化）"
+cost_stage = "損益のみ記録（-1.34→-1.35bp。費用の前後の区別は記録なし）"
+ci_upper = "記録なし（AUC 0.512の記載のみ）"
+remeasured = "あり: 版3（XGBoost、為替5組、2026-12-06）で再測定。為替のブライア0.2500のまま、暗号資産0.2884→0.2880"
+record = "config/ideas/scoreboard.toml#SB3（src: prediction-scoreboard.md v4_cost）"
+measure_needed = "区間の上限、件数（独立な行数）、期間、費用の前後の区別、暗号資産の足の抜けを扱った後の再測定"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB4"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(再検討済み・不採用の記載あり)。期待値が費用の3倍を超える時だけ建てる(早い期間で選び、遅い期間で確かめる)"
+reasons = ["調整不足の疑い"]
+evidence = "3倍の倍率は2021年以前で日の損益+0.75bp（勝率52.7%）、2022年以降で-0.62bp（勝率56.6%）。2022年以降の1取引あたりは、再計算でv0_current -1.43bp、v3_pooled -1.62bp。早い期間で選んだ倍率が遅い期間で負になった（記録の記載）。"
+verdict = "判定済み"
+n_samples = "記録なし（期間別の件数は記録なし）"
+period = "2021年以前と2022年以降（全期間の範囲は記録なし）"
+symbols_bars = "為替（v3_pooled、為替5組の再計算を含む。時間幅は記録なし）"
+configs = "5倍率（1・2・3・4・6倍以上）"
+regimes_split = "期間で分けた（2021年以前・2022年以降）。局面分類は記録なし"
+control = "早い期間で選んだ倍率を遅い期間で確かめる（時期の前向き確認）"
+cost_stage = "費用の前は1取引あたり+0.15bp（why欄）。費用の後は2022年以降の1取引あたり-0.45bp（result欄）"
+ci_upper = "記録なし"
+remeasured = "あり: 2026-12-06に為替5組で再計算"
+record = "config/ideas/scoreboard.toml#SB4（src: prediction-scoreboard.md 分解）"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB5"
+kind = "特徴"
+state = "未接続"
+basis = "再検討済みだが不採用の記載を機械的に見つけられない(要確認)"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB6"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・再検討中の案"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB7"
+kind = "費用"
+state = "未接続"
+basis = "未実装・再検討中の案"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB8"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・再検討中の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#LL-SPOT"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#LL-LEV"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#EQ1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#EQ2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#EQ3"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#SZ1"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#SL1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#WG1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#AG1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#MLP1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/spot_cost_misc.toml#ER1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S01"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S03"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S04"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S05"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S06"
+kind = "費用"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S07"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S08"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S09"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#S10"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#X1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#X2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#X3"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#D1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#D2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#L1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#L2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#C1"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "config/ideas/survey_discovery.toml#C2"
+kind = "特徴"
+state = "未接続"
+basis = "未実装・未再検討の案"
+
+[[part]]
+path = "docs/features/accounts-and-execution.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/adaptive-weighting.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/adoption-log.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/allocator-forward.md"
+kind = "取引"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/analysis-ledger.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/analysis-toolkit.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/asset-groups-results.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/asset-groups.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/breadth-and-regime.md"
+kind = "局面"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/canonical-cost.md"
+kind = "費用"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/capitulation-leadlag.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/carry-research.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/catalog-harness.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/claude-arm.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/commodity-tokens.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/continuous-adjustment.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/cross-venue-lag.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/crypto-streams.md"
+kind = "収集"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/currency-resid.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/data-collection.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/datasets.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/diagnose-methods.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/diagnose.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/discovery-forward.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/discovery-log.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/edge-scan-fx-equity.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/engine-design.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/engine-findings.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/engine-validation.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/equities.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/evaluation-ladder.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/event-calendar.md"
+kind = "収集"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/evolved-experts.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/expected-profit.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/expiry-flow.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/external-experts-open-source.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/external-experts.md"
+kind = "収集"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/external-factors.md"
+kind = "収集"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/flow-windows.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/fx-factors.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/fx-pro-review.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/fx-stage2-flows.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/fx-swaps.md"
+kind = "費用"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/gap-analysis.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/gated-streams.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/generated-strategies.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/goal-arithmetic.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/good-part-combination.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/holding-horizons.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/idea-registry.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/index-context.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/indicator-proposals.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/integration-redesign.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/integration-selection.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/issue-audit.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/issue-response-map.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/lead-lag.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/leadlag-refinement.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/ledger-and-analytics.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/leverage-judge.md"
+kind = "予想"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/literature-methods-results.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/literature-methods-survey.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/literature-methods.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/llm-judgment-verification.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/lowvol-methods.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/macro-features.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/market-making.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/market-microstructure.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/method-combinations.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/method-discovery.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/method-improvements.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/method-inventory.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/method-reliability-axes.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/modes.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/multi-method-portfolio.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/new-methods.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/open-source-tools.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/order-latency.md"
+kind = "費用"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/overfitting-guard.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/parts-ledger.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/portfolio-selection.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/prediction-entry.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/prediction-scoreboard.md"
+kind = "予想"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/prediction.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/prereg-relations.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/proposals.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/regime-allocation.md"
+kind = "局面"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/relation-research.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/relationship-catalog.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/relationship-results.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/relative-value.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/research-standards.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/research-structure-scan.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/risk-and-allocation.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/risk-budget-allocator.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/selection-criteria.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/services-control.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/signal-orchestration.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/sizing-and-capacity.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/slow-leadlag-data.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/slow-leadlag.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/stage-a-trader.md"
+kind = "取引"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/statistical-methods.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/status-screen.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/stream-admissibility.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/stream-extension.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/stream-integration.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/stream-reverse.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/survey-log.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/symbol-promotion.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/system-map.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/tips-catalog.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/trade-method-results.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/trend-venue.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/venues-and-apis.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、運用・記録・索引の文書"
+
+[[part]]
+path = "docs/features/virtual-trading.md"
+kind = "取引"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/xlag-multi-symbol.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/yen-ceiling-architecture.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
+
+[[part]]
+path = "docs/features/yen-equation-levers.md"
+kind = "特徴"
+state = "未接続"
+basis = "設計書の案。対応する実装の import 接続は台帳で確認していない(未接続扱い)"
