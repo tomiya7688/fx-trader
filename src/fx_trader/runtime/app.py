@@ -80,6 +80,7 @@ def run_virtual(
     strategies: Mapping[str, ExternalStrategy] | None = None,
     macro_db_path: Path | None = None,
     promotion_path: Path | None = None,
+    paper_db_path: Path | None = None,
 ) -> int:
     targets = targets_from_versions(models_root, versions)
     # 昇格の登録台帳(試行、確認期間)。既定は記録の保存先と同じフォルダの1ファイル
@@ -121,6 +122,8 @@ def run_virtual(
             promotion=PromotionLedger(promotion_file),
             # 運用の版の名前から台帳の版IDへの対応。登録と判定が同じ関数で作る
             model_ids=ledger_ids_from_versions(models_root, versions),
+            # 昇格の基準C7の2つ目の口座(paper)の記録
+            paper_db=paper_db_path,
         )
         problems = runtime.start(clock())
         for problem in problems:

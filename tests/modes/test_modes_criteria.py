@@ -13,8 +13,10 @@ from modes_data import (
     cfg,
     change,
     long_data,
+    trade,
 )
 
+from fx_trader.ledger import records as led
 from fx_trader.modes import criteria as c
 from fx_trader.modes.promotion import STRICT_CHECKS, Holdout, evaluate_candidate
 from fx_trader.modes.state import make_reason, restore
@@ -202,7 +204,7 @@ def test_the_evaluation_window_ends_before_the_holdout_starts():
         strict=True,
     )
     assert found.end_day == base.holdouts[SYMBOL].first_day - 1
-    assert found.trades == 2 * SPAN
+    assert found.trades == SPAN
 
 
 def test_the_promotion_settings_are_checked_when_the_config_is_made():
@@ -292,3 +294,73 @@ def test_strict_ignores_trades_without_the_fixed_version():
     )
     assert found.eligible is False
     assert found.criteria["c1_hac"] == "missing" and found.trades == 0
+
+
+# {
+#   "責務": {"_strict_marks": "版を固定した状態で、昇格の判定の結果を返す"},
+#   "引数": {"data": "成績の元"},
+#   "戻り値": {"candidate": "判定の結果"}
+# }
+def _strict_marks(data):
+    return evaluate_candidate(
+        cfg(order_confirmed=True),
+        restore([MODEL]),
+        SYMBOL,
+        ELIGIBLE_NOW,
+        data,
+        REQUIREMENT,
+        None,
+        strict=True,
+    )
+
+
+def test_c7_uses_the_paper_account_and_missing_is_not_a_pass():
+    base = long_data()
+    assert _strict_marks(base).criteria["c7_both_accounts"] == "pass"
+    losing = [replace(item, pnl=-item.pnl) for item in base.paper_trades]
+    assert _strict_marks(replace(base, paper_trades=losing)).criteria["c7_both_accounts"] == "fail"
+    other_version = [replace(item, prediction_key="1|x|15|v0") for item in base.paper_trades]
+    keyless = [replace(item, prediction_key=None) for item in base.paper_trades]
+    for paper in (None, [], other_version, keyless):
+        found = _strict_marks(replace(base, paper_trades=paper))
+        assert found.criteria["c7_both_accounts"] == "missing"
+        assert found.eligible is False
+
+
+def test_two_runtime_accounts_do_not_stand_in_for_the_paper_account():
+    base = long_data()
+    second = [replace(item, account_id="sub") for item in base.trades]
+    found = _strict_marks(replace(base, trades=[*base.trades, *second], paper_trades=None))
+    assert found.criteria["c7_both_accounts"] == "missing"
+
+
+def test_paper_trades_are_not_counted_by_the_other_criteria():
+    base = long_data()
+    with_paper = _strict_marks(base)
+    without = _strict_marks(replace(base, paper_trades=None))
+    assert (with_paper.trades, with_paper.total) == (without.trades, without.total)
+    others = [name for name in with_paper.criteria if name != "c7_both_accounts"]
+    assert [with_paper.criteria[n] for n in others] == [without.criteria[n] for n in others]
+
+
+def test_paper_trades_in_the_holdout_period_are_not_used_by_c7():
+    base = long_data()
+    holdout = base.holdouts[SYMBOL]
+    late = [trade(holdout.first_day, -10_000_000, version="v1")]
+    late = [replace(item, account_id="paper") for item in late]
+    found = _strict_marks(replace(base, paper_trades=[*base.paper_trades, *late]))
+    assert found.criteria["c7_both_accounts"] == "pass"
+
+
+def test_trades_of_a_non_main_runtime_account_are_not_counted_for_promotion():
+    base = long_data()
+    keyed = [
+        replace(
+            item,
+            account_id="sub",
+            prediction_key=led.prediction_key(item.entry_ms, SYMBOL, 15, "v1", "sub"),
+        )
+        for item in base.trades
+    ]
+    found = _strict_marks(replace(base, trades=keyed))
+    assert found.trades == 0 and found.criteria["c1_hac"] == "missing"
