@@ -54,6 +54,8 @@ select = ["E", "F", "I", "UP", "B"]
 "tests/research/test_multi_tf_scan.py" = ["E501"]
 "scripts/research/accuracy_stage_a_trade.py" = ["E501"]
 "tests/predict/test_accuracy_stage_a_store.py" = ["E501"]
+# 株・ETFの日足の物差し(版1)のテストは、JSON風コメントが長いので行の長さの検査から外す
+"tests/predict/test_equity_daily_run.py" = ["E501"]
 "tests/predict/test_accuracy_stage_a_run_args.py" = ["E501"]
 "tests/predict/test_accuracy_stage_a_data.py" = ["E501"]
 "scripts/research/accuracy_stage_a_run.py" = ["E501"]
