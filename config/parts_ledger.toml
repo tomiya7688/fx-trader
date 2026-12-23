@@ -3751,6 +3751,26 @@ state = "予想に接続"
 basis = "物差しの実行口そのもの(台帳の予想の根)"
 
 [[part]]
+path = "scripts/research/equity_daily_run.py"
+kind = "予想"
+state = "測って不採用"
+basis = "株・ETFの日足の物差し(版1)の実行口。事前登録の条件で日本と米国を測った"
+reasons = ["効果が小さい"]
+verdict = "判定済み"
+evidence = "版1の記録: 日本は費用の前−2,370円、費用の後−5,189円（向きに効きがない）。米国は規則を満たす日が0で建てた回数0（期待の大きさが往復の費用1.35%を超えない）"
+n_samples = "日本404日（建て40回）、米国434日（建て0回）"
+period = "2021-12-06〜2026-08-28（2026-08-29以降は読まない）"
+symbols_bars = "日本6銘柄・米国6銘柄の日足（yahoo_1d、各1,155〜1,187行）と為替の日次（FRED DEXJPUS）"
+configs = "1版（[equity_daily] version=1）"
+regimes_split = "直近365日の円を別に確認済み（検証記録の表）"
+control = "同じ日・同じ費用の毎日の買い（日本−738円、米国−2,250円）と比較"
+cost_stage = "費用の前と後の円を検証記録に載せた"
+ci_upper = "日本の日の損益の95%区間は[−3.69, +0.24]bp（下限が負で0をまたぐ。上限は+0.24bp）。米国は建てず0"
+remeasured = "版1の実行で1回測った（測り直しなし）"
+record = "docs/verification/20261224-equity-daily-v1.md"
+measure_needed = "費用の業者条件の確定後の再測定。買い持ちの基準を買える銘柄へ全額割りする形で作り直す（未実施）"
+
+[[part]]
 path = "scripts/research/scoreboard_seeds.py"
 kind = "予想"
 state = "未接続"
@@ -6174,3 +6194,9 @@ ci_upper = "為替の値幅の差の区間は負側、暗号資産の値幅の�
 remeasured = "版6の実行で1回測った（測り直しなし）"
 record = "docs/verification/20261223-predictor-macro.md"
 measure_needed = "日本の日々の政策金利を取り込んだ金利差の版（未取得）"
+
+[[part]]
+path = "src/fx_trader/status/reasons.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "状態の画面とWeb表示の停止理由の文章。予想と取引器からは使わない"
