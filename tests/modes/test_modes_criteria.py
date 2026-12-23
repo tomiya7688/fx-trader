@@ -133,7 +133,7 @@ def test_strict_is_off_for_resume_and_adds_no_criteria():
 
 def test_strict_reports_each_missing_criterion_and_does_not_make_it_eligible():
     base = long_data()
-    no_registry = replace(base, trials=None, var_sr=None, holdout=None)
+    no_registry = replace(base, trials=None, var_sr=None, holdouts={})
     found = evaluate_candidate(
         cfg(order_confirmed=True),
         restore([MODEL]),
@@ -168,7 +168,14 @@ def test_strict_passes_when_every_criterion_is_met():
 
 def test_a_holdout_from_another_version_fails_c9():
     base = long_data()
-    other = replace(base, holdout=Holdout("v0", base.holdout.first_day, base.holdout.last_day, []))
+    other = replace(
+        base,
+        holdouts={
+            SYMBOL: Holdout(
+                "v0", base.holdouts[SYMBOL].first_day, base.holdouts[SYMBOL].last_day, []
+            )
+        },
+    )
     found = evaluate_candidate(
         cfg(order_confirmed=True),
         restore([MODEL]),
@@ -194,7 +201,7 @@ def test_the_evaluation_window_ends_before_the_holdout_starts():
         None,
         strict=True,
     )
-    assert found.end_day == base.holdout.first_day - 1
+    assert found.end_day == base.holdouts[SYMBOL].first_day - 1
     assert found.trades == 2 * SPAN
 
 
