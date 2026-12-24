@@ -16,10 +16,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from fx_trader.costs import Cost, load_cost_model, load_fx_cost_model, roundtrip_cost_bp
 from fx_trader.costs.canonical import VENUE, VENUE_FX
 from fx_trader.predict.accuracy_stage_a import guard_period
 from fx_trader.predict.accuracy_stage_a_store import TRADER_FIELDS, read_prediction_rows
+
+# 取引器が読む行の項目(予想の項目に、判断時の円レート quote_jpy を足す)
+ROW_FIELDS = (*TRADER_FIELDS, "quote_jpy")
 
 SCOREBOARD_TOML = Path(__file__).resolve().parents[3] / "config" / "scoreboard.toml"
 GMO_SYMBOLS_TOML = Path(__file__).resolve().parents[3] / "config" / "gmo_symbols.toml"
@@ -44,7 +49,7 @@ DELAY_BARS = 0  # 約定の遅れ(足の本数)
 JST_MS = 9 * HOUR_MS
 SKIP_LABELS = {
     "direction": "向き0", "prob": "確率不足", "min_order": "最小未満", "ruin": "資本なし",
-    "warmup": "損切り幅の履歴不足", "edge_below_cost": "費用に届かない",
+    "warmup": "損切り幅の履歴不足", "edge_below_cost": "費用に届かない", "no_rate": "換算の値が無い",
 }  # fmt: skip
 
 
@@ -53,11 +58,11 @@ SKIP_LABELS = {
 #   "フィールド": {
 #     "min_prob": "建てる確率の下限(向きに合う予想の確率)。既定None(確率だけの下限は置かない)",
 #     "stop_log": "損切りの幅を固定する時の値(対数の変化、正)。Noneなら建てる足より前の stop_window 本の標準偏差の stop_k 倍",
-#     "share": "資本に対する1回の建玉の割合(正)。既定2.0",
-#     "min_units": "最小注文の数量。既定は為替の1000。Noneなら最小注文を使わない(仮定として出力に印を付ける)",
+#     "share": "資本に対する1回の建玉の割合(正)。既定1.0",
+#     "min_units": "最小注文の数量(単位)。既定は為替の100(FX_MIN_UNITS)。Noneなら最小注文を使わない(仮定として出力に印を付ける)",
 #     "stop_k": "損切りの幅の標準偏差に掛ける倍率。既定1.0",
 #     "stop_window": "標準偏差を取る直前の本数。既定20",
-#     "max_leverage": "倍率の上限(設定の上限とのうち小さい方)。既定2.0。Noneなら設定の上限だけ",
+#     "max_leverage": "倍率の上限(設定の上限とのうち小さい方)。既定1.0。Noneなら設定の上限だけ",
 #     "cost_gate": "Trueなら費用を引いた期待の利幅(EDGE_FORMULA)が正の時だけ建てる。既定True",
 #     "edge_margin": "費用に掛ける余裕の倍率(1以上)。既定1"
 #   }
@@ -124,6 +129,64 @@ def rule_for(asset: str, symbol: str) -> TradeRule:
 
 
 # {
+#   "責務": {"quote_currency": "銘柄の見積通貨(為替はUSD_JPYのJPY、EUR_USDのUSD。暗号資産は円建て)"},
+#   "処理": ["為替は銘柄の後ろの3字", "暗号資産は JPY"],
+#   "引数": {"asset": "fx|crypto", "symbol": "銘柄"},
+#   "戻り値": {"currency": "見積通貨の3字"}
+# }
+def quote_currency(asset: str, symbol: str) -> str:
+    return symbol.split("_")[-1] if asset == "fx" else "JPY"
+
+
+# {
+#   "責務": {"_jpy_per_quote": "行の見積通貨を円に直す倍率を返す(円建ては1.0)"},
+#   "処理": ["見積通貨がJPYなら1.0", "それ以外は行の quote_jpy(判断時の換算の値)を使う。無い・有限の正でなければ None"],
+#   "引数": {"row": "取引器の行", "asset": "fx|crypto"},
+#   "戻り値": {"rate": "円/見積通貨、または None(換算できない)"}
+# }
+def _jpy_per_quote(row: dict, asset: str) -> float | None:
+    if quote_currency(asset, row["symbol"]) == "JPY":
+        return 1.0
+    rate = row.get("quote_jpy")
+    if rate is None or not (math.isfinite(rate) and rate > 0):
+        return None
+    return float(rate)
+
+
+# {
+#   "責務": {"attach_quote_jpy": "各行に、判断時刻以前の最後の見積通貨の円レート(USD_JPY等の終値)を付ける。後の時刻の値は使わない"},
+#   "処理": [
+#     "見積通貨がJPYの行は quote_jpy=1.0",
+#     "それ以外は rate_bars(同じ足の時刻 t_end と終値 c)で t_decide 以前の最後の足を探す",
+#     "その足の終わりが t_decide より step_ms を超えて古ければ、換算しない(None)"
+#   ],
+#   "引数": {"rows": "取引器の行(asset,symbol,t_decide を使う)", "rate_bars": "見積通貨の円レートの足({t_end, c})。JPY建てなら None でよい", "step_ms": "足の長さ(ms)"},
+#   "戻り値": {"rows": "quote_jpy を付けた行の新しいリスト"},
+#   "補足": "見積通貨が非円で rate_bars が無い行は quote_jpy=None になる。取引器は最小注文が有効(min_units が正)な時だけ、これを no_rate として見送る(最小注文が無効なら換算を使わず建てる)"
+# }
+def attach_quote_jpy(rows: list[dict], rate_bars: dict | None, step_ms: int) -> list[dict]:
+    t_end = np.asarray(rate_bars["t_end"]) if rate_bars is not None else None
+    close = np.asarray(rate_bars["c"], dtype=float) if rate_bars is not None else None
+    out = []
+    for r in rows:
+        q = dict(r)
+        if quote_currency(r["asset"], r["symbol"]) == "JPY":
+            q["quote_jpy"] = 1.0
+        elif t_end is None or len(t_end) == 0:
+            q["quote_jpy"] = None
+        else:
+            # 判断時刻以前の最後の足(右側で探す。後の足は使わない)
+            i = int(np.searchsorted(t_end, r["t_decide"], side="right")) - 1
+            if i < 0 or int(t_end[i]) < int(r["t_decide"]) - step_ms:
+                q["quote_jpy"] = None
+            else:
+                v = float(close[i])
+                q["quote_jpy"] = v if math.isfinite(v) and v > 0 else None
+        out.append(q)
+    return out
+
+
+# {
 #   "責務": {"default_cost": "費用の正本(roundtrip_cost_bp)で、1回の往復の費用の内訳を返す"},
 #   "処理": ["FXは区分gmo_fx、暗号資産はgmo_leverage", "暗号資産の銘柄名の _JPY を外す", "費用は往復の正本の値をそのまま使う(始値に二重に足さない。遅れは0で、次の足の始値への約定がそれを表す)"],
 #   "引数": {"asset": "fx|crypto", "symbol": "銘柄", "ts_ms": "建てた時刻", "notional": "建玉(円)", "hold_ms": "保有(ms)"},
@@ -187,7 +250,7 @@ def _validate(rows: list[dict], rule: TradeRule, asset: str) -> list[dict]:
     if rule.min_units is not None and not (math.isfinite(rule.min_units) and rule.min_units >= 0):
         raise ValueError("min_unitsは0以上です")
     # 取引器は決まった項目だけを読む(答えの区分・当たり・答えの確率は見ない)
-    rows = sorted(({k: r.get(k) for k in TRADER_FIELDS} for r in rows), key=lambda r: r["t_decide"])
+    rows = sorted(({k: r.get(k) for k in ROW_FIELDS} for r in rows), key=lambda r: r["t_decide"])
     if len({tuple(r[k] for k in ("asset", "symbol", "frame", "rep", "group")) for r in rows}) > 1:
         raise ValueError("取引器へ渡す予想は、1組(銘柄・足・持ち方・群)だけです")
     guard_period([r["t_exit"] for r in rows], asset)
@@ -211,7 +274,7 @@ def _validate(rows: list[dict], rule: TradeRule, asset: str) -> list[dict]:
 #   "処理": [
 #     "資本に対し share を掛けた建玉。倍率の上限(設定とmax_leverageの小さい方)×資本を超えないよう切り詰める",
 #     "損切りの幅は stop_log があればそれ、なければ建てる足より前の stop_window 本の変化の標準偏差×stop_k(足りない・0なら見送り)",
-#     "最小注文(数量×判断時の価格)の単位へ切り下げ、届かなければ建てない",
+#     "最小注文(数量×判断時の価格×見積通貨の円レート)の単位へ切り下げ、届かなければ建てない。最小注文が有効(min_units が正)な時だけ、円レートが無い非円建ての行は建てず no_rate と数える(無効なら換算は不要で建てる)",
 #     "向きが0、または確率が下限未満なら建てない",
 #     "建値は次の足の始値o1(判断の足の終値で確定し、次の足の始値で約定する)",
 #     "損切りの価格は判断の終値c0基準。次の足の始値が既に損切りを越えていれば始値で決済(窓あき、理由gap)",
@@ -251,6 +314,7 @@ def run_trader(
         "ruin": 0,
         "warmup": 0,
         "edge_below_cost": 0,
+        "no_rate": 0,
     }
     for i, r in enumerate(rows):
         if equity <= 0:
@@ -270,7 +334,12 @@ def run_trader(
         lev = min(limits.leverage_limit, rule.max_leverage or limits.leverage_limit)
         notional = min(rule.share, lev) * equity
         if rule.min_units:
-            unit_jpy = rule.min_units * r["c0"]
+            # 最小注文の単位(数量 x 価格)を円へ直す。価格は取引通貨の値なので、判断時の見積通貨の円レートを掛ける
+            rate = _jpy_per_quote(r, asset)
+            if rate is None:
+                skipped["no_rate"] += 1  # 換算の値が無い時は建てない(USDを円として扱わない)
+                continue
+            unit_jpy = rule.min_units * r["c0"] * rate
             notional = math.floor(notional / unit_jpy + 1e-9) * unit_jpy
         if notional <= 0:
             skipped["min_order"] += 1

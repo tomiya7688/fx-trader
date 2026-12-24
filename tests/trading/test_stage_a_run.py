@@ -122,3 +122,74 @@ def test_calendar_cell_is_unsupported_and_run_continues(tmp_path):
     assert status["1d"] is None
     assert res["yen"]["total"]["unsupported_cells"] == 1
     assert res["yen"]["total"]["n_trades"] == 2
+
+
+# {
+#   "責務": {"test_non_yen_quote_uses_rate_bars_and_skips_without_them": "EUR_USDの組は、USD_JPYの円レートの足で最小注文を円に直して建て、円レートが無ければ建てず no_rate と数えること"},
+#   "処理": [
+#     "EUR_USDの日足(終値1.00・1.02・1.01・1.01)と予想3行を置く",
+#     "円レート(USD_JPY)を150円の足で渡すと、建玉は 100単位 x 1.02 x 150円 = 15,300円の整数倍になる",
+#     "円レートを渡さない実行は建玉0、skipped の no_rate が1以上になる(建玉の金額の検算は test_eur_usd_min_unit_is_converted_to_yen)"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_non_yen_quote_uses_rate_bars_and_skips_without_them(tmp_path):
+    t = T0 + DAY_MS * np.arange(1, 5)
+    c = np.array([1.00, 1.02, 1.01, 1.01])
+    o = np.concatenate([c[:1], c[:-1]])
+    full = np.full(len(t), 1440, np.int64)
+    bars = {"t_end": t, "c": c, "h": c + 0.005, "l": c - 0.005, "o": o, "n": full, "exp": full}
+    rate = {"t_end": t, "c": np.full(len(t), 150.0)}
+    r = np.log(np.array([1.02 / 1.00, 1.01 / 1.02, 1.01 / 1.01]))
+    np.savez(
+        tmp_path / "fx_EUR_USD_1d_bin2_trend.npz",
+        t=t[:3], p=np.array([0.6, 0.6, 0.6], np.float32),
+        d=np.array([1, -1, 1], np.int8), r=r.astype(np.float32),
+    )  # fmt: skip
+    rule = TradeRule(
+        min_prob=0.55, stop_log=0.05, share=1.0, max_leverage=1.0, cost_gate=False, min_units=100.0
+    )
+    asked = []
+
+    def rate_getter(key):
+        asked.append(key["symbol"])
+        return rate
+
+    with_rate = run_compact_path(
+        tmp_path, lambda key: bars, Limits(100000.0, 20.0), rule, _cost, get_rate_bars=rate_getter
+    )
+    assert asked == ["USD_JPY"]  # 円レートは見積通貨の銘柄で1回だけ読む
+    assert with_rate["yen"]["total"]["n_trades"] >= 1  # 最小注文は円に直して届く
+    no_rate = run_compact_path(tmp_path, lambda key: bars, Limits(100000.0, 20.0), rule, _cost)
+    assert no_rate["yen"]["total"]["n_trades"] == 0
+    assert no_rate["yen"]["total"]["skipped"]["no_rate"] >= 1
+
+
+# {
+#   "責務": {"test_non_yen_quote_without_min_units_is_built_without_rate": "最小注文が無効(min_units=None)の時は、円レートが無くても非円建ての組を建て、no_rate と数えないこと"},
+#   "処理": [
+#     "EUR_USDの日足と予想3行を置き、min_units を None にする",
+#     "円レートを渡さずに実行しても、建玉が1件以上になり、no_rate は0になる"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_non_yen_quote_without_min_units_is_built_without_rate(tmp_path):
+    t = T0 + DAY_MS * np.arange(1, 5)
+    c = np.array([1.00, 1.02, 1.01, 1.01])
+    o = np.concatenate([c[:1], c[:-1]])
+    full = np.full(len(t), 1440, np.int64)
+    bars = {"t_end": t, "c": c, "h": c + 0.005, "l": c - 0.005, "o": o, "n": full, "exp": full}
+    r = np.log(np.array([1.02 / 1.00, 1.01 / 1.02, 1.01 / 1.01]))
+    np.savez(
+        tmp_path / "fx_EUR_USD_1d_bin2_trend.npz",
+        t=t[:3], p=np.array([0.6, 0.6, 0.6], np.float32),
+        d=np.array([1, -1, 1], np.int8), r=r.astype(np.float32),
+    )  # fmt: skip
+    rule = TradeRule(
+        min_prob=0.55, stop_log=0.05, share=1.0, max_leverage=1.0, cost_gate=False, min_units=None
+    )
+    res = run_compact_path(tmp_path, lambda key: bars, Limits(100000.0, 20.0), rule, _cost)
+    assert res["yen"]["total"]["n_trades"] >= 1
+    assert res["yen"]["total"]["skipped"]["no_rate"] == 0
