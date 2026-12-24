@@ -1,0 +1,75 @@
+# 時間で定額を積み立てて、上がった時に売る方式の事前登録(版1)。結果を見る前に固定する(2026-12-24)。
+# 設計は docs/features/accumulate-sell.md。測るのは scripts/research/accumulate_sell_run.py だけ。
+# 結果を見た後はこの値を変えない。変える時は version を上げ、変更の理由を記録に書く。
+version = 1
+registered = "2026-12-24"
+# 読むのは end より前の日だけ(2026-08-29以降は読まない)
+end = "2026-08-29"
+# 市場ごとの元手の合計(超えない)。市場の中の銘柄は、保存データのある全部に等分する(選ばない)
+capital_jpy = 100000
+bar = "d1"
+# 日の区切り: 暗号資産は日本時間7時(UTC22時)、株・ETF・為替は各市場の取引日
+crypto_day_shift_hours = 2
+
+# 積立ての頻度: 週1回(各ISO週の最初の取引日の寄り)、月1回(各月の最初の取引日の寄り)
+freqs = ["weekly", "monthly"]
+# 利益の目標(往復の費用込み): 平均取得価格に対し、net = 引け×(1−片道費用)/平均取得価格 − 1 が目標に達した日の翌日の寄り(寄値が無ければ翌日の終値)で全部売る
+targets = [0.05, 0.10, 0.20, 0.50]
+# 損切りの水準: 0.0 は損切りなし版、-0.30 は平均から−30%で全部売る版
+stops = [0.0, -0.30]
+# 元手の使い方: 1銘柄の枠 = 市場の元手 ÷ 市場の銘柄数。枠を積立ての予定回数で等分した額を、各回に現金へ入れる
+# 買えなかった額は現金に残して次の回へ繰り越す。買えない回は件数に数える。売った代金は現金として残す(再投資は積立ての次の回から)
+# 1倍のみ(借りない)。買付は最小数量の整数倍。
+
+[measure]
+# 日の損益 = 時価評価の口座価値の増え − その日の積立ての入金。期末は引けで時価評価し、売る時と同じ片道費用を引く
+block_days = 20
+bootstrap_n = 2000
+bootstrap_seed = 20261224
+# 合否: 版ごとに、同じ積立ての一度も売らない版と、一括で持つ版の両方に対して、日の損益の差の区間の下限が0より大きい時だけ合格
+# 多重性: 市場ごとに「売る版の数 × 比べる相手の数」で Bonferroni(片側)。売る版は 頻度2 × 目標4 × 損切り2 = 16、比べる相手は2、よって 32
+sell_versions = 16
+comparisons = 2
+alpha = 0.05
+# 資金が使い切りの日: 現金が1最小数量の買付額に届かない日(初回の積立て以後)
+
+# 各市場の銘柄。除外した銘柄は理由を記録に書く
+[markets.crypto]
+# GMOコイン現物。日足は fx_trader.sqlite3 の gmo_crypto の1分足(約定)から作る
+symbols = ["BTC_JPY", "ETH_JPY", "XRP_JPY", "SOL_JPY", "BCH_JPY", "LTC_JPY", "DOT_JPY", "ATOM_JPY", "ADA_JPY", "LINK_JPY", "DOGE_JPY", "SUI_JPY"]
+excluded = { MNT_JPY = "2026-08-28より後に保存データが始まる", BNB_JPY = "2026-08-28より後に保存データが始まる" }
+# 片道の費用 = 手数料(成行) + 価格差の半分。BTC・ETHは trend_venue.toml の現物の実測、他は仮定
+fee_per_side_bp = 5.0
+spread_bp = { BTC_JPY = 0.384, ETH_JPY = 3.809 }
+assumed_spread_bp = 3.0
+# 最小数量: BTC・ETHは trend_venue.toml の現物、他は config/gmo_symbols.toml の値(現物は未確認の仮定)
+min_units = { BTC_JPY = 0.00001, ETH_JPY = 0.001 }
+
+[markets.jp]
+# 日本株・ETF。yahoo_1d の日足(yahoo_aux.sqlite3)。調整済みかは分割の検査で確かめて記録する
+symbols = ["1306.T", "1321.T", "6758.T", "7203.T", "8306.T", "9984.T"]
+excluded = {}
+fee_per_side = 0.0005
+fx_per_side = 0.0
+spread_rate = 0.0003
+# 最小数量は1株(scoreboard の v2 と同じ仮定。単元100株なら買えない件数が増える点を記録に書く)
+unit = 1
+
+[markets.us]
+# 米国株・ETF。yahoo_1d の日足。ドル建てを FRED の DEXJPUS(日次、NY昼)で円に直す
+symbols = ["SPY", "QQQ", "IWM", "AAPL", "MSFT", "NVDA"]
+excluded = { "^GSPC" = "指数で買えない", "^IXIC" = "指数で買えない", "^N225" = "指数で買えない", "^TNX" = "指数で買えない", "^VIX" = "指数で買えない", "DX-Y.NYB" = "指数で買えない", "CL=F" = "先物で買えない", "GC=F" = "先物で買えない" }
+fee_per_side = 0.00495
+fx_per_side = 0.0017
+spread_rate = 0.0002
+unit = 1
+
+[markets.fx]
+# 為替の現物(1倍)。FRED の日次(DEXJPUS、DEXUSEU、DEXUSUK、NY昼)から作る。始値が無いので、寄値は終値で代用する(仮定)
+# 円建ての価格: USD_JPY は DEXJPUS、EUR_JPY は DEXUSEU×DEXJPUS、GBP_JPY は DEXUSUK×DEXJPUS（両方が有る日だけ）
+symbols = ["USD_JPY", "EUR_JPY", "GBP_JPY"]
+# 除外: EUR_USD・GBP_USD は見積り通貨がドルで、円に直す規則をこの版では決めていない。AUD_JPY は FRED に系列が無い
+excluded = { "EUR_USD" = "見積り通貨がドルで、円換算の規則を事前に決めていない", "GBP_USD" = "見積り通貨がドルで、円換算の規則を事前に決めていない", "AUD_JPY" = "FRED に日次の系列が無い" }
+fee_bp = 0.2
+# 片道のスプレッドは scripts 側の spread_profile_gmo_fx.toml の時間ごとの中央値の平均(USD_JPY・EUR_JPY・GBP_JPY の実測)
+unit = 1
