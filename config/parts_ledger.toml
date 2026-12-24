@@ -6334,3 +6334,15 @@ path = "scripts/research/trend_regime_gate_run.py"
 kind = "取引"
 state = "未接続"
 basis = "研究スクリプト。版2の費用の門の取引を局面で絞り、前半で選んだ局面を後半で帰無と比べる実行口（事前登録 config/regime_gate.toml、検証 docs/verification/20261224-regime-gate.md）"
+
+[[part]]
+path = "src/fx_trader/predict/session_vol_gate.py"
+kind = "局面"
+state = "未接続"
+basis = "研究用の時間帯（UTC）と直前の変動の段階による区画の振り分け（前半で選び後半で確かめる）。物差し・取引器からは import されない。試験（tests/predict/test_session_vol_gate.py）と事前登録の測定（版2）で使用"
+
+[[part]]
+path = "scripts/research/session_vol_gate_run.py"
+kind = "取引"
+state = "未接続"
+basis = "研究スクリプト。版2の費用の門の取引を時間帯と直前の変動で絞り、前半で選んだ区画を後半で帰無と比べる実行口（事前登録 config/session_vol_gate.toml、検証 docs/verification/20261224-session-vol-gate.md）"
