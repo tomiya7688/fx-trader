@@ -34,7 +34,8 @@ PRIMARY = ("size_err", "pinball", "brier", "money")
 #     "vol_features": "荒さの材料を足す", "pooled": "市場の全銘柄をまとめて学ぶ",
 #     "label_spreads": "向きの学習で、この倍のスプレッドを超える動きだけを使う",
 #     "cross": "他の通貨・資産との関係の列を足す", "regime": "局面の列を足す",
-#     "macro": "外部市場の日足の列(株価指数・VIX・金利・ドル・金・原油)を足す"
+#     "macro": "外部市場の日足の列(株価指数・VIX・金利・ドル・金・原油)を足す",
+#     "btc": "為替の行にBTCの動きの列を足す"
 #   }
 # }
 @dataclass(frozen=True)
@@ -47,6 +48,7 @@ class Variant:
     cross: bool = False
     regime: bool = False
     macro: bool = False
+    btc: bool = False
 
 
 # {
@@ -93,7 +95,8 @@ class CostConfig:
 #     "close": "予測の時の中値", "spread": "予測の時のスプレッド", "scale": "直前の荒さ(価格差)",
 #     "symbol": "銘柄の番号", "horizon_min": "時間幅", "step_min": "予測の間隔",
 #     "cross": "他との関係の列(欠けはnan)。付けていなければNone", "regime": "局面の列。同じ扱い",
-#     "macro": "外部市場の日足の列(時刻×列、欠けはnan)。付けていなければNone"
+#     "macro": "外部市場の日足の列(時刻×列、欠けはnan)。付けていなければNone",
+#     "btc": "為替の行に足すBTCの列(時刻×列、欠けはnan)。付けていなければNone"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -111,6 +114,7 @@ class Rows:
     cross: np.ndarray | None = None
     regime: np.ndarray | None = None
     macro: np.ndarray | None = None
+    btc: np.ndarray | None = None
 
 
 # {
@@ -468,7 +472,7 @@ def run_market(
 ) -> Predictions:
     horizon, step = parts[0].horizon_min, parts[0].step_min
     keys = ("ts_ms", "x", "vol", "change", "close", "spread", "scale", "symbol")
-    extra = tuple(name for name in ("cross", "regime", "macro") if getattr(variant, name))
+    extra = tuple(name for name in ("cross", "regime", "macro", "btc") if getattr(variant, name))
     for name in extra:
         if any(getattr(part, name) is None for part in parts):
             raise ValueError(f"版{variant.name}に要る{name}の列が行に付いていません")

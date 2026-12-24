@@ -1,7 +1,10 @@
 # 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
 # 設計は docs/features/prediction-scoreboard.md。
-version = 6
-registered = "2026-12-23"
+version = 7
+registered = "2026-12-24"
+# v7: 為替の行に、BTCの動きと、ドル円を除いたBTCの相対の動きを足す(版10の列 btc)。版5のcrossはBTCを暗号資産の行にだけ付けたので、為替では未測定。
+# 暗号資産の行は変わらないので、判定は為替だけ(--markets fx)。版7の一覧は基準のv3_pooledと版10_btcだけにする。版9の結果は版6の記録に残し、版7では測らない。
+# 終わりは2026-08-29のまま。結果を見る前に登録した(設計書の版7)。
 # v6: 外部市場の日足(株価指数、VIX、米10年金利、ドル指数、金、原油)を、予測の時刻に確定した最新の値だけで足す(版9の列 macro)。
 # 版6の一覧は基準のv3_pooledと版9_macroだけにする。版6〜8(cross・regime)の結果は版5の記録に残し、版6では測らない。
 # 終わりを2026-08-29にし、それ以降は読まない。結果を見る前に登録した(設計書の版6)。
@@ -110,11 +113,11 @@ pooled = true
 targets = []
 
 [[variants]]
-name = "v9_macro"
+name = "v10_btc"
 scale = true
 vol_features = true
 pooled = true
-macro = true
+btc = true
 against = "v3_pooled"
 targets = ["size_err", "pinball", "brier"]
 

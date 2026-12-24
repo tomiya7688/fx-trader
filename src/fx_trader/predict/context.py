@@ -1,6 +1,7 @@
-"""他の通貨・資産との関係(cross)と局面(regime)の列を、市場の60分格子から作る部品。
+"""関係(cross)、局面(regime)、為替に足すBTC(btc)の列を、60分格子から作る部品。
 
-設計は docs/features/prediction-scoreboard.md の版5。時刻tの値は、tまでに終わった足だけで決まる。
+設計は docs/features/prediction-scoreboard.md の版5と版7。
+値は、その時刻までに終わった足だけで決まる。
 """
 
 import warnings
@@ -25,6 +26,8 @@ _RANK_HISTORY = 2880
 _RANK_MIN = 480
 _VOL_RANK_WINDOWS = (24, 120)
 _RUN_WINDOWS = (24, 120)
+# 為替の行に足すBTCの変化を見る窓(格子の本数)
+BTC_WINDOWS = (1, 4, 24, 120)
 
 
 # {
@@ -260,4 +263,50 @@ def attach(parts: Sequence, context: MarketContext) -> list:
             taken[at < 0] = np.nan
             found[name] = taken
         out.append(replace(part, **found))
+    return out
+
+
+# {
+#   "責務": {"btc_columns": "為替の時刻の格子で、BTCの動きと円を除いたBTCの動きを作る"},
+#   "処理": [
+#     "為替の足がある時間だけの60分格子を作る(週末のBTCの動きは次の格子の変化に入る)",
+#     "各時刻までに終わったBTC_JPYの最後の足の終値を使い、3時間より古ければ欠けにする",
+#     "窓ごとにBTC_JPYの対数の変化と、そこからUSD_JPYの変化を引いた値を出す"
+#   ],
+#   "引数": {
+#     "symbols": "為替の組(USD_JPYを含む)", "fx": "組ごとの1分足(同じ順)",
+#     "btc": "BTC_JPYの1分足"
+#   },
+#   "戻り値": ["格子の時刻", "時刻×列の値(欠けはnan)", "列の名前"]
+# }
+def btc_columns(
+    symbols: Sequence[str], fx: Sequence[Series], btc: Series
+) -> tuple[np.ndarray, np.ndarray, tuple[str, ...]]:
+    grid, close = hourly_closes(fx)
+    usd = np.log(close[:, list(symbols).index("USD_JPY")])
+    at = np.searchsorted(btc.ts_ms + MINUTE_MS, grid, side="right") - 1
+    fresh = (at >= 0) & (grid - (btc.ts_ms[np.maximum(at, 0)] + MINUTE_MS) <= _STALE_MS)
+    logp = np.full(len(grid), np.nan)
+    logp[fresh] = np.log(btc.close[at[fresh]])
+    columns: dict[str, np.ndarray] = {}
+    for w in BTC_WINDOWS:
+        change = _window_change(logp[:, None], w)[:, 0]
+        columns[f"btc_{w}"] = change
+        columns[f"btcusd_{w}"] = change - _window_change(usd[:, None], w)[:, 0]
+    return grid, np.column_stack(list(columns.values())).astype(np.float32), tuple(columns)
+
+
+# {
+#   "責務": {"attach_btc": "各銘柄の行に、予測の時刻以前の最後の格子のBTCの列を付ける"},
+#   "処理": ["全部の組に同じ値を付ける。格子が無い行は欠けにし、行は落とさない"],
+#   "引数": {"parts": "銘柄ごとの行", "grid_ms": "格子の時刻", "values": "時刻×列の値"},
+#   "戻り値": {"parts": "btcを持つ行"}
+# }
+def attach_btc(parts: Sequence, grid_ms: np.ndarray, values: np.ndarray) -> list:
+    out = []
+    for part in parts:
+        at = np.searchsorted(grid_ms, part.ts_ms, side="right") - 1
+        taken = values[np.maximum(at, 0)].copy()
+        taken[at < 0] = np.nan
+        out.append(replace(part, btc=taken))
     return out
