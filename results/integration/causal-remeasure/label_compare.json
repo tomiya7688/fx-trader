@@ -1,0 +1,535 @@
+{
+ "bitflyer/BCH_BTC/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/BCH_BTC/trade": {
+  "days": 1,
+  "rv_diff_days": 1,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "bitflyer/BTC_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/BTC_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/ELF_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/ELF_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/ETH_BTC/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/ETH_BTC/trade": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/ETH_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/ETH_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/FX_BTC_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/FX_BTC_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/MONA_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/MONA_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/XLM_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/XLM_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/XRP_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "bitflyer/XRP_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "fxcm/AUD_JPY/bid": {
+  "days": 5353,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "fxcm/EUR_JPY/bid": {
+  "days": 5353,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "fxcm/EUR_USD/bid": {
+  "days": 5353,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "fxcm/GBP_JPY/bid": {
+  "days": 5353,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "fxcm/USD_JPY/bid": {
+  "days": 5353,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_crypto/ADA/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/ADA/trade": {
+  "days": 1509,
+  "rv_diff_days": 230,
+  "label6_diff_days": 375,
+  "label6_last_diff": "2026-05-25",
+  "label6_diff_days_in_alloc": 375
+ },
+ "gmo_crypto/ADA_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/ADA_JPY/trade": {
+  "days": 869,
+  "rv_diff_days": 96,
+  "label6_diff_days": 220,
+  "label6_last_diff": "2025-11-16",
+  "label6_diff_days_in_alloc": 220
+ },
+ "gmo_crypto/ASTR/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/ASTR/trade": {
+  "days": 1257,
+  "rv_diff_days": 63,
+  "label6_diff_days": 121,
+  "label6_last_diff": "2026-08-21",
+  "label6_diff_days_in_alloc": 121
+ },
+ "gmo_crypto/ATOM/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/ATOM/trade": {
+  "days": 1544,
+  "rv_diff_days": 97,
+  "label6_diff_days": 170,
+  "label6_last_diff": "2026-08-11",
+  "label6_diff_days_in_alloc": 170
+ },
+ "gmo_crypto/ATOM_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/ATOM_JPY/trade": {
+  "days": 869,
+  "rv_diff_days": 18,
+  "label6_diff_days": 34,
+  "label6_last_diff": "2025-11-06",
+  "label6_diff_days_in_alloc": 34
+ },
+ "gmo_crypto/BCH/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/BCH/trade": {
+  "days": 1964,
+  "rv_diff_days": 161,
+  "label6_diff_days": 278,
+  "label6_last_diff": "2026-08-21",
+  "label6_diff_days_in_alloc": 143
+ },
+ "gmo_crypto/BCH_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/BCH_JPY/trade": {
+  "days": 1964,
+  "rv_diff_days": 92,
+  "label6_diff_days": 165,
+  "label6_last_diff": "2026-08-28",
+  "label6_diff_days_in_alloc": 130
+ },
+ "gmo_crypto/BNB/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/BNB/trade": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/BNB_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/BNB_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/BTC/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/BTC/trade": {
+  "days": 1964,
+  "rv_diff_days": 1,
+  "label6_diff_days": 3,
+  "label6_last_diff": "2022-03-12",
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_crypto/BTC_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/BTC_JPY/trade": {
+  "days": 1964,
+  "rv_diff_days": 1,
+  "label6_diff_days": 3,
+  "label6_last_diff": "2022-03-12",
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_crypto/DOGE/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/DOGE/trade": {
+  "days": 1121,
+  "rv_diff_days": 125,
+  "label6_diff_days": 255,
+  "label6_last_diff": "2026-04-06",
+  "label6_diff_days_in_alloc": 255
+ },
+ "gmo_crypto/DOGE_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/DOGE_JPY/trade": {
+  "days": 869,
+  "rv_diff_days": 40,
+  "label6_diff_days": 91,
+  "label6_last_diff": "2026-06-28",
+  "label6_diff_days_in_alloc": 91
+ },
+ "gmo_crypto/DOT/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/DOT/trade": {
+  "days": 1544,
+  "rv_diff_days": 129,
+  "label6_diff_days": 246,
+  "label6_last_diff": "2026-06-08",
+  "label6_diff_days_in_alloc": 246
+ },
+ "gmo_crypto/DOT_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/DOT_JPY/trade": {
+  "days": 869,
+  "rv_diff_days": 53,
+  "label6_diff_days": 103,
+  "label6_last_diff": "2026-05-21",
+  "label6_diff_days_in_alloc": 103
+ },
+ "gmo_crypto/ETH/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/ETH/trade": {
+  "days": 1964,
+  "rv_diff_days": 1,
+  "label6_diff_days": 3,
+  "label6_last_diff": "2021-09-17",
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_crypto/ETH_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/ETH_JPY/trade": {
+  "days": 1964,
+  "rv_diff_days": 7,
+  "label6_diff_days": 14,
+  "label6_last_diff": "2024-07-28",
+  "label6_diff_days_in_alloc": 8
+ },
+ "gmo_crypto/FCR/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/FCR/trade": {
+  "days": 1565,
+  "rv_diff_days": 263,
+  "label6_diff_days": 409,
+  "label6_last_diff": "2026-02-21",
+  "label6_diff_days_in_alloc": 409
+ },
+ "gmo_crypto/LINK/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/LINK/trade": {
+  "days": 1509,
+  "rv_diff_days": 308,
+  "label6_diff_days": 473,
+  "label6_last_diff": "2026-07-01",
+  "label6_diff_days_in_alloc": 473
+ },
+ "gmo_crypto/LINK_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/LINK_JPY/trade": {
+  "days": 869,
+  "rv_diff_days": 54,
+  "label6_diff_days": 114,
+  "label6_last_diff": "2026-08-25",
+  "label6_diff_days_in_alloc": 114
+ },
+ "gmo_crypto/LTC/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/LTC/trade": {
+  "days": 1964,
+  "rv_diff_days": 228,
+  "label6_diff_days": 376,
+  "label6_last_diff": "2026-05-16",
+  "label6_diff_days_in_alloc": 256
+ },
+ "gmo_crypto/LTC_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/LTC_JPY/trade": {
+  "days": 1964,
+  "rv_diff_days": 249,
+  "label6_diff_days": 411,
+  "label6_last_diff": "2026-06-27",
+  "label6_diff_days_in_alloc": 346
+ },
+ "gmo_crypto/MNT/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/MNT/trade": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/MNT_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/MNT_JPY/trade": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/NAC/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/NAC/trade": {
+  "days": 625,
+  "rv_diff_days": 202,
+  "label6_diff_days": 255,
+  "label6_last_diff": "2026-08-18",
+  "label6_diff_days_in_alloc": 255
+ },
+ "gmo_crypto/SOL/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/SOL/trade": {
+  "days": 1121,
+  "rv_diff_days": 74,
+  "label6_diff_days": 169,
+  "label6_last_diff": "2024-10-08",
+  "label6_diff_days_in_alloc": 169
+ },
+ "gmo_crypto/SOL_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/SOL_JPY/trade": {
+  "days": 869,
+  "rv_diff_days": 8,
+  "label6_diff_days": 13,
+  "label6_last_diff": "2026-08-07",
+  "label6_diff_days_in_alloc": 13
+ },
+ "gmo_crypto/SUI/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/SUI/trade": {
+  "days": 225,
+  "rv_diff_days": 24,
+  "label6_diff_days": 29,
+  "label6_last_diff": "2026-08-19",
+  "label6_diff_days_in_alloc": 29
+ },
+ "gmo_crypto/SUI_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/SUI_JPY/trade": {
+  "days": 225,
+  "rv_diff_days": 6,
+  "label6_diff_days": 7,
+  "label6_last_diff": "2026-07-27",
+  "label6_diff_days_in_alloc": 7
+ },
+ "gmo_crypto/WILD/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/WILD/trade": {
+  "days": 160,
+  "rv_diff_days": 26,
+  "label6_diff_days": 28,
+  "label6_last_diff": "2026-08-25",
+  "label6_diff_days_in_alloc": 28
+ },
+ "gmo_crypto/XLM/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/XLM/trade": {
+  "days": 1838,
+  "rv_diff_days": 168,
+  "label6_diff_days": 270,
+  "label6_last_diff": "2025-08-20",
+  "label6_diff_days_in_alloc": 236
+ },
+ "gmo_crypto/XRP/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/XRP/trade": {
+  "days": 1964,
+  "rv_diff_days": 2,
+  "label6_diff_days": 3,
+  "label6_last_diff": "2024-02-17",
+  "label6_diff_days_in_alloc": 2
+ },
+ "gmo_crypto/XRP_JPY/bid": {
+  "skip": "no 1m rows"
+ },
+ "gmo_crypto/XRP_JPY/trade": {
+  "days": 1964,
+  "rv_diff_days": 1,
+  "label6_diff_days": 2,
+  "label6_last_diff": "2021-10-13",
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/AUD_CAD/bid": {
+  "days": 103,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/AUD_JPY/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/AUD_NZD/bid": {
+  "days": 103,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/AUD_USD/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/CAD_JPY/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/CHF_JPY/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/EUR_GBP/bid": {
+  "days": 103,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/EUR_JPY/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/EUR_USD/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/GBP_JPY/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/GBP_USD/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/HUF_JPY/bid": {
+  "days": 103,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/MXN_JPY/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/NOK_SEK/bid": {
+  "days": 103,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/NZD_CAD/bid": {
+  "days": 103,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/NZD_JPY/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/NZD_USD/bid": {
+  "days": 1034,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ },
+ "gmo_fx/SEK_JPY/bid": {
+  "days": 103,
+  "rv_diff_days": 0,
+  "label6_diff_days": 0,
+  "label6_last_diff": null,
+  "label6_diff_days_in_alloc": 0
+ }
+}

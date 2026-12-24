@@ -5,7 +5,8 @@
 - 目的: `daily_features` の欠けの閾値が全期間の中央値で決まり、将来の日の欠けで過去の日の判定が変わる経路を塞ぐ。
 - 結果: 既定の動作を因果版（判断する日までの日の中央値）にし、引数 `causal_min_count` を消した。呼出元は全部、因果版の結果を使う。
 - 検証の方法: 合成データで「将来の日を欠けさせても、過去の日の判定が変わらない」テストを先に書き、変更前に失敗することを確かめた。変更後に通ることを確かめた。
-- 未確認: 保存済みの実データの結果は測り直していない（下の「影響を受ける保存結果」を参照）。
+- 実データ: 局面別の配分の2記録（[記録](20261205-regime-allocation.md)、[前向き](20261205-regime-forwardable.md)）は、旧版と同じ値です。配分が使うBTCの局面の列は、使う区間で旧版と完全に同じです。点の値も500回の帰無の確率も変わりません。
+- 未確認: 同じ部品を使うほかの呼出元（下の表）の保存結果は、測り直していません。
 
 ## 目次
 
@@ -13,6 +14,7 @@
 - テストの設計
 - 呼出元の洗い出し
 - 影響を受ける保存結果
+- 局面別の配分で値が変わらない理由
 - 残っている未確認事項
 
 ## 変更の対象と理由
@@ -49,14 +51,34 @@
 
 | 記録・結果 | 依存する経路 | 状態 |
 | --- | --- | --- |
-| `docs/verification/20261205-regime-allocation.md` | `regime_alloc_run.py` → `rough_context` | 旧値は先読みを含む可能性あり（注記を追加） |
-| `docs/verification/20261205-regime-forwardable.md` | `regime_forward_run.py` → `rough_context` | 旧値は先読みを含む可能性あり（注記を追加） |
+| `docs/verification/20261205-regime-allocation.md` | `regime_alloc_run.py` → `rough_context`（BTC） | 値は変わらない（列が同じ。下の節） |
+| `docs/verification/20261205-regime-forwardable.md` | `regime_forward_run.py` → `rough_context`（BTC） | 値は変わらない（列が同じ。下の節） |
 | `docs/verification/20261224-regime-gate.md` | `regime_gate.build_regime`（元から因果版） | 値は変わらない。閾値の説明を実装に合わせた |
-| `results/integration/sized/regime_forwardable.json` | 上の forwardable の結果 | 旧値は先読みを含む可能性あり（測り直していない） |
+| `results/integration/sized/regime_forwardable.json` | 上の forwardable の結果 | 値は変わらない（列が同じ） |
 | `results/regime_gate/v1.json` | `regime_gate`（元から因果版） | 値は変わらない |
+| 上の呼出元の表のうち、ほかの研究スクリプトの保存結果（`rough_context` / `rough_target` 経由） | BTC以外の系列も使う | 旧値は先読みを含む可能性がある（測り直していない） |
 
-- 測り直しを見送った理由: 実データは `F:/fx_trader/data` の1秒足（zip）から5分足を作る必要があり、呼出元の多くは `--nulls 500` などの重い試行を含む。数分で終わらないため、今回の作業では実行していない。
-- 測り直しの方法（後続の作業）: 対象スクリプトを同じ引数で再実行し、旧値（`git show` で取り出した旧版）と新値の差を日単位で比べる。差が出た日数と、その日の件数を記録する。
+## 局面別の配分で値が変わらない理由
+
+配分の測定で `daily_features` を通るのは、L1（荒さ）と L2（6場面）のBTC（`gmo_crypto/BTC/trade`）だけです。L3 はドル円の日の高安幅、L4 は20日の騰落、L5 は週末で、この部品を使いません。
+
+| 比べたもの（BTC） | 結果 |
+| --- | --- |
+| 局面が違う日 | 3日。最後の日は2022-03-12 |
+| 配分が局面を使う区間 | 2022-04-18〜2026-08-28（1,594日） |
+| 区間の中で局面が違う日 | 0日 |
+| 区間へそろえた L1・L2 の列 | 旧版と完全に同じ |
+
+- 帰無は、この区間へ切った列を円環でずらします（乱数の種は0）。列と流れの行列が同じなので、500回の帰無の確率は旧値と同じになります。500回の測定は実行していません。これは入力が同じことからの結論です。
+- 点の値は、この作業の枝のコードで `--nulls 0` を実行し直して確かめました。clean・strict・続く流れの出力は、`results/integration/causal-remeasure/` の保存分と一致しました。
+- 旧値の `results/integration/sized/` の JSON は書き換えていません。
+
+系列全体の比較（旧版は `034b343b~1` の `regime.py`、2026-08-28までの1分足を5分足にして比較）は次のとおりです。
+
+- 1分足のある107系列のうち53系列を比べました（残りの54系列は、2026-08-28までの1分足がありません）。比べた日数は計77,958日です。
+- 実現変動が違う日は2,728日（30系列）、局面（6場面）が違う日は4,640日（29系列）です。2022-04-18以降に違う日がある系列は25ありますが、配分の測定に入る系列はBTCだけです。
+- 系列ごとの内訳: `results/integration/causal-remeasure/label_compare.json`。配分の列の一致: 同じ場所の `allocation_columns.json`。
+- 再現: `scripts/research/regime_label_compare.py --db <本体の data/fx_trader.sqlite3>`。
 
 ## 確認コマンド
 
@@ -65,5 +87,4 @@
 
 ## 残っている未確認事項
 
-- 実データでの旧値と新値の差（日数・件数）は未測定。上の表の結果は「先読みを含む可能性あり」と注記した。
-- `results/` の JSON は、この変更の後に再生成していない。
+- `rough_context` / `rough_target` を使うほかの研究スクリプト（`regime_scan`、`regime_rules`、`dayprob_eval`、`integrate_regime`、`integrate_methods`、`macro_integrate`、`macro_analyze`、`macro_breadth`、`groups_integrate` など）の保存結果は、測り直していません。BTC以外の系列では局面の違う日が多く、値が変わる可能性があります。
