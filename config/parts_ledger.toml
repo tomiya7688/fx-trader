@@ -4085,6 +4085,12 @@ state = "未接続"
 basis = "研究スクリプト。経過の長さで保有を決める取引を費用の正本の後の円で測る実行口。事前登録の版1は不合格（docs/verification/20261224-trend-age-trade.md）"
 
 [[part]]
+path = "scripts/research/trend_cost_gate_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。費用の門（期待の値幅が往復の費用を上回る時だけ建てる）を費用の正本の後の円で測る実行口。版2は版1を見た後の版で、前向きの候補としてのみ扱う（docs/verification/20261224-trend-cost-gate.md）"
+
+[[part]]
 path = "scripts/research/tri_check.py"
 kind = "まとめ"
 state = "未接続"
