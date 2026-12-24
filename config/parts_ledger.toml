@@ -6346,3 +6346,9 @@ path = "scripts/research/session_vol_gate_run.py"
 kind = "取引"
 state = "未接続"
 basis = "研究スクリプト。版2の費用の門の取引を時間帯と直前の変動で絞り、前半で選んだ区画を後半で帰無と比べる実行口（事前登録 config/session_vol_gate.toml、検証 docs/verification/20261224-session-vol-gate.md）"
+
+[[part]]
+path = "scripts/research/regime_label_compare.py"
+kind = "局面"
+state = "未接続"
+basis = "研究スクリプト。旧版と因果版の局面の列を比べる検証用（検証 docs/verification/20261224-regime-causal-default.md）"
