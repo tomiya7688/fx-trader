@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, valid_account_id
 from fx_trader.modes.state import make_reason
+from fx_trader.status.fmt import number as format_number
 from fx_trader.status.snapshot import StatusDataError
 from fx_trader.status.store import StatusStore
 from fx_trader.status.view import is_stale, latest_modes
@@ -32,6 +33,7 @@ NOTICES = {
     "invalid_scope": "対象が正しくないため、依頼を作りませんでした。",
     "invalid_account": "口座の識別子が正しくないため、依頼を作りませんでした。",
     "ledger_failed": "記録に書けなかったため、依頼を作りませんでした。",
+    "close_all_empty": "建玉は0件のため、全建玉の決済の依頼は作りませんでした。",
     "unreadable": "データベースを読めないため、依頼を作りませんでした。"
     "業者の画面で建玉を確認してください。",
 }
@@ -145,6 +147,77 @@ def trader_alive(status: StatusStore, now_ms: int) -> bool:
     return found is not None and not is_stale(found[0], now_ms)
 
 
+# 全建玉の決済の確認に出す建玉の一覧で、先頭から何件まで名前を出すか
+CLOSE_SHOWN = 5
+
+
+# {
+#   "責務": {"ClosePreview": "全建玉の決済の確認に出す、対象の建玉の状態と文を保持する"},
+#   "フィールド": {
+#     "state": "empty(0件)、known(件数が分かる)、unknown(読めない、または古い)",
+#     "lines": "確認の画面に出す(項目, 値)の一覧"
+#   }
+# }
+@dataclass(frozen=True)
+class ClosePreview:
+    state: str
+    lines: tuple[tuple[str, str], ...]
+
+
+# {
+#   "責務": {"close_all_preview": "全建玉の決済の対象になる、仮想口座の建玉を確認の文にする"},
+#   "処理": [
+#     "状態を読めない、古い、対象の口座の情報が無い時は、件数を『分かりません』とし、0件と扱わない",
+#     "対象の口座の建玉が0件なら、state を empty にする",
+#     "建玉があれば、対象の口座の名前、口座ごとの件数、",
+#     "先頭から CLOSE_SHOWN 件の口座と銘柄と向きと数量、残りの件数を出す"
+#   ],
+#   "引数": {
+#     "status": "状態の保存先", "now_ms": "現在の時刻",
+#     "account_id": "対象の口座の識別子。Noneは全口座"
+#   },
+#   "戻り値": {"preview": "確認に出す状態と文"},
+#   "副作用": [],
+#   "エラー": {"StatusDataError": "読めない場合は例外にせず unknown として返す"},
+#   "補足": ["実の業者への接続は未実装のため、この対象は仮想口座の建玉だけ"]
+# }
+def close_all_preview(
+    status: StatusStore, now_ms: int, account_id: str | None = None
+) -> ClosePreview:
+    unknown_count = ("建玉の件数", "分かりません")
+    try:
+        found = status.snapshot()
+    except StatusDataError:
+        found = None
+    if found is None or is_stale(found[0], now_ms):
+        reason = ("理由", "取引の処理の状態が読めないか、古いため")
+        return ClosePreview("unknown", (unknown_count, reason))
+    accounts = [
+        detail
+        for detail in found[1].accounts
+        if account_id is None or detail.account_id == account_id
+    ]
+    if not accounts:
+        reason = ("理由", "仮想口座の建玉の情報がないため")
+        return ClosePreview("unknown", (unknown_count, reason))
+    total = sum(len(detail.positions) for detail in accounts)
+    if total == 0:
+        return ClosePreview("empty", (("建玉の件数", "0件"),))
+    names = "、".join(detail.account_id for detail in accounts)
+    lines = [("対象", f"仮想口座: {names}"), ("建玉の件数", f"{total}件")]
+    lines += [(f"口座 {d.account_id}", f"{len(d.positions)}件") for d in accounts]
+    pairs = [(detail.account_id, p) for detail in accounts for p in detail.positions]
+    for number, (name, position) in enumerate(pairs[:CLOSE_SHOWN], start=1):
+        side = {1: "買い", -1: "売り"}.get(position.side, "向きは不明")
+        lines.append(
+            (f"建玉{number}", f"{name} {position.symbol} {side} {format_number(position.units)}")
+        )
+    rest = len(pairs) - CLOSE_SHOWN
+    if rest > 0:
+        lines.append(("残り", f"{rest}件"))
+    return ClosePreview("known", tuple(lines))
+
+
 # {
 #   "責務": {"known_accounts": "記録とスナップショットに現れる口座の識別子を返す"},
 #   "処理": ["mainと、モード変更に現れる識別子と、公開した口座の識別子を集め、mainを先頭に並べる"],
@@ -187,6 +260,8 @@ def _record_mode(
 #     "緊急停止は、動いていれば依頼を作り、いつでも対象の口座のモード変更を追記する",
 #     "他は取引の処理が止まっていれば何も作らない",
 #     "解除は緊急停止中の口座だけが対象で、その口座の評価へのモード変更を追記してから依頼を作る",
+#     "全建玉の決済は、対象の建玉が0件なら依頼を作らず close_all_empty を返す",
+#     "件数が分からない時は、取引の処理が動いていれば依頼を作る",
 #     "承認、承認の取り消し、取消失敗の確認は、対象を検査して依頼を作る。モードは変えない",
 #     "口座の識別子を指定した時は、依頼の引数に入れる。指定しなければ全口座が対象"
 #   ],
@@ -231,6 +306,8 @@ def submit_operation(
         return OperationResult(recorded, "recorded_only" if recorded else "trader_down")
     if not alive:
         return OperationResult(False, "trader_down")
+    if kind == "close_all" and close_all_preview(status, now_ms, account_id).state == "empty":
+        return OperationResult(False, "close_all_empty")
     if kind == "release_emergency":
         stopped = [
             name

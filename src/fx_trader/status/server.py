@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, quote, urlsplit
 from fx_trader.status.operations import (
     NOTICES,
     OPERATIONS,
+    close_all_preview,
     emergency_stop_from_command,
     submit_operation,
     trader_alive,
@@ -157,6 +158,23 @@ class StatusApp:
         return _html(200, render_fragment(view))
 
     # {
+    #   "責務": {"_confirm_lines": "確認の画面に出す判定の内容を、操作ごとに作る"},
+    #   "処理": [
+    #     "承認は仮想口座の判定の内容を出す",
+    #     "全建玉の決済は、GUIと同じく全口座の仮想口座の建玉の内容を出す",
+    #     "他の操作は内容を出さない"
+    #   ],
+    #   "引数": {"kind": "操作の名前", "ledger": "記録", "status": "状態", "scope": "承認の対象"},
+    #   "戻り値": {"lines": "(項目, 値)の一覧"}
+    # }
+    def _confirm_lines(self, kind, ledger, status, scope) -> list[tuple[str, str]]:
+        if kind == "approve":
+            return judgement_lines(ledger, scope or "all")
+        if kind == "close_all":
+            return list(close_all_preview(status, self.now_ms()).lines)
+        return []
+
+    # {
     #   "責務": {"_confirm": "確認の画面を返す"},
     #   "処理": ["確認が必要な操作だけ受け付ける", "承認なら、仮想口座の判定の内容を添える"],
     #   "引数": {"kind": "操作の名前", "scope": "承認の対象"},
@@ -169,7 +187,12 @@ class StatusApp:
             if not self.ledger_path.is_file():
                 raise StatusDataError(f"記録のファイルがありません: {self.ledger_path}")
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
-                lines = judgement_lines(ledger, scope or "all") if kind == "approve" else []
+                if (
+                    kind == "close_all"
+                    and close_all_preview(status, self.now_ms()).state == "empty"
+                ):
+                    return 303, {"Location": "/?notice=close_all_empty", "Content-Length": "0"}, b""
+                lines = self._confirm_lines(kind, ledger, status, scope)
                 alive = trader_alive(status, self.now_ms())
         except (StatusDataError, sqlite3.Error, ValueError, TypeError, KeyError) as error:
             return _html(200, render_unreadable(str(error)))

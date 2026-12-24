@@ -44,8 +44,10 @@ from fx_trader.status.credentials import CredentialStore, WindowsCredentialStore
 from fx_trader.status.fmt import age_text, clock, number, percent, signed_yen, yen
 from fx_trader.status.keys_gui import KeysDialog
 from fx_trader.status.operations import (
+    NOTICES,
     OPERATIONS,
     OperationResult,
+    close_all_preview,
     submit_operation,
     trader_alive,
 )
@@ -303,7 +305,11 @@ def view_tables(view: StatusView) -> dict[str, Table]:
 #   "戻り値": {"lines": "名前(objectName)から文への辞書"}
 # }
 def overall_lines(view: StatusView) -> dict[str, str]:
-    since = "" if view.overall_since_ms is None else f"、変更: {jst_text(view.overall_since_ms)}"
+    since = (
+        ""
+        if view.overall_since_ms is None
+        else f"（変わった時刻: {jst_text(view.overall_since_ms)}）"
+    )
     evaluation = {True: "動作中", False: "停止中(設定)", None: "-"}[view.evaluation_running]
     if view.trader_alive:
         trader = "動作中"
@@ -500,6 +506,17 @@ class StatusWindow(QMainWindow):
         KeysDialog(self._credential_store, self).exec()
 
     # {
+    #   "責務": {"_set_line": "全体と動作の1行の文と、UIAの名前(見出し: 値)を同時に更新する"},
+    #   "処理": ["文字を表示に出す", "Nameを見出しと今の値にする。値が読めるようにするため"],
+    #   "引数": {"name": "部品の名前(objectName)", "text": "表示する文"},
+    #   "戻り値": []
+    # }
+    def _set_line(self, name: str, text: str) -> None:
+        label = self._lines[name]
+        label.setText(text)
+        label.setAccessibleName(f"{self._line_titles[name]}: {text}")
+
+    # {
     #   "責務": {"refresh": "記録と状態を読んで、表示を差し替える"},
     #   "処理": [
     #     "読めない時は、最後の表示を残さず、読めないことだけを表示する",
@@ -508,17 +525,6 @@ class StatusWindow(QMainWindow):
     #   "引数": {},
     #   "戻り値": []
     # }
-    def _set_line(self, name: str, text: str) -> None:
-        # {
-        #   "責務": {"_set_line": "全体と動作の1行の文と、UIAの名前(見出し: 値)を同時に更新する"},
-        #   "処理": ["文字を表示に出す", "Nameを見出しと今の値にする。値が読めるようにするため"],
-        #   "引数": {"name": "部品の名前(objectName)", "text": "表示する文"},
-        #   "戻り値": []
-        # }
-        label = self._lines[name]
-        label.setText(text)
-        label.setAccessibleName(f"{self._line_titles[name]}: {text}")
-
     def refresh(self) -> None:
         try:
             view = load_view(self.ledger_path, self.status_path, self.now_ms())
@@ -562,7 +568,15 @@ class StatusWindow(QMainWindow):
         try:
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
                 alive = trader_alive(status, self.now_ms())
-                if op.confirm and not self._confirm(kind, op.description, [], not alive):
+                lines: list[tuple[str, str]] = []
+                if kind == "close_all":
+                    preview = close_all_preview(status, self.now_ms())
+                    if preview.state == "empty":
+                        self._show_banner(NOTICES["close_all_empty"])
+                        self.refresh()
+                        return NOTICES["close_all_empty"]
+                    lines = list(preview.lines)
+                if op.confirm and not self._confirm(kind, op.description, lines, not alive):
                     return self._cancelled()
                 result = submit_operation(ledger, status, kind, self.now_ms())
             message = result.message
