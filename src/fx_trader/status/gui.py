@@ -512,11 +512,6 @@ class StatusWindow(QMainWindow):
     #   "戻り値": []
     # }
     def _set_line(self, name: str, text: str) -> None:
-        #   "責務": {"_set_line": "全体と動作の1行の文と、UIAの名前(見出し: 値)を同時に更新する"},
-        #   "処理": ["文字を表示に出す", "Nameを見出しと今の値にする。値が読めるようにするため"],
-        #   "引数": {"name": "部品の名前(objectName)", "text": "表示する文"},
-        #   "戻り値": []
-        # }
         label = self._lines[name]
         label.setText(text)
         label.setAccessibleName(f"{self._line_titles[name]}: {text}")

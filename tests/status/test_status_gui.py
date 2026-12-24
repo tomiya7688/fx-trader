@@ -343,7 +343,7 @@ def test_reason_has_no_internal_codes():
         assert text
         assert not re.search(r"G\d|S\d|user_stop|stop:|emergency:|:", text), text
     assert reason_text("G1: 日の損失が上限に達した").startswith(
-        "日の損失が上限に達したため、停止ルールで評価に変わりました。"
+        "停止ルールで評価に変わりました（原因: 日の損失が上限に達した）。"
     )
     assert reason_text("-") == "-"
 
@@ -703,10 +703,20 @@ def test_close_all_unknown_positions_say_unknown_and_still_allow_request(tmp_pat
 
 def test_stop_reason_gives_cause_change_and_next_step():
     text = reason_text(make_reason("stop", ["G1"]))
-    assert text.startswith("日の損失が上限に達したため、停止ルールで評価に変わりました。")
+    assert text.startswith("停止ルールで評価に変わりました（原因: 日の損失が上限に達した）。")
     assert "このアプリはまだ実際の業者へ注文を出さないため、実の建玉はありません" in text
     assert "この停止ルールでは仮想の取引は止めません" in text and "利用者の操作は不要です" in text
     assert "実の建玉を決済" not in text and "実の新規注文を止め" not in text
     assert "仮想の取引は続きます" not in text
     assert "緊急停止" in text
     assert "変えました" not in text
+
+
+def test_stop_text_reads_naturally_for_any_cause():
+    # 原因の文の末尾が「ため」に続けられない形でも、自然な日本語になる
+    for raw in ["stop:S2", "stop:ZZ9", "stop:G3+S2"]:
+        text = reason_text(raw)
+        assert "停止ルールで評価に変わりました（原因: " in text
+        assert "未満ため" not in text and "低いため" not in text and "未知ため" not in text
+    assert "（原因: 直近の利益÷損失が基準未満）" in reason_text("stop:S2")
+    assert "（原因: ZZ9）" in reason_text("stop:ZZ9")
