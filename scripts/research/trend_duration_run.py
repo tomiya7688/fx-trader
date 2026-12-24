@@ -5,8 +5,8 @@
 #     "FX・暗号資産は1時間足の終値(FXは買値と売値の中値)から、日足は UTC の日の最後の足の終値を作る。株は手元の日足の終値",
 #     "end より前の価格だけを使う。同じ時刻に揃った銘柄だけを使う(inner)",
 #     "trend_duration.evaluate で判断時点ごとに、予想と基準と実際の値を記録する",
-#     "残りの長さの誤差の差と、ペース継続のBrierの差を、時間ブロックの再標本化(2,000回)で区間にする",
-#     "区画(市場×足)×指標の数で Bonferroni 補正し、区間の下限が0を超え件数が足りる時だけ合格とする"
+#     "3指標（A 残りの長さ・基準は全体の中央値、B ペース継続、C 残りの長さ・基準は経過の長さ版）の差を、時間ブロックの再標本化(2,000回)で区間にする",
+#     "区画(市場×足)×指標の数(3)で Bonferroni 補正し、区間の下限が0を超え件数が足りる時だけ合格とする"
 #   ],
 #   "補足": [
 #     "設計: docs/features/trend-duration.md。条件の正本: config/trend_duration.toml（結果を見た後に変えない）",
@@ -205,7 +205,7 @@ def verdict(stat: dict, n: int, blocks: int, min_n: int, min_blocks: int) -> str
 
 
 # {
-#   "責務": {"measure_cell": "1区画（市場×足）の予想と基準を測り、2指標の差の区間と判定を返す"},
+#   "責務": {"measure_cell": "1区画（市場×足）の予想と基準を測り、3指標の差の区間と判定を返す"},
 #   "処理": [
 #     "価格を揃え、evaluate で判断時点ごとの記録を作る",
 #     "残りの長さは基準の誤差−予想の誤差、ペースは基準のBrier−予想のBrierを判断ごとに作る",
@@ -228,6 +228,15 @@ def measure_cell(closes, cfg: TrendConfig, step: int, block_bars: int, k: int, b
         [abs(r["base_rem"] - r["real_rem"]) - abs(r["pred_rem"] - r["real_rem"]) for r in rem]
     )
     b_rem = np.array([r["t"] // block_bars for r in rem], dtype=int)
+    # 指標C: 経過の長さ版の基準。基準が無い点（経過以上の完了した流れが無い）は除く
+    rem_age = [r for r in rem if np.isfinite(r["base_rem_age"])]
+    d_age = np.array(
+        [
+            abs(r["base_rem_age"] - r["real_rem"]) - abs(r["pred_rem"] - r["real_rem"])
+            for r in rem_age
+        ]
+    )
+    b_age = np.array([r["t"] // block_bars for r in rem_age], dtype=int)
     d_hold = np.array(
         [
             (r["base_hold"] - r["real_hold"]) ** 2 - (r["pred_hold"] - r["real_hold"]) ** 2
@@ -236,8 +245,10 @@ def measure_cell(closes, cfg: TrendConfig, step: int, block_bars: int, k: int, b
     )
     b_hold = np.array([r["t"] // block_bars for r in hold], dtype=int)
     st_rem = block_interval(d_rem, b_rem, boot["n"], boot["seed"], alpha)
+    st_age = block_interval(d_age, b_age, boot["n"], boot["seed"], alpha)
     st_hold = block_interval(d_hold, b_hold, boot["n"], boot["seed"], alpha)
     n_blocks_rem = int(np.unique(b_rem).size)
+    n_blocks_age = int(np.unique(b_age).size)
     n_blocks_hold = int(np.unique(b_hold).size)
     return {
         "summary": summarize(recs),
@@ -247,6 +258,14 @@ def measure_cell(closes, cfg: TrendConfig, step: int, block_bars: int, k: int, b
             "n": len(rem),
             "blocks": n_blocks_rem,
             "verdict": verdict(st_rem, len(rem), n_blocks_rem, boot["min_n"], boot["min_blocks"]),
+        },
+        "rem_age": {
+            "diff_mae": st_age,
+            "n": len(rem_age),
+            "blocks": n_blocks_age,
+            "verdict": verdict(
+                st_age, len(rem_age), n_blocks_age, boot["min_n"], boot["min_blocks"]
+            ),
         },
         "hold": {
             "diff_brier": st_hold,
@@ -301,10 +320,10 @@ def load_market(market: dict, name: str, tf_name: str, end: str):
 
 
 # {
-#   "責務": {"run_all": "設定の全区画を測り、Bonferroniの K を全区画の指標数で決めて判定する"},
+#   "責務": {"run_all": "設定の全区画を測り、Bonferroniの K を区画数×指標数（設定の indicators）で決めて判定する"},
 #   "処理": [
 #     "市場と足の組（区画）を設定から作り、K = 区画数 × 2指標 とする",
-#     "区画ごとに価格を揃えて measure_cell を呼ぶ",
+#     "区画ごとに価格を揃えて measure_cell を呼ぶ（K = 区画数 × indicators = 3）",
 #     "結果を JSON に書く（件数と判定を含む）"
 #   ],
 #   "引数": {"conf": "設定の辞書", "only": "市場名と足（例 fx:h1）。空なら全部"},
@@ -317,7 +336,7 @@ def run_all(conf: dict, only: str | None = None) -> dict:
             if only and only != f"{name}:{tf_name}":
                 continue
             cells.append((name, tf_name, market))
-    k = 2 * len(cells)
+    k = int(conf["indicators"]) * len(cells)
     boot = bootstrap_settings(conf, k)
     results = {}
     for name, tf_name, market in cells:
