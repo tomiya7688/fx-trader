@@ -66,8 +66,10 @@ unit = 1
 
 [markets.fx]
 # 為替の現物(1倍)。FRED の日次(DEXJPUS、DEXUSEU、DEXUSUK、NY昼)から作る。始値が無いので、寄値は終値で代用する(仮定)
-symbols = ["USD_JPY", "EUR_JPY", "GBP_JPY", "EUR_USD", "GBP_USD"]
-excluded = {}
+# 円建ての価格: USD_JPY は DEXJPUS、EUR_JPY は DEXUSEU×DEXJPUS、GBP_JPY は DEXUSUK×DEXJPUS（両方が有る日だけ）
+symbols = ["USD_JPY", "EUR_JPY", "GBP_JPY"]
+# 除外: EUR_USD・GBP_USD は見積り通貨がドルで、円に直す規則をこの版では決めていない。AUD_JPY は FRED に系列が無い
+excluded = { "EUR_USD" = "見積り通貨がドルで、円換算の規則を事前に決めていない", "GBP_USD" = "見積り通貨がドルで、円換算の規則を事前に決めていない", "AUD_JPY" = "FRED に日次の系列が無い" }
 fee_bp = 0.2
-# 片道のスプレッドは scripts 側の spread_profile_gmo_fx.toml の時間ごとの中央値の平均(GBP_USDは実測が無く、EUR_USDを仮定に使う)
+# 片道のスプレッドは scripts 側の spread_profile_gmo_fx.toml の時間ごとの中央値の平均(USD_JPY・EUR_JPY・GBP_JPY の実測)
 unit = 1
