@@ -166,7 +166,8 @@ def holds_for_symbol(direction, age, t_ms, pool: Pool, arm: str, fixed_bars: int
 #     "symbol": "銘柄", "open_": "始値の配列", "t_ms": "時刻(ms)の配列", "direction": "時点ごとの向き",
 #     "hold": "時点ごとの保有（NaN は建てない）", "limit": "読む最後の足の番号の次（この番号以上は読まない）",
 #     "notional": "1取引の建玉（円）", "min_units": "最小注文の単位（None なら適用しない）",
-#     "stats": "件数を数える辞書（None なら数えない）"
+#     "stats": "件数を数える辞書（None なら数えない）",
+#     "margin_bp": "時点ごとの余白(bp)＝期待の値幅−往復の費用。None なら門をかけない。正の時だけ建てる（版2）。NaN は建てない"
 #   },
 #   "戻り値": {"trades": "取引の列（費用はまだ引いていない）"}
 # }
@@ -180,6 +181,7 @@ def simulate_symbol(
     notional: float,
     min_units: float | None = None,
     stats: dict | None = None,
+    margin_bp=None,
 ) -> list[Trade]:
     open_ = np.asarray(open_, dtype=float)
     n = len(open_)
@@ -194,6 +196,17 @@ def simulate_symbol(
             _count(stats, "no_baseline")
             t += 1
             continue
+        if margin_bp is not None:
+            # 費用の門: 期待の値幅 − 往復の費用 が正の時だけ建てる（等しい時は建てない）
+            m = float(margin_bp[t])
+            if not np.isfinite(m):
+                _count(stats, "no_margin")
+                t += 1
+                continue
+            if m <= 0:
+                _count(stats, "cost_gate")
+                t += 1
+                continue
         bars = max(1, int(np.floor(h + 0.5)))
         e, x = t + 1, t + 1 + bars
         if x >= limit:
@@ -293,3 +306,123 @@ def block_interval(diff: np.ndarray, block: np.ndarray, n: int, seed: int, alpha
     boot = sums[pick].sum(axis=1) / cnts[pick].sum(axis=1)
     lo, hi = np.quantile(boot, [alpha / 2, 1 - alpha / 2])
     return {"mean": float(diff.mean()), "lower": float(lo), "upper": float(hi)}
+
+
+# {
+#   "責務": {"expected_bp_table": "同じ市場の全銘柄の完了した流れから、判断時点ごとの期待の値幅(bp)を出す（版2の費用の門の見積もり）"},
+#   "処理": [
+#     "銘柄ごとに流れを切り、非打ち切りで終わりの次の足（E+1）がある流れだけを集める。全銘柄を1つの参照にまとめ、終わりの次の足の時刻で並べる",
+#     "判断時点 t ごとに、終わりの次の足の時刻が t の時刻以下の流れ（判断時点までに確定したもの）を取る",
+#     "経過 a 以上の長さ（L ≥ a）の流れだけを使い、向き × (log open[E+1] − log open[start+a]) × 1e4 の平均を取る",
+#     "参照が min_ref 件に届かない時は NaN（見積もりなし）。向き0と経過0の時点も NaN"
+#   ],
+#   "引数": {
+#     "closes": "銘柄 → 終値の配列", "opens": "銘柄 → 始値の配列", "times": "銘柄 → 時刻(ms)の配列",
+#     "directions": "銘柄 → 時点ごとの向き", "ages": "銘柄 → 時点ごとの経過", "cfg": "流れの固定値（min_ref を使う）"
+#   },
+#   "戻り値": {"expected": "銘柄 → 時点ごとの期待の値幅(bp)。見積もり無しは NaN"}
+# }
+def expected_bp_table(
+    closes, opens, times, directions, ages, cfg: TrendConfig = DEFAULT_CONFIG
+) -> dict:
+    syms = list(closes)
+    offs: dict[str, int] = {}
+    off = 0
+    for s in syms:
+        offs[s] = off
+        off += len(closes[s])
+    logo = (
+        np.concatenate([np.log(np.asarray(opens[s], dtype=float)) for s in syms])
+        if syms
+        else np.zeros(0)
+    )
+    gstart: list[int] = []
+    gend: list[int] = []
+    length: list[int] = []
+    dirs: list[int] = []
+    end_ms: list[int] = []
+    for s in syms:
+        close = np.asarray(closes[s], dtype=float)
+        n = len(close)
+        if n == 0:
+            continue
+        for f in flows_until(close, n - 1, cfg):
+            # 打ち切りと先頭の流れは使わない。終わりの次の足が無い流れも使わない
+            if not f.ended or f.truncated or f.end + 1 >= n:
+                continue
+            gstart.append(offs[s] + f.start)
+            gend.append(offs[s] + f.end + 1)
+            length.append(f.end - f.start)
+            dirs.append(f.direction)
+            end_ms.append(int(np.asarray(times[s])[f.end + 1]))
+    order = np.argsort(np.asarray(end_ms, dtype=np.int64), kind="stable")
+    g_start = np.asarray(gstart, dtype=np.int64)[order]
+    g_end = np.asarray(gend, dtype=np.int64)[order]
+    lens = np.asarray(length, dtype=np.int64)[order]
+    dr = np.asarray(dirs, dtype=float)[order]
+    ends = np.asarray(end_ms, dtype=np.int64)[order]
+
+    out: dict = {}
+    for s in syms:
+        d = np.asarray(directions[s])
+        a = np.asarray(ages[s])
+        t_ms = np.asarray(times[s])
+        res = np.full(len(d), np.nan)
+        for t in np.flatnonzero(d != 0):
+            age = int(a[t])
+            if age <= 0:
+                continue
+            # 判断時点 t までに終わりの次の足が確定した流れだけ（時刻が t 以下）
+            k = int(np.searchsorted(ends, int(t_ms[t]), side="right"))
+            sel = lens[:k] >= age
+            if int(sel.sum()) < cfg.min_ref:
+                continue
+            vals = dr[:k][sel] * (logo[g_end[:k][sel]] - logo[g_start[:k][sel] + age]) * 1e4
+            res[t] = float(vals.mean())
+        out[s] = res
+    return out
+
+
+# {
+#   "責務": {"shifted_trades": "取引を同じ銘柄・同じ向き・同じ保有のまま時間だけずらし、帰無の取引を作る（費用は見ない）"},
+#   "処理": [
+#     "建てる足と決済の足を shift 本ずらす。決済がずらした読み範囲（limit）の外、または足が無い時は落とす",
+#     "建値・決済値はずらした先の始値、粗い損益は元と同じ式で作り直す",
+#     "最小注文（min_units）を満たさない時は落とす"
+#   ],
+#   "引数": {
+#     "trades": "元の取引の列", "open_": "その銘柄の始値", "t_ms": "時刻(ms)", "shift": "ずらす本数（正）",
+#     "limit": "読む最後の足の番号の次", "min_units": "最小注文の単位（None なら適用しない）"
+#   },
+#   "戻り値": {"moved": "ずらした取引の列", "dropped": "落とした件数"}
+# }
+def shifted_trades(trades, open_, t_ms, shift: int, limit: int, min_units: float | None = None):
+    open_ = np.asarray(open_, dtype=float)
+    n = len(open_)
+    moved: list[Trade] = []
+    dropped = 0
+    for tr in trades:
+        e, x = tr.entry + shift, tr.exit + shift
+        if x >= limit or x >= n or e >= n:
+            dropped += 1
+            continue
+        price = float(open_[e])
+        if min_units is not None and tr.notional / price < min_units:
+            dropped += 1
+            continue
+        moved.append(
+            Trade(
+                symbol=tr.symbol,
+                side=tr.side,
+                entry=e,
+                exit=x,
+                hold=tr.hold,
+                entry_ms=int(t_ms[e]),
+                exit_ms=int(t_ms[x]),
+                entry_price=price,
+                exit_price=float(open_[x]),
+                notional=float(tr.notional),
+                gross_bp=tr.side * float(np.log(open_[x] / price)) * 1e4,
+            )
+        )
+    return moved, dropped
