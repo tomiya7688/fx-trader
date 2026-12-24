@@ -4091,6 +4091,18 @@ state = "未接続"
 basis = "研究スクリプト。費用の門（期待の値幅が往復の費用を上回る時だけ建てる）を費用の正本の後の円で測る実行口。版2は版1を見た後の版で、不合格のため前向きの候補にもしない（docs/verification/20261224-trend-cost-gate.md）"
 
 [[part]]
+path = "src/fx_trader/predict/trend_equity_trade.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究用の株・ETFの日足の取引の模擬（1口座・同時1銘柄・費用の門）。物差し・取引器からは import されない。試験（tests/predict/test_trend_equity_trade.py）と事前登録の測定（株の版1）で使用"
+
+[[part]]
+path = "scripts/research/trend_equity_daily_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。株・ETFの日足で費用の門を付けた流れの取引を日本と米国で別々に測る実行口（config/trend_duration.toml の [trade_equity_daily]）。結果は docs/verification/20261224-trend-equity-daily.md"
+
+[[part]]
 path = "scripts/research/tri_check.py"
 kind = "まとめ"
 state = "未接続"
