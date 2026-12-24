@@ -7,7 +7,7 @@ import re
 import sqlite3
 
 import pytest
-from status_data import NOW, fill_ledger, sample_snapshot
+from status_data import NOW, fill_ledger, sample_snapshot, trade
 
 pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget, Q
 from fx_trader.ledger.journal import save  # noqa: E402
 from fx_trader.ledger.records import ModeChange  # noqa: E402
 from fx_trader.modes.state import make_reason  # noqa: E402
+from fx_trader.status.fmt import signed_yen  # noqa: E402
 from fx_trader.status.gui import StatusWindow, overall_lines, view_tables  # noqa: E402
 from fx_trader.status.operations import OPERATIONS  # noqa: E402
 from fx_trader.status.reasons import reason_text  # noqa: E402
@@ -258,7 +259,7 @@ def test_window_starts_outside_the_repository_root(tmp_path, monkeypatch):
 def test_batch_approve_order(tmp_path):
     shown = []
 
-    def confirm_approve(items, down):
+    def confirm_approve(items, down, account_id):
         shown.extend(items)
         return True
 
@@ -284,7 +285,7 @@ def test_batch_approve_cancel_creates_nothing(tmp_path):
     win, _, status_path = window(
         tmp_path,
         pick_scopes=lambda scopes: list(scopes),
-        confirm_approve=lambda items, down: False,
+        confirm_approve=lambda items, down, account_id: False,
     )
     assert win.run_operation("approve") is None
     assert "取りやめ" in win.findChild(QLabel, "status-banner").text()
@@ -317,7 +318,10 @@ def test_batch_approve_with_trader_down_asks_nothing(tmp_path):
 def test_detail_lists_every_target_and_the_disclaimer():
     from fx_trader.status.gui import approve_detail_text
 
-    text = approve_detail_text([("USD_JPY", [("勝率", "60.0%")]), ("all", [("勝率", "55.0%")])])
+    text = approve_detail_text(
+        [("USD_JPY", [("勝率", "60.0%")]), ("all", [("勝率", "55.0%")])], "only-01"
+    )
+    assert text.startswith("承認先の口座: only-01(仮想)")
     assert "USD_JPY" in text and "全体" in text
     assert "  勝率: 60.0%" in text and "  勝率: 55.0%" in text
     assert "取引してもよい" in text and "仮想口座" in text
@@ -562,9 +566,10 @@ def test_revoke_uses_the_account_shown_on_the_screen(tmp_path):
 #   "責務": {"test_approve_uses_shown_account": "mainが無い時、一括承認が画面の口座を使う検査"},
 #   "処理": [
 #     "mainの記録も公開も無く、only-01だけの記録と公開を用意する",
-#     "一括承認でUSD_JPYを選び、確認に出る判定と依頼の口座を見る"
+#     "only-01の仮想取引を1件保存する。判定が既定のmainに戻れば件数0になり失敗する",
+#     "一括承認でUSD_JPYを選び、確認に出る口座・判定の件数と損益と依頼の口座を見る"
 #   ],
-#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "作業フォルダを変える道具"},
+#   "引数": {"tmp_path": "一時フォルダ"},
 #   "戻り値": []
 # }
 def test_approve_uses_the_account_shown_without_main(tmp_path):
@@ -574,15 +579,21 @@ def test_approve_uses_the_account_shown_without_main(tmp_path):
     with Store(ledger_path) as ledger:
         save(
             ledger,
-            [ModeChange(NOW - 100, "USD_JPY", "practice", make_reason("approve"), "only-01")],
+            [
+                ModeChange(NOW - 100, "USD_JPY", "practice", make_reason("approve"), "only-01"),
+                # 表示口座の取引は1件・+1500円。mainの取引は無いままにする(有無で表示口座が変わる)
+                trade(trade_id="v1", account_id="only-01", pnl=1500.0),
+            ],
         )
     detail = AccountDetail("only-01", "model", "evaluation", None)
     with StatusStore(status_path) as status:
         status.publish(sample_snapshot(accounts=(detail,)), NOW - 1000)
     shown = []
+    dialog_accounts = []
 
-    def confirm_approve(items, down):
+    def confirm_approve(items, down, account_id):
         shown.extend(items)
+        dialog_accounts.append(account_id)
         return True
 
     win = StatusWindow(
@@ -597,6 +608,10 @@ def test_approve_uses_the_account_shown_without_main(tmp_path):
         sent = [r.params for r in status.requests() if r.kind == "approve"]
     assert sent == [{"scope": "USD_JPY", "account_id": "only-01"}]
     assert [scope for scope, _ in shown] == ["USD_JPY"]
+    assert dialog_accounts == ["only-01"]
+    judgement = dict(shown[0][1])
+    assert judgement["仮想口座の取引"] == "1件"
+    assert judgement["損益の合計"] == signed_yen(1500.0)
 
 
 def test_a_failure_in_the_middle_shows_accepted_and_missing_targets(tmp_path, monkeypatch):
