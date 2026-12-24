@@ -63,6 +63,7 @@
 | `src/fx_trader/relative/` | 通貨・資産の相対値(強弱)を時間ごとに出す純粋関数の部品。通貨強弱の分解、三角の乖離、横断面(市場因子と固有の動き)、資 | [adoption-log](features/adoption-log.md)、[relative-value](features/relative-value.md) | | |
 | `src/fx_trader/predict/context.py` | 他の通貨との関係と局面の列を、市場の60分格子から作る(物差しの版5) | [予想の物差し](features/prediction-scoreboard.md) | `tests/predict/test_scoreboard_context.py` | [版5の記録](verification/20261223-predictor-context.md) |
 | `src/fx_trader/predict/trend_duration.py` | 流れの向き・経過・速さを判断時点までの価格から出し、残りの長さとペースの継続を過去の似た流れから見積もる（評価の基準つき） | [流れの長さとペース](features/trend-duration.md) | `tests/predict/test_trend_duration.py` | なし（合成データの試験のみ） |
+| `scripts/research/trend_duration_run.py`、`config/trend_duration.toml`、`results/trend_duration/measure.json` | 流れの長さとペースの予想を実データ（2026-08-29より前）で測り、事前登録の合否を付ける | [流れの長さとペース](features/trend-duration.md) | [実データ測定](verification/20261224-trend-duration.md) | `tests/research/test_trend_duration_run.py` |
 | `src/fx_trader/predict/macro.py` の `macro_matrix`、`scripts/research/scoreboard_run.py` の `add_macro` | 外部市場の日足の列を予測の時刻ごとに行へ付ける（物差しの版6、欠けはnanで行を落とさない） | [予想の物差し](features/prediction-scoreboard.md#版6の事前登録外部市場の日足実行の前に固定) | `tests/predict/test_scoreboard_macro.py` | [版6の記録](verification/20261223-predictor-macro.md) |
 | `src/fx_trader/reports.py` | 品質の判定結果をCSVに出力する |  | | |
 | `src/fx_trader/respawn.py` | 保存先の読み書きが壊れた記録を、新しいプロセスに入れ替える | [data-collection](features/data-collection.md) | | |
