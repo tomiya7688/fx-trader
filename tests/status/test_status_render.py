@@ -246,9 +246,10 @@ def test_reason_is_shown_in_words_and_escaped(tmp_path):
     html = render_fragment(build_view(ledger, status, NOW))
     reason = re.search(r'<dd id="status-reason">.*?</dd>', html, re.S).group(0)
     assert (
-        "停止ルールで評価に変えました(日の損失が上限に達した、&lt;i&gt;未知&lt;/i&gt;) メモ"
+        "日の損失が上限に達した、&lt;i&gt;未知&lt;/i&gt;ため、停止ルールで評価に変わりました。"
         in reason
     )
+    assert " メモ（変わった時刻: " in reason
     assert "G1" not in reason and "<i>" not in reason
 
 

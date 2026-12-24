@@ -143,7 +143,11 @@ def _table(
 #   "戻り値": {"html": "部分のHTML"}
 # }
 def _overall(view: StatusView) -> str:
-    since = "" if view.overall_since_ms is None else f"、変更: {jst_text(view.overall_since_ms)}"
+    since = (
+        ""
+        if view.overall_since_ms is None
+        else f"（変わった時刻: {jst_text(view.overall_since_ms)}）"
+    )
     review = "見直しが必要です" if view.needs_review else "見直しは不要です"
     evaluation = {True: "動作中", False: "停止中(設定)", None: "-"}[view.evaluation_running]
     return (

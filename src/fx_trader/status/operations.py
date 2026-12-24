@@ -32,6 +32,7 @@ NOTICES = {
     "invalid_scope": "対象が正しくないため、依頼を作りませんでした。",
     "invalid_account": "口座の識別子が正しくないため、依頼を作りませんでした。",
     "ledger_failed": "記録に書けなかったため、依頼を作りませんでした。",
+    "close_all_empty": "建玉は0件のため、全建玉の決済の依頼は作りませんでした。",
     "unreadable": "データベースを読めないため、依頼を作りませんでした。"
     "業者の画面で建玉を確認してください。",
 }
@@ -143,6 +144,61 @@ def trader_alive(status: StatusStore, now_ms: int) -> bool:
     except StatusDataError:
         return False
     return found is not None and not is_stale(found[0], now_ms)
+
+
+# 全建玉の決済の確認に出す建玉の一覧で、先頭から何件まで名前を出すか
+CLOSE_SHOWN = 5
+
+
+# {
+#   "責務": {"ClosePreview": "全建玉の決済の確認に出す、対象の建玉の状態と文を保持する"},
+#   "フィールド": {
+#     "state": "empty(0件)、known(件数が分かる)、unknown(読めない、または古い)",
+#     "lines": "確認の画面に出す(項目, 値)の一覧"
+#   }
+# }
+@dataclass(frozen=True)
+class ClosePreview:
+    state: str
+    lines: tuple[tuple[str, str], ...]
+
+
+# {
+#   "責務": {"close_all_preview": "全建玉の決済の対象になる、実口座の建玉を確認の文にする"},
+#   "処理": [
+#     "状態を読めない、古い、実口座の情報が無い時は、件数を『分かりません』とし、0件と扱わない",
+#     "建玉が0件なら、state を empty にする",
+#     "建玉があれば、対象の口座、件数、先頭から CLOSE_SHOWN 件の銘柄と向きと数量、残りの件数を出す"
+#   ],
+#   "引数": {"status": "状態の保存先", "now_ms": "現在の時刻"},
+#   "戻り値": {"preview": "確認に出す状態と文"},
+#   "副作用": [],
+#   "エラー": {"StatusDataError": "読めない場合は例外にせず unknown として返す"}
+# }
+def close_all_preview(status: StatusStore, now_ms: int) -> ClosePreview:
+    unknown_count = ("建玉の件数", "分かりません")
+    try:
+        found = status.snapshot()
+    except StatusDataError:
+        found = None
+    if found is None or is_stale(found[0], now_ms):
+        reason = ("理由", "取引の処理の状態が読めないか、古いため")
+        return ClosePreview("unknown", (unknown_count, reason))
+    real = found[1].real
+    if real is None:
+        reason = ("理由", "実口座の建玉の情報がないため")
+        return ClosePreview("unknown", (unknown_count, reason))
+    positions = real.positions
+    if not positions:
+        return ClosePreview("empty", (("建玉の件数", "0件"),))
+    lines = [("対象", "実口座(業者)"), ("建玉の件数", f"{len(positions)}件")]
+    for number, position in enumerate(positions[:CLOSE_SHOWN], start=1):
+        side = {1: "買い", -1: "売り"}.get(position.side, "向きは不明")
+        lines.append((f"建玉{number}", f"{position.symbol} {side} {position.units:g}"))
+    rest = len(positions) - CLOSE_SHOWN
+    if rest > 0:
+        lines.append(("残り", f"{rest}件"))
+    return ClosePreview("known", tuple(lines))
 
 
 # {

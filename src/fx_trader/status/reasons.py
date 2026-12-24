@@ -32,7 +32,6 @@ _PAPER_TEXT = "仮想の運用を開始し、評価の対象を実践にしま�
 # モデルの版の変更種別を、利用者の言葉にする
 _MODEL_KIND = {"changed": "手法や指標の組み合わせを変えた", "same": "手法や指標の組み合わせは同じ"}
 _EVENT_TEXT = {
-    "stop": "停止ルールで評価に変えました",
     "approve": "利用者が実践に変えました",
     "resume": "自動で実践に戻しました",
     "emergency": "緊急停止にしました",
@@ -106,13 +105,40 @@ def reason_text(reason: str) -> str:
         return f"{text} {note}" if note else text
     if event == "model" and codes:
         return _model_text(codes[0])
-    text = _EVENT_TEXT.get(event, "モードを変えました")
     named = [_CODE_TEXT.get(c, c) for c in codes]
-    if named:
-        text += "(" + "、".join(named) + ")"
+    if event == "stop":
+        text = _stop_text(named)
+    else:
+        text = _EVENT_TEXT.get(event, "モードを変えました")
+        if named:
+            text += "(" + "、".join(named) + ")"
     if note and note not in text and note not in named:
         text += f" {note}"
     return text
+
+
+# {
+#   "責務": {"_stop_text": "停止ルールで実践から評価に変わった時の、利用者向けの文を作る"},
+#   "処理": [
+#     "停止の原因が分かれば「原因ため、停止ルールで評価に変わりました」の形にする",
+#     "原因が無ければ「停止ルールに当てはまったため、評価に変わりました」にする",
+#     "実の新規注文は止め、実の建玉は決済すると書く",
+#     "仮想の取引は続くと書く。利用者の操作は不要と書く"
+#   ],
+#   "引数": {"named": "停止の原因の日本語の文の一覧"},
+#   "戻り値": {"text": "画面に出す文"},
+#   "補足": ["緊急停止の案内は、止めたい時の手段として最後に添える"]
+# }
+def _stop_text(named: list[str]) -> str:
+    if named:
+        head = f"{'、'.join(named)}ため、停止ルールで評価に変わりました。"
+    else:
+        head = "停止ルールに当てはまったため、評価に変わりました。"
+    return (
+        head
+        + "実の新規注文を止め、実の建玉を決済します。仮想の取引は続きます。"
+        + "利用者の操作は不要です。ほかに止める必要があれば、緊急停止を使ってください。"
+    )
 
 
 # {
