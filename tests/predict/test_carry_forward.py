@@ -9,6 +9,7 @@ from fx_trader.predict.carry_forward import (
     confirmed_vix,
     decide,
     input_problem,
+    rate_ages,
     rate_diff_on,
     run_forward,
     summarize,
@@ -168,7 +169,7 @@ def test_input_problem_refuses_missing_or_stale():
     assert "VIXの履歴不足" in input_problem(DAY, now, (dates[-50:], values[-50:]), _rates())
     assert "VIXが古い" in input_problem(DAY, now, (dates[:-6], values[:-6]), _rates())
     assert "金利差" in input_problem(DAY, now, (dates, values), {})
-    assert "金利が古い" in input_problem(DAY, now, (dates, values), _rates(dt.date(2025, 11, 1)))
+    assert "古い金利" in input_problem(DAY, now, (dates, values), _rates(dt.date(2025, 11, 1)))
 
 
 def test_confirmed_vix_drops_unfinished_session():
@@ -223,3 +224,68 @@ def test_run_forward_waits_for_swap_rows(tmp_path):
     assert run_forward(path, _now(nxt), 8.0, (dates, values), _rates(), empty, echo=out.append) == 1
     assert Ledger(path).get(nxt) is None
     assert "スワップ" in out[-1]
+
+
+# 判断の日(2026-12-25)の金利の最後の月と経過日数を、記録の表示と古さの検査で使う
+JUDGE_DAY = dt.date(2026, 12, 25)
+
+
+def _judge_vix(n=400):
+    dates = [JUDGE_DAY - dt.timedelta(days=n - i) for i in range(n)]
+    values = [float(v) for v in np.linspace(10, 30, n) % 17 + 10]
+    return dates, values
+
+
+def test_rate_ages_uses_only_months_before_the_day():
+    # 当月(2026-12-01)と今日より後の月は使わず、使った月の最後の日付と経過日数を返す
+    rates = {
+        "MXN": ([dt.date(2026, 10, 1), dt.date(2026, 12, 1)], np.array([7.0, 7.1])),
+        "JPY": ([dt.date(2026, 9, 1), dt.date(2027, 1, 1)], np.array([0.5, 0.6])),
+    }
+    assert rate_ages(rates, JUDGE_DAY) == {
+        "MXN": (dt.date(2026, 10, 1), 85),
+        "JPY": (dt.date(2026, 9, 1), 115),
+    }
+
+
+def test_run_forward_shows_rate_ages_when_recorded(tmp_path):
+    path = tmp_path / "l.csv"
+    rates = {
+        "MXN": ([dt.date(2026, 10, 1), dt.date(2026, 12, 1)], np.array([7.0, 7.1])),
+        "JPY": ([dt.date(2026, 9, 1)], np.array([0.5])),
+    }
+    out = []
+    code = run_forward(path, _now(JUDGE_DAY), 8.0, _judge_vix(), rates, None, echo=out.append)
+    assert code == 0
+    text = "\n".join(out)
+    assert "MXN 2026-10-01(85日前)" in text
+    assert "JPY 2026-09-01(115日前)" in text
+    assert "古い金利" not in text
+    # 表示は最後の3行に残る(daily_forward の記録は末尾3行を保存する)
+    assert "金利 MXN" in out[-2]
+
+
+def test_run_forward_refuses_stale_rate_at_limit(tmp_path):
+    # 183日は許容、184日は「古い金利」として記録しない
+    ok_path, stale_path = tmp_path / "ok.csv", tmp_path / "stale.csv"
+    ok_day = JUDGE_DAY - dt.timedelta(days=183)
+    stale_day = JUDGE_DAY - dt.timedelta(days=184)
+    out = []
+    ok = {"MXN": ([ok_day], np.array([7.0])), "JPY": ([ok_day], np.array([0.5]))}
+    assert run_forward(ok_path, _now(JUDGE_DAY), 8.0, _judge_vix(), ok, None, echo=out.append) == 0
+    stale = {"MXN": ([stale_day], np.array([7.0])), "JPY": ([ok_day], np.array([0.5]))}
+    assert (
+        run_forward(stale_path, _now(JUDGE_DAY), 8.0, _judge_vix(), stale, None, echo=out.append)
+        == 1
+    )
+    assert not stale_path.exists()
+    assert "古い金利" in out[-1] and "MXN" in out[-1] and "記録しません" in out[-1]
+
+
+def test_ledger_header_stays_eight_columns(tmp_path):
+    # 台帳の列は増やさない(本番の8列の台帳を読めなくしないため)
+    path = tmp_path / "l.csv"
+    update(path, DAY, (True, "a"), 8.0, None, None)
+    assert path.read_text(encoding="utf-8").splitlines()[0] == (
+        "day,hold,reason,price_jpy,swap_jpy_per_10k,swap_days,pnl_rate,pnl_yen"
+    )
