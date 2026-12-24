@@ -84,7 +84,11 @@ def summarize(net: pd.Series, traded: pd.Series) -> dict:
 def main() -> None:
     cfg = tomllib.loads(CONFIG.read_text(encoding="utf-8"))["judge"]
     assert pd.Timestamp(cfg["holdout_start"]) == HOLDOUT_START
-    assert (cfg["hold_days"], cfg["bootstrap_block_days"], cfg["bootstrap_runs"]) == (HOLD, BLOCK, RUNS)
+    assert (cfg["hold_days"], cfg["bootstrap_block_days"], cfg["bootstrap_runs"]) == (
+        HOLD,
+        BLOCK,
+        RUNS,
+    )
     assert cfg["bootstrap_seed"] == SEED and cfg["alpha_one_sided"] == ALPHA
     assert cfg["capital_yen"] == CAPITAL and cfg["trading_days_per_year"] == DAYS_PER_YEAR
     assert cfg["min_holdout_trade_days"] == MIN_TRADE_DAYS and cfg["trials"] == 1
@@ -104,7 +108,9 @@ def main() -> None:
     calendar = pd.date_range(c.index.min(), c.index.max(), freq="D")
     s = mac.macro_signals(mac.load_macro_closes(), calendar, mac.macro_lags())["CL=F_rev5"]
     al = s.reindex(c.index)
-    pos4 = pd.DataFrame(np.repeat(al.to_numpy()[:, None], c.shape[1], axis=1), index=c.index, columns=c.columns)
+    pos4 = pd.DataFrame(
+        np.repeat(al.to_numpy()[:, None], c.shape[1], axis=1), index=c.index, columns=c.columns
+    )
     a_all = pc.daily_net(sig, o, c, costs, HOLD)
     b_all = pc.daily_net(pos4, o, c, costs, HOLD)
     # 決済が確定した日だけが全日(最後の保留日-1日は決済が未確定)
