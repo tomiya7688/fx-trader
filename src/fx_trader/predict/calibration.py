@@ -120,12 +120,21 @@ def _shrink_factor(p: np.ndarray, up: np.ndarray) -> float:
 
 # {
 #   "責務": {"ece": "期待較正誤差(10区画の、予測の平均と実際の率の差の、件数の重み付き平均)"},
+#   "処理": [
+#     "予測と結果の両方が有限の行だけを使う(非有限の行は区画に入れず、分母の件数にも数えない)",
+#     "残った行を区画に分け、区画ごとの差を残った件数の割合で重み付けして足す"
+#   ],
 #   "引数": {"p": "予測確率", "up": "上がったか(1/0)", "bins": "区画数"},
-#   "戻り値": {"ece": "0に近いほど較正されている"}
+#   "戻り値": {"ece": "0に近いほど較正されている。有限の行が1つも無ければnan"},
+#   "補足": ["非有限の行を分母に残すと、落とした分だけ誤差が過小に出るため、除いてから正規化する"]
 # }
 def ece(p: np.ndarray, up: np.ndarray, bins: int = 10) -> float:
     p = np.asarray(p, dtype=np.float64)
     up = np.asarray(up, dtype=np.float64)
+    keep = np.isfinite(p) & np.isfinite(up)
+    p, up = p[keep], up[keep]
+    if len(p) == 0:
+        return float("nan")
     index = np.minimum((p * bins).astype(int), bins - 1)
     total = 0.0
     for k in range(bins):

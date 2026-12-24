@@ -54,7 +54,7 @@
 | `models（モジュール）` | 未確認 | - | - | - |
 | `modes` | 一部 | 2026-12-24 | 0 | 承認（approve_symbol・approve_global）、確認期間の使用、台帳の読み書き、C1〜C10を確認。詳細は下の節。承認の取り消しは未実装（設計書どおり） |
 | `paper` | 未確認 | - | - | - |
-| `predict` | 未確認 | - | - | - |
+| `predict` | 一部 | 2026-12-25 | 1件（修正済み: ECEの非有限行、回帰テストあり） | 確認: `decision.py`、`expected_value.py`、`calibration.py`、`eligibility.py`。未確認: 他の約100モジュール（大規模な `compare.py`、`evaluate.py`、`portfolio.py`、`report.py`、`scoreboard.py`、`carry_forward.py`、`cot.py`、`config.py` は今回の範囲外） |
 | `probe（モジュール）` | 未確認 | - | - | - |
 | `quality（モジュール）` | 未確認 | - | - | - |
 | `reconcile（モジュール）` | 未確認 | - | - | - |
