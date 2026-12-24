@@ -125,3 +125,71 @@ def test_local_time_follows_summer_time(zone, day, at, utc):
     expected = datetime.combine(day, dtime(*utc), tzinfo=UTC)
     actual = ed._ts_ms(day, dtime(*at), getattr(ed, zone))
     assert actual == int(expected.timestamp() * 1000)
+
+
+# {
+#   "責務": {"test_fetch_text_retries_timeout_then_raises": "時間切れを上限回数だけ再試行し、最後に例外にすることを確かめる(通信は偽物)"},
+#   "処理": ["urlopenを時間切れで失敗させる", "sleepを記録する", "回数と待ち時間の上限を検査する"],
+#   "引数": {"monkeypatch": "差し替え用"},
+#   "戻り値": []
+# }
+def test_fetch_text_retries_timeout_then_raises(monkeypatch):
+    calls = []
+    sleeps = []
+
+    def fake_urlopen(request, timeout):
+        calls.append(timeout)
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(ed.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ed.time, "sleep", lambda s: sleeps.append(s))
+    with pytest.raises(RuntimeError, match="時間切れ"):
+        ed.fetch_text("https://example.invalid/x", {"id": "T"})
+    assert len(calls) == ed._RETRIES == 3
+    assert all(t == ed._TIMEOUT_S for t in calls)
+    # 再試行の待ち(1秒以上)は最後の回の後を除く2回だけで、上限を超えない。0.5秒の間隔は別
+    backoff = [s for s in sleeps if s >= 1.0]
+    assert backoff == [2.0, 4.0]
+    assert all(s <= ed._RETRY_WAIT_MAX_S for s in backoff)
+
+
+# {
+#   "責務": {"test_fred_failure_uses_previous_value_and_says_so": "取得に失敗した系列は保存済みの値を使い、その最終日を記録に出すことを確かめる"},
+#   "処理": ["保存済みの最終日がある系列を用意する", "取得を失敗させる", "ログに前回の値の表示が出ることと、既存の値が消えないことを検査する"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え用"},
+#   "戻り値": []
+# }
+def test_fred_failure_uses_previous_value_and_says_so(tmp_path, monkeypatch):
+    conn = ed.open_db(tmp_path / "external.sqlite3")
+    ed._save_series(conn, "fred", "IR3TIB01JPM156N", [("2026-09-01", 0.5)])
+
+    def failing_fetch(url, params=None):
+        raise RuntimeError("取得できません: 時間切れ")
+
+    monkeypatch.setattr(ed, "fetch_text", failing_fetch)
+    logs = []
+    failed = ed.ingest_fred(conn, ["IR3TIB01JPM156N"], log=logs.append)
+    assert failed == ["IR3TIB01JPM156N"]
+    assert any("前回の値を使います" in line and "最終日 2026-09-01" in line for line in logs)
+    row = conn.execute(
+        "SELECT value FROM series WHERE series_id='IR3TIB01JPM156N' AND date='2026-09-01'"
+    ).fetchone()
+    assert row == (0.5,)
+    conn.close()
+
+
+# {
+#   "責務": {"test_fred_success_saves_rows_without_stale_note": "取得に成功した系列は行を保存し、前回の値の表示を出さないことを確かめる"},
+#   "処理": ["偽の本文を返す取得に差し替える", "保存行数と表示を検査する"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え用"},
+#   "戻り値": []
+# }
+def test_fred_success_saves_rows_without_stale_note(tmp_path, monkeypatch):
+    conn = ed.open_db(tmp_path / "external.sqlite3")
+    monkeypatch.setattr(
+        ed, "fetch_text", lambda url, params=None: "observation_date,V\n2026-10-01,0.25\n"
+    )
+    logs = []
+    assert ed.ingest_fred(conn, ["IR3TIB01MXM156N"], log=logs.append) == []
+    assert logs == ["fred IR3TIB01MXM156N: 1行"]
+    conn.close()

@@ -26,7 +26,9 @@ DEFAULT_DB = Path("data") / "external.sqlite3"
 # 1リクエストごとの最小間隔(秒)
 MIN_INTERVAL_S = 0.5
 _TIMEOUT_S = 60
+# 再試行は最大3回(初回を含む)。間隔は2秒、4秒と増やし、上限は10秒
 _RETRIES = 3
+_RETRY_WAIT_MAX_S = 10.0
 
 # FREDの系列。系列ID: 説明
 FRED_SERIES: dict[str, str] = {
@@ -182,9 +184,12 @@ def fetch_text(url: str, params: dict[str, str] | None = None) -> str:
             last_error = f"HTTP {error.code}"
             if error.code not in (429, 500, 502, 503, 504):
                 break
-        except (urllib.error.URLError, TimeoutError, OSError) as error:
+        except TimeoutError as error:  # 読み取りの時間切れ(socket.timeout を含む)
+            last_error = f"時間切れ({_TIMEOUT_S}秒): {error}"
+        except (urllib.error.URLError, OSError) as error:
             last_error = str(error)
-        time.sleep(2.0 * (attempt + 1))
+        if attempt + 1 < _RETRIES:  # 最後の回の後は待たない
+            time.sleep(min(2.0 * (attempt + 1), _RETRY_WAIT_MAX_S))
     raise RuntimeError(f"取得できません: {url} ({last_error})")
 
 
@@ -614,6 +619,21 @@ def build_events(today: date | None = None) -> list[tuple[str, int, str, str]]:
 #   "引数": {"conn": "接続", "source": "取得元", "series_id": "系列ID。Noneなら取得元全体"},
 #   "戻り値": {"last": "YYYY-MM-DDかNone"}
 # }
+# {
+#   "責務": {"_stale_note": "取得に失敗した系列について、保存済みの最終日と今日からの日数を一行で作る"},
+#   "処理": ["保存済みの最終日を読む", "無ければ無しと書く", "今日(UTC)との差の日数を付ける"],
+#   "引数": {"conn": "接続", "series_id": "系列ID"},
+#   "戻り値": {"note": "表示用の一行"},
+#   "補足": ["値は取得に失敗した時点の保存内容。新しい値として扱わないための表示"]
+# }
+def _stale_note(conn: sqlite3.Connection, series_id: str) -> str:
+    last = _last_date(conn, "fred", series_id)
+    if not last:
+        return "保存済みの値なし"
+    age = (datetime.now(UTC).date() - date.fromisoformat(last)).days
+    return f"最終日 {last}、今日から{age}日前"
+
+
 def _last_date(conn: sqlite3.Connection, source: str, series_id: str | None) -> str | None:
     if series_id is None:
         row = conn.execute("SELECT MAX(date) FROM series WHERE source=?", (source,)).fetchone()
@@ -660,6 +680,8 @@ def ingest_fred(conn, series: Sequence[str] | None = None, log=print) -> list[st
         except RuntimeError as error:
             failed.append(series_id)
             log(f"fred {series_id}: 失敗 {error}")
+            # 失敗した系列は保存済みの値をそのまま使う。最終日を書き、古い値だと分かるようにする
+            log(f"fred {series_id}: 前回の値を使います({_stale_note(conn, series_id)})")
     return failed
 
 
