@@ -4061,6 +4061,12 @@ state = "未接続"
 basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
 
 [[part]]
+path = "scripts/research/trend_duration_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。流れの長さと速さの予想を実データで測る実行口。物差し・取引器からは import されない"
+
+[[part]]
 path = "scripts/research/tri_check.py"
 kind = "まとめ"
 state = "未接続"
