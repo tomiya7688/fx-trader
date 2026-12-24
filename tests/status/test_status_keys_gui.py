@@ -205,6 +205,20 @@ def test_whitespace_only_value_is_not_saved():
 
 
 # {
+#   "責務": {"test_whitespace_only_input_clears_the_field": "空白だけの欄を空にする検査"},
+#   "戻り値": []
+# }
+def test_whitespace_only_input_clears_the_field():
+    store = MemoryStore()
+    dialog = KeysDialog(lambda: store)
+    edit = dialog.findChild(QLineEdit, "key-gmo-api_key")
+    edit.setText("   ")
+    dialog.save_keys()
+    assert store.items == {}
+    assert edit.text() == ""
+
+
+# {
 #   "責務": {"test_pasted_value_is_saved_trimmed": "前後の空白と改行を落として保存する検査"},
 #   "戻り値": []
 # }

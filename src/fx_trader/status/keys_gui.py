@@ -213,6 +213,9 @@ class KeysDialog(QDialog):
             if edit.text().strip()
         ]
         if not entered:
+            # 空白だけの欄も伏せ字のまま残さないよう、早期に戻る前に欄を空にする
+            for edit in self._edits.values():
+                edit.clear()
             self._show_message("入力されたキーはありません。")
             return
         saved: list[str] = []
