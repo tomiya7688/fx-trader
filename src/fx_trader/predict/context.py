@@ -1,6 +1,7 @@
-"""他の通貨・資産との関係(cross)、局面(regime)、為替に足すBTCの列(btc)を60分格子から作る部品。
+"""関係(cross)、局面(regime)、為替に足すBTC(btc)の列を、60分格子から作る部品。
 
-設計は docs/features/prediction-scoreboard.md の版5と版7。時刻tの値は、tまでに終わった足だけで決まる。
+設計は docs/features/prediction-scoreboard.md の版5と版7。
+値は、その時刻までに終わった足だけで決まる。
 """
 
 import warnings
