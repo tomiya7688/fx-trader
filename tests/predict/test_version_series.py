@@ -294,13 +294,13 @@ def test_version_without_label_barrier_builds_like_zero(trained_once):
     assert actual.rows == expected.rows
 
 
-# 実際の古い版(AUD_JPY 1440m)が持っていなかった項目
+# 実際の古い版(AUD_JPY 1440m)が持っていなかった項目。
+# spread_percentile と calibration は、項目が無い版の学習時の値(90、isotonic)が既定と違うため、
+# ここには入れず、test_keyless_version_builds_like_explicit_old_values で別に確かめる
 OLD_VERSION_MISSING_KEYS = (
     "carry",
-    "spread_percentile",
     "adopt_min_traded_day_ratio",
     "model_profile",
-    "calibration",
     "direction_floor_spreads",
     "event_blackout_min",
     "event_calendar",
@@ -308,3 +308,75 @@ OLD_VERSION_MISSING_KEYS = (
     "label_barrier",
     "pool_symbols",
 )
+
+
+# {
+#   "責務": {
+#     "test_keyless_defaults": "項目が無い古い版は、足された時の挙動(isotonic、90%)で補う"
+#   },
+#   "処理": ["項目を消した版の保存設定を作り、補われた値が学習時の値と一致することを確かめる"],
+#   "引数": {"meta": "版の情報(テストで作る)"},
+#   "戻り値": []
+# }
+def test_keyless_version_uses_the_method_it_was_trained_with():
+    meta = {"config": {"delay_min": 0}}
+    saved = version_series._saved_config(meta)
+    assert saved["calibration"] == "isotonic"
+    assert saved["spread_percentile"] == 90
+    # 読込の既定は変えない(新しい版の既定は predict_config_defaults のまま)
+    assert version_series.predict_config_defaults()["calibration"] == "platt"
+    assert version_series.predict_config_defaults()["spread_percentile"] == 50
+
+
+# {
+#   "責務": {
+#     "test_saved_values_are_kept": "保存に入っている値は、補いで上書きしない"
+#   },
+#   "処理": ["保存に値がある版で、その値がそのまま残ることを確かめる"],
+#   "引数": {"meta": "版の情報(テストで作る)"},
+#   "戻り値": []
+# }
+def test_saved_values_are_kept():
+    meta = {"config": {"calibration": "platt", "spread_percentile": 50}}
+    saved = version_series._saved_config(meta)
+    assert saved["calibration"] == "platt"
+    assert saved["spread_percentile"] == 50
+    assert meta["config"] == {"calibration": "platt", "spread_percentile": 50}
+
+
+# {
+#   "責務": {
+#     "test_keyless_builds_same": "項目を消した古い版は、isotonicと90%を明示した版と同じ列になる"
+#   },
+#   "処理": [
+#     "同じ学習の版で、項目を消した版と、isotonicと90%を明示した版の列を作る",
+#     "行が一致することを確かめる"
+#   ],
+#   "引数": {"trained_once": "学習の結果"},
+#   "戻り値": []
+# }
+def test_keyless_version_builds_like_explicit_old_values(trained_once):
+    from predict_helpers import light_models
+
+    trained = trained_once
+    with light_models():
+        explicit = load_meta(trained.models, trained.record["version"])
+        explicit["config"]["calibration"] = "isotonic"
+        explicit["config"]["spread_percentile"] = 90
+        keyless = load_meta(trained.models, trained.record["version"])
+        keyless["config"].pop("calibration", None)
+        keyless["config"].pop("spread_percentile", None)
+        results = []
+        for meta in (explicit, keyless):
+            with Store.read_only(trained.db) as store:
+                results.append(
+                    version_series.build_series(
+                        store,
+                        meta,
+                        predict_config=small_config(),
+                        risk=RiskConfig(min_confidence=0.51),
+                        fx_holidays=(),
+                        today=LATER_DAY,
+                    )
+                )
+    assert results[1].rows == results[0].rows
