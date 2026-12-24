@@ -1,5 +1,6 @@
 import sqlite3
 from collections import Counter
+from types import SimpleNamespace
 
 import pytest
 from runtime_data import (
@@ -15,7 +16,7 @@ from runtime_data import (
     target,
 )
 
-from fx_trader.ledger.journal import load, save
+from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import Decision, ModeChange, Outcome, Prediction, Trade
 from fx_trader.ledger.records import Fill as LedgerFill
 from fx_trader.ledger.records import Order as LedgerOrder
@@ -455,6 +456,27 @@ def test_revocation_request_stops_real_orders_and_completes_without_a_connection
     assert "実の建玉はありません" in result.result
     state = restore(load(ledger, ModeChange))
     assert state.mode(SYMBOL) == "evaluation" and state.scope(SYMBOL).approved is False
+    assert runtime.manager.can_trade_real(SYMBOL) is False
+
+
+def test_an_unwritable_revocation_stops_the_real_trader(ledger, status, monkeypatch):
+    runtime = make(ledger, status)
+    runtime.start(START)
+    save(
+        ledger,
+        [ModeChange(START, scope, "practice", make_reason("approve")) for scope in ("all", SYMBOL)],
+    )
+    runtime.tick(START + MINUTE_MS)
+    stopped = []
+    runtime.real_trader = SimpleNamespace(emergency_stop=lambda *args: stopped.append(args[0]))
+
+    def broken(*args):
+        raise LedgerWriteError("disk")
+
+    monkeypatch.setattr("fx_trader.modes.manager.save", broken)
+    status.add_request("revoke_approval", {"scope": SYMBOL}, START + 2 * MINUTE_MS)
+    runtime.tick(START + 2 * MINUTE_MS)
+    assert "ledger_failed" in stopped
     assert runtime.manager.can_trade_real(SYMBOL) is False
 
 

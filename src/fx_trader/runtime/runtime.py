@@ -477,13 +477,15 @@ class Runtime:
         self._publish(now_ms)
 
     # {
-    #   "責務": {"_emergency_all": "全口座の窓口を緊急停止にする(全体の異常)"},
+    #   "責務": {"_emergency_all": "全口座の窓口と実の trader を緊急停止にする(全体の異常)"},
     #   "引数": {"code": "原因の名前", "message": "文", "now_ms": "時刻"},
     #   "戻り値": []
     # }
     def _emergency_all(self, code: str, message: str, now_ms: int) -> None:
         for slot in self.slots.values():
             slot.trader.emergency_stop(code, message, now_ms)
+        if self.real_trader is not None:
+            self.real_trader.emergency_stop(code, message, now_ms)
 
     # {
     #   "責務": {"_note": "運転の通知を足す。口座の通知と一緒に画面へ出す"},
@@ -572,7 +574,7 @@ class Runtime:
     #   "処理": [
     #     "取り消し中の口座だけ、記録の注文を読んで modes.gate に渡す",
     #     "実の trader はmainの口座にだけ渡す。注文を読めない時は取消要求のままにする",
-    #     "取消失敗は、注文の番号を付けて利用者に通知する"
+    #     "取消失敗は、注文か建玉の番号を付けて利用者に通知する"
     #   ],
     #   "引数": {"now_ms": "現在の時刻"},
     #   "戻り値": []
@@ -595,7 +597,7 @@ class Runtime:
                         now_ms,
                         "critical",
                         "revoke_failed",
-                        f"{change.scope}の注文を取り消せません。業者の画面で確認してください。"
+                        f"{change.scope}の取り消しを完了できません。業者の画面で確認してください。"
                         + change.reason.partition(" ")[2],
                         None if change.scope == "all" else change.scope,
                     )
@@ -1283,6 +1285,7 @@ class Runtime:
     #     "依頼の引数にaccount_idがあればその口座だけ、なければ全口座を対象にする",
     #     "emergency_stop: 新規注文を止め、建玉の決済を始める(仮想口座だけなので閉じる)",
     #     "close_all: 建玉の決済を始める。release_emergency: 窓口の緊急停止を解除する",
+    #     "release_emergency は、mainの口座を含む時は実の trader の緊急停止も解除する",
     #     "approve: 運用モードの承認(口座の指定がなければmainの口座)。",
     #     "evaluation_stop と evaluation_start: 評価の停止と再開",
     #     "export_review と知らない依頼は失敗にする"
@@ -1319,6 +1322,8 @@ class Runtime:
                 if slot.manager.mode("all") == "emergency":
                     self._mode_call(now_ms, partial(slot.manager.release_emergency, now_ms))
                 slot.trader.release_emergency(now_ms)
+                if slot.account_id == led.ACCOUNT_MAIN and self.real_trader is not None:
+                    self.real_trader.release_emergency(now_ms)
             return True, "緊急停止を解除しました。評価モードで再開します"
         if kind == "approve":
             slot = self._main if wanted is None else chosen[0]

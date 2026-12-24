@@ -80,6 +80,7 @@ def _resume_default() -> dict[str, tuple[int, int]]:
 #     "review_stuck_days": "評価のまま基準を満たせない取引日数",
 #     "revoke_max_tries": "承認の取り消しで、注文の取消を試す上限の回数",
 #     "revoke_retry_s": "注文の取消を試し直すまでの秒数",
+#     "revoke_confirm_s": "注文の決着と即時決済の完了を待つ期限の秒数。超えたら取消失敗",
 #     "promote_span_days": "昇格のC2: 評価期間の暦の日数の下限(1年)",
 #     "promote_max_drawdown_share": "昇格のC4: 資産の最大の下落の、基準予算に対する上限(10%)",
 #     "promote_hac_z": "昇格のC1: 平均の下限を求める、Newey-Westの標準誤差の倍率(両側95%は1.96)",
@@ -130,6 +131,7 @@ class ModesConfig:
     review_stuck_days: int = 40
     revoke_max_tries: int = 3
     revoke_retry_s: int = 10
+    revoke_confirm_s: int = 120
     promote_span_days: int = 365
     promote_max_drawdown_share: float = 0.10
     promote_hac_z: float = 1.96
@@ -211,6 +213,7 @@ class ModesConfig:
             "review_stuck_days",
             "revoke_max_tries",
             "revoke_retry_s",
+            "revoke_confirm_s",
         )
         for name in counts:
             if getattr(self, name) < 1:

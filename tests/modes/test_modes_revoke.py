@@ -3,7 +3,7 @@
 import pytest
 from modes_data import D0, SYMBOL, at, cfg, change, open_every_day
 
-from fx_trader.ledger.journal import load, save
+from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import ModeChange, Order
 from fx_trader.modes.gate import advance_revocations, guarded_submit
 from fx_trader.modes.manager import ModeError, ModeManager, closes_real
@@ -46,6 +46,9 @@ class FakeBroker:
         self.down = False
         self.cancelled = []
         self.positions = []
+        self.positions_down = False
+        # 取消の直前に約定した建玉(取消の依頼の時に建玉の一覧へ現れる)
+        self.fills_on_cancel = []
 
     def list_orders(self):
         if self.down:
@@ -54,12 +57,16 @@ class FakeBroker:
 
     def cancel_order(self, client_id, ts_ms):
         self.cancelled.append(client_id)
+        self.positions += self.fills_on_cancel
+        self.fills_on_cancel = []
         if self.fail:
             raise BrokerTimeout("no response")
         self.book[client_id] = order(client_id, OrderState.CANCELED)
         return self.book[client_id]
 
     def list_positions(self):
+        if self.positions_down:
+            raise BrokerTimeout("down")
         return tuple(self.positions)
 
 
@@ -68,10 +75,18 @@ class FakeTrader:
         self.broker = broker
         self.orders = tuple(local)
         self.closed = []
+        # 決済の手順の途中の建玉。空なら手順は終わっている(拒否や未確認で打ち切った形)
+        self.closing = set()
+        # Trueなら決済が約定して建玉が消える
+        self.fills = False
         self.submitted = []
 
     def request_close(self, position_id, reason, ts_ms):
         self.closed.append(position_id)
+        if self.fills:
+            self.broker.positions = [
+                p for p in self.broker.positions if p.position_id != position_id
+            ]
         return True
 
     def submit_entry(self, request, stop_price):
@@ -126,6 +141,7 @@ def test_close_now_closes_the_positions_of_that_symbol_only(store):
         Position("p2", OTHER, 1, 1000.0, 160.0, 1, 1.0, 1.0),
     ]
     trader = FakeTrader(broker)
+    trader.fills = True
     step(manager, trader)
     assert trader.closed == ["p1"] and stage(manager) == "done"
 
@@ -256,3 +272,131 @@ def test_status_lines_show_the_revocation_in_japanese(store):
     manager = make(store)
     manager.request_revoke(SYMBOL, NOW)
     assert any("承認の取消中" in line for line in describe(manager.state))
+
+
+LATE = NOW + 200_000
+
+
+def position(position_id="p1", symbol=SYMBOL):
+    return Position(position_id, symbol, 1, 1000.0, 150.0, 1, 1.0, 1.0)
+
+
+def test_a_failed_close_is_not_sent_again_until_the_user_asks_again(store):
+    manager = make(store)
+    manager.request_revoke("all", NOW, close_now=True)
+    manager.request_revoke(SYMBOL, NOW, close_now=True)
+    broker = FakeBroker()
+    broker.positions = [position()]
+    trader = FakeTrader(broker)
+    for n in range(3):
+        step(manager, trader, NOW + n * 1000)
+    assert trader.closed == ["p1"]
+    # 再起動しても送り直さない
+    manager = ModeManager.open(store, cfg(), [SYMBOL, OTHER])
+    step(manager, trader, NOW + 5000)
+    step(manager, trader, LATE)
+    step(manager, trader, LATE + 1000)
+    assert trader.closed == ["p1"]
+    assert stage(manager) == "failed" and stage(manager, "all") == "failed"
+    assert "p1" in load(store, ModeChange)[-1].reason
+    # 利用者がもう一度取り消しを依頼すれば、送り直す
+    manager.request_revoke(SYMBOL, LATE + 2000, close_now=True)
+    step(manager, trader, LATE + 3000)
+    step(manager, trader, LATE + 4000)
+    assert trader.closed == ["p1", "p1"]
+
+
+def test_a_close_in_progress_is_advanced_without_a_new_one(store):
+    manager = make(store)
+    manager.request_revoke(SYMBOL, NOW, close_now=True)
+    broker = FakeBroker()
+    broker.positions = [position()]
+    trader = FakeTrader(broker)
+    step(manager, trader)
+    trader.closing = {"p1"}
+    step(manager, trader, NOW + 1000)
+    # 同じ手順を進める呼び出し(実の Trader は新しい番号を作らない)
+    assert trader.closed == ["p1", "p1"]
+    records = [c for c in load(store, ModeChange) if c.reason.startswith("revoke:close ")]
+    assert len(records) == 1
+
+
+@pytest.mark.parametrize("broken", ["positions_down", "close"])
+def test_close_now_is_not_done_until_the_positions_are_gone(store, broken):
+    manager = make(store)
+    manager.request_revoke(SYMBOL, NOW, close_now=True)
+    broker = FakeBroker()
+    broker.positions = [position()]
+    broker.positions_down = broken == "positions_down"
+    trader = FakeTrader(broker)
+    step(manager, trader)
+    assert stage(manager) == "requested"
+    broker.positions_down = False
+    step(manager, trader, NOW + 1000)
+    broker.positions = []
+    step(manager, trader, NOW + 2000)
+    assert trader.closed == ["p1"] and stage(manager) == "done"
+
+
+def test_a_fill_just_before_the_cancel_is_closed(store):
+    manager = make(store)
+    manager.request_revoke(SYMBOL, NOW, close_now=True)
+    broker = FakeBroker(order("entry"))
+    broker.fills_on_cancel = [position()]
+    trader = FakeTrader(broker)
+    step(manager, trader)
+    assert trader.closed == ["p1"] and stage(manager) == "requested"
+
+
+def test_a_failed_request_still_stops_real_orders_after_a_reload(store, monkeypatch):
+    manager = make(store)
+
+    def broken(*args):
+        raise LedgerWriteError("disk")
+
+    monkeypatch.setattr("fx_trader.modes.manager.save", broken)
+    with pytest.raises(LedgerWriteError):
+        manager.request_revoke(SYMBOL, NOW)
+    manager.state = restore(load(store, ModeChange))
+    assert manager.can_trade_real(SYMBOL) is False and manager.can_trade_real(OTHER) is True
+    assert manager.live_gate(LiveGate(enabled=True)).approved_symbols == {OTHER}
+
+
+@pytest.mark.parametrize("fail", [True, False])
+def test_an_emergency_stop_written_meanwhile_survives_the_revocation(store, fail):
+    manager = make(store)
+    manager.request_revoke(SYMBOL, NOW)
+    # 画面が、取引の処理の読込の後に緊急停止を追記する
+    emergency = make_reason("emergency", ["user_stop"])
+    save(store, [change(NOW + 1, "all", "emergency", emergency)])
+    manager.request_revoke("all", NOW + 2)
+    broker = FakeBroker(order("entry"))
+    broker.fail = fail
+    step(manager, FakeTrader(broker), NOW + 3)
+    state = restore(load(store, ModeChange))
+    assert state.resets == 0 and state.mode("all") == "emergency"
+    assert state.scope(SYMBOL).revoke == ("retry" if fail else "done")
+    assert state.scope("all").revoke == ("retry" if fail else "done")
+
+
+@pytest.mark.parametrize("case", ["not_listed", "unknown", "no_trader"])
+def test_an_order_that_never_settles_ends_as_failed(store, case):
+    manager = make(store)
+    manager.request_revoke(SYMBOL, NOW)
+    recorded = ()
+    trader = None
+    if case == "not_listed":
+        trader = FakeTrader(FakeBroker(), local=[order("x", OrderState.SENDING)])
+    elif case == "unknown":
+        trader = FakeTrader(FakeBroker(order("x", OrderState.UNKNOWN)))
+    else:
+        recorded = [
+            Order("x", "real", SYMBOL, "fx", "buy", 1.0, 1.0, "entry", "unknown", 1, None, None)
+        ]
+    step(manager, trader, NOW, recorded)
+    assert stage(manager) == "requested"
+    step(manager, trader, LATE, recorded)
+    assert stage(manager) == "failed"
+    assert "x" in load(store, ModeChange)[-1].reason
+    manager.confirm_revoked(SYMBOL, LATE + 1)
+    assert stage(manager) == "done"

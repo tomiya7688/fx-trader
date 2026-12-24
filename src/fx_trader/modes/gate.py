@@ -6,7 +6,8 @@
 #     "実際の業者への接続は、GuardedBrokerで包み、ModeManager.live_gate の門を渡します",
 #     "仮想口座の trader は、緊急停止でも建ててよいので guarded_submit の口座をvirtualにします",
 #     "識別子がmain以外の口座は、実口座の注文に決して流れません。guarded_submit が拒否します",
-#     "advance_revocations: 承認の取り消し中の対象の、新規建ての未約定注文を取り消して段階を進める"
+#     "advance_revocations: 承認の取り消し中の対象の、新規建ての未約定注文を取り消して段階を進める",
+#     "即時決済は建玉ごとに1回だけ始めます。失敗しても、利用者が取り消しを依頼し直すまで送りません"
 #   ]
 # }
 from collections.abc import Sequence
@@ -92,7 +93,9 @@ def close_real(trader: Trader, changes: Sequence[ModeChange], ts_ms: int) -> lis
 #     "受付済みの新規建ての注文だけを取り消す。逆指値と決済の注文は触らない",
 #     "取消が失敗か応答なしなら再試行を記録し、上限の回数で取消失敗にする",
 #     "送信中と不明の注文(手元と記録)が残る間は、取消済みにしない",
-#     "取り消した後に一覧を取り直し、未約定が0件なら取消済みにする"
+#     "即時決済は注文の取消の後に始め、建玉を取り直して0件を確かめるまで取消済みにしない",
+#     "取り消した後に一覧を取り直し、未約定が0件なら取消済みにする",
+#     "一覧を取れるのに、取消要求か最後の決済の開始から期限を超えても終わらなければ取消失敗にする"
 #   ],
 #   "引数": {
 #     "manager": "モードの管理", "now_ms": "時刻",
@@ -111,12 +114,12 @@ def advance_revocations(
     out: list[ModeChange] = []
     for scope in manager.pending_revocations():
         item = manager.state.scope(scope)
-        if trader is not None and item.revoke_close_now:
-            _close_positions(trader, scope, now_ms)
-        if item.revoke == "failed":
-            continue
+        close_now = trader is not None and item.revoke_close_now
         waited = now_ms - (item.revoke_ms or 0)
-        if item.revoke == "retry" and waited < manager.config.revoke_retry_s * 1000:
+        early = item.revoke == "retry" and waited < manager.config.revoke_retry_s * 1000
+        if item.revoke == "failed" or early:
+            if close_now:
+                out += _close_positions(manager, trader, scope, now_ms)[0]
             continue
         failed: list[str] = []
         listed: dict[str, OrderState] = {}
@@ -133,13 +136,31 @@ def advance_revocations(
                 }
             except BrokerError:
                 if not failed:
+                    if close_now:
+                        out += _close_positions(manager, trader, scope, now_ms)[0]
                     continue
+        remaining: list[str] | None = []
+        if close_now:
+            changes, remaining = _close_positions(manager, trader, scope, now_ms)
+            out += changes
+        item = manager.state.scope(scope)
         if failed:
             last = item.revoke_tries + 1 >= manager.config.revoke_max_tries
             step = "failed" if last else "retry"
             out += manager.record_revoke(scope, step, now_ms, "注文: " + ",".join(failed))
-        elif not _unconfirmed(manager, scope, trader, listed, recorded):
+            continue
+        # 建玉の一覧を取れない間は、取消済みにも取消失敗にもしない
+        if remaining is None:
+            continue
+        unsettled = _unconfirmed(manager, scope, trader, listed, recorded)
+        if not unsettled and not remaining:
             out += manager.record_revoke(scope, "done", now_ms)
+            continue
+        since = max([item.revoke_request_ms, *item.revoke_closed.values()])
+        if now_ms - since >= manager.config.revoke_confirm_s * 1000:
+            parts = [("注文", unsettled), ("建玉", remaining)]
+            note = " ".join(f"{name}: {','.join(ids)}" for name, ids in parts if ids)
+            out += manager.record_revoke(scope, "failed", now_ms, note)
     return out
 
 
@@ -170,16 +191,16 @@ def _cancel(trader: Trader, client_id: str, now_ms: int) -> bool:
 
 
 # {
-#   "責務": {"_unconfirmed": "決着を確かめられない新規建ての注文があるかを返す"},
+#   "責務": {"_unconfirmed": "決着を確かめられない新規建ての注文の番号を返す"},
 #   "処理": [
-#     "業者の一覧に決着していない注文があれば真",
-#     "手元と記録の決着していない注文は、業者の一覧で決着を確かめられなければ真"
+#     "業者の一覧の決着していない注文を集める",
+#     "手元と記録の決着していない注文は、業者の一覧で決着を確かめられなければ集める"
 #   ],
 #   "引数": {
 #     "manager": "モードの管理", "scope": "allか銘柄", "trader": "実口座の trader かNone",
 #     "listed": "業者の一覧の注文番号と状態", "recorded": "記録の注文。古い順"
 #   },
-#   "戻り値": {"open": "残っていればTrue"}
+#   "戻り値": {"ids": "注文の番号。番号順"}
 # }
 def _unconfirmed(
     manager: ModeManager,
@@ -187,9 +208,8 @@ def _unconfirmed(
     trader: Trader | None,
     listed: dict[str, OrderState],
     recorded: Sequence[LedgerOrder],
-) -> bool:
-    if any(state in UNSETTLED_STATES for state in listed.values()):
-        return True
+) -> list[str]:
+    pending = {cid for cid, state in listed.items() if state in UNSETTLED_STATES}
     latest = {
         order.order_id: order
         for order in recorded
@@ -208,20 +228,47 @@ def _unconfirmed(
             for order in _entries(trader.orders, scope)
             if order.state in UNSETTLED_STATES
         }
-    return bool(local - set(listed))
+    return sorted(pending | (local - set(listed)))
 
 
 # {
-#   "責務": {"_close_positions": "即時決済を選んだ対象の建玉の、決済の手順を始める"},
-#   "処理": ["業者の建玉を取れない時は何もしない。次の回にもう一度試す"],
-#   "引数": {"trader": "実口座の trader", "scope": "allか銘柄", "now_ms": "時刻"},
-#   "戻り値": []
+#   "責務": {"_close_positions": "即時決済を選んだ対象の建玉の、決済の手順を始めて進める"},
+#   "処理": [
+#     "この取消要求の後に、どの対象からも決済を始めていない建玉は、記録してから1回だけ始める",
+#     "手順の途中の建玉は、新しい手順を作らずに進める",
+#     "打ち切られた手順(拒否、約定の未確認)は、送り直さない",
+#     "建玉を取り直して、残っている建玉を返す。取れない時はNoneにして、次の回にもう一度試す"
+#   ],
+#   "引数": {
+#     "manager": "モードの管理", "trader": "実口座の trader", "scope": "allか銘柄",
+#     "now_ms": "時刻"
+#   },
+#   "戻り値": {"result": "(保存した変更, 残る建玉の番号かNone)"},
+#   "エラー": {"LedgerWriteError": "保存できない(決済は始めない)"}
 # }
-def _close_positions(trader: Trader, scope: str, now_ms: int) -> None:
+def _close_positions(
+    manager: ModeManager, trader: Trader, scope: str, now_ms: int
+) -> tuple[list[ModeChange], list[str] | None]:
+    out: list[ModeChange] = []
     try:
-        positions = trader.broker.list_positions()
+        for position in trader.broker.list_positions():
+            if scope not in (SCOPE_ALL, position.symbol):
+                continue
+            pid = position.position_id
+            item = manager.state.scope(scope)
+            # 全体と銘柄の両方が取り消し中でも、決済は1回にする
+            started = any(
+                other.revoke_closed.get(pid, -1) >= item.revoke_request_ms
+                for other in manager.state.scopes.values()
+            )
+            running = pid in trader.closing
+            if pid not in item.revoke_closed and (running or not started):
+                out += manager.record_revoke(scope, "close", now_ms, pid)
+            if running or not started:
+                trader.request_close(pid, REVOKE_CLOSE, now_ms)
+        remaining = [
+            p.position_id for p in trader.broker.list_positions() if scope in (SCOPE_ALL, p.symbol)
+        ]
     except BrokerError:
-        return
-    for position in positions:
-        if scope in (SCOPE_ALL, position.symbol):
-            trader.request_close(position.position_id, REVOKE_CLOSE, now_ms)
+        return out, None
+    return out, remaining

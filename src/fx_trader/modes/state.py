@@ -9,7 +9,9 @@
 #     "emergency: 緊急停止にした。release: 利用者が緊急停止を解除した",
 #     "hit: 停止ルールに当てはまったが、評価のため記録だけ。model: モデルの版を固定した",
 #     "review: 見直しが必要な状態にした",
-#     "revoke: 承認の取り消し。番号はrequest(取消要求)、retry(取消再試行)、failed(取消失敗)、done(取消済み)",
+#     "revoke: 承認の取り消し。番号はrequest(取消要求)、retry(取消再試行)、failed(取消失敗)、done(取消済み)、",
+#     "close(建玉の即時決済を始めた。メモは建玉の番号)",
+#     "revokeの記録のモードは確かめず、今のモードに当てはめます(画面の緊急停止の追記と行き違うため)",
 #     "緊急停止から実践へは直接移れません。そのような記録は不正として、全体を評価に戻します",
 #     "読めない記録と不正な並びがあれば、それまでの状態を捨てて、評価モードに戻します"
 #   ]
@@ -78,7 +80,8 @@ def parse_reason(reason: str) -> tuple[str, list[str], str]:
 #     "model_ms": "モデルの版を固定した時刻", "model_version": "固定した版",
 #     "revoke": "承認の取り消しの状態。requested、retry、failed、done。なければNone",
 #     "revoke_ms": "取り消しの最後の記録の時刻", "revoke_tries": "注文の取消に失敗した回数",
-#     "revoke_close_now": "利用者が建玉の即時決済を選んだか"
+#     "revoke_close_now": "利用者が建玉の即時決済を選んだか",
+#     "revoke_request_ms": "取消要求の時刻", "revoke_closed": "決済を始めた建玉の番号と時刻"
 #   }
 # }
 @dataclass
@@ -96,6 +99,8 @@ class ScopeState:
     revoke_ms: int | None = None
     revoke_tries: int = 0
     revoke_close_now: bool = False
+    revoke_request_ms: int = 0
+    revoke_closed: dict[str, int] = field(default_factory=dict)
 
 
 # {
@@ -284,9 +289,11 @@ class ModeState:
     # {
     #   "責務": {"_revoke": "承認の取り消しの記録を当てはめる"},
     #   "処理": [
-    #     "request: 承認済みで取り消し中でない対象だけ。モードは変えない",
+    #     "request: 承認済みで、取消中でない対象(取消失敗は出し直せる)。モードは変えない",
     #     "retryとfailed: 取消要求か再試行の対象だけ。失敗の回数を足し、モードは変えない",
-    #     "done: 取り消し中の対象だけ。承認を外し、実践なら評価にする(緊急停止はそのまま)"
+    #     "close: 取り消し中の対象だけ。決済を始めた建玉を覚える。他の値は変えない",
+    #     "done: 取り消し中の対象だけ。承認を外し、実践なら評価にする(緊急停止はそのまま)",
+    #     "記録のモードは確かめず、今のモードに当てはめる"
     #   ],
     #   "引数": {"codes": "取り消しの段階", "item": "記録", "scope": "対象の状態"},
     #   "戻り値": [],
@@ -296,21 +303,25 @@ class ModeState:
         step = codes[0] if codes else ""
         note = parse_reason(item.reason)[2]
         if step == "request":
-            self._need(scope.approved and scope.revoke not in REVOKE_PENDING, "承認がありません")
-            self._need(item.mode == scope.mode, "記録のモードが今のモードと違います")
+            busy = scope.revoke in ("requested", "retry")
+            self._need(scope.approved and not busy, "承認がありません")
             scope.revoke = "requested"
+            scope.revoke_request_ms = item.ts_ms
+            scope.revoke_closed = {}
             scope.revoke_tries = 0
             scope.revoke_close_now = note == "close_now"
         elif step in ("retry", "failed"):
             self._need(scope.revoke in ("requested", "retry"), "取消要求がありません")
-            self._need(item.mode == scope.mode, "記録のモードが今のモードと違います")
             scope.revoke = step
             scope.revoke_tries += 1
+        elif step == "close":
+            self._need(scope.revoke in REVOKE_PENDING and bool(note), "取消要求がありません")
+            scope.revoke_closed[note] = item.ts_ms
+            return
         elif step == "done":
             self._need(scope.revoke in REVOKE_PENDING, "取消要求がありません")
-            after = "evaluation" if scope.mode == "practice" else scope.mode
-            self._need(item.mode == after, "取消済みの後のモードが違います")
-            scope.mode = after
+            if scope.mode == "practice":
+                scope.mode = "evaluation"
             scope.approved = False
             scope.reasons = ()
             scope.revoke = "done"

@@ -24,7 +24,7 @@ import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 
-from fx_trader.ledger.journal import load, save
+from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, Order
 from fx_trader.modes.config import ModesConfig, resume_requirement
 from fx_trader.modes.emergency import order_failures_exceeded, price_gap
@@ -93,7 +93,8 @@ def closes_real(changes: Sequence[ModeChange]) -> list[str]:
 #   "責務": {"ModeManager": "運用モードの状態を持ち、変更を判定して保存する"},
 #   "フィールド": {
 #     "state": "今の状態", "symbols": "扱う銘柄", "config": "今の設定", "account_id": "口座の識別子",
-#     "readable": "記録を読めているか。読めない間は実の新規注文を出さない"
+#     "readable": "記録を読めているか。読めない間は実の新規注文を出さない",
+#     "_unrecorded_revokes": "取消要求を記録できなかった対象。読み直しで戻らないメモリ上の遮断"
 #   }
 # }
 class ModeManager:
@@ -121,6 +122,8 @@ class ModeManager:
         self.state = state
         # 記録を読み直せない間はFalseにする。承認を確かめられないので、実の新規注文を出さない
         self.readable = True
+        # 状態(state)は記録から作り直されるので、記録できなかった取り消しはここに持つ
+        self._unrecorded_revokes: set[str] = set()
 
     # {
     #   "責務": {"open": "保存したモード変更から状態を復元して、管理を作る"},
@@ -161,12 +164,16 @@ class ModeManager:
     #   "責務": {"can_trade_real": "実際のお金で、この銘柄を取引してよいかを返す"},
     #   "引数": {"symbol": "銘柄"},
     #   "戻り値": {
-    #     "ok": "全体と銘柄の両方が実践ならTrue。一度も承認していない銘柄と、main以外の口座はFalse"
+    #     "ok": "全体と銘柄の両方が実践ならTrue。一度も承認していない銘柄と、main以外の口座はFalse",
+    #     "ok(続き)": "取消要求を記録できなかった対象(全体なら全銘柄)もFalse"
     #   }
     # }
     def can_trade_real(self, symbol: str) -> bool:
         return (
-            self.readable and self.account_id == ACCOUNT_MAIN and self.state.can_trade_real(symbol)
+            self.readable
+            and self.account_id == ACCOUNT_MAIN
+            and not self._unrecorded_revokes & {SCOPE_ALL, symbol}
+            and self.state.can_trade_real(symbol)
         )
 
     # {
@@ -566,23 +573,35 @@ class ModeManager:
     #   "責務": {"request_revoke": "利用者の操作で、承認の取り消しを始める"},
     #   "処理": [
     #     "承認済みで取り消し中でない対象を、取消要求にする。この時点で実の新規注文は止まる",
-    #     "モードは変えない。評価に戻すのは取消済みになってから"
+    #     "モードは変えない。評価に戻すのは取消済みになってから",
+    #     "取消失敗の対象は、もう一度依頼できる(決済を送り直せるようになる)",
+    #     "記録できない時は、対象の実の注文をこの処理が動く間だけ止め、例外を上げ直す"
     #   ],
     #   "引数": {"scope": "allか銘柄", "now_ms": "時刻", "close_now": "建玉を即時に決済するか"},
     #   "戻り値": {"changes": "保存した変更"},
-    #   "エラー": {"ModeError": "知らない対象、承認がない、取り消し中"}
+    #   "エラー": {
+    #     "ModeError": "知らない対象、承認がない、取り消し中",
+    #     "LedgerWriteError": "保存できない"
+    #   }
     # }
     def request_revoke(
         self, scope: str, now_ms: int, *, close_now: bool = False
     ) -> list[ModeChange]:
         if scope != SCOPE_ALL and scope not in self.symbols:
             raise ModeError(f"扱わない銘柄です: {scope}")
-        if self.state.revoking(scope):
+        if self.state.scope(scope).revoke in ("requested", "retry"):
             raise ModeError(f"{scope}はすでに取り消し中です")
         if not self.state.scope(scope).approved:
             raise ModeError(f"{scope}は承認していません")
         note = "close_now" if close_now else ""
-        return self.record_revoke(scope, "request", now_ms, note)
+        try:
+            changes = self.record_revoke(scope, "request", now_ms, note)
+        except LedgerWriteError:
+            # 記録できなくても、利用者が止めた対象の実の注文は出さない(読み直しでも戻さない)
+            self._unrecorded_revokes.add(scope)
+            raise
+        self._unrecorded_revokes.discard(scope)
+        return changes
 
     # {
     #   "責務": {"confirm_revoked": "取消失敗の対象を、利用者の確認で取消済みにする"},
@@ -600,7 +619,7 @@ class ModeManager:
     #   "責務": {"record_revoke": "承認の取り消しの段階を記録する"},
     #   "処理": ["取消済みは実践を評価にし、他の段階はモードを変えずに記録する"],
     #   "引数": {
-    #     "scope": "allか銘柄", "step": "request、retry、failed、done", "now_ms": "時刻",
+    #     "scope": "allか銘柄", "step": "request、retry、failed、close、done", "now_ms": "時刻",
     #     "note": "メモ"
     #   },
     #   "戻り値": {"changes": "保存した変更"},

@@ -669,7 +669,7 @@ class StatusWindow(QMainWindow):
     #   "責務": {"_run_revoke": "取り消しか取消失敗の確認を、選ぶ、確認する、依頼する順に行う"},
     #   "処理": [
     #     "停止中か、対象になるものが無ければ、依頼を作らず理由を出す",
-    #     "取り消しは承認済みの対象、確認は取消失敗の対象だけを選ばせる",
+    #     "取り消しは承認済みと取消失敗の対象、確認は取消失敗の対象だけを選ばせる",
     #     "選んだ対象ごとに依頼を1件ずつ作る。全体は他の銘柄より先にする"
     #   ],
     #   "引数": {"kind": "revoke_approvalかconfirm_revoked"},
@@ -706,9 +706,10 @@ class StatusWindow(QMainWindow):
                     "取引の処理が停止中のため、依頼は1件も作りませんでした。"
                     "業者の画面で注文と建玉を確認してください。"
                 )
-            wanted = "valid" if revoking else "failed"
+            # 取消失敗の対象は、取り消しをもう一度依頼できる(決済を送り直すため)
+            wanted = ("valid", "failed") if revoking else ("failed",)
             states = approval_states(ledger)
-            found = [scope for scope, state in states.items() if state == wanted]
+            found = [scope for scope, state in states.items() if state in wanted]
             candidates = sorted(found, key=lambda scope: (scope != SCOPE_ALL, scope))
             if not candidates:
                 return f"{op.label}の対象はありません。"
