@@ -1,0 +1,121 @@
+{
+  "取得日": "2026-12-24",
+  "出典": "Yahoo Finance chart API(非公式)。events=split、range=10y",
+  "読んでよい最後の日の次の日": "2026-08-29",
+  "銘柄": {
+    "1306.T": {
+      "market": "jp",
+      "splits": [
+        {
+          "date": "2026-03-30",
+          "numerator": 10.0,
+          "denominator": 1.0,
+          "ratio": 10.0
+        }
+      ],
+      "held_after_end": 0
+    },
+    "1321.T": {
+      "market": "jp",
+      "splits": [],
+      "held_after_end": 1
+    },
+    "6758.T": {
+      "market": "jp",
+      "splits": [
+        {
+          "date": "2024-09-27",
+          "numerator": 5.0,
+          "denominator": 1.0,
+          "ratio": 5.0
+        }
+      ],
+      "held_after_end": 0
+    },
+    "7203.T": {
+      "market": "jp",
+      "splits": [
+        {
+          "date": "2021-09-29",
+          "numerator": 5.0,
+          "denominator": 1.0,
+          "ratio": 5.0
+        }
+      ],
+      "held_after_end": 0
+    },
+    "8306.T": {
+      "market": "jp",
+      "splits": [],
+      "held_after_end": 0
+    },
+    "9984.T": {
+      "market": "jp",
+      "splits": [
+        {
+          "date": "2019-06-25",
+          "numerator": 2.0,
+          "denominator": 1.0,
+          "ratio": 2.0
+        },
+        {
+          "date": "2025-12-29",
+          "numerator": 4.0,
+          "denominator": 1.0,
+          "ratio": 4.0
+        }
+      ],
+      "held_after_end": 0
+    },
+    "SPY": {
+      "market": "us",
+      "splits": [],
+      "held_after_end": 0
+    },
+    "QQQ": {
+      "market": "us",
+      "splits": [],
+      "held_after_end": 0
+    },
+    "IWM": {
+      "market": "us",
+      "splits": [],
+      "held_after_end": 0
+    },
+    "AAPL": {
+      "market": "us",
+      "splits": [
+        {
+          "date": "2020-08-31",
+          "numerator": 4.0,
+          "denominator": 1.0,
+          "ratio": 4.0
+        }
+      ],
+      "held_after_end": 0
+    },
+    "MSFT": {
+      "market": "us",
+      "splits": [],
+      "held_after_end": 0
+    },
+    "NVDA": {
+      "market": "us",
+      "splits": [
+        {
+          "date": "2021-07-20",
+          "numerator": 4.0,
+          "denominator": 1.0,
+          "ratio": 4.0
+        },
+        {
+          "date": "2024-06-10",
+          "numerator": 10.0,
+          "denominator": 1.0,
+          "ratio": 10.0
+        }
+      ],
+      "held_after_end": 0
+    }
+  }
+}

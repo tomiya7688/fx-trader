@@ -1,0 +1,111 @@
+# {
+#   "責務": {"equity_units": "分割の情報から、分割の前の日の最小数量を調整後の株数で直す"},
+#   "処理": [
+#     "保存した分割の表を、end より前の分割だけにして読む",
+#     "日ごとの最小数量を、基本の単位に、その日より後の分割の比の積を掛けて求める"
+#   ],
+#   "フィールド": {},
+#   "補足": [
+#     "保存価格は調整済み。分割の前の1株は、調整後の株数で比の分だけ多い",
+#     "分割の日の当日には比を掛けない(日 < 分割の日 の時だけ掛ける)",
+#     "end 以降の分割は読まず、その銘柄を unresolved で返す"
+#   ]
+# }
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Callable, Sequence
+from pathlib import Path
+
+import numpy as np
+
+
+# {
+#   "責務": {"min_unit_by_day": "日ごとの最小数量を、基本の単位と分割の表から求める"},
+#   "処理": [
+#     "日ごとに基本の単位を入れた配列を作る",
+#     "分割の各件について、その日の番号より前の日に比を掛ける",
+#     "比が有限で正でない件はエラーにする"
+#   ],
+#   "引数": {
+#     "days": "日の番号の配列(昇順)",
+#     "base_unit": "実際の1株(分割の前の株数)の単位。通常は1",
+#     "splits": "(分割の日の番号, 比)の列。比は新しい株数/古い株数"
+#   },
+#   "戻り値": {"units": "日ごとの最小数量の配列(同じ長さ)"},
+#   "副作用": [],
+#   "エラー": {"ValueError": "比が有限で正でない、または基本の単位が正でない"}
+# }
+def min_unit_by_day(
+    days: np.ndarray, base_unit: float, splits: Sequence[tuple[int, float]]
+) -> np.ndarray:
+    if not (math.isfinite(base_unit) and base_unit > 0):
+        raise ValueError(f"基本の単位が正ではありません: {base_unit}")
+    day_numbers = np.asarray(days, dtype=np.int64)
+    units = np.full(len(day_numbers), float(base_unit))
+    for split_day, ratio in splits:
+        if not (math.isfinite(ratio) and ratio > 0):
+            raise ValueError(f"分割の比が正ではありません: {ratio}")
+        # 分割の日より前だけに比を掛ける。分割の日の当日は分割の後の株数の価格
+        units = np.where(day_numbers < split_day, units * ratio, units)
+    return units
+
+
+# {
+#   "責務": {"load_split_events": "保存した分割の表を、end より前の分割だけにして返す"},
+#   "処理": [
+#     "JSONの銘柄ごとに、分割の日(ISO)と比を読む",
+#     "日付が end 以上の分割は、読まずに捨てる(保留期間)",
+#     "保留期間の分割が件数で残る銘柄は、未確認の一覧に入れる",
+#     "日付を日の番号にして返す"
+#   ],
+#   "引数": {
+#     "path": "config/equity_splits.json のパス",
+#     "end": "読んでよい最後の日の次の日(YYYY-MM-DD)",
+#     "to_day": "ISOの日付を日の番号にする関数"
+#   },
+#   "戻り値": {
+#     "events": "銘柄 → (日の番号, 比)の列",
+#     "unresolved": "保留期間に分割があり、その比が使えない銘柄の一覧"
+#   },
+#   "副作用": ["ファイルを読む"],
+#   "エラー": {"ValueError": "分割の比が正でない、または日付の形が違う"}
+# }
+def load_split_events(
+    path: Path, end: str, to_day: Callable[[str], int]
+) -> tuple[dict[str, list[tuple[int, float]]], list[str]]:
+    return split_events_from_data(json.loads(path.read_text(encoding="utf-8")), end, to_day)
+
+
+# {
+#   "責務": {"split_events_from_data": "読み込み済みの分割の表を、日の番号にして返す"},
+#   "処理": ["load_split_events と同じ規則で、保留期間の分割を捨てる"],
+#   "引数": {
+#     "data": "config/equity_splits.json の内容(銘柄 → 分割の一覧を含む辞書)",
+#     "end": "読んでよい最後の日の次の日(YYYY-MM-DD)",
+#     "to_day": "ISOの日付を日の番号にする関数"
+#   },
+#   "戻り値": {"events": "銘柄 → (日の番号, 比)の列", "unresolved": "保留期間に分割がある銘柄"},
+#   "エラー": {"ValueError": "分割の比が正でない"}
+# }
+def split_events_from_data(
+    data: dict, end: str, to_day: Callable[[str], int]
+) -> tuple[dict[str, list[tuple[int, float]]], list[str]]:
+    events: dict[str, list[tuple[int, float]]] = {}
+    unresolved: list[str] = []
+    for symbol, info in data["銘柄"].items():
+        rows: list[tuple[int, float]] = []
+        for split in info.get("splits", []):
+            if split["date"] >= end:
+                # 保留期間の分割は読まない。ここに来ることは無いが、念のため捨てる
+                unresolved.append(symbol)
+                continue
+            ratio = float(split["ratio"])
+            if not (math.isfinite(ratio) and ratio > 0):
+                raise ValueError(f"分割の比が正ではありません: {symbol} {split}")
+            rows.append((to_day(split["date"]), ratio))
+        if int(info.get("held_after_end", 0)) > 0:
+            unresolved.append(symbol)
+        events[symbol] = sorted(rows)
+    return events, sorted(set(unresolved))

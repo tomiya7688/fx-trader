@@ -1,0 +1,195 @@
+"""株・ETFの分割から、分割の前の日の最小数量を調整後の株数へ直す部品(equity_units)のテスト。
+
+確かめること:
+- 比は「日 < 分割の日」の日だけに掛かる。分割の日の当日と、その後は基本の単位のまま
+- 複数の分割は比の積になる。データ開始より前の分割は影響しない
+- 読んでよい終わりの日(end)以降の分割は読まず、未確認の銘柄として記録する
+- 未来の分割を知った後も、分割より前の判断と円は変わらない
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+
+import numpy as np
+import pytest
+
+from fx_trader.predict.accumulate_sell import contribution_days, simulate_symbol
+from fx_trader.predict.equity_units import (
+    min_unit_by_day,
+    split_events_from_data,
+)
+
+_EPOCH = dt.date(1970, 1, 1)
+
+
+# {
+#   "責務": {"_day": "ISOの日付を日の番号(1970-01-01からの日数)にする"},
+#   "処理": ["日付を1970-01-01からの日数にする"],
+#   "引数": {"text": "YYYY-MM-DD"},
+#   "戻り値": {"number": "日の番号"}
+# }
+def _day(text: str) -> int:
+    return (dt.date.fromisoformat(text) - _EPOCH).days
+
+
+# {
+#   "責務": {"test_ratio_applies_only_before_split_day": "分割の日より前だけ比が掛かる"},
+#   "処理": ["1回の分割(比4)を入れ、各日の最小数量を求める", "分割の日の前後の値を確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_ratio_applies_only_before_split_day():
+    days = np.arange(_day("2024-01-01"), _day("2024-01-10"))
+    split = _day("2024-01-05")
+    units = min_unit_by_day(days, 1.0, [(split, 4.0)])
+    assert list(units[days < split]) == [4.0, 4.0, 4.0, 4.0]
+    assert list(units[days >= split]) == [1.0] * 5
+
+
+# {
+#   "責務": {"test_multiple_splits_multiply": "複数の分割は比の積になることを確かめる"},
+#   "処理": ["2回の分割(比2と比5)を入れ、3区間の値を確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_multiple_splits_multiply():
+    days = np.arange(_day("2024-01-01"), _day("2024-01-10"))
+    first, second = _day("2024-01-04"), _day("2024-01-07")
+    units = min_unit_by_day(days, 1.0, [(first, 2.0), (second, 5.0)])
+    assert units[days < first].tolist() == [10.0] * 3
+    assert units[(days >= first) & (days < second)].tolist() == [5.0] * 3
+    assert units[days >= second].tolist() == [1.0] * 3
+
+
+# {
+#   "責務": {"test_split_before_data_has_no_effect": "データより前の分割は影響しない"},
+#   "処理": ["データより前の日に分割を入れ、全日の値が基本の単位のままか確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_split_before_data_has_no_effect():
+    days = np.arange(_day("2024-01-01"), _day("2024-01-10"))
+    units = min_unit_by_day(days, 1.0, [(_day("2019-06-25"), 2.0)])
+    assert units.tolist() == [1.0] * len(days)
+
+
+# {
+#   "責務": {"test_invalid_ratio_and_unit_raise": "正でない比や単位はエラーにすることを確かめる"},
+#   "処理": ["比0、比の負の値、基本の単位0、比の無限大を順に入れる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("base", "ratio"), [(1.0, 0.0), (1.0, -2.0), (0.0, 2.0), (1.0, float("inf"))]
+)
+def test_invalid_ratio_and_unit_raise(base, ratio):
+    days = np.arange(_day("2024-01-01"), _day("2024-01-03"))
+    with pytest.raises(ValueError):
+        min_unit_by_day(days, base, [(_day("2024-01-02"), ratio)])
+
+
+# {
+#   "責務": {"test_held_split_is_not_read": "end 以降の分割は読まず未確認として返すことを確かめる"},
+#   "処理": ["end より前の分割1件と、end 以降の分割1件を持つ銘柄を作り、読み込む",
+#     "保留期間の分割の比は表に入らず、件数があるので未確認になる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_held_split_is_not_read():
+    data = {
+        "銘柄": {
+            "A.T": {
+                "splits": [{"date": "2024-03-01", "ratio": 2.0}],
+                "held_after_end": 0,
+            },
+            "B.T": {"splits": [], "held_after_end": 1},
+        }
+    }
+    events, unresolved = split_events_from_data(data, "2026-08-29", _day_iso)
+    assert events["A.T"] == [(_day("2024-03-01"), 2.0)]
+    assert events["B.T"] == []
+    assert unresolved == ["B.T"]
+
+
+# {
+#   "責務": {"_day_iso": "読み込み関数に渡す、ISOの日付から日の番号への変換"},
+#   "処理": ["_day を呼ぶ"],
+#   "引数": {"text": "YYYY-MM-DD"},
+#   "戻り値": {"number": "日の番号"}
+# }
+def _day_iso(text: str) -> int:
+    return _day(text)
+
+
+# {
+#   "責務": {"test_future_split_after_end_changes_nothing": "end 後の分割で結果が変わらない"},
+#   "処理": ["end 後の分割(比3)を足す", "2つの表の最小数量が全日一致することを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_future_split_after_end_changes_nothing():
+    base = {
+        "銘柄": {"A.T": {"splits": [{"date": "2024-03-01", "ratio": 2.0}], "held_after_end": 0}}
+    }
+    later = {
+        "銘柄": {
+            "A.T": {
+                "splits": [
+                    {"date": "2024-03-01", "ratio": 2.0},
+                    {"date": "2026-10-01", "ratio": 3.0},
+                ],
+                "held_after_end": 1,
+            }
+        }
+    }
+    days = np.arange(_day("2024-01-01"), _day("2026-08-01"))
+    first, _ = split_events_from_data(base, "2026-08-29", _day_iso)
+    second, _ = split_events_from_data(later, "2026-08-29", _day_iso)
+    assert second == first
+    assert (
+        min_unit_by_day(days, 1.0, first["A.T"]).tolist()
+        == min_unit_by_day(days, 1.0, second["A.T"]).tolist()
+    )
+
+
+# {
+#   "責務": {"test_inserted_split_keeps_yen_results": "分割を知った後も前の円の結果が変わらない"},
+#   "処理": [
+#     "分割より前の日に切り、知らない世界と知った後の世界を作る",
+#     "両方で積立ての模擬を走らせ、時価・損益・買付と売却の円・回数が全日一致することを確かめる",
+#     "分割をまたぐ保有は比べない(分割の後の保有は、株数の扱いが変わるため)"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_inserted_split_keeps_yen_results():
+    rng = np.random.default_rng(7)
+    n = 400
+    days_all = np.arange(_day("2022-01-03"), _day("2022-01-03") + n)
+    adjusted = 80.0 * np.exp(np.cumsum(rng.normal(0.0005, 0.03, n)))
+    opens_adj = adjusted * np.exp(rng.normal(0.0, 0.005, n))
+    split_at = int(n * 0.6)
+    ratio = 4.0
+    split_day = int(days_all[split_at])
+    # 分割の前に知らなかった世界: 分割の前の価格は比の分だけ高い（未調整の生の価格）
+    raw_c = np.where(days_all < split_day, adjusted * ratio, adjusted)
+    raw_o = np.where(days_all < split_day, opens_adj * ratio, opens_adj)
+    # 分割を知った後の世界: 分割の前の価格を比で割り、最小数量を比の分だけ多くする
+    days = days_all[:split_at]
+    contrib = contribution_days(days, "monthly")
+    amount = 9000.0 / len(contrib)
+    common = dict(
+        slot=9000.0, cost=0.002, contrib_idx=contrib, amount=amount, target=0.05, stop=-0.2
+    )
+    before = simulate_symbol(days, raw_o[:split_at], raw_c[:split_at], unit=1.0, **common)
+    units = min_unit_by_day(days, 1.0, [(split_day, ratio)])
+    after = simulate_symbol(days, opens_adj[:split_at], adjusted[:split_at], unit=units, **common)
+    assert np.allclose(before.value, after.value)
+    assert np.allclose(before.pnl, after.pnl)
+    assert before.buys == after.buys
+    assert before.buy_failed == after.buy_failed
+    assert before.sells == after.sells
+    assert np.isclose(before.spent_total, after.spent_total)
+    assert np.isclose(before.proceeds_total, after.proceeds_total)
+    assert np.array_equal(before.starved, after.starved)

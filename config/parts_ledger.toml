@@ -6304,3 +6304,9 @@ path = "docs/features/accumulate-sell.md"
 kind = "まとめ"
 state = "未接続"
 basis = "研究の設計書。積立てて売る方式の事前登録・規則・費用の仮定・限界。測定の結果は docs/verification/20261224-accumulate-sell.md（合格0版）"
+
+[[part]]
+path = "src/fx_trader/predict/equity_units.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究用の部品。株・ETFの分割の表（config/equity_splits.json、end より前だけ読む）から、分割の前の日の最小数量を調整後の株数で直す。積立てて売る方式（accumulate_sell）と株の流れの取引（trend_equity_trade）から使われる。試験は tests/test_equity_units.py と tests/predict/test_trend_equity_units.py。物差し・取引器からは import されない"
