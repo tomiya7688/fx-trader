@@ -18,7 +18,7 @@
 - 実行: `scripts/research/regime_alloc_run.py --folder results/streams --db <本体のデータベース> --pool {clean,strict} --nulls 0`（2026-12-24、Python 3.x の `.venv`、clean 約78秒）。入力は同じ流れの行列（`results/streams`）と同じ価格のデータベースです。
 - 結果: clean と strict の両方で、16版（Fu と L1〜L5 の各3版）の合計の円と日シャープの差が、旧値と全部一致しました。例: clean の L1-V3 は+6,669円、L5-V1 は+14,504円、strict の L1-V3 は+4,883円、L5-V1 は-14,705円（旧値と同じ）。
 - 判定: 変わりません。strict の L1-V3 は合格の条件を満たす値ですが、版の合計が+4,883円で稼ぎがほぼ0、費用の正本が未通過のため、不採用のままです。
-- 帰無の確率: 列と行列が旧版と同じで乱数の種も同じため、表の500回の確率はそのまま有効です。理由は[こちら](20261224-regime-causal-default.md#局面別の配分で値が変わらない理由)です。
+- 帰無の確率: 列と行列が旧版と同じで乱数の種も同じため、表の500回の確率はそのまま有効です。理由は[こちら](20261224-regime-causal-default.md#局面別の配分で値が変わらない理由)です。strict は因果版で500回を実行し、15版の確率が旧値と全部一致しました（`results/integration/causal-remeasure/strict/`）。clean の500回は未実行です。
 
 ## 目的
 
