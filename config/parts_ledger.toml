@@ -1735,6 +1735,12 @@ state = "土台で接続不要"
 basis = "株の日次の円の列（C3用）を、物差しの規則と設定の費用で作る。scripts/ops/promotion_series.py からはまだ使わない（登録は利用者が行う）"
 
 [[part]]
+path = "src/fx_trader/predict/equity_symbol_series.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "株の版（trade_equity_daily）の規則のまま、銘柄ごとの日次の円の列を作る。判定できない銘柄は理由つきで返す。scripts/ops/promotion_series.py --equity から使う（登録は利用者が行う）。試験は tests/runtime/test_equity_symbol_series.py"
+
+[[part]]
 path = "src/fx_trader/runtime/version_series.py"
 kind = "道具"
 state = "土台で接続不要"

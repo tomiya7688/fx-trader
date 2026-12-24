@@ -1,0 +1,28 @@
+{
+  "currency": "USD",
+  "end": "2026-08-29",
+  "lot": 1,
+  "market": "us",
+  "market_symbols": [
+    "SPY",
+    "QQQ",
+    "IWM",
+    "AAPL",
+    "MSFT",
+    "NVDA"
+  ],
+  "params": {
+    "band": 0.25,
+    "cap": 2000,
+    "horizon": 60,
+    "lag": 60,
+    "min_ref": 30,
+    "rho": 0.5,
+    "scale_window": 240
+  },
+  "round_trip_cost": 0.013500000000000002,
+  "section": "trade_equity_daily",
+  "symbol": "AAPL",
+  "timeframe": "d1",
+  "version": 1
+}

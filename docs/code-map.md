@@ -96,6 +96,7 @@
 | `src/fx_trader/runtime/dag.py` | 手順の依存の実行と引き継ぎの行 | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/runtime/test_dag.py` |
 | `src/fx_trader/runtime/paper_account_trades.py` | `paper` の判定の口座の取引を読み、昇格の基準C7の2つ目の口座にする | [銘柄の昇格](features/symbol-promotion.md) | `runtime/runtime.py`（昇格の判定の元） | `tests/runtime/test_paper_account_trades.py` |
 | `src/fx_trader/runtime/equity_daily_series.py` | 株・ETFの日足の予想の、日次の円の列（費用の後の円）を作る。規則は `scripts/research/equity_daily_run.py` と同じで、費用は `[equity_daily.markets.*]` から引く | [銘柄の昇格](features/symbol-promotion.md) | 利用者が実行（登録は `scripts/ops/promotion_register.py`） | `tests/runtime/test_equity_daily_series.py` |
+| `src/fx_trader/predict/equity_symbol_series.py` | 株の版（trade_equity_daily）の規則のまま、銘柄ごとの日次の円の列を作る（`scripts/ops/promotion_series.py --equity` から使う）。判定できない銘柄は理由つきで返す。CSV（date,yen）と版の内容を新規に書く | [銘柄の昇格](features/symbol-promotion.md#株の日次の円の列銘柄ごと) | 利用者が実行（登録は `scripts/ops/promotion_register.py`） | `tests/runtime/test_equity_symbol_series.py` |
 | `src/fx_trader/runtime/version_series.py`、`scripts/ops/promotion_series.py` | 版を固定した歩進検証の日次の列（費用の後の円）を作り、CSVに書く | [銘柄の昇格](features/symbol-promotion.md) | 利用者が実行（登録は `scripts/ops/promotion_register.py`） | `tests/predict/test_version_series.py` |
 | `scripts/ops/check_research_rules.py` | 調査の決まりの静的検査と依存の向き | [ハーネス・ループ・グラフ](ENGINEERING.md) | | `tests/ops/test_check_research_rules.py` |
 | `scripts/research/stats_gate.py` | 合否の決まりが結果より前に固定されたかと、検証記録の抜けの検査 | [統計分析の作業手順](workflow/statistician.md) | なし（手順の道具） | `tests/analysis/test_stats_gate.py` |

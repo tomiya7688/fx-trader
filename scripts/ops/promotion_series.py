@@ -9,17 +9,35 @@ version と series で行います。終了コード: 0 は成功、2 は対応�
 """
 
 import argparse
+import json
 import sys
 import time
+import tomllib
 from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import replace
 from pathlib import Path
 
+import numpy as np
+
 from fx_trader.config import load_config
+from fx_trader.modes.criteria import version_id
 from fx_trader.modes.rules import day_of
 from fx_trader.predict.config import load_predict_config
+from fx_trader.predict.equity_symbol_series import (
+    CUTOFF_DAY,
+    STATUS_OK,
+    fx_on_days,
+    load_bars,
+    load_usdjpy,
+    round_trip_cost,
+    symbol_series,
+    to_day_number,
+    write_rows_csv,
+)
+from fx_trader.predict.equity_units import load_split_events
 from fx_trader.predict.registry import load_meta
+from fx_trader.predict.trend_duration import TrendConfig
 from fx_trader.runtime.accounts import load_accounts_config
 from fx_trader.runtime.version_series import build_series, write_csv
 from fx_trader.storage import Store
@@ -28,6 +46,11 @@ from fx_trader.trading.risk import RiskConfig
 ROOT = Path(__file__).resolve().parents[2]
 # 元手(要件22)
 CAPITAL_YEN = 100_000.0
+# 株の版(trade_equity_daily)の設定と、市場の設定、分割の表、外部データの既定の場所
+EQUITY_CONFIG = ROOT / "config" / "trend_duration.toml"
+EQUITY_SCOREBOARD = ROOT / "config" / "scoreboard.toml"
+EQUITY_SPLITS = ROOT / "config" / "equity_splits.json"
+EQUITY_DATA = Path("F:/fx_trader/data")
 
 
 # {
@@ -41,14 +64,29 @@ CAPITAL_YEN = 100_000.0
 # }
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="版を固定した歩進検証の日次の円の列を作る")
-    parser.add_argument("--model", required=True, help="模型の版の名前")
-    parser.add_argument("--out", required=True, type=Path, help="書き先のCSV(上書きしない)")
+    parser.add_argument("--model", help="模型の版の名前（為替・暗号資産の版）")
+    parser.add_argument(
+        "--out", type=Path, help="書き先のCSV(上書きしない)。--equity の時は使わない"
+    )
     parser.add_argument("--models-root", type=Path, default=ROOT / "data" / "models")
     parser.add_argument("--config", type=Path, default=ROOT / "config" / "default.toml")
     parser.add_argument("--predict-config", type=Path, default=ROOT / "config" / "predict.toml")
     parser.add_argument("--accounts", type=Path, default=ROOT / "config" / "accounts.toml")
     parser.add_argument("--macro-db", type=Path, help="外部市場の日足の保存先")
+    parser.add_argument(
+        "--equity", action="store_true", help="株の版(trade_equity_daily)の銘柄ごとの列を作る"
+    )
+    parser.add_argument(
+        "--out-dir", type=Path, help="--equity の書き先フォルダ（新規の列だけ書く）"
+    )
+    parser.add_argument("--data-dir", type=Path, default=EQUITY_DATA, help="株の日足の保存先")
     args = parser.parse_args(argv)
+    if args.equity:
+        if args.out_dir is None:
+            parser.error("--equity には --out-dir が必要です")
+        return run_equity(args)
+    if args.model is None or args.out is None:
+        parser.error("為替・暗号資産の版には --model と --out が必要です")
     try:
         data_config = load_config(args.config)
         predict_config = load_predict_config(args.predict_config)
@@ -84,6 +122,95 @@ def main(argv: Sequence[str] | None = None) -> int:
     print(f"取引先の費用の表がない区間: {result.folds_without_venue_cost}")
     print(f"合計: {sum(yen for _, yen in result.rows):.0f}円")
     print(f"判定の理由: {dict(result.reasons)}")
+    return 0
+
+
+# {
+#   "責務": {"run_equity": "株の版(trade_equity_daily)の銘柄ごとの日次の円の列を作り、CSVと版の内容を書く"},
+#   "処理": [
+#     "版の設定と市場の設定、分割の表を読む。終わりが保留期間より後なら拒否する",
+#     "市場ごとに日足と円/ドルを読み取り専用で読み、銘柄ごとに symbol_series で列を作る",
+#     "状態が ok の銘柄は、CSV（date,yen）と版の内容（JSON）を新規に書く。判定できない銘柄は理由だけ表示する",
+#     "銘柄ごとの日数・取引数・合計の円・判定の理由を表示する"
+#   ],
+#   "引数": {"args": "解析済みの引数（--out-dir, --data-dir, --config などを持つ）"},
+#   "戻り値": {"code": "終了コード。0は成功、2は入力の誤り"}
+# }
+def run_equity(args: argparse.Namespace) -> int:
+    config = tomllib.loads(EQUITY_CONFIG.read_text(encoding="utf-8"))
+    if "trade_equity_daily" not in config:
+        print("設定に [trade_equity_daily] がありません", file=sys.stderr)
+        return 2
+    tv = config["trade_equity_daily"]
+    end = tv["end"]
+    if end > CUTOFF_DAY:
+        print(f"保留期間({CUTOFF_DAY}以降)は読みません: end={end}", file=sys.stderr)
+        return 2
+    tcfg = TrendConfig(
+        lag=tv["lag"],
+        scale_window=tv["scale_window"],
+        horizon=tv["horizon"],
+        rho=tv["rho"],
+        band=tv["band"],
+        min_ref=tv["min_ref"],
+        cap=tv["cap"],
+    )
+    board = tomllib.loads(EQUITY_SCOREBOARD.read_text(encoding="utf-8"))["equity_daily"]
+    yahoo = args.data_dir / "yahoo_aux.sqlite3"
+    fx_days, fx_vals = load_usdjpy(args.data_dir / "external.sqlite3", end)
+    split_events, unresolved = load_split_events(EQUITY_SPLITS, end, to_day_number)
+    args.out_dir.mkdir(parents=True, exist_ok=True)
+    try:
+        for name in tv["markets"]:
+            market = board["markets"][name]
+            bars = {s: load_bars(yahoo, s, market["start"], end) for s in market["symbols"]}
+            if market["currency"] == "JPY":
+
+                def fx_by_day(days):
+                    return np.ones(len(days))
+
+            else:
+
+                def fx_by_day(days):
+                    return fx_on_days(fx_days, fx_vals, days)
+
+            results = symbol_series(
+                market, bars, fx_by_day, tcfg, tv, CAPITAL_YEN, split_events, unresolved
+            )
+            for symbol, item in results.items():
+                if item.status != STATUS_OK:
+                    print(f"{name} {symbol}: 判定できない（{item.reason}）")
+                    continue
+                stem = f"{name}_{symbol.replace('/', '_')}"
+                write_rows_csv(args.out_dir / f"{stem}.csv", item.days, item.yen)
+                design = {
+                    "market": name,
+                    "market_symbols": list(market["symbols"]),
+                    "symbol": symbol,
+                    "section": "trade_equity_daily",
+                    "version": tv["version"],
+                    "timeframe": tv["timeframe"],
+                    "currency": market["currency"],
+                    "lot": market["lot"],
+                    "round_trip_cost": round_trip_cost(market),
+                    "params": {
+                        k: tv[k]
+                        for k in ("lag", "scale_window", "horizon", "rho", "band", "min_ref", "cap")
+                    },
+                    "end": end,
+                }
+                (args.out_dir / f"{stem}.version.json").write_text(
+                    json.dumps(design, ensure_ascii=False, sort_keys=True, indent=2) + "\n",
+                    encoding="utf-8",
+                )
+                total = float(item.yen.sum())
+                print(
+                    f"{name} {symbol}: 版ID {version_id(design)}、日数 {len(item.days)}、"
+                    f"取引 {item.trades}、合計 {total:.0f}円"
+                )
+    except (OSError, ValueError, KeyError) as error:
+        print(f"列を作れません: {error}", file=sys.stderr)
+        return 2
     return 0
 
 
