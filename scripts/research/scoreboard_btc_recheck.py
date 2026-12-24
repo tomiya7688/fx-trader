@@ -1,5 +1,6 @@
 """版7(為替の行にBTCの列)の検証記録の数値を、作業フォルダの控えから再現する。
 
+版8(cotの列)は --candidate v11_cot で同じ分解を出す。
 判定と今の版は変えない。出力は標準出力のJSONだけで、結果のファイルは作らない。
   python scripts/research/scoreboard_btc_recheck.py --cache <作業フォルダ>
 
@@ -39,14 +40,14 @@ def load_variant(cache: Path, variant: str, start_ms):
 #     "誤差は基準−候補、損益は候補−基準の日別の差で、ブロック区間を出す",
 #     "円は元手10万円・為替20倍で出し、費用の前後を分解する"
 #   ],
-#   "引数": {"base": "基準の予想", "candidate": "候補の予想"},
+#   "引数": {"base": "基準の予想", "candidate": "候補の予想", "candidate_name": "候補の版の名前"},
 #   "戻り値": {"summary": "各版の要約", "interval": "差の平均と区間", "yen": "各版の全期間の円", "cost": "各版の費用の前後と全体の分解"}
 # }
-def measure(base, candidate) -> dict:
+def measure(base, candidate, candidate_name: str = CANDIDATE) -> dict:
     daily_base = sb.daily_metrics(base)
     daily_cand = sb.daily_metrics(candidate)
     out = {"summary": {}, "interval": {}, "yen": {}, "cost": {}}
-    for name, p, daily in ((BASE, base, daily_base), (CANDIDATE, candidate, daily_cand)):
+    for name, p, daily in ((BASE, base, daily_base), (candidate_name, candidate, daily_cand)):
         summ = sb.summarize(p)
         out["summary"][name] = {
             k: summ[k] for k in ("size_err", "pinball", "brier", "money_per_day_bp")
@@ -68,20 +69,22 @@ def measure(base, candidate) -> dict:
 
 
 # {
-#   "責務": {"main": "版7の2つの期間の数値を再現してJSONで標準出力へ書く"},
-#   "引数": {"--cache": "作業フォルダ"},
+#   "責務": {"main": "版7か版8の2つの期間の数値を再現してJSONで標準出力へ書く"},
+#   "処理": ["全期間と2021-07以降で、基準と候補の控えを読んで測る"],
+#   "引数": {"--cache": "作業フォルダ", "--candidate": "候補の版の名前"},
 #   "戻り値": []
 # }
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--cache", type=Path, required=True)
+    parser.add_argument("--candidate", default=CANDIDATE)
     args = parser.parse_args()
     start_ms = int(SUBSET_START.timestamp() * 1000)
     result = {}
     for label, start in (("full", None), ("from_2021_07", start_ms)):
         base = load_variant(args.cache, BASE, start)
-        cand = load_variant(args.cache, CANDIDATE, start)
-        result[label] = measure(base, cand)
+        cand = load_variant(args.cache, args.candidate, start)
+        result[label] = measure(base, cand, args.candidate)
     print(json.dumps(result, ensure_ascii=False, indent=1, default=float))
 
 

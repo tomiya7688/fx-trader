@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.macro import macro_store, parse_macro
-from fx_trader.predict import context, ensemble
+from fx_trader.predict import context, cot, ensemble
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.macro import LEAD_MS, load_macro, macro_matrix
 from fx_trader.predict.series import (
@@ -34,11 +34,11 @@ ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "features" / "prediction-scoreboard.md"
 DEFAULT_CONFIG = ROOT / "config" / "scoreboard.toml"
 BEGIN, END = "<!-- scoreboard:begin -->", "<!-- scoreboard:end -->"
-# 控えに入れる配列。関係・局面・外部の日足・BTCの列は市場や取得元から毎回作るので、控えない
+# 控えに入れる配列。関係・局面・外部の日足・BTC・建玉の列は市場や取得元から毎回作るので、控えない
 _ARRAYS = [
     f.name
     for f in fields(sb.Rows)
-    if f.name not in ("horizon_min", "step_min", "cross", "regime", "macro", "btc")
+    if f.name not in ("horizon_min", "step_min", "cross", "regime", "macro", "btc", "cot")
 ]
 
 
@@ -171,6 +171,30 @@ def add_btc(config: dict, db: Path, parts: list) -> list:
     btc = read_series(config, "crypto", number, db)
     grid, values, _ = context.btc_columns(symbols, fx, btc)
     return context.attach_btc(parts, grid, values)
+
+
+# {
+#   "責務": {"add_cot": "版8の建玉の偏りの列を、為替の行に付ける"},
+#   "処理": [
+#     "建玉のCSVから、終わりより前の報告日の行だけを読む",
+#     "組ごとに、予測の時刻で利用できる最新の値(cot.pair_values)を1列にする(欠けはnan、行は落とさない)"
+#   ],
+#   "引数": {"config": "条件(cotの表を含む)", "path": "建玉のCSV", "parts": "為替の銘柄ごとの行"},
+#   "戻り値": {"parts": "cotの列を付けた行"},
+#   "エラー": {"ValueError": "建玉の行がない"}
+# }
+def add_cot(config: dict, path: Path, parts: list) -> list:
+    rows = cot.load_cot(path, before=dt.date.fromisoformat(config["end"]))
+    if not rows:
+        raise ValueError(f"建玉の行がありません: {path}")
+    spec = config["cot"]
+    out = []
+    for symbol, part in zip(config["markets"]["fx"]["symbols"], parts, strict=True):
+        values = cot.pair_values(
+            rows, symbol, part.ts_ms, spec["delays"], max_age_days=spec["max_age_days"]
+        )
+        out.append(replace(part, cot=values[:, None].astype(np.float32)))
+    return out
 
 
 # {
@@ -400,6 +424,7 @@ def main() -> None:
         default=None,
         help="外部市場の日足の保存先(yahoo_aux)。macroの版に要る",
     )
+    parser.add_argument("--cot", type=Path, default=None, help="建玉のCSV。cotの版に要る")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("--device", default="cuda", choices=("cuda", "cpu"))
     parser.add_argument("--markets", default="")
@@ -415,6 +440,9 @@ def main() -> None:
     if any(spec.get("btc") for spec in config["variants"]) and not args.coverage:
         if names != ["fx"]:
             raise SystemExit("btcの版は --markets fx で実行します")
+    if any(spec.get("cot") for spec in config["variants"]) and not args.coverage:
+        if names != ["fx"] or args.cot is None:
+            raise SystemExit("cotの版は --markets fx と --cot(建玉のCSV)で実行します")
     learner = sb.Learner(device=args.device)
     # 版4: 学習の道具を固定し、登録した種の予想を平均する(設計書の版4)
     seeds = config.get("seeds", [])
@@ -460,6 +488,8 @@ def main() -> None:
             started = time.time()
             parts = add_btc(config, args.db, parts)
             print(f"{name}: BTCの列 ({time.time() - started:.0f}秒)", flush=True)
+        if any(spec.get("cot") for spec in config["variants"]):
+            parts = add_cot(config, args.cot, parts)
         if any(spec.get("macro") for spec in config["variants"]):
             # 外部の日足は市場によらないので、版に要る時だけ日足の保存先を必須にする
             if args.macro_db is None:

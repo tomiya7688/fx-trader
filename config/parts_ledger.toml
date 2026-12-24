@@ -1263,8 +1263,8 @@ basis = "scripts/research/scoreboard_run.py から import をたどって到達(
 [[part]]
 path = "src/fx_trader/predict/cot.py"
 kind = "特徴"
-state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py から import をたどって到達(版8のcotの列。版は不採用で本番の模型には入れない。記録は案SB12)"
 
 [[part]]
 path = "src/fx_trader/predict/criteria.py"
@@ -6311,6 +6311,25 @@ cost_stage = "全期間で費用の前後を記録（費用は約0.91bp、版7�
 ci_upper = "日の損益の差の95%区間の上限は+0.46bp（値幅の誤差の差の上限は-0.026bpで改善なし）"
 remeasured = "版7で1回測った（測り直しなし）"
 record = "docs/verification/20261224-predictor-btc.md"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB12"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(版8の記録あり)。為替の行に建玉の列を足して、版8の物差しで測った"
+reasons = ["効果が小さい"]
+evidence = "費用の前は+0.198bp（v3は+0.194bp）で費用約0.91bpに届かず、全期間の円は-411,375円（基準-419,141円）。値幅の誤差は11.478から11.498bpへ悪化（docs/verification/20261225-predictor-cot.md）"
+verdict = "判定済み"
+n_samples = "為替の検証160,473行（1,954日）"
+period = "2016-07-22から2026-05-01（検証）"
+symbols_bars = "為替5組（USD_JPY、EUR_JPY、GBP_JPY、AUD_JPY、EUR_USD）、160,473行"
+configs = "2版（基準のv3_pooledと、建玉の列を足したv11_cot）"
+regimes_split = "記録なし"
+control = "基準のv3_pooled（同じ行・同じ日・同じ種と学習の道具）と比較"
+cost_stage = "全期間で費用の前後を記録（費用は約0.91bp、版8の記録に数値）"
+ci_upper = "日の損益の差の95%区間の上限は+0.24bp（値幅の誤差の差の上限は-0.007bpで改善なし）"
+remeasured = "版8で1回測った（測り直しなし）"
+record = "docs/verification/20261225-predictor-cot.md"
 
 [[part]]
 path = "src/fx_trader/status/reasons.py"
