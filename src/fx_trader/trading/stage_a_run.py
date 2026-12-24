@@ -13,12 +13,14 @@ from collections.abc import Callable
 from pathlib import Path
 
 from fx_trader.predict.accuracy_stage_a import FRAMES, HOLDOUT_MS, REPS, HoldoutError
-from fx_trader.predict.accuracy_stage_a_data import CALENDAR_FRAMES
+from fx_trader.predict.accuracy_stage_a_data import CALENDAR_FRAMES, MINUTE_FRAMES, MINUTE_MS
 from fx_trader.predict.accuracy_stage_a_store import join_compact_with_bars, load_compact
 from fx_trader.trading.stage_a_trader import (
     SKIP_LABELS,
     Limits,
     TradeRule,
+    attach_quote_jpy,
+    quote_currency,
     rule_for,
     run_trader_range,
 )
@@ -81,7 +83,8 @@ def _accuracy(arrays: dict) -> dict:
 #   ],
 #   "引数": {
 #     "pred_dir": "コンパクト保存のフォルダ", "get_bars": "key→frame_barsの結果(足)", "limits": "Limits。Noneなら設定",
-#     "rule": "TradeRule。Noneなら組ごとに rule_for", "cost_fn": "費用の関数。Noneなら費用の正本", "out_path": "JSONの出力先。Noneなら書かない"
+#     "rule": "TradeRule。Noneなら組ごとに rule_for", "cost_fn": "費用の関数。Noneなら費用の正本", "out_path": "JSONの出力先。Noneなら書かない",
+#     "get_rate_bars": "key(symbolを USD_JPY などの円レートに替えたもの)→frame_barsの結果。Noneなら非円建ての組は換算できず建てない(no_rate)"
 #   },
 #   "戻り値": {"result": "prediction_accuracy{cells,total}、yen{cells,total}(net_pnl_jpy_unfavourable・n_order_unknown・unsupported_cellsを含む)、仮定"},
 #   "副作用": {"ファイル": "out_path にJSONを書く"},
@@ -94,6 +97,7 @@ def run_compact_path(
     rule: TradeRule | None = None,
     cost_fn: Callable | None = None,
     out_path=None,
+    get_rate_bars: Callable[[dict], dict] | None = None,
 ) -> dict:
     acc_cells, yen_cells = [], []
     by_day: dict[str, float] = {}
@@ -101,6 +105,8 @@ def run_compact_path(
     tot_unf = {"net_pnl_jpy": 0.0, "n_order_unknown": 0, "n_partial_bars": 0}
     n_unsupported = 0
     skipped = dict.fromkeys(SKIP_LABELS, 0)
+    # 円レートの足は、見積通貨(USD_JPY等)と足ごとに1回だけ読む
+    rate_cache: dict[tuple[str, str], dict | None] = {}
     for f in sorted(Path(pred_dir).glob("*.npz")):
         key = parse_cell_name(f.stem)
         arrays = load_compact(f)
@@ -122,6 +128,17 @@ def run_compact_path(
             )
             continue
         rows, dropped, gap_skipped = join_compact_with_bars(arrays, get_bars(key), key)
+        quote = quote_currency(key["asset"], key["symbol"])
+        if quote != "JPY" and get_rate_bars is not None and rows:
+            ck = (quote, key["frame"])  # 円レートの足は見積通貨と足の両方で決まる
+            if ck not in rate_cache:
+                rate_cache[ck] = get_rate_bars({**key, "symbol": f"{quote}_JPY"})
+            rate_bars = rate_cache[ck]
+        else:
+            rate_bars = (
+                None  # 円レートが無ければ attach が None を入れ、取引器が no_rate として建てない
+            )
+        rows = attach_quote_jpy(rows, rate_bars, MINUTE_FRAMES[key["frame"]][0] * MINUTE_MS)
         cell_rule = rule or rule_for(key["asset"], key["symbol"])
         if not rows:
             yen_cells.append(

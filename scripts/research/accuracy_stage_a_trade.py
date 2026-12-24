@@ -43,7 +43,16 @@ def main() -> int:
                 )
             return da.frame_bars(cache[k], key["frame"])
 
-        res = run_compact_path(a.pred_dir, get_bars, out_path=a.out)
+        # {
+        #   "責務": {"get_rate_bars": "非円建ての組の見積通貨の円レート(例 USD_JPY)の足を返す(1分足を1回だけ読む)"},
+        #   "処理": ["key の symbol(USD_JPY等)の1分足を読み、key の足で足にして覚える"],
+        #   "引数": {"key": "asset,symbol(円レートの銘柄),frame,..."},
+        #   "戻り値": {"bars": "frame_barsの結果"}
+        # }
+        def get_rate_bars(key: dict) -> dict:
+            return get_bars(key)
+
+        res = run_compact_path(a.pred_dir, get_bars, out_path=a.out, get_rate_bars=get_rate_bars)
     print(res["yen"]["total"])
     return 0
 

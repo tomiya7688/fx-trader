@@ -641,3 +641,50 @@ def test_missing_open_is_rejected():
 def test_calendar_frame_is_unsupported():
     with pytest.raises(ValueError):
         _run([_row(0, exp1=-1, n1=1)])
+
+
+# {
+#   "責務": {"test_eur_usd_min_unit_is_converted_to_yen": "円建てでない銘柄(EUR_USD)の最小注文を、判断時のUSD_JPYの値で円に換算すること"},
+#   "処理": ["c0=1.10USD、USD_JPY=150円の行で最小注文100単位は16,500円", "建玉10万円は6単位分=99,000円に切り下げる(USDを円として扱うと99,990円になる)"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_eur_usd_min_unit_is_converted_to_yen():
+    r = _row(0, c0=1.10, c1=1.11)
+    r["symbol"], r["quote_jpy"] = "EUR_USD", 150.0
+    rule = TradeRule(min_prob=None, stop_log=0.02, share=1.0, min_units=100.0)
+    res = _run([r], rule)
+    assert res["trades"][0]["notional_jpy"] == pytest.approx(99000.0)
+
+
+# {
+#   "責務": {"test_missing_quote_rate_skips_with_reason": "換算の値が無い非円建ての行は建てず、理由「換算の値が無い」を数えること"},
+#   "処理": ["quote_jpy=None の EUR_USD 行を渡し、建玉0・no_rate=1 を確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_missing_quote_rate_skips_with_reason():
+    r = _row(0, c0=1.10, c1=1.11)
+    r["symbol"], r["quote_jpy"] = "EUR_USD", None
+    rule = TradeRule(min_prob=None, stop_log=0.02, share=1.0, min_units=100.0)
+    res = _run([r], rule)
+    assert res["summary"]["n_trades"] == 0
+    assert res["summary"]["skipped"]["no_rate"] == 1
+
+
+# {
+#   "責務": {"test_attach_quote_jpy_uses_close_at_or_before_decision": "換算の値は判断時刻以前の最後の終値で、後の値を使わず、古すぎれば無しにすること"},
+#   "処理": ["判断時刻の足の終値(150)を使い、その後の足(999)は使わない", "1足分より古い換算の値は使わず None にする", "円建ての行は 1.0 を入れる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_attach_quote_jpy_uses_close_at_or_before_decision():
+    step = 60_000
+    rate = {"t_end": [T0, T0 + step, T0 + 2 * step], "c": [149.0, 150.0, 999.0]}
+    eur = {"asset": "fx", "symbol": "EUR_USD", "t_decide": T0 + step}
+    old = {"asset": "fx", "symbol": "EUR_USD", "t_decide": T0 + 10 * step}
+    jpy = {"asset": "fx", "symbol": "USD_JPY", "t_decide": T0 + step}
+    out = sat.attach_quote_jpy([eur, old, jpy], rate, step)
+    assert out[0]["quote_jpy"] == pytest.approx(150.0)
+    assert out[1]["quote_jpy"] is None
+    assert out[2]["quote_jpy"] == 1.0

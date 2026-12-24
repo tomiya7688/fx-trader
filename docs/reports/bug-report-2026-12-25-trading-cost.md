@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: `src/fx_trader/trading` で費用（`roundtrip_cost_bp`・`CostModel`・`Costs`）を呼ぶ経路を、実行順に確かめた結果を記録します。
-- 状態: 有効（再現した不具合は0件。注意点2件は未修正で記録）
+- 状態: 有効（注意点1・2は修正済み。注意点3は未修正で記録）
 - 最終確認日: 2026-12-25
 - 親ページ: [バグハンターの作業手順](../workflow/bug-hunt.md)
 - 関連: [バグ探索の網羅表](bug-sweep-coverage.md)、[費用の正本の報告](bug-report-2026-12-25.md)、[バグ報告の一覧](README.md)
@@ -44,15 +44,15 @@
 
 ## 注意点（未修正。再現テストで決まるものではない）
 
-1. 為替の最小注文と円の換算（`stage_a_trader.run_trader`）
-   - 事実: 最小注文の単位を `unit_jpy = rule.min_units × r["c0"]` で作ります。`c0` は見ている通貨の価格です。
+1. 為替の最小注文と円の換算（`stage_a_trader.run_trader`）【修正済み】
+   - 事実: 最小注文の単位を `unit_jpy = rule.min_units × r["c0"]` で作っていました。`c0` は見ている通貨の価格です。
    - 事実: `config/scoreboard.toml` の為替の銘柄に `EUR_USD` があります。EUR_USD の `c0` はUSDの価格なので、単位が「円」になっていません。損益も、円の建玉に対する価格比で計算します（%は通貨によらず正しい）。
    - 影響: 円建ての最小注文の切り下げが、EUR_USD では実際の最小注文（100通貨 × USD/JPY）とずれます。
-   - 対応: 未修正。為替の銘柄を取引器に通すかどうかの設計が必要です（円換算のレートを入力に足す設計判断）。`docs/features/stage-a-trader.md` と合わせて決めてください。
-2. 設計書と既定値のずれ（`stage_a_trader.py` と `docs/features/stage-a-trader.md`）
+   - 対応: 修正。`unit_jpy = min_units × c0 × quote_jpy` とし、`quote_jpy` は判断時刻以前の最後のUSD_JPY等の終値（`attach_quote_jpy`、1足分より古ければ無し）。無ければ建てず `no_rate` と数えます。損益の円（建玉 × 価格比と費用の bp）は建玉が円のため誤りはありませんでした。発見期間（`stage_a_discovery_trade`）は bp と建玉の円だけを使うため対象外です。
+2. 設計書と既定値のずれ（`stage_a_trader.py` と `docs/features/stage-a-trader.md`）【修正済み】
    - 事実: `TradeRule` の説明文は `share` の既定が2.0、`max_leverage` の既定が2.0、`min_units` の既定が「為替の1000」と書いています。コードの既定は `POSITION_SHARE = 1.0`、`MAX_LEVERAGE = 1.0`、`FX_MIN_UNITS = 100.0` です。
    - 影響: 数字の解釈の誤り（費用の計算ではない）。
-   - 対応: 未修正。既定値は測定の前に固定した値なので、動かさず説明文を今の値に合わせる作業として別に行います。
+   - 対応: 修正。既定値（share 1.0、max_leverage 1.0、min_units 100）は変えず、説明文だけを今の値に合わせました。
 3. `DiscoveryRow.cost_bp` の既定値が0.0（`stage_a_discovery.py`）
    - 事実: 費用を渡し忘れても黙って0になります。現在の呼び出し元（`stage_a_rows.py`）は必ず渡しています。
    - 対応: 未修正。既定値を必須にすると呼び出し側の変更が要るため、次の作業で判断します。
