@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -23,7 +24,8 @@ class DiscoveryBoundaryError(ValueError):
 
 # {
 #   "責務": {"DiscoveryRow": "発見期間の1判断分の入力と、実現した結果"},
-#   "フィールド": {"t_decide": "判断の時刻(ms)", "t_exit": "決済の時刻(ms)", "opinions": "判断時点で使える予想", "realized_bp": "向きを付ける前の実現した変化(bp)", "cost_bp": "建てたときの費用(bp)"}
+#   "フィールド": {"t_decide": "判断の時刻(ms)", "t_exit": "決済の時刻(ms)", "opinions": "判断時点で使える予想", "realized_bp": "向きを付ける前の実現した変化(bp)", "cost_bp": "建てたときの費用(bp)。必須で既定値なし。有限かつ0以上でなければ拒否"},
+#   "エラー": {"ValueError": "cost_bp が非有限(nan・inf)または負"}
 # }
 @dataclass(frozen=True)
 class DiscoveryRow:
@@ -31,7 +33,20 @@ class DiscoveryRow:
     t_exit: int
     opinions: Sequence[Opinion]
     realized_bp: float
-    cost_bp: float = 0.0
+    cost_bp: float
+
+    # {
+    #   "責務": {"__post_init__": "生成直後に費用を検査し、費用なし・不正な費用の行を作らせない"},
+    #   "処理": ["cost_bp が有限(nan・infでない)か検査する", "cost_bp が0以上か検査する"],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "副作用": "なし",
+    #   "エラー": {"ValueError": "cost_bp が非有限または負"}
+    # }
+    def __post_init__(self) -> None:
+        # 費用が nan・inf・負だと採点が黙って狂うので、生成時に拒否する
+        if not math.isfinite(self.cost_bp) or self.cost_bp < 0:
+            raise ValueError(f"cost_bp は有限かつ0以上である必要があります: {self.cost_bp!r}")
 
 
 # {
