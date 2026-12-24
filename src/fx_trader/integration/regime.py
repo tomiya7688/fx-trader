@@ -52,7 +52,8 @@ def daily_features(t0_ms: int, step_ms: int, close, volume=None):
             for i in range(len(cnt))
         ]
     )
-    rv[cnt < thr] = np.nan  # 欠けの多い日は不明
+    # 有効な収益が0件の日は常に不明(先頭で閾値がNaNの日は比較が偽になるため別に扱う)
+    rv[(cnt < thr) | (cnt == 0)] = np.nan  # 欠けの多い日は不明
     return ud, rv, vol, eff
 
 

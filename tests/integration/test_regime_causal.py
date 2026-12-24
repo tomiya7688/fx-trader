@@ -68,3 +68,15 @@ def test_market_context_and_targets_ignore_thin_future_days():
     _, lrv_b, lev_b = rough_target(T0, STEP, thin)
     np.testing.assert_array_equal(lrv_a[:CHECK_DAYS], lrv_b[:CHECK_DAYS])
     np.testing.assert_array_equal(lev_a[:CHECK_DAYS], lev_b[:CHECK_DAYS])
+
+
+# {
+#   "責務": {"test_daily_features_leading_empty_days_are_nan": "有効な収益が0件の先頭の日は、実現変動をNaNにすることを確かめる"},
+#   "処理": ["先頭3日分(288本×3)の終値をNaNにした系列を作る", "daily_features の先頭3日の実現変動がNaNであることを確かめる"],
+#   "引数": [], "戻り値": []
+# }
+def test_daily_features_leading_empty_days_are_nan():
+    close = _masked_close(None)
+    close[: 3 * BARS_PER_DAY] = np.nan
+    _, rv, _, _ = daily_features(T0, STEP, close)
+    assert np.all(np.isnan(rv[:3]))
