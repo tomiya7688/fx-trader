@@ -20,7 +20,12 @@ START_MIN = 1618434000000 // 60000  # 2021-04-14
 END_MIN = 1795211820000 // 60000  # 2026-11-20
 BTC_RT_SENS_BP = 2.3  # BTC費用の感度の行(bp)
 YEN_BASE = 100000  # 元手(円)、倍率1倍
-OUT = Path(__file__).resolve().parents[2] / "results" / "research" / "weekend_gap_prereg_20261212.json"
+OUT = (
+    Path(__file__).resolve().parents[2]
+    / "results"
+    / "research"
+    / "weekend_gap_prereg_20261212.json"
+)
 
 
 # {
@@ -175,7 +180,10 @@ def main() -> None:
     rows = build_rows()
     summary = judge(rows)
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(json.dumps({"summary": summary, "trades": rows}, ensure_ascii=False, indent=1), encoding="utf-8")
+    OUT.write_text(
+        json.dumps({"summary": summary, "trades": rows}, ensure_ascii=False, indent=1),
+        encoding="utf-8",
+    )
     print(json.dumps(summary, ensure_ascii=False, indent=1))
 
 

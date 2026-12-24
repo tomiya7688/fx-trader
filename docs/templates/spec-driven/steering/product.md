@@ -1,7 +1,7 @@
 # 製品指示書
 
 - 最終確認日: YYYY-MM-DD
-- 関連: [技術指示書](tech.md)、[構成指示書](structure.md)、[目次](../../../docs/README.md)
+- 関連: [技術指示書](tech.md)、[構成指示書](structure.md)、[目次](../../../README.md)
 
 ## 目的
 

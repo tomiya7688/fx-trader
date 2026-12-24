@@ -14,13 +14,13 @@
 - 担当と連携: [担当と連携の決まり](docs/workflow/roles.md)（作業の前に担当と場所を宣言）
 - 設計書の入口: [docs/README.md](docs/README.md)（変更対象の行の設計書を読む）
 - 設計書の検査: [docs/README.md の検証](docs/README.md#検証)
-- 設計書ルール: [DESIGN_DOCS_RULES.md](../templates/design-docs/DESIGN_DOCS_RULES.md)
-- コメントルール: [COMMENT_RULES.md](../templates/comment-rules/COMMENT_RULES.md)
+- 設計書ルール: `E:/projects/templates/design-docs/DESIGN_DOCS_RULES.md`（リポジトリの外。全プロジェクト共通）
+- コメントルール: `E:/projects/templates/comment-rules/COMMENT_RULES.md`（リポジトリの外。全プロジェクト共通）
 - 環境の準備: [scripts/setup.ps1](scripts/setup.ps1)
 - 整形の確認・検査・テスト: [scripts/check.ps1](scripts/check.ps1)
 - 記録と取り込みの操作: [データ収集の操作](docs/features/data-collection.md#操作)
 - 仮想取引の操作: [仮想取引の操作](docs/features/virtual-trading.md#操作)
-- レビュー手順: [REVIEW_OPERATIONS.md](../REVIEW_OPERATIONS.md)
+- レビュー手順: `E:/projects/REVIEW_OPERATIONS.md`（リポジトリの外。全プロジェクト共通）
 - 手法を作る・測る前: [研究の基準](docs/features/research-standards.md)（手順は [quant-research](.claude/skills/quant-research/SKILL.md)）
 
 - [ハーネス・ループ・グラフ整備](docs/ENGINEERING.md): 検証コマンド・完了条件・依存方向

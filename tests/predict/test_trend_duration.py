@@ -12,6 +12,7 @@ import pytest
 
 from fx_trader.predict.trend_duration import (
     TrendConfig,
+    completed_age_median,
     estimate,
     evaluate,
     flows_until,
@@ -210,3 +211,44 @@ def test_evaluate_beats_baseline_when_length_depends_on_speed():
     summary = summarize(evaluate(closes, SLOW, step=10))
     assert summary["n"] > 50
     assert summary["mae_model"] < summary["mae_baseline"]
+
+
+def test_age_base_takes_remaining_of_completed_flows_at_least_as_long_as_age():
+    # 経過10以上続いた完了した流れ（長さ12と20）の残り（長さ−経過）の中央値。長さ5は除く。速さは見ない
+    assert completed_age_median([5, 12, 20], age=10) == pytest.approx(6.0)
+
+
+def test_age_base_is_nan_when_no_completed_flow_is_long_enough():
+    assert np.isnan(completed_age_median([5, 6], age=10))
+    assert np.isnan(completed_age_median([], age=1))
+
+
+def test_age_base_matches_brute_force_from_completed_flows_until_t():
+    # 基準の値を、時刻tまでの完了した流れから別に数え直した値と比べる
+    rng = np.random.default_rng(3)
+    base = 100.0 * np.exp(np.cumsum(rng.normal(0.0, 0.01, 400)))
+    other = base * 1.01
+    t = 250
+    est = estimate([base, other], 0, t, CFG)
+    lengths = [
+        f.end - f.start
+        for c in (base, other)
+        for f in flows_until(c, t, CFG)
+        if f.ended and not f.truncated
+    ]
+    assert est.age >= 1
+    assert est.base_rem_age == pytest.approx(completed_age_median(lengths, est.age))
+
+
+def test_age_base_does_not_change_when_future_is_rewritten():
+    # 未来の価格を書き換えても、経過の長さ基準は変わらない（後の足を使っていない）
+    rng = np.random.default_rng(4)
+    base = 100.0 * np.exp(np.cumsum(rng.normal(0.0, 0.01, 400)))
+    t = 250
+    altered = base.copy()
+    altered[t + 1 :] = 100.0 * np.exp(np.cumsum(rng.normal(0.0, 0.5, base.size - t - 1)))
+    e1 = estimate([base, base * 1.01], 0, t, CFG)
+    e2 = estimate([altered, base * 1.01], 0, t, CFG)
+    assert e1.base_rem_age == e2.base_rem_age or (
+        np.isnan(e1.base_rem_age) and np.isnan(e2.base_rem_age)
+    )

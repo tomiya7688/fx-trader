@@ -1,7 +1,7 @@
 # 仕様駆動開発テンプレート
 
 最終確認日: 2026-12-12
-関連: [設計書ルール](../design-docs/DESIGN_DOCS_RULES.md)
+関連: 設計書ルール（`E:/projects/templates/design-docs/DESIGN_DOCS_RULES.md`、リポジトリの外）
 
 ## 目的
 
@@ -22,7 +22,7 @@ AIに実装させる前に、何を作るかを文書で固める。文書は機
 ## 使い方
 
 1. 機能を始める前に `requirements.md` を書く。受け入れ条件が書けないものは仕様に入れない。
-2. `design.md` で採用案と却下案を書く。判断はADRにも残す（[ADR_TEMPLATE.md](../design-docs/ADR_TEMPLATE.md)）。
+2. `design.md` で採用案と却下案を書く。判断はADRにも残す（`E:/projects/templates/design-docs/ADR_TEMPLATE.md`（リポジトリの外））。
 3. `tasks.md` を作業単位に分ける。1作業は、完了条件と検証コマンドを持つ。
 4. 実装は作業単位ごとに行い、完了時に `tasks.md` のチェックを付ける。
 5. 不具合は `bugfix.md` に、再現手順と回帰テストを先に書く。

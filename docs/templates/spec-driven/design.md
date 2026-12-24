@@ -2,7 +2,7 @@
 
 - 状態: 草案 / 確定 / 実装済み
 - 最終確認日: YYYY-MM-DD
-- 関連: [要件](requirements.md)、[作業](tasks.md)、[ADR](../../adr/README.md)
+- 関連: [要件](requirements.md)、[作業](tasks.md)、[ADR](../../decisions/README.md)
 
 ## 要約
 
