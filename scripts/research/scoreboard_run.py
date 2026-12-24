@@ -34,11 +34,11 @@ ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "features" / "prediction-scoreboard.md"
 DEFAULT_CONFIG = ROOT / "config" / "scoreboard.toml"
 BEGIN, END = "<!-- scoreboard:begin -->", "<!-- scoreboard:end -->"
-# 控えに入れる配列。関係・局面・外部の日足の列は市場や取得元から毎回作るので、控えない
+# 控えに入れる配列。関係・局面・外部の日足・BTCの列は市場や取得元から毎回作るので、控えない
 _ARRAYS = [
     f.name
     for f in fields(sb.Rows)
-    if f.name not in ("horizon_min", "step_min", "cross", "regime", "macro")
+    if f.name not in ("horizon_min", "step_min", "cross", "regime", "macro", "btc")
 ]
 
 
@@ -156,6 +156,21 @@ def add_context(config: dict, name: str, db: Path, parts: list) -> list:
     symbols = config["markets"][name]["symbols"]
     series = [read_series(config, name, i, db) for i in range(len(symbols))]
     return context.attach(parts, context.market_context(name, symbols, series))
+
+
+# {
+#   "責務": {"add_btc": "版7のBTCの列を、為替の行に付ける"},
+#   "処理": ["為替の組の足と、暗号資産の市場のBTC_JPYの足を同じ登録の期間で読み、列を作って付ける"],
+#   "引数": {"config": "条件", "db": "保存データ", "parts": "為替の銘柄ごとの行"},
+#   "戻り値": {"parts": "btcの列を付けた行"}
+# }
+def add_btc(config: dict, db: Path, parts: list) -> list:
+    symbols = config["markets"]["fx"]["symbols"]
+    fx = [read_series(config, "fx", i, db) for i in range(len(symbols))]
+    number = config["markets"]["crypto"]["symbols"].index("BTC_JPY")
+    btc = read_series(config, "crypto", number, db)
+    grid, values, _ = context.btc_columns(symbols, fx, btc)
+    return context.attach_btc(parts, grid, values)
 
 
 # {
@@ -396,6 +411,10 @@ def main() -> None:
     args = parser.parse_args()
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
     names = [m for m in args.markets.split(",") if m] or list(config["markets"])
+    # BTCの列は為替の行だけのものなので、版7は為替に絞って測る(設計書の版7)
+    if any(spec.get("btc") for spec in config["variants"]) and not args.coverage:
+        if names != ["fx"]:
+            raise SystemExit("btcの版は --markets fx で実行します")
     learner = sb.Learner(device=args.device)
     # 版4: 学習の道具を固定し、登録した種の予想を平均する(設計書の版4)
     seeds = config.get("seeds", [])
@@ -437,6 +456,10 @@ def main() -> None:
             started = time.time()
             parts = add_context(config, name, args.db, parts)
             print(f"{name}: 関係と局面の列 ({time.time() - started:.0f}秒)", flush=True)
+        if any(spec.get("btc") for spec in config["variants"]):
+            started = time.time()
+            parts = add_btc(config, args.db, parts)
+            print(f"{name}: BTCの列 ({time.time() - started:.0f}秒)", flush=True)
         if any(spec.get("macro") for spec in config["variants"]):
             # 外部の日足は市場によらないので、版に要る時だけ日足の保存先を必須にする
             if args.macro_db is None:
