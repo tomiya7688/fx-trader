@@ -83,6 +83,31 @@ def test_to_grid_places_gaps() -> None:
 
 
 # {
+#   "責務": {"test_label_ignores_later_missing_bars": "判断の日より後の日の足が欠けても、その日までの局面は変わらない（欠測の閾値を先読みしない）"},
+#   "処理": [
+#     "10日目の足を半分欠けさせた系列を基準にする（その日だけ欠けの閾値に掛かる）",
+#     "30日目より後は、1日に6本だけ続けて残す（連続する足の変化が取れるので、有効な戻りは日に5件。後の日が多数派になり、全期間の中央値が変わる）",
+#     "30日目までの局面（表の日と局面）が両方で同じことを確かめる"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_label_ignores_later_missing_bars() -> None:
+    t, close = _series(3, days=100)
+    keep_base = np.ones(len(t), dtype=bool)
+    keep_base[10 * 24 : 10 * 24 + 16] = False
+    keep_later = keep_base.copy()
+    later = np.arange(len(t)) >= 30 * 24
+    keep_later[later] = (np.arange(len(t))[later] % 24) < 6
+    end = int(t[-1])
+    base = build_regime(t[keep_base], close[keep_base], STEP, end, history=60, min_days=5)
+    later_sparse = build_regime(t[keep_later], close[keep_later], STEP, end, history=60, min_days=5)
+    keep = base.days <= base.days[30]
+    assert np.array_equal(base.days[keep], later_sparse.days[keep])
+    assert np.array_equal(base.labels[keep], later_sparse.labels[keep])
+
+
+# {
 #   "責務": {"test_label_at_unknown_day": "表に無い日の局面は 0（不明）になる"},
 #   "処理": ["表の範囲より後の時刻を引き、0 になることを確かめる"],
 #   "引数": [],
@@ -139,6 +164,8 @@ def test_null_sums() -> None:
     b = null_sums(values, 2, [7, 8], 5)
     assert a.shape == (10,)
     assert np.array_equal(a, b)
+    # 2件の非復元抽出の合計は 1+2〜3+4 の範囲。全件合計（10）を返す誤実装はここで落ちる
+    assert set(a.tolist()) <= {3.0, 4.0, 5.0, 6.0, 7.0}
     full = null_sums(values, 4, [7], 3)
     assert np.allclose(full, 10.0)
     with pytest.raises(ValueError):

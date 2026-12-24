@@ -80,7 +80,7 @@ class RegimeTable:
 #   "責務": {"build_regime": "1つの銘柄の1時間足の終値から、日ごとの局面の表を作る（先読みなし）"},
 #   "処理": [
 #     "終値を1時間の格子へ並べ直す（to_grid）",
-#     "既存の daily_features で日ごとの実現変動・向きの強さを求める",
+#     "既存の daily_features で日ごとの実現変動・向きの強さを求める（欠けの閾値は causal_min_count=True で、その日までの日だけから）",
 #     "既存の causal_labels で、各日の局面を d−1 日までの値だけで決める"
 #   ],
 #   "引数": {
@@ -93,7 +93,8 @@ def build_regime(
     t_ms, close, step_ms: int, end_ms: int, history: int, min_days: int
 ) -> RegimeTable:
     t0, grid = to_grid(t_ms, close, step_ms, end_ms)
-    ud, rv, _vol, eff = daily_features(t0, step_ms, grid)
+    # 欠けの閾値を、判断の日までの日だけで決める（全期間の中央値だと将来の欠けで過去の局面が変わる）
+    ud, rv, _vol, eff = daily_features(t0, step_ms, grid, causal_min_count=True)
     labels, _rough = causal_labels(rv, eff, history=history, min_days=min_days)
     return RegimeTable(days=np.asarray(ud, dtype=np.int64), labels=np.asarray(labels, dtype=int))
 
