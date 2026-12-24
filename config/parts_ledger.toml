@@ -1729,6 +1729,12 @@ state = "土台で接続不要"
 basis = "物差し・取引器から未到達。種類が道具の土台(データ取得・道具)として扱う"
 
 [[part]]
+path = "src/fx_trader/runtime/equity_daily_series.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "株の日次の円の列（C3用）を、物差しの規則と設定の費用で作る。scripts/ops/promotion_series.py からはまだ使わない（登録は利用者が行う）"
+
+[[part]]
 path = "src/fx_trader/runtime/version_series.py"
 kind = "道具"
 state = "土台で接続不要"
