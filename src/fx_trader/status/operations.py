@@ -164,18 +164,25 @@ class ClosePreview:
 
 
 # {
-#   "責務": {"close_all_preview": "全建玉の決済の対象になる、実口座の建玉を確認の文にする"},
+#   "責務": {"close_all_preview": "全建玉の決済の対象になる、仮想口座の建玉を確認の文にする"},
 #   "処理": [
-#     "状態を読めない、古い、実口座の情報が無い時は、件数を『分かりません』とし、0件と扱わない",
-#     "建玉が0件なら、state を empty にする",
-#     "建玉があれば、対象の口座、件数、先頭から CLOSE_SHOWN 件の銘柄と向きと数量、残りの件数を出す"
+#     "状態を読めない、古い、対象の口座の情報が無い時は、件数を『分かりません』とし、0件と扱わない",
+#     "対象の口座の建玉が0件なら、state を empty にする",
+#     "建玉があれば、対象の口座の名前、口座ごとの件数、",
+#     "先頭から CLOSE_SHOWN 件の口座と銘柄と向きと数量、残りの件数を出す"
 #   ],
-#   "引数": {"status": "状態の保存先", "now_ms": "現在の時刻"},
+#   "引数": {
+#     "status": "状態の保存先", "now_ms": "現在の時刻",
+#     "account_id": "対象の口座の識別子。Noneは全口座"
+#   },
 #   "戻り値": {"preview": "確認に出す状態と文"},
 #   "副作用": [],
-#   "エラー": {"StatusDataError": "読めない場合は例外にせず unknown として返す"}
+#   "エラー": {"StatusDataError": "読めない場合は例外にせず unknown として返す"},
+#   "補足": ["実の業者への接続は未実装のため、この対象は仮想口座の建玉だけ"]
 # }
-def close_all_preview(status: StatusStore, now_ms: int) -> ClosePreview:
+def close_all_preview(
+    status: StatusStore, now_ms: int, account_id: str | None = None
+) -> ClosePreview:
     unknown_count = ("建玉の件数", "分かりません")
     try:
         found = status.snapshot()
@@ -184,18 +191,25 @@ def close_all_preview(status: StatusStore, now_ms: int) -> ClosePreview:
     if found is None or is_stale(found[0], now_ms):
         reason = ("理由", "取引の処理の状態が読めないか、古いため")
         return ClosePreview("unknown", (unknown_count, reason))
-    real = found[1].real
-    if real is None:
-        reason = ("理由", "実口座の建玉の情報がないため")
+    accounts = [
+        detail
+        for detail in found[1].accounts
+        if account_id is None or detail.account_id == account_id
+    ]
+    if not accounts:
+        reason = ("理由", "仮想口座の建玉の情報がないため")
         return ClosePreview("unknown", (unknown_count, reason))
-    positions = real.positions
-    if not positions:
+    total = sum(len(detail.positions) for detail in accounts)
+    if total == 0:
         return ClosePreview("empty", (("建玉の件数", "0件"),))
-    lines = [("対象", "実口座(業者)"), ("建玉の件数", f"{len(positions)}件")]
-    for number, position in enumerate(positions[:CLOSE_SHOWN], start=1):
+    names = "、".join(detail.account_id for detail in accounts)
+    lines = [("対象", f"仮想口座: {names}"), ("建玉の件数", f"{total}件")]
+    lines += [(f"口座 {d.account_id}", f"{len(d.positions)}件") for d in accounts]
+    pairs = [(detail.account_id, p) for detail in accounts for p in detail.positions]
+    for number, (name, position) in enumerate(pairs[:CLOSE_SHOWN], start=1):
         side = {1: "買い", -1: "売り"}.get(position.side, "向きは不明")
-        lines.append((f"建玉{number}", f"{position.symbol} {side} {position.units:g}"))
-    rest = len(positions) - CLOSE_SHOWN
+        lines.append((f"建玉{number}", f"{name} {position.symbol} {side} {position.units:g}"))
+    rest = len(pairs) - CLOSE_SHOWN
     if rest > 0:
         lines.append(("残り", f"{rest}件"))
     return ClosePreview("known", tuple(lines))

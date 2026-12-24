@@ -21,7 +21,7 @@ from fx_trader.status.fmt import signed_yen  # noqa: E402
 from fx_trader.status.gui import StatusWindow, overall_lines, view_tables  # noqa: E402
 from fx_trader.status.operations import NOTICES, OPERATIONS  # noqa: E402
 from fx_trader.status.reasons import reason_text  # noqa: E402
-from fx_trader.status.snapshot import AccountDetail, AccountSnapshot, PositionView  # noqa: E402
+from fx_trader.status.snapshot import AccountDetail, PositionView  # noqa: E402
 from fx_trader.status.store import StatusStore  # noqa: E402
 from fx_trader.status.view import load_view  # noqa: E402
 from fx_trader.storage import Store  # noqa: E402
@@ -643,15 +643,15 @@ def test_a_failure_in_the_middle_shows_accepted_and_missing_targets(tmp_path, mo
 
 
 # {
-#   "責務": {"_close_window": "実口座の建玉を指定して窓を作り、確認の内容を記録する"},
-#   "処理": ["窓を作り、実口座の建玉を公開し、確認の関数を記録用の関数に差し替える"],
-#   "引数": {"tmp_path": "一時フォルダ", "real": "実口座の残高と建玉。Noneは実口座の情報なし"},
+#   "責務": {"_close_window": "仮想口座の建玉を公開して窓を作り、確認の内容を記録する"},
+#   "処理": ["窓を作り、口座の一覧(建玉つき)を公開し、確認の関数を記録用の関数に差し替える"],
+#   "引数": {"tmp_path": "一時フォルダ", "accounts": "仮想口座の一覧。空の一覧は口座の情報なし"},
 #   "戻り値": {"window": "(窓, 確認の記録の一覧, 状態のファイル)"}
 # }
-def _close_window(tmp_path, real):
+def _close_window(tmp_path, accounts):
     win, _, status_path = window(tmp_path, run=True)
     with StatusStore(status_path) as status:
-        status.publish(sample_snapshot(real=real), NOW - 1000)
+        status.publish(sample_snapshot(accounts=accounts), NOW - 1000)
     asked = []
 
     def record(kind, description, lines, down):
@@ -670,22 +670,23 @@ def _positions(count):
 
 
 def test_close_all_confirmation_shows_count_and_first_positions(tmp_path):
-    real = AccountSnapshot(balance=None, positions=_positions(7))
-    win, asked, status_path = _close_window(tmp_path, real)
+    accounts = (AccountDetail("main", "model", "evaluation", None, _positions(7)),)
+    win, asked, status_path = _close_window(tmp_path, accounts)
     assert win.run_operation("close_all")
     lines = asked[0]
     assert ("建玉の件数", "7件") in lines
-    assert ("対象", "実口座(業者)") in lines
-    assert ("建玉1", "SYM1 買い 100") in lines and ("建玉5", "SYM5 買い 500") in lines
-    assert ("建玉6", "SYM6 売り 600") not in lines
+    assert ("対象", "仮想口座: main") in lines
+    assert ("口座 main", "7件") in lines
+    assert ("建玉1", "main SYM1 買い 100") in lines and ("建玉5", "main SYM5 買い 500") in lines
+    assert ("建玉6", "main SYM6 売り 600") not in lines
     assert ("残り", "2件") in lines
     with StatusStore(status_path) as status:
         assert any(r.kind == "close_all" for r in status.requests())
 
 
 def test_close_all_with_no_positions_creates_no_request(tmp_path):
-    real = AccountSnapshot(balance=None, positions=())
-    win, asked, status_path = _close_window(tmp_path, real)
+    accounts = (AccountDetail("main", "model", "evaluation", None, ()),)
+    win, asked, status_path = _close_window(tmp_path, accounts)
     assert win.run_operation("close_all") == NOTICES["close_all_empty"]
     assert asked == []
     with StatusStore(status_path) as status:
@@ -693,7 +694,7 @@ def test_close_all_with_no_positions_creates_no_request(tmp_path):
 
 
 def test_close_all_unknown_positions_say_unknown_and_still_allow_request(tmp_path):
-    win, asked, status_path = _close_window(tmp_path, None)
+    win, asked, status_path = _close_window(tmp_path, ())
     assert win.run_operation("close_all")
     assert ("建玉の件数", "分かりません") in asked[0]
     with StatusStore(status_path) as status:
@@ -703,6 +704,8 @@ def test_close_all_unknown_positions_say_unknown_and_still_allow_request(tmp_pat
 def test_stop_reason_gives_cause_change_and_next_step():
     text = reason_text(make_reason("stop", ["G1"]))
     assert text.startswith("日の損失が上限に達したため、停止ルールで評価に変わりました。")
-    assert "実の新規注文を止め" in text and "利用者の操作は不要です" in text
+    assert "このアプリはまだ実際の業者へ注文を出さないため、実の建玉はありません" in text
+    assert "仮想の取引は続きます" in text and "利用者の操作は不要です" in text
+    assert "実の建玉を決済" not in text and "実の新規注文を止め" not in text
     assert "緊急停止" in text
     assert "変えました" not in text

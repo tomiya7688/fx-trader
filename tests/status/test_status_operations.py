@@ -209,3 +209,41 @@ def test_an_emergency_followed_by_a_stale_record_can_still_be_released(tmp_path)
             ],
         )
         assert latest_modes(ledger)["all"].mode == "emergency"
+
+
+def _positions(symbols):
+    from fx_trader.status.snapshot import PositionView
+
+    return tuple(
+        PositionView(f"r{n}", symbol, 1, 100.0, 0.0, None, None, None)
+        for n, symbol in enumerate(symbols, start=1)
+    )
+
+
+def test_close_all_preview_names_the_virtual_account_and_counts_it(tmp_path):
+    from fx_trader.status.operations import close_all_preview
+
+    accounts = (
+        AccountDetail("main", "model", "evaluation", None, _positions(["USD_JPY", "BTC_JPY"])),
+        AccountDetail("trend-01", "external", "evaluation", None, _positions(["EUR_JPY"])),
+    )
+    _, status = open_stores(tmp_path, replace(sample_snapshot(), accounts=accounts))
+    everyone = close_all_preview(status, NOW)
+    assert everyone.state == "known"
+    assert ("対象", "仮想口座: main、trend-01") in everyone.lines
+    assert ("建玉の件数", "3件") in everyone.lines
+    assert ("建玉3", "trend-01 EUR_JPY 買い 100") in everyone.lines
+    one = close_all_preview(status, NOW, account_id="trend-01")
+    assert ("対象", "仮想口座: trend-01") in one.lines
+    assert ("建玉の件数", "1件") in one.lines
+    assert all("main" not in value for _, value in one.lines)
+
+
+def test_close_all_preview_is_unknown_when_the_named_account_is_missing(tmp_path):
+    from fx_trader.status.operations import close_all_preview
+
+    _, status = open_stores(tmp_path, replace(sample_snapshot(), accounts=()))
+    preview = close_all_preview(status, NOW)
+    assert preview.state == "unknown"
+    assert ("建玉の件数", "分かりません") in preview.lines
+    assert close_all_preview(status, NOW, account_id="main").state == "unknown"

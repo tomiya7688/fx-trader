@@ -24,13 +24,13 @@ TOKEN = "test-token-0123456789"
 #   "戻り値": {"client": "(接続の関数, アプリ, 記録のファイル, 状態のファイル)"}
 # }
 @contextmanager
-def running(tmp_path, alive=True):
+def running(tmp_path, alive=True, snapshot=None):
     ledger_path = tmp_path / "ledger.sqlite3"
     status_path = tmp_path / "status.sqlite3"
     with Store(ledger_path) as ledger:
         fill_ledger(ledger)
     with StatusStore(status_path) as status:
-        status.publish(sample_snapshot(), NOW - 1000 if alive else NOW - 60_000)
+        status.publish(snapshot or sample_snapshot(), NOW - 1000 if alive else NOW - 60_000)
     app = StatusApp(ledger_path, status_path, now_ms=lambda: NOW, token=TOKEN)
     server = make_server(app, 0)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -209,3 +209,24 @@ def test_an_emergency_stop_can_name_one_account(tmp_path):
         assert [r.params for r in store.requests()] == [{"account_id": "trend-01"}]
         assert latest_modes(ledger, "trend-01")["all"].mode == "emergency"
         assert latest_modes(ledger)["all"].mode == "evaluation"
+
+
+def test_close_all_confirm_page_names_the_virtual_positions(tmp_path):
+    from dataclasses import replace
+
+    from status_data import sample_snapshot
+
+    from fx_trader.status.snapshot import AccountDetail, PositionView
+
+    positions = (
+        PositionView("p1", "USD_JPY", 1, 1000.0, 0.0, None, None, None),
+        PositionView("p2", "BTC_JPY", -1, 0.5, 0.0, None, None, None),
+    )
+    accounts = (AccountDetail("main", "model", "evaluation", None, positions),)
+    snapshot = replace(sample_snapshot(), real=None, accounts=accounts)
+    with running(tmp_path, snapshot=snapshot) as (call, _, _, _):
+        status, _, body = call("GET", "/confirm?" + form(op="close_all"))
+    assert status == 200
+    assert "仮想口座: main" in body and "建玉の件数" in body and "2件" in body
+    assert "main USD_JPY 買い 1000" in body
+    assert "実口座(業者)" not in body
