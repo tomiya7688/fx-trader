@@ -2,7 +2,7 @@
 
 - 状態: 調査中 / 修正中 / 修正済み
 - 最終確認日: YYYY-MM-DD
-- 関連: [設計](../spec/<機能名>/design.md)、[検証記録](../verification/README.md)
+- 関連: [設計](design.md)、[検証記録](../../verification/README.md)
 
 ## 要約
 
