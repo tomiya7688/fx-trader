@@ -187,6 +187,11 @@ class StatusApp:
             if not self.ledger_path.is_file():
                 raise StatusDataError(f"記録のファイルがありません: {self.ledger_path}")
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
+                if (
+                    kind == "close_all"
+                    and close_all_preview(status, self.now_ms()).state == "empty"
+                ):
+                    return 303, {"Location": "/?notice=close_all_empty", "Content-Length": "0"}, b""
                 lines = self._confirm_lines(kind, ledger, status, scope)
                 alive = trader_alive(status, self.now_ms())
         except (StatusDataError, sqlite3.Error, ValueError, TypeError, KeyError) as error:

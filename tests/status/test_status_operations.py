@@ -247,3 +247,28 @@ def test_close_all_preview_is_unknown_when_the_named_account_is_missing(tmp_path
     assert preview.state == "unknown"
     assert ("建玉の件数", "分かりません") in preview.lines
     assert close_all_preview(status, NOW, account_id="main").state == "unknown"
+
+
+def test_close_all_for_an_empty_account_creates_no_request(tmp_path):
+    accounts = (AccountDetail("main", "model", "evaluation", None, ()),)
+    ledger, status = open_stores(tmp_path, replace(sample_snapshot(), accounts=accounts))
+    result = submit_operation(ledger, status, "close_all", NOW)
+    assert result.accepted is False and result.code == "close_all_empty"
+    assert not any(r.kind == "close_all" for r in status.requests())
+
+
+def test_close_all_with_unknown_positions_still_creates_a_request(tmp_path):
+    ledger, status = open_stores(tmp_path, replace(sample_snapshot(), accounts=()))
+    result = submit_operation(ledger, status, "close_all", NOW)
+    assert result.accepted is True
+    assert any(r.kind == "close_all" for r in status.requests())
+
+
+def test_close_all_preview_uses_the_shared_number_format(tmp_path):
+    from fx_trader.status.operations import close_all_preview
+    from fx_trader.status.snapshot import PositionView
+
+    position = PositionView("p1", "USD_JPY", 1, 1_000_000.0, 0.0, None, None, None)
+    accounts = (AccountDetail("main", "model", "evaluation", None, (position,)),)
+    _, status = open_stores(tmp_path, replace(sample_snapshot(), accounts=accounts))
+    assert ("建玉1", "main USD_JPY 買い 1,000,000") in close_all_preview(status, NOW).lines

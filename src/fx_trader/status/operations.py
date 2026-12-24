@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, valid_account_id
 from fx_trader.modes.state import make_reason
+from fx_trader.status.fmt import number as format_number
 from fx_trader.status.snapshot import StatusDataError
 from fx_trader.status.store import StatusStore
 from fx_trader.status.view import is_stale, latest_modes
@@ -208,7 +209,9 @@ def close_all_preview(
     pairs = [(detail.account_id, p) for detail in accounts for p in detail.positions]
     for number, (name, position) in enumerate(pairs[:CLOSE_SHOWN], start=1):
         side = {1: "買い", -1: "売り"}.get(position.side, "向きは不明")
-        lines.append((f"建玉{number}", f"{name} {position.symbol} {side} {position.units:g}"))
+        lines.append(
+            (f"建玉{number}", f"{name} {position.symbol} {side} {format_number(position.units)}")
+        )
     rest = len(pairs) - CLOSE_SHOWN
     if rest > 0:
         lines.append(("残り", f"{rest}件"))
@@ -257,6 +260,8 @@ def _record_mode(
 #     "緊急停止は、動いていれば依頼を作り、いつでも対象の口座のモード変更を追記する",
 #     "他は取引の処理が止まっていれば何も作らない",
 #     "解除は緊急停止中の口座だけが対象で、その口座の評価へのモード変更を追記してから依頼を作る",
+#     "全建玉の決済は、対象の建玉が0件なら依頼を作らず close_all_empty を返す",
+#     "件数が分からない時は、取引の処理が動いていれば依頼を作る",
 #     "承認、承認の取り消し、取消失敗の確認は、対象を検査して依頼を作る。モードは変えない",
 #     "口座の識別子を指定した時は、依頼の引数に入れる。指定しなければ全口座が対象"
 #   ],
@@ -301,6 +306,8 @@ def submit_operation(
         return OperationResult(recorded, "recorded_only" if recorded else "trader_down")
     if not alive:
         return OperationResult(False, "trader_down")
+    if kind == "close_all" and close_all_preview(status, now_ms, account_id).state == "empty":
+        return OperationResult(False, "close_all_empty")
     if kind == "release_emergency":
         stopped = [
             name

@@ -228,5 +228,21 @@ def test_close_all_confirm_page_names_the_virtual_positions(tmp_path):
         status, _, body = call("GET", "/confirm?" + form(op="close_all"))
     assert status == 200
     assert "仮想口座: main" in body and "建玉の件数" in body and "2件" in body
-    assert "main USD_JPY 買い 1000" in body
+    assert "main USD_JPY 買い 1,000" in body
     assert "実口座(業者)" not in body
+
+
+def test_close_all_confirm_with_no_positions_redirects_to_the_notice(tmp_path):
+    from dataclasses import replace
+
+    from status_data import sample_snapshot
+
+    from fx_trader.status.snapshot import AccountDetail
+
+    accounts = (AccountDetail("main", "model", "evaluation", None, ()),)
+    snapshot = replace(sample_snapshot(), real=None, accounts=accounts)
+    with running(tmp_path, snapshot=snapshot) as (call, _, _, status_path):
+        status, headers, _ = call("GET", "/confirm?" + form(op="close_all"))
+    assert status == 303 and headers["Location"] == "/?notice=close_all_empty"
+    with StatusStore(status_path) as store:
+        assert store.requests() == []

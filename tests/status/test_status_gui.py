@@ -705,7 +705,8 @@ def test_stop_reason_gives_cause_change_and_next_step():
     text = reason_text(make_reason("stop", ["G1"]))
     assert text.startswith("日の損失が上限に達したため、停止ルールで評価に変わりました。")
     assert "このアプリはまだ実際の業者へ注文を出さないため、実の建玉はありません" in text
-    assert "仮想の取引は続きます" in text and "利用者の操作は不要です" in text
+    assert "この停止ルールでは仮想の取引は止めません" in text and "利用者の操作は不要です" in text
     assert "実の建玉を決済" not in text and "実の新規注文を止め" not in text
+    assert "仮想の取引は続きます" not in text
     assert "緊急停止" in text
     assert "変えました" not in text
