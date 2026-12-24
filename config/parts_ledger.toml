@@ -4073,6 +4073,18 @@ state = "未接続"
 basis = "研究スクリプト。流れの長さと速さの予想を実データで測る実行口。物差し・取引器からは import されない"
 
 [[part]]
+path = "src/fx_trader/predict/trend_trade.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究用の取引の模擬。物差し・取引器からは import されない。試験（tests/predict/test_trend_trade.py）と事前登録の測定（版1）で使用"
+
+[[part]]
+path = "scripts/research/trend_age_trade_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。経過の長さで保有を決める取引を費用の正本の後の円で測る実行口。事前登録の版1は不合格（docs/verification/20261224-trend-age-trade.md）"
+
+[[part]]
 path = "scripts/research/tri_check.py"
 kind = "まとめ"
 state = "未接続"
