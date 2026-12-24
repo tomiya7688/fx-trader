@@ -159,12 +159,15 @@ def check_replacement(path: Path, rows: Sequence[CotRow]) -> None:
 
 # {
 #   "責務": {"load_cot": "保存した建玉の行を読み込む"},
-#   "処理": ["見出し、列の数、日付、通貨、数、行の重複を検査して読む"],
-#   "引数": {"path": "保存先"},
+#   "処理": [
+#     "見出し、列の数、日付、通貨、数、行の重複を検査して読む",
+#     "beforeを指定すると、報告日がその日以後の行は日付だけ見て、値を解釈せずに飛ばす"
+#   ],
+#   "引数": {"path": "保存先", "before": "この日以後の報告日の行を読まない(Noneは全部)"},
 #   "戻り値": {"rows": "ファイルの順の行"},
 #   "エラー": {"ValueError": "壊れている場合", "OSError": "ファイルがないか読めない場合"}
 # }
-def load_cot(path: Path) -> list[CotRow]:
+def load_cot(path: Path, before: date | None = None) -> list[CotRow]:
     try:
         with Path(path).open(encoding="utf-8-sig", newline="") as file:
             lines = list(csv.reader(file, strict=True))
@@ -178,6 +181,8 @@ def load_cot(path: Path) -> list[CotRow]:
         if len(line) != len(_HEADER):
             raise ValueError(f"建玉のファイルの列の数が違います: {path}")
         record = dict(zip(_HEADER, line, strict=True))
+        if before is not None and date.fromisoformat(record["report_date"]) >= before:
+            continue
         if record["currency"] not in CURRENCIES:
             raise ValueError(f"建玉のファイルに知らない通貨があります: {record['currency']!r}")
         # 取得の時刻は最後の列なので、途中で切れた行も見つけられる

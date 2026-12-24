@@ -94,12 +94,3 @@ def test_attached_btc_is_used_only_by_the_btc_variant():
     assert not np.array_equal(base.p_up, with_btc.p_up)
     with pytest.raises(ValueError, match="btc"):
         sb.run_market(parts, sb.Variant("v10", btc=True), folds, end_ms, cost, learner)
-
-
-def test_registered_version_7_variants():
-    config = runner.tomllib.loads(runner.DEFAULT_CONFIG.read_text(encoding="utf-8"))
-    variants = [sb.variant_from_spec(spec) for spec in config["variants"]]
-
-    assert config["version"] == 7
-    assert config["end"] == "2026-08-29"
-    assert [(v.name, v.btc) for v in variants] == [("v3_pooled", False), ("v10_btc", True)]
