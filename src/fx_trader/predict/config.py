@@ -381,6 +381,38 @@ def win_day_z(ratio: float) -> float | None:
 
 
 # {
+#   "責務": {"predict_config_defaults": "予測の設定で、後から足した項目の既定値を返す。古い版の保存にも同じ既定値を当てるため、読込と版の列の作成で共有する"},
+#   "処理": ["項目名と既定値の組を作る（既定値は呼ぶたびに新しく作る）"],
+#   "引数": {},
+#   "戻り値": {"defaults": "項目名から既定値への辞書"}
+# }
+def predict_config_defaults() -> dict[str, object]:
+    return {
+        "edge_margin": 1.0,
+        "edge_weight": {},
+        "fx_conversion_rates": {},
+        "sessions": {},
+        "periods": {},
+        "source_step_minutes": {},
+        "assumed_spread_rates": {},
+        "min_units": 3,
+        "guard": {},
+        "adaptive": {},
+        "carry": {},
+        "spread_percentile": 50,
+        "adopt_min_traded_day_ratio": 0.3,
+        "model_profile": "default",
+        "calibration": DEFAULT_KIND,
+        "direction_floor_spreads": 0.0,
+        "event_blackout_min": 0,
+        "event_calendar": "config/events/calendar.csv",
+        "event_kinds": ["fomc", "boj", "ecb", "nfp"],
+        "label_barrier": 0.0,
+        "pool_symbols": False,
+    }
+
+
+# {
 #   "責務": {"load_predict_config": "予測の設定を読み込み、検査済みのPredictConfigを返す"},
 #   "処理": ["TOMLを読む", "項目の過不足を調べる", "型と範囲を検査する", "PredictConfigを作る"],
 #   "引数": {"path": "設定ファイルの場所"},
@@ -393,27 +425,8 @@ def load_predict_config(path: Path) -> PredictConfig:
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"設定を読めません: {path}: {error}") from error
     names = {field.name for field in fields(PredictConfig)}
-    raw.setdefault("edge_margin", 1.0)
-    raw.setdefault("edge_weight", {})
-    raw.setdefault("fx_conversion_rates", {})
-    raw.setdefault("sessions", {})
-    raw.setdefault("periods", {})
-    raw.setdefault("source_step_minutes", {})
-    raw.setdefault("assumed_spread_rates", {})
-    raw.setdefault("min_units", 3)
-    raw.setdefault("guard", {})
-    raw.setdefault("adaptive", {})
-    raw.setdefault("carry", {})
-    raw.setdefault("spread_percentile", 50)
-    raw.setdefault("adopt_min_traded_day_ratio", 0.3)
-    raw.setdefault("model_profile", "default")
-    raw.setdefault("calibration", DEFAULT_KIND)
-    raw.setdefault("direction_floor_spreads", 0.0)
-    raw.setdefault("event_blackout_min", 0)
-    raw.setdefault("event_calendar", "config/events/calendar.csv")
-    raw.setdefault("event_kinds", ["fomc", "boj", "ecb", "nfp"])
-    raw.setdefault("label_barrier", 0.0)
-    raw.setdefault("pool_symbols", False)
+    for key, value in predict_config_defaults().items():
+        raw.setdefault(key, value)
     if set(raw) != names:
         raise ConfigError(f"項目の過不足があります: {sorted(set(raw) ^ names)}")
 

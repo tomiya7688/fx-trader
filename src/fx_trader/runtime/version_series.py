@@ -26,7 +26,7 @@ from fx_trader.modes.promotion_ledger import ledger_version_of
 from fx_trader.modes.rules import day_of
 from fx_trader.predict import evaluate
 from fx_trader.predict.backtest import Costs, EdgeWeight, simulate
-from fx_trader.predict.config import PredictConfig, rate_of
+from fx_trader.predict.config import PredictConfig, predict_config_defaults, rate_of
 from fx_trader.predict.decision import decide, entry_cost, entry_weight, method_expected_value
 from fx_trader.predict.features import build_features, subset
 from fx_trader.predict.models import combine, range_confidence
@@ -174,6 +174,28 @@ def _spread_limit(ts: np.ndarray, spread: np.ndarray, now_ms: int) -> float | No
     return math.nextafter(float(np.percentile(samples, _PERCENTILE)), math.inf)
 
 
+# 項目が足された時より前の版は、その時に固定されていた値で学んでいる。
+# 読込の既定(predict_config_defaults)と違う項目だけをここに書く。
+# spread_percentile は当時の百分位が90で固定、calibration は等張回帰(isotonic)が固定だった
+_BEFORE_ADDED = {"spread_percentile": 90, "calibration": "isotonic"}
+
+
+# {
+#   "責務": {"_saved_config": "版の保存設定に、後から足した項目の値を補って返す"},
+#   "処理": [
+#     "読込の既定と、項目が足される前の値(_BEFORE_ADDED)を合わせ、保存に無い項目だけに入れる",
+#     "meta の保存設定は書き換えず、コピーに補う"
+#   ],
+#   "引数": {"meta": "版の情報。config に保存設定を持つ"},
+#   "戻り値": {"saved": "項目名から値への辞書。保存済みの値は変えない"}
+# }
+def _saved_config(meta: Mapping) -> dict:
+    saved = dict(meta["config"])
+    for key, value in {**predict_config_defaults(), **_BEFORE_ADDED}.items():
+        saved.setdefault(key, value)
+    return saved
+
+
 # {
 #   "責務": {"build_series": "版の設計と常駐の建玉の規則を過去に当てて、日次の円の列を作る"},
 #   "処理": [
@@ -204,7 +226,7 @@ def build_series(
     progress: Callable[[str], None] = lambda message: None,
 ) -> SeriesResult:
     version = ledger_version_of(meta)
-    saved = meta["config"]
+    saved = _saved_config(meta)
     config = SimpleNamespace(**saved)
     method, decision = meta["method"], meta["decision"]
     horizon_min, step_min = int(meta["horizon_min"]), int(meta["step_min"])
