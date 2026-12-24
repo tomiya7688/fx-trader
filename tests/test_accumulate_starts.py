@@ -158,7 +158,7 @@ def test_lump_sum_buys_at_window_start_and_holds():
         series, start, start + 50, freq=None, target=None, stop=None, capital=1000.0
     )
     assert n == 1
-    assert net > 0
+    assert round(net, 6) == 897.3
     net_sell, _ = asr.window_net(
         series, start, start + 50, freq=None, target=0.10, stop=None, capital=1000.0
     )

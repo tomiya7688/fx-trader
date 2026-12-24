@@ -2,7 +2,8 @@
 # 売る版(月次・目標10%・損切り−30%)を、毎月1日を開始日にして、窓ごとに
 # 「積立てのみ・monthly」と「一括で持つ」と比べる。事前登録は config/accumulate_starts.toml。
 # 版の規則・銘柄・費用は config/accumulate.toml の版1をそのまま使う（build_markets の暗号資産の部分）。
-# 入力: F:/fx_trader/data の fx_trader.sqlite3（読み取り専用）、config/accumulate.toml、
+# 入力: F:/fx_trader/data の fx_trader.sqlite3（読み取り専用）、external.sqlite3（DEXJPUS。読み取り専用）、
+#       yahoo_aux.sqlite3（yahoo_1d。読み取り専用）、config/accumulate.toml、
 #       config/accumulate_starts.toml、config/gmo_symbols.toml、config/spread_profile_gmo_fx.toml
 # 出力: results/accumulate/starts_v1.json（開始日ごとの差、勝ち割合、中央値、最悪値、合否）
 # 使い方: python scripts/research/accumulate_starts_run.py [--out 出力先]
