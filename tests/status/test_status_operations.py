@@ -5,6 +5,7 @@ from status_data import NOW, open_stores, sample_snapshot
 
 from fx_trader.ledger.journal import load, save
 from fx_trader.ledger.records import ModeChange
+from fx_trader.modes.state import make_reason
 from fx_trader.status.operations import (
     OPERATIONS,
     emergency_stop_from_command,
@@ -12,6 +13,7 @@ from fx_trader.status.operations import (
 )
 from fx_trader.status.snapshot import AccountDetail
 from fx_trader.status.view import latest_modes
+from fx_trader.storage import Store
 
 
 def test_confirmation_table_matches_the_design():
@@ -21,6 +23,8 @@ def test_confirmation_table_matches_the_design():
         "close_all": True,
         "release_emergency": True,
         "approve": True,
+        "revoke_approval": True,
+        "confirm_revoked": True,
         "export_review": False,
         "evaluation_stop": True,
         "evaluation_start": False,
@@ -179,3 +183,29 @@ def test_an_invalid_account_id_makes_no_request(tmp_path, bad):
     result = submit_operation(ledger, status, "emergency_stop", NOW, account_id=bad)
     assert result.accepted is False and result.code == "invalid_account"
     assert status.requests() == [] and len(load(ledger, ModeChange)) == before
+
+
+@pytest.mark.parametrize("kind", ["revoke_approval", "confirm_revoked"])
+def test_revocation_requests_keep_the_scope_and_do_not_change_modes(tmp_path, kind):
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    bad = submit_operation(ledger, status, kind, NOW, scope="")
+    assert bad.accepted is False and bad.code == "invalid_scope"
+    before = len(load(ledger, ModeChange))
+    assert submit_operation(ledger, status, kind, NOW, scope="USD_JPY", close_now=True).accepted
+    expected = {"scope": "USD_JPY"}
+    if kind == "revoke_approval":
+        expected["close_now"] = "1"
+    assert status.requests()[0].params == expected
+    assert len(load(ledger, ModeChange)) == before
+
+
+def test_an_emergency_followed_by_a_stale_record_can_still_be_released(tmp_path):
+    with Store(tmp_path / "l.sqlite3") as ledger:
+        save(
+            ledger,
+            [
+                ModeChange(1, "all", "emergency", make_reason("emergency", ["user_stop"])),
+                ModeChange(2, "all", "practice", make_reason("hit", ["G1"])),
+            ],
+        )
+        assert latest_modes(ledger)["all"].mode == "emergency"

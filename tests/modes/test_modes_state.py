@@ -173,7 +173,8 @@ def test_an_impossible_sequence_also_resets():
         ]
     )
     assert state.resets == 1
-    assert state.mode("all") == "evaluation"
+    # 状態を捨てても、緊急停止は消さない
+    assert state.mode("all") == "emergency" and state.mode(SYMBOL) == "evaluation"
 
 
 def test_changes_after_a_reset_still_apply():
@@ -184,3 +185,41 @@ def test_changes_after_a_reset_still_apply():
         ]
     )
     assert state.resets == 1 and state.mode(SYMBOL) == "practice"
+
+
+@pytest.mark.parametrize(
+    "scope, mode, reason",
+    [
+        ("all", "practice", make_reason("hit", ["G1"])),
+        ("all", "practice", make_reason("model", ["v2|same"])),
+        ("all", "evaluation", make_reason("review", ["x"])),
+        ("all", "evaluation", make_reason("stop", ["G1"])),
+    ],
+)
+def test_a_stale_record_after_an_emergency_keeps_it_and_the_approvals(scope, mode, reason):
+    # 画面の緊急停止の追記の後に、古い状態を見た取引の処理の記録が届く行き違い
+    state = restore(
+        [
+            change(at(D0), "all", "practice", make_reason("approve")),
+            change(at(D0), SYMBOL, "practice", make_reason("approve")),
+            change(at(D0, 5), "all", "emergency", make_reason("emergency", ["user_stop"])),
+            change(at(D0, 6), scope, mode, reason),
+        ]
+    )
+    assert state.resets == 0 and state.mode("all") == "emergency"
+    assert state.blocked("all")[0] == "emergency"
+    assert state.scope(SYMBOL).approved is True
+
+
+@pytest.mark.parametrize("reason", ["壊れた理由", make_reason("resume", ["auto"])])
+def test_a_reset_never_clears_an_emergency(reason):
+    state = restore(
+        [
+            change(at(D0), "all", "emergency", make_reason("emergency", ["price_gap"])),
+            change(at(D0, 4), "all", "practice", reason),
+        ]
+    )
+    assert state.resets == 1 and state.mode("all") == "emergency"
+    assert state.blocked("all") == ["emergency"] and state.excluded(at(D0, 5))
+    state.apply(change(at(D0, 6), "all", "evaluation", make_reason("release")))
+    assert state.mode("all") == "evaluation"

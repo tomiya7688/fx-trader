@@ -9,8 +9,13 @@
 #     "emergency: 緊急停止にした。release: 利用者が緊急停止を解除した",
 #     "hit: 停止ルールに当てはまったが、評価のため記録だけ。model: モデルの版を固定した",
 #     "review: 見直しが必要な状態にした",
-#     "緊急停止から実践へは直接移れません。そのような記録は不正として、全体を評価に戻します",
-#     "読めない記録と不正な並びがあれば、それまでの状態を捨てて、評価モードに戻します"
+#     "revoke: 承認の取り消し。番号はrequest(取消要求)、retry(取消再試行)、failed(取消失敗)、done(取消済み)、",
+#     "close(建玉の即時決済を始めた。メモは建玉の番号)",
+#     "revokeの記録のモードは確かめず、今のモードに当てはめます(画面の緊急停止の追記と行き違うため)",
+#     "緊急停止から実践へは直接移れません。そのような記録は不正として、状態を捨てます",
+#     "緊急停止は、記録の行き違いや読めない記録があっても消しません。解除の記録だけで外れます",
+#     "緊急停止の後に届いた全体のhit、model、review、stopは、モードを変えずに当てはめます",
+#     "読めない記録と不正な並びがあれば、緊急停止を除く状態を捨てて、評価モードに戻します"
 #   ]
 # }
 from collections.abc import Iterable
@@ -20,7 +25,9 @@ from fx_trader.ledger.records import SCOPE_ALL, ModeChange
 
 # 番号を「+」でつなぐ種類。他の種類は、番号の部分を1つの値として扱う
 _MULTI = ("stop", "hit")
-EVENTS = ("stop", "approve", "resume", "emergency", "release", "hit", "model", "review")
+EVENTS = ("stop", "approve", "resume", "emergency", "release", "hit", "model", "review", "revoke")
+# 取り消しが済んでいない状態。この間は実の新規注文を出さない
+REVOKE_PENDING = ("requested", "retry", "failed")
 # 原因がデータの異常で、その間の仮想の成績を昇格と再開の判定に使わない緊急停止の理由
 DATA_EMERGENCY_CODES = ("price_gap",)
 _NEVER = -1
@@ -72,7 +79,11 @@ def parse_reason(reason: str) -> tuple[str, list[str], str]:
 #     "since_ms": "実践でなくなった時刻。実践の間はNone",
 #     "approve_ms": "最後に実践にした時刻(承認か自動の再開)", "reasons": "評価に入った理由の番号",
 #     "stops_ms": "停止ルールで評価にした時刻の一覧", "blocks": "自動で戻さない理由と、その時刻",
-#     "model_ms": "モデルの版を固定した時刻", "model_version": "固定した版"
+#     "model_ms": "モデルの版を固定した時刻", "model_version": "固定した版",
+#     "revoke": "承認の取り消しの状態。requested、retry、failed、done。なければNone",
+#     "revoke_ms": "取り消しの最後の記録の時刻", "revoke_tries": "注文の取消に失敗した回数",
+#     "revoke_close_now": "利用者が建玉の即時決済を選んだか",
+#     "revoke_request_ms": "取消要求の時刻", "revoke_closed": "決済を始めた建玉の番号と時刻"
 #   }
 # }
 @dataclass
@@ -86,6 +97,12 @@ class ScopeState:
     blocks: dict[str, int] = field(default_factory=dict)
     model_ms: int | None = None
     model_version: str | None = None
+    revoke: str | None = None
+    revoke_ms: int | None = None
+    revoke_tries: int = 0
+    revoke_close_now: bool = False
+    revoke_request_ms: int = 0
+    revoke_closed: dict[str, int] = field(default_factory=dict)
 
 
 # {
@@ -149,12 +166,24 @@ class ModeState:
 
     # {
     #   "責務": {"can_trade_real": "実際のお金で取引できるかを返す"},
-    #   "処理": ["全体と銘柄の両方が実践の時だけ真にする"],
+    #   "処理": ["全体と銘柄の両方が実践で、どちらも承認の取り消し中でない時だけ真にする"],
     #   "引数": {"symbol": "銘柄"},
     #   "戻り値": {"ok": "実際の新規注文を出してよいならTrue"}
     # }
     def can_trade_real(self, symbol: str) -> bool:
-        return self.mode(SCOPE_ALL) == "practice" and self.mode(symbol) == "practice"
+        return all(
+            self.mode(name) == "practice" and not self.revoking(name)
+            for name in (SCOPE_ALL, symbol)
+        )
+
+    # {
+    #   "責務": {"revoking": "対象が承認の取り消し中かを返す"},
+    #   "処理": ["取消要求、取消再試行、取消失敗のどれかなら真にする"],
+    #   "引数": {"name": "allか銘柄"},
+    #   "戻り値": {"revoking": "取り消し中ならTrue"}
+    # }
+    def revoking(self, name: str) -> bool:
+        return self.scope(name).revoke in REVOKE_PENDING
 
     # {
     #   "責務": {"model_of": "対象の、固定したモデルの版を返す"},
@@ -174,10 +203,11 @@ class ModeState:
     #   "責務": {"blocked": "自動で実践に戻さない理由を返す"},
     #   "処理": [
     #     "最後に実践にした時刻より後の、緊急停止、見直し、手法を変えたモデルの固定を集める",
-    #     "銘柄は、全体の手法を変えたモデルの固定も数える"
+    #     "銘柄は、全体の手法を変えたモデルの固定も数える",
+    #     "承認の取り消し中はrevokeを足す"
     #   ],
     #   "引数": {"name": "allか銘柄"},
-    #   "戻り値": {"names": "理由の名前。emergency、review、modelの順"}
+    #   "戻り値": {"names": "理由の名前。emergency、review、model、revokeの順"}
     # }
     def blocked(self, name: str) -> list[str]:
         scope = self.scope(name)
@@ -187,7 +217,8 @@ class ModeState:
             fixed = self.scope(SCOPE_ALL).blocks.get("model")
             if fixed is not None:
                 found["model"] = max(found.get("model", _NEVER), fixed)
-        return [key for key in ("emergency", "review", "model") if found.get(key, _NEVER) > since]
+        names = [key for key in ("emergency", "review", "model") if found.get(key, _NEVER) > since]
+        return names + (["revoke"] if self.revoking(name) else [])
 
     # {
     #   "責務": {"in_review": "見直しが必要な状態かを返す"},
@@ -210,7 +241,10 @@ class ModeState:
 
     # {
     #   "責務": {"apply": "記録を1件当てはめて、状態を変える"},
-    #   "処理": ["理由を読み、種類ごとに、移れるモードか確かめて、状態を変える"],
+    #   "処理": [
+    #     "理由を読み、種類ごとに、移れるモードか確かめて、状態を変える",
+    #     "緊急停止中の全体に届いた停止は、理由と時刻だけを足してモードは変えない"
+    #   ],
     #   "引数": {"item": "モード変更の記録"},
     #   "戻り値": [],
     #   "エラー": {"ModeStateError": "読めない、または今の状態から移れない。状態は変えない"}
@@ -220,7 +254,13 @@ class ModeState:
         scope = self.scope(item.scope)
         ts = item.ts_ms
         before = scope.mode
-        if event == "emergency":
+        # 画面の緊急停止の追記と行き違った、古い状態を見た記録。緊急停止のまま当てはめる
+        overtaken = item.scope == SCOPE_ALL and before == "emergency"
+        if event == "stop" and overtaken:
+            self._need(bool(codes), "停止の理由の番号がありません")
+            scope.reasons = tuple(codes)
+            scope.stops_ms = (*scope.stops_ms, ts)
+        elif event == "emergency":
             self._need(
                 item.scope == SCOPE_ALL and item.mode == "emergency", "緊急停止は全体だけです"
             )
@@ -244,13 +284,61 @@ class ModeState:
                 before == "evaluation" and item.mode == "practice", "評価からだけ実践にします"
             )
             self._need(event == "approve" or scope.approved, "承認していない対象は戻せません")
+            self._need(scope.revoke not in REVOKE_PENDING, "承認の取り消し中は実践にしません")
+            scope.revoke = None
+            scope.revoke_close_now = False
             scope.mode = "practice"
             scope.approved = True
             scope.approve_ms = ts
             scope.since_ms = None
             scope.reasons = ()
+        elif event == "revoke":
+            self._revoke(codes, item, scope)
         else:
             self._note(event, codes, item, scope)
+
+    # {
+    #   "責務": {"_revoke": "承認の取り消しの記録を当てはめる"},
+    #   "処理": [
+    #     "request: 承認済みで、取消中でない対象(取消失敗は出し直せる)。モードは変えない",
+    #     "retryとfailed: 取消要求か再試行の対象だけ。失敗の回数を足し、モードは変えない",
+    #     "close: 取り消し中の対象だけ。決済を始めた建玉を覚える。他の値は変えない",
+    #     "done: 取り消し中の対象だけ。承認を外し、実践なら評価にする(緊急停止はそのまま)",
+    #     "記録のモードは確かめず、今のモードに当てはめる"
+    #   ],
+    #   "引数": {"codes": "取り消しの段階", "item": "記録", "scope": "対象の状態"},
+    #   "戻り値": [],
+    #   "エラー": {"ModeStateError": "段階が不正、今の状態から移れない。状態は変えない"}
+    # }
+    def _revoke(self, codes: list[str], item: ModeChange, scope: ScopeState) -> None:
+        step = codes[0] if codes else ""
+        note = parse_reason(item.reason)[2]
+        if step == "request":
+            busy = scope.revoke in ("requested", "retry")
+            self._need(scope.approved and not busy, "承認がありません")
+            scope.revoke = "requested"
+            scope.revoke_request_ms = item.ts_ms
+            scope.revoke_closed = {}
+            scope.revoke_tries = 0
+            scope.revoke_close_now = note == "close_now"
+        elif step in ("retry", "failed"):
+            self._need(scope.revoke in ("requested", "retry"), "取消要求がありません")
+            scope.revoke = step
+            scope.revoke_tries += 1
+        elif step == "close":
+            self._need(scope.revoke in REVOKE_PENDING and bool(note), "取消要求がありません")
+            scope.revoke_closed[note] = item.ts_ms
+            return
+        elif step == "done":
+            self._need(scope.revoke in REVOKE_PENDING, "取消要求がありません")
+            if scope.mode == "practice":
+                scope.mode = "evaluation"
+            scope.approved = False
+            scope.reasons = ()
+            scope.revoke = "done"
+        else:
+            raise ModeStateError(f"取り消しの段階が不正です: {step!r}")
+        scope.revoke_ms = item.ts_ms
 
     # {
     #   "責務": {"_need": "条件を満たさない時にエラーにする"},
@@ -281,12 +369,17 @@ class ModeState:
 
     # {
     #   "責務": {"_note": "モードを変えない記録(hit、model、review)を当てはめる"},
+    #   "処理": [
+    #     "記録のモードが今のモードと同じことを確かめて、値を足す",
+    #     "緊急停止中の全体は、行き違いの記録として、モードを確かめずに当てはめる"
+    #   ],
     #   "引数": {"event": "種類", "codes": "番号", "item": "記録", "scope": "対象の状態"},
     #   "戻り値": [],
     #   "エラー": {"ModeStateError": "記録のモードが今のモードと違う、値が不正"}
     # }
     def _note(self, event: str, codes: list[str], item: ModeChange, scope: ScopeState) -> None:
-        self._need(item.mode == scope.mode, "記録のモードが今のモードと違います")
+        overtaken = item.scope == SCOPE_ALL and scope.mode == "emergency"
+        self._need(overtaken or item.mode == scope.mode, "記録のモードが今のモードと違います")
         if event == "hit":
             self._need(bool(codes), "該当の番号がありません")
             if scope.mode != "practice":
@@ -301,7 +394,7 @@ class ModeState:
             if kind == "changed":
                 scope.blocks["model"] = item.ts_ms
         else:
-            self._need(scope.mode == "evaluation", "見直しは評価の間だけです")
+            self._need(overtaken or scope.mode == "evaluation", "見直しは評価の間だけです")
             scope.blocks["review"] = item.ts_ms
 
 
@@ -315,10 +408,32 @@ def changes_for(changes: Iterable[ModeChange], account_id: str) -> list[ModeChan
 
 
 # {
+#   "責務": {"_reset": "緊急停止だけを引き継いだ、評価の状態を作る"},
+#   "処理": [
+#     "緊急停止の期間の一覧は、解除の済んだ分も引き継ぐ",
+#     "全体が緊急停止なら、モード、始まった時刻、自動で戻さない理由を引き継ぐ"
+#   ],
+#   "引数": {"old": "捨てる状態"},
+#   "戻り値": {"state": "新しい状態"}
+# }
+def _reset(old: ModeState) -> ModeState:
+    state = ModeState()
+    state.emergencies = old.emergencies
+    before = old.scope(SCOPE_ALL)
+    if before.mode == "emergency":
+        kept = state.scope(SCOPE_ALL)
+        kept.mode = "emergency"
+        kept.since_ms = before.since_ms
+        kept.blocks["emergency"] = before.blocks["emergency"]
+    return state
+
+
+# {
 #   "責務": {"restore": "保存した記録の並びから、状態を復元する"},
 #   "処理": [
 #     "記録を順に当てはめる",
-#     "読めない記録や、移れない記録があれば、それまでの状態を捨てて評価に戻し、続きを当てはめる"
+#     "読めない記録や、移れない記録があれば、それまでの状態を捨てて評価に戻し、続きを当てはめる",
+#     "状態を捨てる時も、緊急停止の期間と、続いている緊急停止は引き継ぐ"
 #   ],
 #   "引数": {"changes": "追記した順のモード変更の記録"},
 #   "戻り値": {"state": "状態。捨てた回数はresets"}
@@ -331,6 +446,6 @@ def restore(changes: list[ModeChange]) -> ModeState:
             state.apply(item)
         except ModeStateError:
             resets += 1
-            state = ModeState()
+            state = _reset(state)
     state.resets = resets
     return state

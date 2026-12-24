@@ -7,6 +7,16 @@ from fx_trader.modes.state import ModeState
 
 _NAMES = {"evaluation": "評価", "practice": "実践", "emergency": "緊急停止"}
 _BLOCKS = {"emergency": "緊急停止の後", "review": "見直しが必要", "model": "手法を変えたモデル"}
+# 承認の取り消しの段階の表示。画面と共通で使う
+REVOKE_TEXT = {
+    "requested": "承認の取消中",
+    "retry": "承認の取消中(再試行)",
+    "failed": "取消失敗(利用者の確認待ち)",
+    "done": "取消済み",
+}
+
+# 承認の状態の表示。取り消しの段階に、承認済みを足したもの
+APPROVAL_TEXT = {"valid": "承認済み", **REVOKE_TEXT}
 
 
 # {
@@ -26,9 +36,11 @@ def describe(state: ModeState) -> list[str]:
         item = state.scope(name)
         parts = [f"{'全体' if name == SCOPE_ALL else name}: {_NAMES[item.mode]}"]
         parts.append("承認済み" if item.approved else "未承認")
+        if item.revoke is not None:
+            parts.append(REVOKE_TEXT[item.revoke])
         if item.reasons:
             parts.append("理由 " + ",".join(item.reasons))
-        blocked = [_BLOCKS[key] for key in state.blocked(name)] if item.approved else []
+        blocked = [_BLOCKS[k] for k in state.blocked(name) if k in _BLOCKS and item.approved]
         if blocked:
             parts.append("自動で戻さない: " + "、".join(blocked))
         lines.append(" / ".join(parts))

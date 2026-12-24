@@ -17,8 +17,10 @@ from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -36,6 +38,7 @@ from PySide6.QtWidgets import (
 )
 
 from fx_trader.ledger.records import SCOPE_ALL
+from fx_trader.modes.status import APPROVAL_TEXT
 from fx_trader.reports import jst_text
 from fx_trader.status.credentials import CredentialStore, WindowsCredentialStore
 from fx_trader.status.fmt import age_text, clock, number, percent, signed_yen, yen
@@ -49,7 +52,13 @@ from fx_trader.status.operations import (
 from fx_trader.status.reasons import reason_text, request_state_text
 from fx_trader.status.snapshot import PositionView, StatusDataError
 from fx_trader.status.store import StatusStore
-from fx_trader.status.view import StatusView, judgement_lines, load_view
+from fx_trader.status.view import (
+    StatusView,
+    approval_states,
+    display_account,
+    judgement_lines,
+    load_view,
+)
 from fx_trader.storage import Store
 
 _MODES = {"evaluation": "評価", "practice": "実践", "emergency": "緊急停止"}
@@ -59,6 +68,8 @@ _DIRECTIONS = {1: "上昇", -1: "下落", 0: "どちらとも言えない"}
 _POLICIES = {"model": "予測モデル", "external": "外部の戦略"}
 _LEVELS = {"warning": "警告", "critical": "重大"}
 _REFRESH_MS = 1000
+# 操作ボタンを折り返す列の数
+_BUTTON_COLUMNS = 5
 
 Table = tuple[list[str], list[list[str]]]
 
@@ -158,14 +169,14 @@ def approve_detail_text(items: list[tuple[str, list[tuple[str, str]]]]) -> str:
 
 
 # {
-#   "責務": {"approve_summary": "一括承認の結果を、受け付けた件数と作れなかった対象の文にする"},
+#   "責務": {"approve_summary": "一括の依頼の結果を、受け付けた件数と作れなかった対象の文にする"},
 #   "処理": ["受け付けた件数を出し、作れなかった対象は理由と一緒に並べる"],
-#   "引数": {"results": "(対象, 操作の結果)の一覧"},
+#   "引数": {"results": "(対象, 操作の結果)の一覧", "label": "依頼の名前"},
 #   "戻り値": {"text": "お知らせの文"}
 # }
-def approve_summary(results: list[tuple[str, OperationResult]]) -> str:
+def approve_summary(results: list[tuple[str, OperationResult]], label: str = "承認") -> str:
     accepted = sum(1 for _, result in results if result.accepted)
-    text = f"承認の依頼を{accepted}件受け付けました。"
+    text = f"{label}の依頼を{accepted}件受け付けました。"
     failed = [f"{scope_label(s)}({r.message})" for s, r in results if not r.accepted]
     if failed:
         text += "作れなかった対象: " + " / ".join(failed)
@@ -231,9 +242,9 @@ def view_tables(view: StatusView) -> dict[str, Table]:
             else f"{row.resume.days_done}/{row.resume.days_needed}取引日、"
             f"{row.resume.trades_done}/{row.resume.trades_needed}件"
         )
-        symbols.append(
-            [row.symbol, _MODES.get(row.mode, row.mode), price, fresh, predicted, resume]
-        )
+        approval = APPROVAL_TEXT.get(row.approval or "", "未承認")
+        mode = _MODES.get(row.mode, row.mode)
+        symbols.append([row.symbol, mode, approval, price, fresh, predicted, resume])
     alerts = [
         [clock(a.ts_ms), _LEVELS.get(a.level, a.level), a.symbol or "-", a.message]
         for a in view.alerts
@@ -261,7 +272,15 @@ def view_tables(view: StatusView) -> dict[str, Table]:
             positions,
         ),
         "symbols": (
-            ["銘柄", "モード", "現在の価格", "価格の状態", "直近の予測と自信", "再開の基準"],
+            [
+                "銘柄",
+                "モード",
+                "承認",
+                "現在の価格",
+                "価格の状態",
+                "直近の予測と自信",
+                "再開の基準",
+            ],
             symbols,
         ),
         "alerts": (["時刻", "重さ", "銘柄", "内容"], alerts),
@@ -296,6 +315,7 @@ def overall_lines(view: StatusView) -> dict[str, str]:
         "status-reason": f"{reason_text(view.overall_reason)}{since}",
         "status-review": "見直しが必要です" if view.needs_review else "見直しは不要です",
         "status-evaluation": evaluation,
+        "status-approval": APPROVAL_TEXT.get(view.approvals.get(SCOPE_ALL, ""), "未承認"),
         "status-trader": trader,
         "status-quote": quote,
     }
@@ -318,6 +338,7 @@ class StatusWindow(QMainWindow):
     #     "confirm": "(操作の名前, 説明, 判定の内容, 停止中か)を受けて実行するかを返す関数",
     #     "pick_scopes": "承認の対象を複数選ぶ関数。候補を受けて選んだ対象の一覧かNoneを返す",
     #     "confirm_approve": "(対象と判定の内容の一覧, 停止中か)を受けて実行するかを返す関数",
+    #     "confirm_revoke": "(対象, 停止中か)を受け、即時決済の有無かNone(取りやめ)を返す関数",
     #     "credential_store": "APIキーの保存先を作る関数。既定はWindowsの資格情報マネージャー",
     #     "interval_ms": "更新の間隔"
     #   },
@@ -332,6 +353,7 @@ class StatusWindow(QMainWindow):
         pick_scopes: Callable[[list[str]], list[str] | None] | None = None,
         confirm_approve: Callable[[list[tuple[str, list[tuple[str, str]]]], bool], bool]
         | None = None,
+        confirm_revoke: Callable[[list[str], bool], bool | None] | None = None,
         credential_store: Callable[[], CredentialStore] | None = None,
         interval_ms: int = _REFRESH_MS,
     ) -> None:
@@ -342,6 +364,7 @@ class StatusWindow(QMainWindow):
         self._confirm = confirm or self._ask_confirm
         self._pick_scopes = pick_scopes or self._ask_scopes
         self._confirm_approve = confirm_approve or self._ask_approve
+        self._confirm_revoke = confirm_revoke or self._ask_revoke
         self._credential_store = credential_store or WindowsCredentialStore
         self._scopes: list[str] = ["all"]
         self._lines: dict[str, QLabel] = {}
@@ -379,6 +402,7 @@ class StatusWindow(QMainWindow):
             "status-reason": "停止の理由",
             "status-review": "見直し",
             "status-evaluation": "仮想口座の評価",
+            "status-approval": "全体の承認",
             "status-trader": "取引の処理",
             "status-quote": "価格を受け取った時刻",
         }
@@ -434,7 +458,8 @@ class StatusWindow(QMainWindow):
         help_lines.append(
             "APIキーの登録: 業者ごとのAPIキーを保存、削除します。キーを入れても注文は出ません。"
         )
-        buttons = QHBoxLayout()
+        # 800x600の窓でも切れないように、ボタンは5列で折り返す
+        buttons = QGridLayout()
         for kind, op in OPERATIONS.items():
             button = QPushButton(op.label)
             button.setObjectName(f"op-{kind}")
@@ -442,14 +467,16 @@ class StatusWindow(QMainWindow):
             button.setToolTip(op.description)
             button.setAccessibleDescription(op.description)
             button.clicked.connect(lambda _checked=False, k=kind: self.run_operation(k))
-            buttons.addWidget(button)
+            index = buttons.count()
+            buttons.addWidget(button, index // _BUTTON_COLUMNS, index % _BUTTON_COLUMNS)
         keys = QPushButton("APIキーの登録")
         keys.setObjectName("open-keys")
         keys.setAccessibleName("APIキーの登録")
         keys.setToolTip("業者ごとのAPIキーを保存、削除します。キーを入れても注文は出ません。")
         keys.setAccessibleDescription(keys.toolTip())
         keys.clicked.connect(lambda _checked=False: self.open_keys())
-        buttons.addWidget(keys)
+        index = buttons.count()
+        buttons.addWidget(keys, index // _BUTTON_COLUMNS, index % _BUTTON_COLUMNS)
         layout.addLayout(buttons)
         help_label = QLabel("\n".join(help_lines))
         help_label.setObjectName("op-help")
@@ -524,6 +551,8 @@ class StatusWindow(QMainWindow):
     def run_operation(self, kind: str) -> str | None:
         if kind == "approve":
             return self._run_approve()
+        if kind in ("revoke_approval", "confirm_revoked"):
+            return self._run_revoke(kind)
         op = OPERATIONS[kind]
         try:
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
@@ -643,7 +672,134 @@ class StatusWindow(QMainWindow):
         return approve_summary(results)
 
     # {
-    #   "責務": {"_ask_scopes": "承認の対象を複数選ばせる。全部を選ぶボタンつき"},
+    #   "責務": {"_run_revoke": "取り消しか取消失敗の確認を、選ぶ、確認する、依頼する順に行う"},
+    #   "処理": [
+    #     "停止中か、対象になるものが無ければ、依頼を作らず理由を出す",
+    #     "取り消しは承認済みと取消失敗の対象、確認は取消失敗の対象だけを選ばせる",
+    #     "選んだ対象ごとに依頼を1件ずつ作る。全体は他の銘柄より先にする"
+    #   ],
+    #   "引数": {"kind": "revoke_approvalかconfirm_revoked"},
+    #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
+    #   "副作用": ["対象ごとに依頼を書く"]
+    # }
+    def _run_revoke(self, kind: str) -> str | None:
+        try:
+            message = self._revoke_targets(kind)
+        except Exception as error:  # 画面は落とさず、読めないことを表示する
+            message = f"データベースを読めないため、依頼を作りませんでした({error})"
+        if message is None:
+            return self._cancelled()
+        self._show_banner(message)
+        self.refresh()
+        return message
+
+    # {
+    #   "責務": {"_revoke_targets": "取り消しの対象を選んで確認し、依頼を作る"},
+    #   "処理": [
+    #     "停止中と対象なしは、依頼を作らず文を返す",
+    #     "画面の表示と同じ口座の承認から対象を選び、確認して、その口座への依頼を対象ごとに作る",
+    #     "途中で保存に失敗したら、受け付けた件数と、依頼を作っていない対象を返す"
+    #   ],
+    #   "引数": {"kind": "revoke_approvalかconfirm_revoked"},
+    #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
+    #   "副作用": ["対象ごとに依頼を書く"]
+    # }
+    def _revoke_targets(self, kind: str) -> str | None:
+        op = OPERATIONS[kind]
+        revoking = kind == "revoke_approval"
+        with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
+            if not trader_alive(status, self.now_ms()):
+                return (
+                    "取引の処理が停止中のため、依頼は1件も作りませんでした。"
+                    "業者の画面で注文と建玉を確認してください。"
+                )
+            # 取消失敗の対象は、取り消しをもう一度依頼できる(決済を送り直すため)
+            wanted = ("valid", "failed") if revoking else ("failed",)
+            # 画面の表示と同じ口座の承認を対象にし、依頼もその口座へ向ける
+            account_id = display_account(ledger, status)
+            states = approval_states(ledger, account_id)
+            found = [scope for scope, state in states.items() if state in wanted]
+            candidates = sorted(found, key=lambda scope: (scope != SCOPE_ALL, scope))
+            if not candidates:
+                return f"{op.label}の対象はありません。"
+            chosen = self._pick_scopes(candidates) or []
+            if not chosen:
+                return None
+            close_now = False
+            if revoking:
+                answer = self._confirm_revoke(chosen, False)
+                if answer is None:
+                    return None
+                close_now = answer
+            else:
+                lines = [("対象", "、".join(scope_label(s) for s in chosen))]
+                if not self._confirm(kind, op.description, lines, False):
+                    return None
+            results: list[tuple[str, OperationResult]] = []
+            for index, scope in enumerate(chosen):
+                try:
+                    result = submit_operation(
+                        ledger,
+                        status,
+                        kind,
+                        self.now_ms(),
+                        scope=scope,
+                        account_id=account_id,
+                        close_now=close_now,
+                    )
+                except Exception as error:  # 受け付け済みの依頼は残るので、分けて知らせる
+                    missing = "、".join(scope_label(s) for s in chosen[index:])
+                    return (
+                        f"{approve_summary(results, op.label)} 保存に失敗したため({error})、"
+                        f"依頼を作っていない対象: {missing}"
+                    )
+                results.append((scope, result))
+        return approve_summary(results, op.label)
+
+    # {
+    #   "責務": {"_ask_revoke": "承認の取り消しの確認を出す。即時決済は既定で選ばない"},
+    #   "処理": [
+    #     "対象と、起きることを出す。既定のボタンはキャンセル",
+    #     "即時決済のチェックは初めは外しておく"
+    #   ],
+    #   "引数": {"scopes": "対象の一覧", "down": "停止中か(未使用)"},
+    #   "戻り値": {"close_now": "取りやめはNone。実行は即時決済を選んだか"}
+    # }
+    def _ask_revoke(self, scopes: list[str], down: bool) -> bool | None:
+        dialog = QDialog(self)
+        dialog.setObjectName("confirm-revoke")
+        dialog.setWindowTitle("確認: 承認の取り消し")
+        dialog.setAccessibleName("承認の取り消しの確認")
+        layout = QVBoxLayout(dialog)
+        targets = "、".join(scope_label(scope) for scope in scopes)
+        text = QLabel(
+            f"対象: {targets}\n{OPERATIONS['revoke_approval'].description}\n"
+            "建玉は、選ばなければ決済せず、損切り注文を残します。"
+        )
+        text.setObjectName("revoke-detail")
+        text.setAccessibleName(text.text())
+        text.setWordWrap(True)
+        layout.addWidget(text)
+        close_now = QCheckBox("建玉を即時に成行で決済する")
+        close_now.setObjectName("revoke-close-now")
+        close_now.setAccessibleName("建玉を即時に成行で決済する")
+        layout.addWidget(close_now)
+        box = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        box.button(QDialogButtonBox.StandardButton.Ok).setText("取り消す")
+        cancel = box.button(QDialogButtonBox.StandardButton.Cancel)
+        cancel.setText("キャンセル")
+        cancel.setDefault(True)
+        box.accepted.connect(dialog.accept)
+        box.rejected.connect(dialog.reject)
+        layout.addWidget(box)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return None
+        return close_now.isChecked()
+
+    # {
+    #   "責務": {"_ask_scopes": "対象を複数選ばせる。全部を選ぶボタンつき"},
     #   "処理": [
     #     "複数選択の一覧を出し、選ぶまで確認へ進めないようにする",
     #     "キーボードでも選べるよう、空白で選択を切り替えられる複数選択にする"
@@ -654,14 +810,14 @@ class StatusWindow(QMainWindow):
     def _ask_scopes(self, scopes: list[str]) -> list[str] | None:
         dialog = QDialog(self)
         dialog.setObjectName("pick-scopes")
-        dialog.setWindowTitle("承認の対象を選ぶ")
-        dialog.setAccessibleName("承認の対象を選ぶ")
+        dialog.setWindowTitle("対象を選ぶ")
+        dialog.setAccessibleName("対象を選ぶ")
         dialog.resize(360, 420)
         layout = QVBoxLayout(dialog)
-        layout.addWidget(QLabel("承認する対象を選んでください(複数選べます)。"))
+        layout.addWidget(QLabel("対象を選んでください(複数選べます)。"))
         listing = QListWidget()
         listing.setObjectName("approve-scopes")
-        listing.setAccessibleName("承認の対象の一覧")
+        listing.setAccessibleName("対象の一覧")
         listing.setSelectionMode(QAbstractItemView.SelectionMode.MultiSelection)
         for scope in scopes:
             listing.addItem(QListWidgetItem(scope_label(scope)))

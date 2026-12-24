@@ -41,6 +41,13 @@ _EVENT_TEXT = {
     "model": "モデルの版を固定しました",
     "review": "見直しが必要な状態にしました",
 }
+# 承認の取り消しの段階の文
+_REVOKE_EVENT_TEXT = {
+    "request": "承認の取り消しを求めました(実の新規注文は止めました)",
+    "retry": "注文の取り消しに失敗したため、もう一度試します",
+    "failed": "注文の取り消しに失敗しました。業者の画面で確認してください",
+    "done": "承認を取り消しました",
+}
 # 旧形式の理由(「G1: 文」)を読むための形
 _LEGACY_REASON = re.compile(r"^([A-Z]\d):\s*(.*)$")
 
@@ -92,6 +99,11 @@ def reason_text(reason: str) -> str:
         event, codes, note = "stop", [legacy.group(1)], legacy.group(2)
     if event == "approve" and codes == ["paper"]:
         return _PAPER_TEXT
+    if event == "revoke" and codes:
+        text = _REVOKE_EVENT_TEXT.get(codes[0], "承認の取り消しを進めました")
+        if note == "close_now":
+            return f"{text}。建玉は即時に決済します"
+        return f"{text} {note}" if note else text
     if event == "model" and codes:
         return _model_text(codes[0])
     text = _EVENT_TEXT.get(event, "モードを変えました")
