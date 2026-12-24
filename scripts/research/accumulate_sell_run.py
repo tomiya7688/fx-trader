@@ -25,11 +25,15 @@ sys.path.insert(0, str(REPO / "scripts" / "research"))
 
 from equity_daily_run import load_daily as load_yahoo_daily  # noqa: E402
 from fx_trader.predict.accumulate_sell import (  # noqa: E402
+    asof_value,
     contribution_days,
+    convert_to_jpy,
+    day_index_with_shift,
     lower_bound_block,
     max_drawdown_jpy,
     simulate_symbol,
     total_on_axis,
+    variant_label,
 )
 
 DATA = Path("F:/fx_trader/data")
@@ -37,10 +41,6 @@ CONFIG = REPO / "config" / "accumulate.toml"
 OUT = REPO / "results" / "accumulate" / "v1.json"
 _EPOCH = dt.date(1970, 1, 1)
 _DAY_MS = 86_400_000
-_SHIFT_MS = 2 * 3_600_000  # 日本時間7時(UTC22時)の境
-_FREQS = ("weekly", "monthly")
-_TARGETS = (0.05, 0.10, 0.20, 0.50)
-_STOPS = (0.0, -0.30)  # 0.0 は損切りなし
 
 
 # {
@@ -56,11 +56,12 @@ def to_day_number(text: str) -> int:
 #   "責務": {"crypto_daily": "GMOの1分足（約定）を日本時間7時境の日足にする。end より前の日だけ"},
 #   "処理": ["gmo_crypto の trade の1分足を end の前まで読む",
 #     "(時刻+2時間)を1日の長さで割って日の番号にし、始値・高値・安値・終値を取る"],
-#   "引数": {"symbol": "GMOの銘柄（例 BTC_JPY）", "end": "読む最後の日の次の日（YYYY-MM-DD）"},
+#   "引数": {"symbol": "GMOの銘柄（例 BTC_JPY）", "end": "読む最後の日の次の日（YYYY-MM-DD）",
+#     "shift_ms": "日の境をずらす量（ミリ秒、設定の crypto_day_shift_hours）"},
 #   "戻り値": {"days": "日の番号", "opens": "寄値", "closes": "終値"}
 # }
-def crypto_daily(symbol: str, end: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    cut = to_day_number(end) * _DAY_MS - _SHIFT_MS
+def crypto_daily(symbol: str, end: str, shift_ms: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    cut = to_day_number(end) * _DAY_MS - shift_ms
     con = sqlite3.connect(f"file:{DATA / 'fx_trader.sqlite3'}?mode=ro", uri=True, timeout=60)
     try:
         df = pd.read_sql(
@@ -74,7 +75,7 @@ def crypto_daily(symbol: str, end: str) -> tuple[np.ndarray, np.ndarray, np.ndar
         con.close()
     if df.empty:
         return np.array([], dtype=np.int64), np.array([]), np.array([])
-    g = df.groupby((df["t"] + _SHIFT_MS) // _DAY_MS)
+    g = df.groupby((df["t"] + shift_ms) // _DAY_MS)
     out = g.agg(o=("o", "first"), c=("c", "last"))
     return out.index.to_numpy(dtype=np.int64), out["o"].to_numpy(float), out["c"].to_numpy(float)
 
@@ -97,21 +98,6 @@ def fred_series(series_id: str, end: str) -> tuple[np.ndarray, np.ndarray]:
         con.close()
     days = np.array([to_day_number(r[0]) for r in rows], dtype=np.int64)
     return days, np.array([float(r[1]) for r in rows])
-
-
-# {
-#   "責務": {"asof": "日の番号の列の各日に、その日以前で最後の値を当てる（前の値が無い日は NaN）"},
-#   "処理": ["系列の日の番号で二分探索し、直前の値を取る"],
-#   "引数": {"src_days": "系列の日の番号（昇順）", "src_values": "系列の値", "days":
-#     "求める日の番号"},
-#   "戻り値": {"out": "各日の値"}
-# }
-def asof(src_days: np.ndarray, src_values: np.ndarray, days: np.ndarray) -> np.ndarray:
-    idx = np.searchsorted(src_days, days, side="right") - 1
-    out = np.full(len(days), np.nan)
-    ok = idx >= 0
-    out[ok] = src_values[idx[ok]]
-    return out
 
 
 # {
@@ -170,30 +156,33 @@ def load_config() -> dict:
 # {
 #   "責務": {"build_markets": "4つの市場の銘柄を、円建ての日足と片道の費用・最小数量の表にする"},
 #   "処理": [
-#     "暗号資産: GMOの1分足から日足を作り、片道の費用は手数料＋価格差の半分、
+#     "暗号資産: GMOの1分足から日足を作り（日の境は設定の時差）、片道の費用は手数料＋価格差の半分、
 #     最小数量は現物の表か gmo_symbols の値",
-#     "株・ETF: yahoo_1d。米国はDEXJPUSで円に直す。片道の費用は手数料＋為替＋価格差の半分",
+#     "株・ETF: yahoo_1d。米国は寄値を前日までのDEXJPUS、終値を当日のDEXJPUSで円に直し、
+#     換算できない日を落とす。片道の費用は手数料＋為替＋価格差の半分。
+#     換算後に空になった銘柄は理由を付けて除外する",
 #     "為替: FREDの日次（始値が無いので終値で代用）。円建ての価格と、
 #     片道の費用（手数料＋平均の価格差の半分）",
 #     "市場ごとの銘柄の一覧と、除外の理由を記録する"
 #   ],
 #   "引数": {"cfg": "load_config の結果"},
 #   "戻り値": {"markets":
-#     "市場名 → {symbols: 銘柄 → {days, opens, closes, cost, unit}, excluded, split}"}
+#     "市場名 → {series: 銘柄 → {days, opens, closes, cost, unit}, excluded, split}"}
 # }
 def build_markets(cfg: dict) -> dict:
     acc = cfg["acc"]
     end = acc["end"]
+    shift_ms = int(round(acc["crypto_day_shift_hours"] * 3_600_000))
     markets: dict[str, dict] = {}
     # 暗号資産
     cr = acc["markets"]["crypto"]
-    spot_min = acc["markets"]["crypto"]["min_units"]
-    spot_spread = acc["markets"]["crypto"]["spread_bp"]
-    fee_c = acc["markets"]["crypto"]["fee_per_side_bp"]
-    asm = acc["markets"]["crypto"]["assumed_spread_bp"]
+    spot_min = cr["min_units"]
+    spot_spread = cr["spread_bp"]
+    fee_c = cr["fee_per_side_bp"]
+    asm = cr["assumed_spread_bp"]
     series, excl = {}, dict(cr["excluded"])
     for sym in cr["symbols"]:
-        days, o, c = crypto_daily(sym, end)
+        days, o, c = crypto_daily(sym, end, shift_ms)
         if len(days) == 0:
             excl[sym] = "2026-08-28までの保存データが無い"
             continue
@@ -210,7 +199,7 @@ def build_markets(cfg: dict) -> dict:
     markets["crypto"] = {"series": series, "excluded": excl}
     # 株・ETF（日本）と米国（ドル建てを円に直す）
     usd_d, usd_v = fred_series("DEXJPUS", end)
-    for name, key in (("jp", "jp"), ("us", "us")):
+    for key in ("jp", "us"):
         mk = acc["markets"][key]
         series, excl = {}, dict(mk["excluded"])
         for sym in mk["symbols"]:
@@ -219,9 +208,10 @@ def build_markets(cfg: dict) -> dict:
                 excl[sym] = "2026-08-28までの保存データが無い"
                 continue
             if key == "us":
-                fx = asof(usd_d, usd_v, days)
-                ok = np.isfinite(fx)
-                days, o, c = days[ok], o[ok] * fx[ok], c[ok] * fx[ok]
+                days, o, c = convert_to_jpy(days, o, c, usd_d, usd_v)
+                if len(days) == 0:
+                    excl[sym] = "円換算に使えるDEXJPUSが無い（寄りの前に分かる値が無い）"
+                    continue
             cost = mk["fee_per_side"] + mk["fx_per_side"] + mk["spread_rate"] / 2.0
             series[sym] = {
                 "days": days,
@@ -231,7 +221,7 @@ def build_markets(cfg: dict) -> dict:
                 "unit": float(mk["unit"]),
                 "split": split_check(days, c),
             }
-        markets[name] = {"series": series, "excluded": excl}
+        markets[key] = {"series": series, "excluded": excl}
     # 為替（円建て）: USD_JPY、EUR_JPY、GBP_JPY
     fx = acc["markets"]["fx"]
     eu_d, eu_v = fred_series("DEXUSEU", end)
@@ -287,10 +277,11 @@ def _join(
 #     "日の損益を市場の日の軸（和集合）に足し合わせ、
 #     円の指標（費用の後の合計、実現、最大の下落、暦年、銘柄）を作る"
 #   ],
-#   "引数": {"name": "市場名", "market": "build_markets の市場", "capital": "市場の元手（円）"},
+#   "引数": {"name": "市場名", "market": "build_markets の市場", "capital": "市場の元手（円）",
+#     "sweep": "設定の freqs・targets・stops（格子）"},
 #   "戻り値": {"res": "版の名前 → 指標の辞書と市場の日の損益（pnl）"}
 # }
-def run_variants(name: str, market: dict, capital: float) -> dict:
+def run_variants(name: str, market: dict, capital: float, sweep: dict) -> dict:
     series = market["series"]
     symbols = list(series)
     if not symbols:
@@ -298,14 +289,12 @@ def run_variants(name: str, market: dict, capital: float) -> dict:
     slot = capital / len(symbols)
     axis = np.unique(np.concatenate([series[s]["days"] for s in symbols]))
     specs: dict[str, dict] = {"一括で持つ": {"freq": None, "target": None, "stop": None}}
-    for f in _FREQS:
+    for f in sweep["freqs"]:
         specs[f"積立てのみ・{f}"] = {"freq": f, "target": None, "stop": None}
-        for t in _TARGETS:
-            for st in _STOPS:
-                label = f"積立て・{f}・目標{int(t * 100)}%・" + (
-                    "損切りなし" if st == 0.0 else "損切り-30%"
-                )
-                specs[label] = {"freq": f, "target": t, "stop": None if st == 0.0 else st}
+        for t in sweep["targets"]:
+            for st in sweep["stops"]:
+                stop = None if st == 0.0 else st
+                specs[variant_label(f, t, stop)] = {"freq": f, "target": t, "stop": stop}
     out: dict[str, dict] = {}
     for label, sp in specs.items():
         runs = []
@@ -317,6 +306,7 @@ def run_variants(name: str, market: dict, capital: float) -> dict:
             "buys": 0,
             "buy_failed": 0,
             "sells": 0,
+            "skips": 0,
             "starved": 0,
             "active": 0,
         }
@@ -349,6 +339,7 @@ def run_variants(name: str, market: dict, capital: float) -> dict:
             totals["buys"] += run.buys
             totals["buy_failed"] += run.buy_failed
             totals["sells"] += run.sells
+            totals["skips"] += run.sell_day_skips
             first = int(np.argmax(run.contrib > 0)) if run.invested > 0 else len(days)
             totals["starved"] += int(run.starved[first:].sum())
             totals["active"] += int(len(days) - first)
@@ -366,6 +357,7 @@ def run_variants(name: str, market: dict, capital: float) -> dict:
             "買付回数": totals["buys"],
             "買えなかった回": totals["buy_failed"],
             "全部売った回数": totals["sells"],
+            "売った日と重なり買わなかった回": totals["skips"],
             "資金が使い切りの日の割合": (totals["starved"] / totals["active"])
             if totals["active"]
             else float("nan"),
@@ -418,9 +410,14 @@ def judge_market(res: dict, measure: dict) -> dict:
 
 # {
 #   "責務": {"main": "事前登録の設定で4市場を測り、結果のJSONを書く"},
-#   "処理": ["市場ごとに元手を入れて全版を走らせ、合否を付け、JSONにする（日の損益の配列は除く）"],
+#   "処理": [
+#     "設定の格子（頻度×目標×損切り）の件数が sell_versions と一致するかを確かめる",
+#     "市場ごとに元手を入れて全版を走らせ、合否を付け、JSONにする（日の損益の配列は除く）",
+#     "価格の範囲（配当を含まない）と、株・ETFの1株単位の確認状態を記録する"
+#   ],
 #   "引数": {"argv": "コマンドライン引数（--out で出力先）"},
-#   "戻り値": {"code": "0 は正常終了"}
+#   "戻り値": {"code": "0 は正常終了"},
+#   "エラー": ["格子の件数が sell_versions と違う時は ValueError"]
 # }
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
@@ -428,17 +425,29 @@ def main(argv: list[str] | None = None) -> int:
     args = ap.parse_args(argv)
     cfg = load_config()
     acc = cfg["acc"]
+    sweep = {"freqs": acc["freqs"], "targets": acc["targets"], "stops": acc["stops"]}
+    n_versions = len(sweep["freqs"]) * len(sweep["targets"]) * len(sweep["stops"])
+    if n_versions != acc["measure"]["sell_versions"]:
+        raise ValueError(
+            f"sell_versions({acc['measure']['sell_versions']}) が設定の格子({n_versions})と違います"
+        )
     markets = build_markets(cfg)
     report: dict = {
         "version": acc["version"],
         "registered": acc["registered"],
         "end": acc["end"],
+        "価格の範囲": "価格のみ。配当・分配金は含まない（株・ETFも同じ）",
         "markets": {},
     }
     for name, mk in markets.items():
-        res = run_variants(name, mk, acc["capital_jpy"])
+        res = run_variants(name, mk, acc["capital_jpy"], sweep)
         verdicts = judge_market(res, acc["measure"]) if res else {}
         report["markets"][name] = {
+            "単位の確認": (
+                "未確認（yahoo_1d に分割の情報が保存されていない。1株単位を日ごとに調整していない）"
+                if name in ("jp", "us")
+                else "該当（暗号資産・為替は最小数量の表の値）"
+            ),
             "銘柄": {
                 s: {
                     "始め": str(_EPOCH + dt.timedelta(days=int(v["days"][0]))),

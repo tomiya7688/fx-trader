@@ -255,3 +255,112 @@ def test_drawdown_jpy():
     pnl = np.array([100.0, -50.0, -120.0, 300.0, -10.0])
     # 累計(始点0を含む): 0, 100, 50, -70, 230, 220。-70の時点の山は100なので下落は-170
     assert np.isclose(max_drawdown_jpy(pnl), -170.0)
+
+
+# {
+#   "責務": {"test_sell_day_contribution_is_deposited_not_bought":
+#     "売った日が積立ての日と重なる時、買わずに入金だけし、次の回で全額を買うことを確かめる"},
+#   "処理": [
+#     "日足の終値が目標に達した翌日（月曜）が積立ての日になる系列を作る",
+#     "月曜は売りだけで買わないこと、現金が売却代金＋入金になること、次の回で買うことを確かめる"],
+#   "引数": {},
+#   "戻り値": {}
+# }
+def test_sell_day_contribution_is_deposited_not_bought():
+    # 0日目(月)に10株買い、6日目(日)の引けで目標5%に達する。7日目(月)は積立ての日
+    closes = [100.0] * 6 + [110.0] * 9
+    opens = [100.0] * 7 + [110.0] * 8
+    days, o, c = _series(closes, opens)
+    run = simulate_symbol(
+        days,
+        o,
+        c,
+        slot=3000.0,
+        cost=0.0,
+        unit=1.0,
+        contrib_idx=np.array([0, 7, 14], dtype=np.int64),
+        amount=1000.0,
+        target=0.05,
+        stop=None,
+    )
+    assert [(f[0], f[1]) for f in run.fills] == [(0, "buy"), (7, "sell"), (14, "buy")]
+    sell = run.fills[1]
+    assert sell[2] == 10 and sell[3] == 110.0 and sell[4] == 1100.0
+    # 7日目は入金1000円だけ現金に入り、買わない。買えない回の件数には数えない
+    assert run.sell_day_skips == 1
+    assert run.buy_failed == 0
+    # 14日目の現金は、売却代金1100＋7日目の入金1000＋14日目の入金1000＝3100
+    # 110円の株を28株買い、20円が残る
+    assert run.fills[2][2] == 28
+    assert np.isclose(run.fills[2][4], 3100.0 - 28 * 110.0)
+    assert run.cash_min >= -1e-6
+
+
+# {
+#   "責務": {"test_convert_to_jpy_uses_previous_day_fx_for_open":
+#     "寄値は前日までの為替、終値は当日の為替で円に直すことを確かめる"},
+#   "処理": ["為替が日ごとに変わる系列で換算し、寄値と終値の換算に使った値を比べる",
+#     "前日の為替が無い先頭日は落ちることを確かめる"],
+#   "引数": {},
+#   "戻り値": {}
+# }
+def test_convert_to_jpy_uses_previous_day_fx_for_open():
+    from fx_trader.predict.accumulate_sell import convert_to_jpy
+
+    days = np.array([DAY0, DAY0 + 1, DAY0 + 2], dtype=np.int64)
+    opens = np.array([1.0, 1.0, 1.0])
+    closes = np.array([1.0, 1.0, 1.0])
+    fx_days = np.array([DAY0, DAY0 + 1, DAY0 + 2], dtype=np.int64)
+    fx_vals = np.array([100.0, 200.0, 300.0])
+    d, o, c = convert_to_jpy(days, opens, closes, fx_days, fx_vals)
+    # 先頭日は前日の為替が無いので落ちる。1日目は寄値=0日目の為替100、終値=1日目の為替200
+    assert list(d) == [DAY0 + 1, DAY0 + 2]
+    assert list(o) == [100.0, 200.0]
+    assert list(c) == [200.0, 300.0]
+
+
+# {
+#   "責務": {"test_convert_to_jpy_empty_when_no_fx":
+#     "為替が無い時は空の系列を返し、どの日も円換算の値を作らないことを確かめる"},
+#   "処理": ["為替の系列を空にして換算し、結果が空であることを確かめる"],
+#   "引数": {},
+#   "戻り値": {}
+# }
+def test_convert_to_jpy_empty_when_no_fx():
+    from fx_trader.predict.accumulate_sell import convert_to_jpy
+
+    days = np.array([DAY0, DAY0 + 1], dtype=np.int64)
+    empty = np.array([], dtype=np.int64)
+    d, o, c = convert_to_jpy(days, np.ones(2), np.ones(2), empty, np.array([]))
+    assert len(d) == 0 and len(o) == 0 and len(c) == 0
+
+
+# {
+#   "責務": {"test_variant_label_from_config_values":
+#     "版の名前が設定の値（目標・損切り）から作られ、従来の名前と一致することを確かめる"},
+#   "処理": ["頻度・目標・損切りから名前を作り、従来の名前と比べる"],
+#   "引数": {},
+#   "戻り値": {}
+# }
+def test_variant_label_from_config_values():
+    from fx_trader.predict.accumulate_sell import variant_label
+
+    assert variant_label("weekly", 0.05, None) == "積立て・weekly・目標5%・損切りなし"
+    assert variant_label("monthly", 0.10, -0.30) == "積立て・monthly・目標10%・損切り-30%"
+    assert variant_label("weekly", 0.50, -0.30) == "積立て・weekly・目標50%・損切り-30%"
+
+
+# {
+#   "責務": {"test_day_index_with_shift": "時刻を、設定の時差で日の番号にできることを確かめる"},
+#   "処理": ["UTC22時（日本時間7時）の境で、2時間の時差なら日が変わることを確かめる"],
+#   "引数": {},
+#   "戻り値": {}
+# }
+def test_day_index_with_shift():
+    from fx_trader.predict.accumulate_sell import day_index_with_shift
+
+    day_ms = 86_400_000
+    t = (DAY0 + 1) * day_ms - 2 * 3_600_000  # UTC 22:00 ちょうど（日本時間7時）
+    # 時差2時間なら、この時刻から新しい日（DAY0+1）。時差0なら、まだ前の日（DAY0）
+    assert day_index_with_shift(t, 2 * 3_600_000) == DAY0 + 1
+    assert day_index_with_shift(t, 0) == DAY0
