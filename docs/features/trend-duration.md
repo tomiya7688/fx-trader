@@ -86,7 +86,7 @@
 - 比べる相手: 同じ銘柄・保有のまま5営業日ずらした帰無、および同じ期間の買って持つだけ。
 - 部品: `src/fx_trader/predict/trend_equity_trade.py`。測定の実行口: `scripts/research/trend_equity_daily_run.py`。条件: `config/trend_duration.toml` の `[trade_equity_daily]`。
 - 結果: [株・ETFの日足の取引（版1）](../verification/20261224-trend-equity-daily.md)。件数不足で合否は付きません。
-- 版2（版1の結果を見た後の版）: 1株単位、元手を市場ごとに5枠（1枠2万円）に分け、空き枠へ余白の大きい順に建てます。買って持つだけは全銘柄の1株単位の等配分です。結果: [株・ETFの日足の取引（版2）](../verification/20261224-trend-equity-daily-v2.md)。件数不足で合否は付きません。
+- 版2（版1の結果を見た後の版）: 1株単位、元手を市場ごとに5枠（1枠2万円）に分け、空き枠へ余白の大きい順に建てます。買って持つだけは全銘柄の1株単位の等配分です。結果（分割の比による最小数量の補正後。直す前は日本 +14,459円）: [株・ETFの日足の取引（版2）](../verification/20261224-trend-equity-daily-v2.md)。件数不足で合否は付きません。
 
 ## 制約と未決事項
 

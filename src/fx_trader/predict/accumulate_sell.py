@@ -91,7 +91,7 @@ class SymbolRun:
 #   "引数": {
 #     "days": "日の番号（昇順）", "opens": "寄値（円）", "closes": "終値（円）",
 #     "slot": "1銘柄の枠（円、記録用）", "cost": "片道の費用（割合）", "unit":
-#     "最小数量（＝買付の刻み）",
+#     "最小数量（＝買付の刻み）。スカラーか日ごとの配列（分割の前は比の分だけ多い）",
 #     "contrib_idx": "積立ての日の位置", "amount": "1回の入金額（円）",
 #     "target": "利益の目標（割合、無しは None）", "stop": "損切りの水準（割合、無しは None）"
 #   },
@@ -105,7 +105,7 @@ def simulate_symbol(
     *,
     slot: float,
     cost: float,
-    unit: float,
+    unit: float | np.ndarray,
     contrib_idx: np.ndarray,
     amount: float,
     target: float | None = None,
@@ -114,6 +114,10 @@ def simulate_symbol(
     n = len(days)
     if not (len(opens) == n and len(closes) == n):
         raise ValueError("日・寄値・終値の長さが揃っていません")
+    # 日ごとの最小数量（調整後の株数）。スカラーなら全日同じ。買付の刻みにだけ使う
+    units = np.broadcast_to(np.asarray(unit, dtype=float), (n,))
+    if not np.all(np.isfinite(units)) or np.any(units <= 0):
+        raise ValueError("最小数量は正の有限な値にしてください")
     contrib = np.zeros(n)
     contrib[np.asarray(contrib_idx, dtype=np.int64)] += amount
     is_contrib = contrib > 0
@@ -122,7 +126,7 @@ def simulate_symbol(
     starved = np.zeros(n, dtype=bool)
     fills: list[tuple] = []
     cash = 0.0
-    k = 0  # 保有の最小数量の個数
+    q = 0.0  # 保有の株数（調整後の株数。分割の前後で単位が変わっても、保有の株数は変えない）
     spent = 0.0  # 保有分の買付額（費用込み）
     invested = 0.0
     spent_total = 0.0
@@ -136,14 +140,14 @@ def simulate_symbol(
     for i in range(n):
         # 前日の引けで決まった売りを、寄りで全部売る
         sold_today = False
-        if pending_sell and k > 0:
-            qty = k * unit
+        if pending_sell and q > 0:
+            qty = q
             proceeds = qty * opens[i] * (1.0 - cost)
             cash += proceeds
             proceeds_total += proceeds
             realized += proceeds - spent
             fills.append((i, "sell", qty, float(opens[i]), cash))
-            k = 0
+            q = 0.0
             spent = 0.0
             sells += 1
             sold_today = True
@@ -157,26 +161,27 @@ def simulate_symbol(
         # 売っていない積立ての日は、寄りの買付額で買えるだけ買う
         if is_contrib[i] and not sold_today:
             buy_price = opens[i] * (1.0 + cost)
-            m = int(np.floor(cash / (buy_price * unit) + 1e-12))
+            u = float(units[i])
+            m = int(np.floor(cash / (buy_price * u) + 1e-12))
             if m >= 1:
-                spend = m * unit * buy_price
+                spend = m * u * buy_price
                 cash -= spend
-                k += m
+                q += m * u
                 spent += spend
                 spent_total += spend
                 buys += 1
-                fills.append((i, "buy", m * unit, float(opens[i]), cash))
+                fills.append((i, "buy", m * u, float(opens[i]), cash))
             else:
                 buy_failed += 1
         cash_min = min(cash_min, cash)
         # 引けの口座の値と、その日の損益（値の増え−入金）
-        value[i] = cash + k * unit * closes[i] * (1.0 - cost)
+        value[i] = cash + q * closes[i] * (1.0 - cost)
         pnl[i] = value[i] - prev_value - contrib[i]
         prev_value = value[i]
-        starved[i] = invested > 0 and cash < unit * closes[i] * (1.0 + cost)
+        starved[i] = invested > 0 and cash < float(units[i]) * closes[i] * (1.0 + cost)
         # 売りの規則: 平均取得価格に対する引けの純損益（費用込み）
-        if k > 0 and (target is not None or stop is not None):
-            avg = spent / (k * unit)
+        if q > 0 and (target is not None or stop is not None):
+            avg = spent / q
             net = closes[i] * (1.0 - cost) / avg - 1.0
             if (target is not None and net >= target) or (stop is not None and net <= stop):
                 pending_sell = True

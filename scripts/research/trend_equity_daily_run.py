@@ -25,6 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from equity_daily_run import load_daily, load_usdjpy, round_trip_cost
+from fx_trader.predict.equity_units import load_split_events, min_unit_by_day
 from fx_trader.predict.trend_duration import TrendConfig
 from fx_trader.predict.trend_equity_trade import (
     SymbolBars,
@@ -114,7 +115,7 @@ def verdict(lowers: list[float], n: int, blocks: int, min_n: int, min_blocks: in
 #     "判断を始める日は、全銘柄に寄値が出そろった日",
 #     "門の取引・帰無・買って持つだけを作り、決済日ごとの費用の後の円の列にする"
 #   ],
-#   "引数": {"name": "市場名", "market": "市場の設定", "bars": "銘柄 → SymbolBars", "fx_by_day": "和集合の軸の日の番号 → 円/通貨", "tcfg": "流れの固定値", "tv": "[trade_equity_daily] の設定", "pot": "市場の口座の元手（円）"},
+#   "引数": {"name": "市場名", "market": "市場の設定", "bars": "銘柄 → SymbolBars", "fx_by_day": "和集合の軸の日の番号 → 円/通貨", "tcfg": "流れの固定値", "tv": "[trade_equity_daily] の設定", "pot": "市場の口座の元手（円）", "split_events": "銘柄 → 分割の列（日, 比）。無ければ None", "split_unresolved": "比が未確認の銘柄。無ければ None"},
 #   "戻り値": {"res": "市場の結果の辞書（取引・日の列・件数）"}
 # }
 def run_market(
@@ -125,6 +126,8 @@ def run_market(
     tcfg: TrendConfig,
     tv: dict,
     pot: float,
+    split_events: dict | None = None,
+    split_unresolved: list[str] | None = None,
 ) -> dict:
     rt = round_trip_cost(market)
     cost_bp = rt * 1e4
@@ -133,17 +136,21 @@ def run_market(
     start = max(first_valid(panel.opens[s]) for s in bars)
     n_days = len(panel.days) - start
     stats: dict = {}
+    # 分割の前の日の最小数量は、調整後の株数で比の分だけ多い（建てる日の値を使う）
+    events = split_events or {}
+    unresolved = set(split_unresolved or [])
     if "slots" in tv:
         # 版2: 固定の枠（元手÷枠数）に分け、1株単位で建てる。買って持つだけは全銘柄の等配分
-        unit = float(tv["unit_shares"])
-        lot = {s: unit for s in bars}
+        base = float(tv["unit_shares"])
+        lot = {s: min_unit_by_day(panel.days, base, events.get(s, [])) for s in bars}
         slot_pot = pot / tv["slots"]
-        trades = simulate_book_slots(panel, pot, tv["slots"], fx, rt, start, int(unit), stats)
+        trades = simulate_book_slots(panel, pot, tv["slots"], fx, rt, start, lot, stats)
         moved, dropped = shifted_book(trades, panel, lot, slot_pot, fx, rt, tv["shift_bars"])
-        b = buy_and_hold_equal_daily(panel, pot, fx, rt, start, int(unit))
+        b = buy_and_hold_equal_daily(panel, pot, fx, rt, start, lot)
     else:
         # 版1: 同時1銘柄、元手の全額、単元（市場の設定）
-        lot = {s: float(market["lot"]) for s in bars}
+        base = float(market["lot"])
+        lot = {s: min_unit_by_day(panel.days, base, events.get(s, [])) for s in bars}
         trades = simulate_book(panel, lot, pot, fx, rt, start=start, stats=stats)
         moved, dropped = shifted_book(trades, panel, lot, pot, fx, rt, shift=tv["shift_bars"])
         b = buy_and_hold_daily(panel, lot, pot, fx, rt, start)
@@ -163,7 +170,10 @@ def run_market(
         "b": b,
         "n_days": n_days,
         "rt": rt,
-        "last_close_yen_per_lot": {s: float(panel.closes[s][-1] * fx[-1] * lot[s]) for s in bars},
+        "last_close_yen_per_lot": {
+            s: float(panel.closes[s][-1] * fx[-1] * lot[s][-1]) for s in bars
+        },
+        "単位の未確認": sorted(s for s in bars if s in unresolved),
     }
 
 
@@ -195,6 +205,7 @@ def summarize(res: dict, tv: dict, K: int) -> dict:
     return {
         "市場": res["name"],
         "期間": {"開始": res["start"], "最後": res["end_last"], "日数": n_days},
+        "単位の未確認": res["単位の未確認"],
         "件数": {
             "決済件数": len(trades),
             "取引のあるブロック数": len(exit_blocks),
@@ -256,6 +267,10 @@ def main(argv: list[str] | None = None) -> int:
     fx_days, fx_vals = load_usdjpy(args.data_dir / "external.sqlite3", end)
     pot = tv["capital_jpy"]
 
+    # 分割の表(取得の日に保存)。end より前の分割だけを読む。保留期間に分割がある銘柄は未確認になる
+    split_events, split_unresolved = load_split_events(
+        REPO / "config" / "equity_splits.json", end, to_day_number
+    )
     markets_out: dict[str, dict] = {}
     for name in tv["markets"]:
         market = board["markets"][name]
@@ -270,7 +285,9 @@ def main(argv: list[str] | None = None) -> int:
             def fx_by_day(days: np.ndarray) -> np.ndarray:
                 return fx_on_days(fx_days, fx_vals, days)
 
-        res = run_market(name, market, bars, fx_by_day, tcfg, tv, pot)
+        res = run_market(
+            name, market, bars, fx_by_day, tcfg, tv, pot, split_events, split_unresolved
+        )
         markets_out[name] = summarize(res, tv, tv["K"])
 
     result = {

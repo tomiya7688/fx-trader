@@ -13,6 +13,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 
 import numpy as np
@@ -74,7 +75,7 @@ class EquityTrade:
     entry: int
     exit: int
     hold: int
-    shares: int
+    shares: float
     notional_jpy: float
     gross_jpy: float
     cost_jpy: float
@@ -169,6 +170,27 @@ def _lots(pot: float, price_jpy: float, lot: float) -> int:
 
 
 # {
+#   "責務": {"_unit_at": "銘柄の、建てる日の最小数量（調整後の株数）を返す"},
+#   "処理": [
+#     "単位が銘柄ごとの辞書なら銘柄の値を取り、そうでなければ全銘柄共通の値とする",
+#     "日ごとの配列なら、その日の値を返す。スカラーなら全日同じ値"
+#   ],
+#   "引数": {
+#     "unit": "スカラー、または銘柄 → 数値か日ごとの配列の辞書",
+#     "symbol": "銘柄(スカラーの時は使わない)",
+#     "index": "建てる日の位置"
+#   },
+#   "戻り値": {"value": "その日の最小数量（株）"},
+#   "補足": ["分割の前は、調整後の株数で比の分だけ多い（equity_units.min_unit_by_day）"]
+# }
+def _unit_at(unit: object, symbol: str | None, index: int) -> float:
+    value = unit[symbol] if isinstance(unit, Mapping) else unit
+    if isinstance(value, np.ndarray):
+        return float(value[index])
+    return float(value)
+
+
+# {
 #   "責務": {"simulate_book": "1市場の口座で、日の順に判断し、買いのみ・同時1銘柄・レバレッジなしで取引を作る"},
 #   "処理": [
 #     "判断日 t で、向きが 1（買い）・保有が有限・余白が 0 より大きい銘柄の中から、余白が最大の1銘柄を選ぶ（同じ余白は設定の順）",
@@ -178,7 +200,7 @@ def _lots(pot: float, price_jpy: float, lot: float) -> int:
 #     "決済の日から判断を続ける（決済の後に次の候補を見る）"
 #   ],
 #   "引数": {
-#     "panel": "判断の表", "lot": "銘柄 → 単元の株数", "pot": "口座の元手（円）",
+#     "panel": "判断の表", "lot": "銘柄 → 単元の株数（日ごとの配列も可。分割の前の日は分割の比を反映した値）", "pot": "口座の元手（円）",
 #     "fx": "日ごとの円/通貨（円建ては 1.0）", "rt_cost": "往復の費用の割合（価格に対する）",
 #     "start": "判断を始める日の位置", "stats": "件数の辞書（None なら数えない）"
 #   },
@@ -186,7 +208,7 @@ def _lots(pot: float, price_jpy: float, lot: float) -> int:
 # }
 def simulate_book(
     panel: Panel,
-    lot: dict[str, float],
+    lot: dict[str, float | np.ndarray],
     pot: float,
     fx: np.ndarray,
     rt_cost: float,
@@ -222,12 +244,13 @@ def simulate_book(
             t += 1
             continue
         price_jpy = float(op_e * fx[t])
-        lots = _lots(pot, price_jpy, lot[best])
+        unit_e = _unit_at(lot, best, e)
+        lots = _lots(pot, price_jpy, unit_e)
         if lots < 1:
             _count(stats, "単元が買えない")
             t += 1
             continue
-        shares = lots * int(lot[best])
+        shares = lots * unit_e
         notional = shares * price_jpy
         gross = shares * float(op_x) * float(fx[x - 1]) - notional
         cost = notional * rt_cost
@@ -257,7 +280,7 @@ def simulate_book(
 #     "株数・代金・費用は、ずらした先で simulate_book と同じ式で作る"
 #   ],
 #   "引数": {
-#     "trades": "元の取引", "panel": "判断の表", "lot": "銘柄 → 単元の株数", "pot": "元手（円）",
+#     "trades": "元の取引", "panel": "判断の表", "lot": "銘柄 → 単元の株数（日ごとの配列も可。分割の前の日は分割の比を反映した値）", "pot": "元手（円）",
 #     "fx": "日ごとの円/通貨", "rt_cost": "往復の費用の割合", "shift": "ずらす日数（正）"
 #   },
 #   "戻り値": {"moved": "ずらした取引の列", "dropped": "落とした件数"}
@@ -265,7 +288,7 @@ def simulate_book(
 def shifted_book(
     trades: list[EquityTrade],
     panel: Panel,
-    lot: dict[str, float],
+    lot: dict[str, float | np.ndarray],
     pot: float,
     fx: np.ndarray,
     rt_cost: float,
@@ -284,11 +307,12 @@ def shifted_book(
             dropped += 1
             continue
         price_jpy = float(op_e * fx[e - 1])
-        lots = _lots(pot, price_jpy, lot[tr.symbol])
+        unit_e = _unit_at(lot, tr.symbol, e)
+        lots = _lots(pot, price_jpy, unit_e)
         if lots < 1:
             dropped += 1
             continue
-        shares = lots * int(lot[tr.symbol])
+        shares = lots * unit_e
         notional = shares * price_jpy
         gross = shares * float(op_x) * float(fx[x - 1]) - notional
         cost = notional * rt_cost
@@ -344,14 +368,14 @@ def _ffill(values: np.ndarray) -> np.ndarray:
 #     "日ごとの損益は時価（終値×為替×株数）の変化。開始日は建ての代金と費用を引く"
 #   ],
 #   "引数": {
-#     "panel": "判断の表", "lot": "銘柄 → 単元の株数", "pot": "元手（円）",
+#     "panel": "判断の表", "lot": "銘柄 → 単元の株数（日ごとの配列も可。分割の前の日は分割の比を反映した値）", "pot": "元手（円）",
 #     "fx": "日ごとの円/通貨", "rt_cost": "往復の費用の割合", "start": "開始日の位置"
 #   },
 #   "戻り値": {"daily": "開始日から最後の日までの日ごとの損益の列（円）"}
 # }
 def buy_and_hold_daily(
     panel: Panel,
-    lot: dict[str, float],
+    lot: dict[str, float | np.ndarray],
     pot: float,
     fx: np.ndarray,
     rt_cost: float,
@@ -363,7 +387,9 @@ def buy_and_hold_daily(
     while cand:
         alloc = pot / len(cand)
         ok = [
-            s for s in cand if _lots(alloc, float(panel.opens[s][start] * fx[start]), lot[s]) >= 1
+            s
+            for s in cand
+            if _lots(alloc, float(panel.opens[s][start] * fx[start]), _unit_at(lot, s, start)) >= 1
         ]
         if len(ok) == len(cand):
             break
@@ -373,7 +399,8 @@ def buy_and_hold_daily(
     alloc = pot / len(cand)
     for s in cand:
         price_jpy = float(panel.opens[s][start] * fx[start])
-        shares = _lots(alloc, price_jpy, lot[s]) * int(lot[s])
+        unit_e = _unit_at(lot, s, start)
+        shares = _lots(alloc, price_jpy, unit_e) * unit_e
         notional = shares * price_jpy
         value = shares * _ffill(panel.closes[s][start:]) * fx[start:]
         pnl = np.empty(n_days)
@@ -394,7 +421,7 @@ def buy_and_hold_daily(
 #   ],
 #   "引数": {
 #     "panel": "判断の表", "pot": "市場の元手（円）", "slots": "固定の枠数", "fx": "日ごとの円/通貨",
-#     "rt_cost": "往復の費用の割合", "start": "判断を始める位置", "unit": "1株単位（株数の刻み）",
+#     "rt_cost": "往復の費用の割合", "start": "判断を始める位置", "unit": "株数の刻み（数値、または銘柄 → 日ごとの配列）",
 #     "stats": "件数の辞書（None なら数えない）"
 #   },
 #   "戻り値": {"trades": "EquityTrade の列（費用の後の円まで作る）"}
@@ -406,7 +433,7 @@ def simulate_book_slots(
     fx: np.ndarray,
     rt_cost: float,
     start: int,
-    unit: int,
+    unit: float | Mapping[str, float | np.ndarray],
     stats: dict | None = None,
 ) -> list[EquityTrade]:
     n = len(panel.days)
@@ -443,11 +470,12 @@ def simulate_book_slots(
             if not np.isfinite(price_jpy) or price_jpy <= 0:
                 _count(stats, "寄値が無い")
                 continue
-            lots = int(np.floor(slot_pot / (price_jpy * unit)))
+            unit_e = _unit_at(unit, s, e)
+            lots = int(np.floor(slot_pot / (price_jpy * unit_e)))
             if lots < 1:
                 _count(stats, "単元が買えない")
                 continue
-            shares = lots * unit
+            shares = lots * unit_e
             notional = shares * price_jpy
             gross = shares * float(op_x) * float(fx[x - 1]) - notional
             cost = notional * rt_cost
@@ -478,7 +506,7 @@ def simulate_book_slots(
 #   ],
 #   "引数": {
 #     "panel": "判断の表", "pot": "元手（円）", "fx": "日ごとの円/通貨", "rt_cost": "往復の費用の割合",
-#     "start": "開始日の位置", "unit": "1株単位"
+#     "start": "開始日の位置", "unit": "株数の刻み（数値、または銘柄 → 日ごとの配列）"
 #   },
 #   "戻り値": {"daily": "開始日から最後の日までの日ごとの損益の列（円）"}
 # }
@@ -488,7 +516,7 @@ def buy_and_hold_equal_daily(
     fx: np.ndarray,
     rt_cost: float,
     start: int,
-    unit: int,
+    unit: float | Mapping[str, float | np.ndarray],
 ) -> np.ndarray:
     n_days = len(panel.days) - start
     out = np.zeros(n_days)
@@ -497,10 +525,11 @@ def buy_and_hold_equal_daily(
         if not np.isfinite(panel.opens[s][start]):
             continue
         price_jpy = float(panel.opens[s][start] * fx[start])
-        lots = int(np.floor(alloc / (price_jpy * unit))) if price_jpy > 0 else 0
+        unit_e = _unit_at(unit, s, start)
+        lots = int(np.floor(alloc / (price_jpy * unit_e))) if price_jpy > 0 else 0
         if lots < 1:
             continue
-        shares = lots * unit
+        shares = lots * unit_e
         notional = shares * price_jpy
         value = shares * _ffill(panel.closes[s][start:]) * fx[start:]
         pnl = np.empty(n_days)

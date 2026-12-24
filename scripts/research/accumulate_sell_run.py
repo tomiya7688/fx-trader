@@ -24,6 +24,7 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts" / "research"))
 
 from equity_daily_run import load_daily as load_yahoo_daily  # noqa: E402
+from fx_trader.predict.equity_units import load_split_events, min_unit_by_day  # noqa: E402
 from fx_trader.predict.accumulate_sell import (  # noqa: E402
     asof_value,
     contribution_days,
@@ -167,7 +168,7 @@ def load_config() -> dict:
 #   ],
 #   "引数": {"cfg": "load_config の結果"},
 #   "戻り値": {"markets":
-#     "市場名 → {series: 銘柄 → {days, opens, closes, cost, unit}, excluded, split}"}
+#     "市場名 → {series: 銘柄 → {days, opens, closes, cost, unit, unit_by_day, splits_used, unit_unresolved}, excluded, split}"}
 # }
 def build_markets(cfg: dict) -> dict:
     acc = cfg["acc"]
@@ -199,6 +200,10 @@ def build_markets(cfg: dict) -> dict:
     markets["crypto"] = {"series": series, "excluded": excl}
     # 株・ETF（日本）と米国（ドル建てを円に直す）
     usd_d, usd_v = fred_series("DEXJPUS", end)
+    # 分割の表(取得の日に保存)。end より前の分割だけを読む。保留期間に分割がある銘柄は未確認になる
+    split_events, split_unresolved = load_split_events(
+        REPO / "config" / "equity_splits.json", end, to_day_number
+    )
     for key in ("jp", "us"):
         mk = acc["markets"][key]
         series, excl = {}, dict(mk["excluded"])
@@ -213,12 +218,18 @@ def build_markets(cfg: dict) -> dict:
                     excl[sym] = "円換算に使えるDEXJPUSが無い（寄りの前に分かる値が無い）"
                     continue
             cost = mk["fee_per_side"] + mk["fx_per_side"] + mk["spread_rate"] / 2.0
+            unit_base = float(mk["unit"])
+            sym_splits = split_events.get(sym, [])
             series[sym] = {
                 "days": days,
                 "opens": o,
                 "closes": c,
                 "cost": cost,
-                "unit": float(mk["unit"]),
+                "unit": unit_base,
+                # 分割の前の日は、調整後の株数で比の分だけ多い（1株＝実際の1株）
+                "unit_by_day": min_unit_by_day(days, unit_base, sym_splits),
+                "splits_used": [(str(_EPOCH + dt.timedelta(days=d)), r) for d, r in sym_splits],
+                "unit_unresolved": sym in split_unresolved,
                 "split": split_check(days, c),
             }
         markets[key] = {"series": series, "excluded": excl}
@@ -325,7 +336,7 @@ def run_variants(name: str, market: dict, capital: float, sweep: dict) -> dict:
                 s["closes"],
                 slot=slot,
                 cost=s["cost"],
-                unit=s["unit"],
+                unit=s.get("unit_by_day", s["unit"]),
                 contrib_idx=cidx,
                 amount=amount,
                 target=sp["target"],
@@ -444,7 +455,8 @@ def main(argv: list[str] | None = None) -> int:
         verdicts = judge_market(res, acc["measure"]) if res else {}
         report["markets"][name] = {
             "単位の確認": (
-                "未確認（yahoo_1d に分割の情報が保存されていない。1株単位を日ごとに調整していない）"
+                "分割の前の日は、分割の比で最小数量を直す（config/equity_splits.json。出典と取得日はそのファイル）。"
+                f"未確認の銘柄: {[s for s, v in mk['series'].items() if v.get('unit_unresolved')]}"
                 if name in ("jp", "us")
                 else "該当（暗号資産・為替は最小数量の表の値）"
             ),
@@ -457,6 +469,8 @@ def main(argv: list[str] | None = None) -> int:
                     "最小数量": v["unit"],
                     "仮定の価格差": bool(v.get("spread_assumed", False)),
                     "分割の疑い": v.get("split", []),
+                    "使った分割（日, 比）": v.get("splits_used", []),
+                    "単位が未確認": bool(v.get("unit_unresolved", False)),
                 }
                 for s, v in mk["series"].items()
             },
