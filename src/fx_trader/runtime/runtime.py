@@ -36,7 +36,7 @@ from fx_trader.ledger.analytics import Pair, by_account, join_outcomes
 from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS, Quote
-from fx_trader.modes.gate import guarded_submit
+from fx_trader.modes.gate import advance_revocations, guarded_submit
 from fx_trader.modes.manager import ModeError, ModeManager
 from fx_trader.modes.market_days import market_open_days
 from fx_trader.modes.promotion import ModeData
@@ -44,6 +44,7 @@ from fx_trader.modes.promotion_ledger import LedgerError as PromotionLedgerError
 from fx_trader.modes.promotion_ledger import PromotionLedger, build_mode_data
 from fx_trader.modes.rules import day_of
 from fx_trader.modes.state import DATA_EMERGENCY_CODES, changes_for, restore
+from fx_trader.modes.status import REVOKE_TEXT
 from fx_trader.predict.backtest import Costs
 from fx_trader.predict.models import Prediction as ModelPrediction
 from fx_trader.predict.sessions import label_end_ms, next_close_all
@@ -274,6 +275,8 @@ class Runtime:
         if self.source not in config.predict.fee_rates:
             raise ValueError(f"手数料の設定がありません: {self.source}")
         self.ledger = ledger
+        # 実口座の trader。実の業者への接続がない間はNone。承認の取り消しで未約定注文を消すのに使う
+        self.real_trader: Trader | None = None
         self.promotion = promotion
         self.model_ids: dict[str, str] = dict(model_ids or {})
         self.paper_db = paper_db
@@ -432,6 +435,7 @@ class Runtime:
     def tick(self, now_ms: int) -> None:
         self._reload_modes()
         self._serve_requests(now_ms)
+        self._advance_revocations(now_ms)
         self._ingest(now_ms)
         self._resolve_outcomes(now_ms)
         self._predict(now_ms)
@@ -544,7 +548,10 @@ class Runtime:
 
     # {
     #   "責務": {"_reload_modes": "記録から口座ごとの運用モードの状態を読み直す"},
-    #   "処理": ["モード変更を1回で読み、口座ごとに状態を復元する。読めない場合は、今の状態を残す"],
+    #   "処理": [
+    #     "モード変更を1回で読み、口座ごとに状態を復元する。読めない場合は、今の状態を残す",
+    #     "読めない間は、承認を確かめられないので、実の新規注文を出さない"
+    #   ],
     #   "戻り値": []
     # }
     def _reload_modes(self) -> None:
@@ -553,9 +560,45 @@ class Runtime:
             restored = {name: restore(changes_for(changes, name)) for name in self.slots}
         except (sqlite3.Error, KeyError, TypeError, ValueError) as error:
             _logger.warning("運用モードの記録を読み直せません: %s", error)
+            for slot in self.slots.values():
+                slot.manager.readable = False
             return
         for name, state in restored.items():
             self.slots[name].manager.state = state
+            self.slots[name].manager.readable = True
+
+    # {
+    #   "責務": {"_advance_revocations": "承認の取り消し中の口座の、注文の取消と段階を進める"},
+    #   "処理": [
+    #     "取り消し中の口座だけ、記録の注文を読んで modes.gate に渡す",
+    #     "実の trader はmainの口座にだけ渡す。注文を読めない時は取消要求のままにする",
+    #     "取消失敗は、注文の番号を付けて利用者に通知する"
+    #   ],
+    #   "引数": {"now_ms": "現在の時刻"},
+    #   "戻り値": []
+    # }
+    def _advance_revocations(self, now_ms: int) -> None:
+        for slot in self.slots.values():
+            manager = slot.manager
+            if not manager.pending_revocations():
+                continue
+            try:
+                recorded = load(self.ledger, led.Order)
+            except (sqlite3.Error, KeyError, TypeError, ValueError) as error:
+                _logger.warning("注文の記録を読めません: %s", error)
+                continue
+            trader = self.real_trader if slot.account_id == led.ACCOUNT_MAIN else None
+            call = partial(advance_revocations, manager, now_ms, trader, recorded)
+            for change in self._mode_call(now_ms, call):
+                if change.reason.startswith("revoke:failed"):
+                    self._note(
+                        now_ms,
+                        "critical",
+                        "revoke_failed",
+                        f"{change.scope}の注文を取り消せません。業者の画面で確認してください。"
+                        + change.reason.partition(" ")[2],
+                        None if change.scope == "all" else change.scope,
+                    )
 
     # {
     #   "責務": {"_load_history"},
@@ -1280,6 +1323,11 @@ class Runtime:
         if kind == "approve":
             slot = self._main if wanted is None else chosen[0]
             return self._approve(slot, str(request.params.get("scope", "")), now_ms)
+        if kind in ("revoke_approval", "confirm_revoked"):
+            slot = self._main if wanted is None else chosen[0]
+            scope = str(request.params.get("scope", ""))
+            close_now = request.params.get("close_now") == "1"
+            return self._revoke(slot, kind, scope, close_now, now_ms)
         if kind in ("evaluation_stop", "evaluation_start"):
             for slot in chosen:
                 slot.evaluating = kind == "evaluation_start"
@@ -1318,6 +1366,38 @@ class Runtime:
         except PromotionLedgerError as error:
             return False, str(error)
         return True, f"{scope}を実践にしました"
+
+    # {
+    #   "責務": {"_revoke": "承認の取り消しの開始か、取消失敗の確認を、口座の運用モードに頼む"},
+    #   "処理": [
+    #     "取り消しは、記録した時点で実の新規注文が止まる。続けて注文の取消を1回進める",
+    #     "記録できない時は、全口座の新規注文を止める"
+    #   ],
+    #   "引数": {
+    #     "slot": "口座", "kind": "revoke_approvalかconfirm_revoked", "scope": "allか銘柄",
+    #     "close_now": "建玉を即時に決済するか", "now_ms": "現在の時刻"
+    #   },
+    #   "戻り値": {"result": "(成功か, 結果の文)"}
+    # }
+    def _revoke(
+        self, slot: AccountSlot, kind: str, scope: str, close_now: bool, now_ms: int
+    ) -> tuple[bool, str]:
+        try:
+            if kind == "confirm_revoked":
+                slot.manager.confirm_revoked(scope, now_ms)
+                return True, f"{scope}を取消済みにしました"
+            slot.manager.request_revoke(scope, now_ms, close_now=close_now)
+        except ModeError as error:
+            return False, str(error)
+        except LedgerWriteError as error:
+            self._ledger_failed(now_ms, error)
+            return False, f"記録に書けませんでした: {error}"
+        self._advance_revocations(now_ms)
+        stage = slot.manager.state.scope(scope).revoke or "requested"
+        message = f"{scope}の新規の注文を止めました({REVOKE_TEXT[stage]})"
+        if close_now and self.real_trader is None:
+            message += "。実の業者の接続がないため、決済する実の建玉はありません"
+        return True, message
 
     # {
     #   "責務": {"_publish"},

@@ -70,6 +70,18 @@ OPERATIONS: dict[str, Operation] = {
             True,
             "下の判定の内容を確認して、実践への昇格を承認します。",
         ),
+        Operation(
+            "revoke_approval",
+            "承認の取り消し",
+            True,
+            "実の新規注文をすぐに止めて、承認を取り消します。予想と仮想口座の判断は続きます。",
+        ),
+        Operation(
+            "confirm_revoked",
+            "取消失敗の確認",
+            True,
+            "業者の画面で注文を確認した後に、取消失敗の対象を取消済みにします。",
+        ),
         Operation("export_review", "調査用の資料の出力", False, "調査用の資料を出力します。"),
         Operation(
             "evaluation_stop",
@@ -175,12 +187,13 @@ def _record_mode(
 #     "緊急停止は、動いていれば依頼を作り、いつでも対象の口座のモード変更を追記する",
 #     "他は取引の処理が止まっていれば何も作らない",
 #     "解除は緊急停止中の口座だけが対象で、その口座の評価へのモード変更を追記してから依頼を作る",
-#     "承認は対象を検査して依頼を作る。モードは変えない",
+#     "承認、承認の取り消し、取消失敗の確認は、対象を検査して依頼を作る。モードは変えない",
 #     "口座の識別子を指定した時は、依頼の引数に入れる。指定しなければ全口座が対象"
 #   ],
 #   "引数": {
 #     "ledger": "記録の保存先", "status": "状態の保存先", "kind": "操作の名前",
-#     "now_ms": "現在の時刻", "scope": "承認の対象。allか銘柄",
+#     "now_ms": "現在の時刻", "scope": "承認と取り消しの対象。allか銘柄",
+#     "close_now": "取り消しで建玉を即時に決済するか",
 #     "account_id": "口座の識別子。Noneは全口座"
 #   },
 #   "戻り値": {"result": "操作の結果"},
@@ -194,6 +207,7 @@ def submit_operation(
     *,
     scope: str | None = None,
     account_id: str | None = None,
+    close_now: bool = False,
 ) -> OperationResult:
     operation(kind)
     if account_id is not None and not valid_account_id(account_id):
@@ -234,10 +248,12 @@ def submit_operation(
             stopped,
         ):
             return OperationResult(False, "ledger_failed")
-    if kind == "approve":
+    if kind in ("approve", "revoke_approval", "confirm_revoked"):
         if not scope or not scope.strip():
             return OperationResult(False, "invalid_scope")
         params = {"scope": scope, **params}
+        if kind == "revoke_approval" and close_now:
+            params["close_now"] = "1"
     return OperationResult(True, "accepted", status.add_request(kind, params, now_ms))
 
 

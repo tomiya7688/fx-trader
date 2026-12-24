@@ -15,12 +15,12 @@ from runtime_data import (
     target,
 )
 
-from fx_trader.ledger.journal import load
+from fx_trader.ledger.journal import load, save
 from fx_trader.ledger.records import Decision, ModeChange, Outcome, Prediction, Trade
 from fx_trader.ledger.records import Fill as LedgerFill
 from fx_trader.ledger.records import Order as LedgerOrder
 from fx_trader.models import MINUTE_MS
-from fx_trader.modes.state import restore
+from fx_trader.modes.state import make_reason, restore
 from fx_trader.runtime.runtime import Runtime, Target
 from fx_trader.status.operations import submit_operation
 from fx_trader.status.snapshot import AccountSnapshot, BalanceView, PositionView, Snapshot
@@ -437,3 +437,40 @@ def test_start_fixes_the_adopted_version_once_per_symbol(ledger, status):
     make(ledger, status, targets=[long]).start(START + 2 * MINUTE_MS)
     again = [item for item in load(ledger, ModeChange) if item.reason.startswith("model:")]
     assert len(again) == 2 and restore(again).model_of(SYMBOL)[1] == long.version
+
+
+def test_revocation_request_stops_real_orders_and_completes_without_a_connection(ledger, status):
+    runtime = make(ledger, status)
+    runtime.start(START)
+    run(runtime, START, START + MINUTE_MS)
+    at = START + MINUTE_MS
+    save(
+        ledger,
+        [ModeChange(at, scope, "practice", make_reason("approve")) for scope in ("all", SYMBOL)],
+    )
+    status.add_request("revoke_approval", {"scope": SYMBOL, "close_now": "1"}, at)
+    run(runtime, at + MINUTE_MS, at + MINUTE_MS)
+    result = status.requests()[0]
+    assert result.status == "done" and "取消済み" in result.result
+    assert "実の建玉はありません" in result.result
+    state = restore(load(ledger, ModeChange))
+    assert state.mode(SYMBOL) == "evaluation" and state.scope(SYMBOL).approved is False
+    assert runtime.manager.can_trade_real(SYMBOL) is False
+
+
+def test_unreadable_mode_records_stop_real_orders(ledger, status, monkeypatch):
+    runtime = make(ledger, status)
+    runtime.start(START)
+    save(
+        ledger,
+        [ModeChange(START, scope, "practice", make_reason("approve")) for scope in ("all", SYMBOL)],
+    )
+    runtime.tick(START + MINUTE_MS)
+    assert runtime.manager.can_trade_real(SYMBOL) is True
+
+    def broken(*args, **kwargs):
+        raise sqlite3.OperationalError("broken")
+
+    monkeypatch.setattr("fx_trader.runtime.runtime.load", broken)
+    runtime._reload_modes()
+    assert runtime.manager.can_trade_real(SYMBOL) is False

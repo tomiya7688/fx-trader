@@ -21,6 +21,8 @@ def test_confirmation_table_matches_the_design():
         "close_all": True,
         "release_emergency": True,
         "approve": True,
+        "revoke_approval": True,
+        "confirm_revoked": True,
         "export_review": False,
         "evaluation_stop": True,
         "evaluation_start": False,
@@ -179,3 +181,17 @@ def test_an_invalid_account_id_makes_no_request(tmp_path, bad):
     result = submit_operation(ledger, status, "emergency_stop", NOW, account_id=bad)
     assert result.accepted is False and result.code == "invalid_account"
     assert status.requests() == [] and len(load(ledger, ModeChange)) == before
+
+
+@pytest.mark.parametrize("kind", ["revoke_approval", "confirm_revoked"])
+def test_revocation_requests_keep_the_scope_and_do_not_change_modes(tmp_path, kind):
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    bad = submit_operation(ledger, status, kind, NOW, scope="")
+    assert bad.accepted is False and bad.code == "invalid_scope"
+    before = len(load(ledger, ModeChange))
+    assert submit_operation(ledger, status, kind, NOW, scope="USD_JPY", close_now=True).accepted
+    expected = {"scope": "USD_JPY"}
+    if kind == "revoke_approval":
+        expected["close_now"] = "1"
+    assert status.requests()[0].params == expected
+    assert len(load(ledger, ModeChange)) == before

@@ -9,6 +9,7 @@
 #     "emergency: 緊急停止にした。release: 利用者が緊急停止を解除した",
 #     "hit: 停止ルールに当てはまったが、評価のため記録だけ。model: モデルの版を固定した",
 #     "review: 見直しが必要な状態にした",
+#     "revoke: 承認の取り消し。番号はrequest(取消要求)、retry(取消再試行)、failed(取消失敗)、done(取消済み)",
 #     "緊急停止から実践へは直接移れません。そのような記録は不正として、全体を評価に戻します",
 #     "読めない記録と不正な並びがあれば、それまでの状態を捨てて、評価モードに戻します"
 #   ]
@@ -20,7 +21,9 @@ from fx_trader.ledger.records import SCOPE_ALL, ModeChange
 
 # 番号を「+」でつなぐ種類。他の種類は、番号の部分を1つの値として扱う
 _MULTI = ("stop", "hit")
-EVENTS = ("stop", "approve", "resume", "emergency", "release", "hit", "model", "review")
+EVENTS = ("stop", "approve", "resume", "emergency", "release", "hit", "model", "review", "revoke")
+# 取り消しが済んでいない状態。この間は実の新規注文を出さない
+REVOKE_PENDING = ("requested", "retry", "failed")
 # 原因がデータの異常で、その間の仮想の成績を昇格と再開の判定に使わない緊急停止の理由
 DATA_EMERGENCY_CODES = ("price_gap",)
 _NEVER = -1
@@ -72,7 +75,10 @@ def parse_reason(reason: str) -> tuple[str, list[str], str]:
 #     "since_ms": "実践でなくなった時刻。実践の間はNone",
 #     "approve_ms": "最後に実践にした時刻(承認か自動の再開)", "reasons": "評価に入った理由の番号",
 #     "stops_ms": "停止ルールで評価にした時刻の一覧", "blocks": "自動で戻さない理由と、その時刻",
-#     "model_ms": "モデルの版を固定した時刻", "model_version": "固定した版"
+#     "model_ms": "モデルの版を固定した時刻", "model_version": "固定した版",
+#     "revoke": "承認の取り消しの状態。requested、retry、failed、done。なければNone",
+#     "revoke_ms": "取り消しの最後の記録の時刻", "revoke_tries": "注文の取消に失敗した回数",
+#     "revoke_close_now": "利用者が建玉の即時決済を選んだか"
 #   }
 # }
 @dataclass
@@ -86,6 +92,10 @@ class ScopeState:
     blocks: dict[str, int] = field(default_factory=dict)
     model_ms: int | None = None
     model_version: str | None = None
+    revoke: str | None = None
+    revoke_ms: int | None = None
+    revoke_tries: int = 0
+    revoke_close_now: bool = False
 
 
 # {
@@ -149,12 +159,24 @@ class ModeState:
 
     # {
     #   "責務": {"can_trade_real": "実際のお金で取引できるかを返す"},
-    #   "処理": ["全体と銘柄の両方が実践の時だけ真にする"],
+    #   "処理": ["全体と銘柄の両方が実践で、どちらも承認の取り消し中でない時だけ真にする"],
     #   "引数": {"symbol": "銘柄"},
     #   "戻り値": {"ok": "実際の新規注文を出してよいならTrue"}
     # }
     def can_trade_real(self, symbol: str) -> bool:
-        return self.mode(SCOPE_ALL) == "practice" and self.mode(symbol) == "practice"
+        return all(
+            self.mode(name) == "practice" and not self.revoking(name)
+            for name in (SCOPE_ALL, symbol)
+        )
+
+    # {
+    #   "責務": {"revoking": "対象が承認の取り消し中かを返す"},
+    #   "処理": ["取消要求、取消再試行、取消失敗のどれかなら真にする"],
+    #   "引数": {"name": "allか銘柄"},
+    #   "戻り値": {"revoking": "取り消し中ならTrue"}
+    # }
+    def revoking(self, name: str) -> bool:
+        return self.scope(name).revoke in REVOKE_PENDING
 
     # {
     #   "責務": {"model_of": "対象の、固定したモデルの版を返す"},
@@ -174,10 +196,11 @@ class ModeState:
     #   "責務": {"blocked": "自動で実践に戻さない理由を返す"},
     #   "処理": [
     #     "最後に実践にした時刻より後の、緊急停止、見直し、手法を変えたモデルの固定を集める",
-    #     "銘柄は、全体の手法を変えたモデルの固定も数える"
+    #     "銘柄は、全体の手法を変えたモデルの固定も数える",
+    #     "承認の取り消し中はrevokeを足す"
     #   ],
     #   "引数": {"name": "allか銘柄"},
-    #   "戻り値": {"names": "理由の名前。emergency、review、modelの順"}
+    #   "戻り値": {"names": "理由の名前。emergency、review、model、revokeの順"}
     # }
     def blocked(self, name: str) -> list[str]:
         scope = self.scope(name)
@@ -187,7 +210,8 @@ class ModeState:
             fixed = self.scope(SCOPE_ALL).blocks.get("model")
             if fixed is not None:
                 found["model"] = max(found.get("model", _NEVER), fixed)
-        return [key for key in ("emergency", "review", "model") if found.get(key, _NEVER) > since]
+        names = [key for key in ("emergency", "review", "model") if found.get(key, _NEVER) > since]
+        return names + (["revoke"] if self.revoking(name) else [])
 
     # {
     #   "責務": {"in_review": "見直しが必要な状態かを返す"},
@@ -244,13 +268,55 @@ class ModeState:
                 before == "evaluation" and item.mode == "practice", "評価からだけ実践にします"
             )
             self._need(event == "approve" or scope.approved, "承認していない対象は戻せません")
+            self._need(scope.revoke not in REVOKE_PENDING, "承認の取り消し中は実践にしません")
+            scope.revoke = None
+            scope.revoke_close_now = False
             scope.mode = "practice"
             scope.approved = True
             scope.approve_ms = ts
             scope.since_ms = None
             scope.reasons = ()
+        elif event == "revoke":
+            self._revoke(codes, item, scope)
         else:
             self._note(event, codes, item, scope)
+
+    # {
+    #   "責務": {"_revoke": "承認の取り消しの記録を当てはめる"},
+    #   "処理": [
+    #     "request: 承認済みで取り消し中でない対象だけ。モードは変えない",
+    #     "retryとfailed: 取消要求か再試行の対象だけ。失敗の回数を足し、モードは変えない",
+    #     "done: 取り消し中の対象だけ。承認を外し、実践なら評価にする(緊急停止はそのまま)"
+    #   ],
+    #   "引数": {"codes": "取り消しの段階", "item": "記録", "scope": "対象の状態"},
+    #   "戻り値": [],
+    #   "エラー": {"ModeStateError": "段階が不正、今の状態から移れない。状態は変えない"}
+    # }
+    def _revoke(self, codes: list[str], item: ModeChange, scope: ScopeState) -> None:
+        step = codes[0] if codes else ""
+        note = parse_reason(item.reason)[2]
+        if step == "request":
+            self._need(scope.approved and scope.revoke not in REVOKE_PENDING, "承認がありません")
+            self._need(item.mode == scope.mode, "記録のモードが今のモードと違います")
+            scope.revoke = "requested"
+            scope.revoke_tries = 0
+            scope.revoke_close_now = note == "close_now"
+        elif step in ("retry", "failed"):
+            self._need(scope.revoke in ("requested", "retry"), "取消要求がありません")
+            self._need(item.mode == scope.mode, "記録のモードが今のモードと違います")
+            scope.revoke = step
+            scope.revoke_tries += 1
+        elif step == "done":
+            self._need(scope.revoke in REVOKE_PENDING, "取消要求がありません")
+            after = "evaluation" if scope.mode == "practice" else scope.mode
+            self._need(item.mode == after, "取消済みの後のモードが違います")
+            scope.mode = after
+            scope.approved = False
+            scope.reasons = ()
+            scope.revoke = "done"
+        else:
+            raise ModeStateError(f"取り消しの段階が不正です: {step!r}")
+        scope.revoke_ms = item.ts_ms
 
     # {
     #   "責務": {"_need": "条件を満たさない時にエラーにする"},

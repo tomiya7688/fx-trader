@@ -13,8 +13,10 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QTableWidget, QTabWidget  # noqa: E402
 
+from fx_trader.ledger.journal import save  # noqa: E402
+from fx_trader.ledger.records import ModeChange  # noqa: E402
 from fx_trader.modes.state import make_reason  # noqa: E402
-from fx_trader.status.gui import StatusWindow, overall_lines, view_tables
+from fx_trader.status.gui import StatusWindow, overall_lines, view_tables  # noqa: E402
 from fx_trader.status.operations import OPERATIONS  # noqa: E402
 from fx_trader.status.reasons import reason_text  # noqa: E402
 from fx_trader.status.store import StatusStore  # noqa: E402
@@ -466,3 +468,62 @@ def test_operation_buttons_explain_themselves(tmp_path):
         assert button.toolTip() == op.description
         assert op.description in help_label.text()
     assert win.findChild(QPushButton, "open-keys").toolTip()
+
+
+# {
+#   "責務": {"test_revoke_asks_only_approved_scopes": "取り消しは承認済みの対象だけを選ばせる検査"},
+#   "処理": ["承認を記録し、全部を選んで取り消す。即時決済を選んだ値が依頼に入ることを確かめる"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_revoke_asks_only_approved_scopes(tmp_path):
+    asked = []
+    win, ledger_path, status_path = window(
+        tmp_path,
+        pick_scopes=lambda scopes: asked.append(scopes) or scopes,
+        confirm_revoke=lambda scopes, down: True,
+    )
+    with Store(ledger_path) as ledger:
+        save(
+            ledger,
+            [ModeChange(NOW - 100, "EUR_JPY", "practice", make_reason("approve"))],
+        )
+    assert "受け付けました" in win.run_operation("revoke_approval")
+    assert "EUR_JPY" in asked[0] and "BTC_JPY" not in asked[0]
+    with StatusStore(status_path) as status:
+        sent = [r.params for r in status.requests() if r.kind == "revoke_approval"]
+    assert {"scope": "EUR_JPY", "close_now": "1"} in sent
+
+
+def test_revoke_cancel_creates_nothing(tmp_path):
+    win, ledger_path, status_path = window(tmp_path, confirm_revoke=lambda scopes, down: None)
+    with Store(ledger_path) as ledger:
+        save(ledger, [ModeChange(NOW - 100, "EUR_JPY", "practice", make_reason("approve"))])
+    assert win.run_operation("revoke_approval") is None
+    with StatusStore(status_path) as status:
+        assert status.requests() == []
+
+
+def test_confirming_a_failure_without_any_says_so(tmp_path):
+    win, _, status_path = window(tmp_path)
+    assert "対象はありません" in win.run_operation("confirm_revoked")
+    with StatusStore(status_path) as status:
+        assert status.requests() == []
+
+
+def test_approval_state_is_shown_in_japanese(tmp_path):
+    _, ledger_path, status_path = window(tmp_path)
+    with Store(ledger_path) as ledger:
+        save(
+            ledger,
+            [
+                ModeChange(NOW - 100, "EUR_JPY", "practice", make_reason("approve")),
+                ModeChange(NOW - 90, "EUR_JPY", "practice", make_reason("revoke", ["request"])),
+            ],
+        )
+    view = load_view(ledger_path, status_path, NOW)
+    rows = {row[0]: row for row in view_tables(view)["symbols"][1]}
+    assert rows["EUR_JPY"][2] == "承認の取消中" and rows["BTC_JPY"][2] == "未承認"
+    assert overall_lines(view)["status-approval"] == "未承認"
+    for step in ("request", "retry", "failed", "done"):
+        assert "revoke" not in reason_text(make_reason("revoke", [step]))

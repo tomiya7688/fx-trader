@@ -9,7 +9,8 @@
 #     "結果が出るたびに on_result(S1、S2)を呼びます",
 #     "取引日の区切り(日本時間7時)に on_day_end を呼びます",
 #     "G3からG6、S3、見直し、自動の再開を判定します",
-#     "利用者の操作は approve_symbol、approve_global、user_stop、release_emergency です",
+#     "利用者の操作は approve_symbol、approve_global、user_stop、release_emergency、",
+#     "request_revoke、confirm_revoked です。注文の取消の進行は modes.gate が行います",
 #     "実際の注文を出してよいかは may_enter と can_trade_real が返します",
 #     "この部品は注文を送りません",
 #     "実の建玉を決済する銘柄は closes_real が返します",
@@ -91,7 +92,8 @@ def closes_real(changes: Sequence[ModeChange]) -> list[str]:
 # {
 #   "責務": {"ModeManager": "運用モードの状態を持ち、変更を判定して保存する"},
 #   "フィールド": {
-#     "state": "今の状態", "symbols": "扱う銘柄", "config": "今の設定", "account_id": "口座の識別子"
+#     "state": "今の状態", "symbols": "扱う銘柄", "config": "今の設定", "account_id": "口座の識別子",
+#     "readable": "記録を読めているか。読めない間は実の新規注文を出さない"
 #   }
 # }
 class ModeManager:
@@ -117,6 +119,8 @@ class ModeManager:
         self._pending: tuple[int, ModesConfig] | None = None
         self.symbols = tuple(symbols)
         self.state = state
+        # 記録を読み直せない間はFalseにする。承認を確かめられないので、実の新規注文を出さない
+        self.readable = True
 
     # {
     #   "責務": {"open": "保存したモード変更から状態を復元して、管理を作る"},
@@ -161,7 +165,9 @@ class ModeManager:
     #   }
     # }
     def can_trade_real(self, symbol: str) -> bool:
-        return self.account_id == ACCOUNT_MAIN and self.state.can_trade_real(symbol)
+        return (
+            self.readable and self.account_id == ACCOUNT_MAIN and self.state.can_trade_real(symbol)
+        )
 
     # {
     #   "責務": {"may_enter": "新規の注文を建ててよいかを返す"},
@@ -512,6 +518,8 @@ class ModeManager:
             raise ModeError(f"扱わない銘柄です: {symbol}")
         if self.mode(symbol) != "evaluation":
             raise ModeError(f"{symbol}は評価ではありません")
+        if self.state.revoking(symbol):
+            raise ModeError(f"{symbol}は承認の取り消し中です")
         found = self.candidates(now_ms, data)[symbol]
         if not found.eligible:
             raise NotEligible(found)
@@ -519,7 +527,7 @@ class ModeManager:
 
     # {
     #   "責務": {"start_practice": "仮想の運用(paper)の開始で、承認を省いて全体と全銘柄を実践にする"},
-    #   "処理": ["評価の対象だけを実践にする。すでに実践、または緊急停止の対象は変えない"],
+    #   "処理": ["評価の対象だけを実践にする。実践、緊急停止、承認の取り消し中の対象は変えない"],
     #   "引数": {"now_ms": "時刻"},
     #   "戻り値": {"changes": "保存した変更"},
     #   "補足": [
@@ -531,7 +539,7 @@ class ModeManager:
         changes = [
             ModeChange(now_ms, scope, "practice", make_reason("approve", ["paper"]))
             for scope in (SCOPE_ALL, *self.symbols)
-            if self.mode(scope) == "evaluation"
+            if self.mode(scope) == "evaluation" and not self.state.revoking(scope)
         ]
         return self._commit(changes)
 
@@ -545,9 +553,71 @@ class ModeManager:
     def approve_global(self, now_ms: int) -> list[ModeChange]:
         if self.mode(SCOPE_ALL) != "evaluation":
             raise ModeError("全体が評価の時だけ承認できます。緊急停止は先に解除します")
-        if not any(self.mode(symbol) == "practice" for symbol in self.symbols):
+        if self.state.revoking(SCOPE_ALL):
+            raise ModeError("全体は承認の取り消し中です")
+        if not any(
+            self.mode(symbol) == "practice" and not self.state.revoking(symbol)
+            for symbol in self.symbols
+        ):
             raise ModeError("実践の銘柄がありません")
         return self._commit([ModeChange(now_ms, SCOPE_ALL, "practice", make_reason("approve"))])
+
+    # {
+    #   "責務": {"request_revoke": "利用者の操作で、承認の取り消しを始める"},
+    #   "処理": [
+    #     "承認済みで取り消し中でない対象を、取消要求にする。この時点で実の新規注文は止まる",
+    #     "モードは変えない。評価に戻すのは取消済みになってから"
+    #   ],
+    #   "引数": {"scope": "allか銘柄", "now_ms": "時刻", "close_now": "建玉を即時に決済するか"},
+    #   "戻り値": {"changes": "保存した変更"},
+    #   "エラー": {"ModeError": "知らない対象、承認がない、取り消し中"}
+    # }
+    def request_revoke(
+        self, scope: str, now_ms: int, *, close_now: bool = False
+    ) -> list[ModeChange]:
+        if scope != SCOPE_ALL and scope not in self.symbols:
+            raise ModeError(f"扱わない銘柄です: {scope}")
+        if self.state.revoking(scope):
+            raise ModeError(f"{scope}はすでに取り消し中です")
+        if not self.state.scope(scope).approved:
+            raise ModeError(f"{scope}は承認していません")
+        note = "close_now" if close_now else ""
+        return self.record_revoke(scope, "request", now_ms, note)
+
+    # {
+    #   "責務": {"confirm_revoked": "取消失敗の対象を、利用者の確認で取消済みにする"},
+    #   "引数": {"scope": "allか銘柄", "now_ms": "時刻"},
+    #   "戻り値": {"changes": "保存した変更"},
+    #   "エラー": {"ModeError": "取消失敗の状態でない"}
+    # }
+    def confirm_revoked(self, scope: str, now_ms: int) -> list[ModeChange]:
+        if self.state.scope(scope).revoke != "failed":
+            raise ModeError(f"{scope}は取消失敗の状態ではありません")
+        return self.record_revoke(scope, "done", now_ms)
+
+    # {
+    #   "責務": {"record_revoke": "承認の取り消しの段階を記録する"},
+    #   "処理": ["取消済みは実践を評価にし、他の段階はモードを変えずに記録する"],
+    #   "引数": {
+    #     "scope": "allか銘柄", "step": "request、retry、failed、done", "now_ms": "時刻",
+    #     "note": "メモ"
+    #   },
+    #   "戻り値": {"changes": "保存した変更"},
+    #   "エラー": {"ModeError": "移れない段階", "LedgerWriteError": "保存できない"}
+    # }
+    def record_revoke(self, scope: str, step: str, now_ms: int, note: str = "") -> list[ModeChange]:
+        mode = self.mode(scope)
+        if step == "done" and mode == "practice":
+            mode = "evaluation"
+        reason = make_reason("revoke", [step], note)
+        return self._commit([ModeChange(now_ms, scope, mode, reason)])
+
+    # {
+    #   "責務": {"pending_revocations": "承認の取り消し中の対象を返す"},
+    #   "戻り値": {"scopes": "全体を先頭にした、allか銘柄の一覧"}
+    # }
+    def pending_revocations(self) -> list[str]:
+        return [name for name in (SCOPE_ALL, *self.symbols) if self.state.revoking(name)]
 
     # {
     #   "責務": {"emergency": "緊急停止にする。続いている緊急停止と同じ理由なら何もしない"},

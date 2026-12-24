@@ -10,14 +10,14 @@
 #   ]
 # }
 import sqlite3
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
 from fx_trader.ledger.analytics import by_account, confidence_of, trade_metrics, trading_date
 from fx_trader.ledger.journal import load
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, Prediction, Trade
-from fx_trader.modes.state import changes_for
+from fx_trader.modes.state import changes_for, restore
 from fx_trader.status.fmt import percent, signed_yen
 from fx_trader.status.snapshot import (
     AccountDetail,
@@ -111,7 +111,8 @@ class PredictionView:
 #   "フィールド": {
 #     "symbol": "銘柄", "mode": "モード", "price": "現在の価格。なければNone",
 #     "price_ms": "価格を受け取った時刻", "price_stale": "価格が10秒以上古いか",
-#     "prediction": "直近の予測。なければNone", "resume": "再開の基準の達成状況。なければNone"
+#     "prediction": "直近の予測。なければNone", "resume": "再開の基準の達成状況。なければNone",
+#     "approval": "承認の状態。approval_statesの値。承認がなければNone"
 #   }
 # }
 @dataclass(frozen=True)
@@ -123,6 +124,7 @@ class SymbolStatus:
     price_stale: bool
     prediction: PredictionView | None
     resume: ResumeProgress | None
+    approval: str | None = None
 
 
 # {
@@ -133,6 +135,7 @@ class SymbolStatus:
 #     "needs_review": "見直しが必要か", "trader_alive": "取引の処理が動いているか",
 #     "heartbeat_ms": "取引の処理の最後の応答の時刻。なければNone",
 #     "quote_ms": "価格を受け取った最後の時刻。なければNone", "quote_stale": "それが10秒以上古いか",
+#     "approvals": "対象ごとの承認の状態。無い対象は未承認",
 #     "evaluation_running": "評価を動かしているか。不明ならNone",
 #     "accounts": "仮想と実", "symbols": "銘柄", "alerts": "異常", "requests": "直近の依頼",
 #     "panels": "仮想口座の一覧(口座の識別子ごと。mainが先頭)"
@@ -155,6 +158,7 @@ class StatusView:
     alerts: tuple[AlertView, ...]
     requests: tuple[Request, ...]
     panels: tuple[AccountPanel, ...] = ()
+    approvals: dict[str, str] = field(default_factory=dict)
 
 
 # {
@@ -165,6 +169,24 @@ class StatusView:
 # }
 def latest_modes(ledger: Store, account_id: str = ACCOUNT_MAIN) -> dict[str, ModeChange]:
     return {change.scope: change for change in changes_for(load(ledger, ModeChange), account_id)}
+
+
+# {
+#   "責務": {"approval_states": "口座の、対象ごとの承認の状態を返す"},
+#   "処理": [
+#     "モード変更の記録から状態を復元する。読めない記録があれば、承認は無い扱いになる",
+#     "取り消しの段階があればその段階、なければ承認済みをvalidにする"
+#   ],
+#   "引数": {"ledger": "記録の保存先", "account_id": "口座の識別子。既定はmain"},
+#   "戻り値": {"states": "対象からvalid、requested、retry、failed、doneへの辞書"}
+# }
+def approval_states(ledger: Store, account_id: str = ACCOUNT_MAIN) -> dict[str, str]:
+    state = restore(changes_for(load(ledger, ModeChange), account_id))
+    return {
+        name: item.revoke or "valid"
+        for name, item in state.scopes.items()
+        if item.approved or item.revoke is not None
+    }
 
 
 # {
@@ -211,6 +233,7 @@ def build_view(ledger: Store, status: StatusStore, now_ms: int) -> StatusView:
     main_id = ACCOUNT_MAIN if ACCOUNT_MAIN in ids else ids[0]
     modes = latest_modes(ledger, main_id)
     overall = modes.get(SCOPE_ALL)
+    approvals = approval_states(ledger, main_id)
     today = trading_date(now_ms)
     accounts = tuple(
         _account(
@@ -244,7 +267,8 @@ def build_view(ledger: Store, status: StatusStore, now_ms: int) -> StatusView:
         ),
         evaluation_running=None if snapshot is None else snapshot.evaluation_running,
         accounts=accounts,
-        symbols=_symbols(ledger, snapshot, modes, now_ms, main_id),
+        symbols=_symbols(ledger, snapshot, modes, now_ms, main_id, approvals),
+        approvals=approvals,
         alerts=()
         if snapshot is None
         else tuple(sorted(snapshot.alerts, key=lambda a: -a.ts_ms)[:_RECENT_ALERTS]),
@@ -393,7 +417,8 @@ def _account(name: str, snapshot: AccountSnapshot | None, today: list[Trade]) ->
 #   ],
 #   "引数": {
 #     "ledger": "記録", "snapshot": "スナップショット。なければNone", "modes": "最新のモード",
-#     "now_ms": "現在の時刻", "account_id": "予測と取引を読む口座の識別子"
+#     "now_ms": "現在の時刻", "account_id": "予測と取引を読む口座の識別子",
+#     "approvals": "対象ごとの承認の状態"
 #   },
 #   "戻り値": {"symbols": "銘柄の表示。銘柄の名前順"}
 # }
@@ -403,6 +428,7 @@ def _symbols(
     modes: dict[str, ModeChange],
     now_ms: int,
     account_id: str = ACCOUNT_MAIN,
+    approvals: dict[str, str] | None = None,
 ) -> tuple[SymbolStatus, ...]:
     known = {} if snapshot is None else {item.symbol: item for item in snapshot.symbols}
     latest: dict[str, Prediction] = {}
@@ -428,6 +454,7 @@ def _symbols(
                     made.ts_ms, made.horizon_min, made.direction, confidence_of(made)
                 ),
                 resume=None if item is None else item.resume,
+                approval=(approvals or {}).get(name),
             )
         )
     return tuple(rows)

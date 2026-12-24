@@ -5,18 +5,25 @@
 #     "close_real: 停止ルールで評価になった対象の、実の建玉を決済の手順で閉じる",
 #     "実際の業者への接続は、GuardedBrokerで包み、ModeManager.live_gate の門を渡します",
 #     "仮想口座の trader は、緊急停止でも建ててよいので guarded_submit の口座をvirtualにします",
-#     "識別子がmain以外の口座は、実口座の注文に決して流れません。guarded_submit が拒否します"
+#     "識別子がmain以外の口座は、実口座の注文に決して流れません。guarded_submit が拒否します",
+#     "advance_revocations: 承認の取り消し中の対象の、新規建ての未約定注文を取り消して段階を進める"
 #   ]
 # }
 from collections.abc import Sequence
 
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange
+from fx_trader.ledger.records import Order as LedgerOrder
 from fx_trader.modes.manager import ModeManager, closes_real
-from fx_trader.trading.records import OrderRequest
+from fx_trader.trading.broker import BrokerError, OrderNotFound
+from fx_trader.trading.records import UNSETTLED_STATES, OrderRequest, OrderState
 from fx_trader.trading.trader import SubmitResult, Trader
 
 # 停止ルールによる決済の理由。緊急停止中は trader が行わない(設計書の優先順位)
 STOP_RULE = "stop_rule"
+# 利用者が選んだ即時決済の理由。利用者の操作として扱う
+REVOKE_CLOSE = "user"
+# 記録の注文の、決着していない状態
+_OPEN_LEDGER_STATES = frozenset(state.value for state in UNSETTLED_STATES)
 
 
 # {
@@ -75,3 +82,145 @@ def close_real(trader: Trader, changes: Sequence[ModeChange], ts_ms: int) -> lis
         ):
             started.append(position.position_id)
     return started
+
+
+# {
+#   "責務": {"advance_revocations": "承認の取り消し中の対象を、1段階ずつ進める"},
+#   "処理": [
+#     "取消失敗の対象は、利用者の操作を待つので何もしない(即時決済の指定だけは進める)",
+#     "業者の一覧を取れない間は、記録せずに取消要求のままにする",
+#     "受付済みの新規建ての注文だけを取り消す。逆指値と決済の注文は触らない",
+#     "取消が失敗か応答なしなら再試行を記録し、上限の回数で取消失敗にする",
+#     "送信中と不明の注文(手元と記録)が残る間は、取消済みにしない",
+#     "取り消した後に一覧を取り直し、未約定が0件なら取消済みにする"
+#   ],
+#   "引数": {
+#     "manager": "モードの管理", "now_ms": "時刻",
+#     "trader": "実口座の trader。実の接続がなければNone",
+#     "recorded": "記録の注文。古い順"
+#   },
+#   "戻り値": {"changes": "保存した変更"},
+#   "エラー": {"LedgerWriteError": "保存できない"}
+# }
+def advance_revocations(
+    manager: ModeManager,
+    now_ms: int,
+    trader: Trader | None,
+    recorded: Sequence[LedgerOrder] = (),
+) -> list[ModeChange]:
+    out: list[ModeChange] = []
+    for scope in manager.pending_revocations():
+        item = manager.state.scope(scope)
+        if trader is not None and item.revoke_close_now:
+            _close_positions(trader, scope, now_ms)
+        if item.revoke == "failed":
+            continue
+        waited = now_ms - (item.revoke_ms or 0)
+        if item.revoke == "retry" and waited < manager.config.revoke_retry_s * 1000:
+            continue
+        failed: list[str] = []
+        listed: dict[str, OrderState] = {}
+        if trader is not None:
+            try:
+                for order in _entries(trader.broker.list_orders(), scope):
+                    if order.state is OrderState.ACCEPTED and not _cancel(
+                        trader, order.client_id, now_ms
+                    ):
+                        failed.append(order.client_id)
+                listed = {
+                    order.client_id: order.state
+                    for order in _entries(trader.broker.list_orders(), scope)
+                }
+            except BrokerError:
+                if not failed:
+                    continue
+        if failed:
+            last = item.revoke_tries + 1 >= manager.config.revoke_max_tries
+            step = "failed" if last else "retry"
+            out += manager.record_revoke(scope, step, now_ms, "注文: " + ",".join(failed))
+        elif not _unconfirmed(manager, scope, trader, listed, recorded):
+            out += manager.record_revoke(scope, "done", now_ms)
+    return out
+
+
+# {
+#   "責務": {"_entries": "対象の銘柄の、新規建ての注文だけを取り出す"},
+#   "引数": {"orders": "口座の注文", "scope": "allか銘柄"},
+#   "戻り値": {"orders": "新規建ての注文"}
+# }
+def _entries(orders, scope: str) -> list:
+    return [o for o in orders if o.purpose == "entry" and scope in (SCOPE_ALL, o.symbol)]
+
+
+# {
+#   "責務": {"_cancel": "注文1件の取消を依頼し、決着したかを返す"},
+#   "処理": ["業者が注文を知らないと答えたら決着とする", "失敗と応答なしは決着していない"],
+#   "引数": {"trader": "実口座の trader", "client_id": "注文の番号", "now_ms": "時刻"},
+#   "戻り値": {"ok": "決着したらTrue"}
+# }
+def _cancel(trader: Trader, client_id: str, now_ms: int) -> bool:
+    try:
+        result = trader.broker.cancel_order(client_id, now_ms)
+    except OrderNotFound:
+        return True
+    except BrokerError:
+        return False
+    return result.state not in UNSETTLED_STATES
+
+
+# {
+#   "責務": {"_unconfirmed": "決着を確かめられない新規建ての注文があるかを返す"},
+#   "処理": [
+#     "業者の一覧に決着していない注文があれば真",
+#     "手元と記録の決着していない注文は、業者の一覧で決着を確かめられなければ真"
+#   ],
+#   "引数": {
+#     "manager": "モードの管理", "scope": "allか銘柄", "trader": "実口座の trader かNone",
+#     "listed": "業者の一覧の注文番号と状態", "recorded": "記録の注文。古い順"
+#   },
+#   "戻り値": {"open": "残っていればTrue"}
+# }
+def _unconfirmed(
+    manager: ModeManager,
+    scope: str,
+    trader: Trader | None,
+    listed: dict[str, OrderState],
+    recorded: Sequence[LedgerOrder],
+) -> bool:
+    if any(state in UNSETTLED_STATES for state in listed.values()):
+        return True
+    latest = {
+        order.order_id: order
+        for order in recorded
+        if order.account == "real" and order.account_id == manager.account_id
+    }
+    local = {
+        order.order_id
+        for order in latest.values()
+        if order.kind == "entry"
+        and scope in (SCOPE_ALL, order.symbol)
+        and order.state in _OPEN_LEDGER_STATES
+    }
+    if trader is not None:
+        local |= {
+            order.client_id
+            for order in _entries(trader.orders, scope)
+            if order.state in UNSETTLED_STATES
+        }
+    return bool(local - set(listed))
+
+
+# {
+#   "責務": {"_close_positions": "即時決済を選んだ対象の建玉の、決済の手順を始める"},
+#   "処理": ["業者の建玉を取れない時は何もしない。次の回にもう一度試す"],
+#   "引数": {"trader": "実口座の trader", "scope": "allか銘柄", "now_ms": "時刻"},
+#   "戻り値": []
+# }
+def _close_positions(trader: Trader, scope: str, now_ms: int) -> None:
+    try:
+        positions = trader.broker.list_positions()
+    except BrokerError:
+        return
+    for position in positions:
+        if scope in (SCOPE_ALL, position.symbol):
+            trader.request_close(position.position_id, REVOKE_CLOSE, now_ms)
