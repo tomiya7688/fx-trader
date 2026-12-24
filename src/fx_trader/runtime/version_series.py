@@ -26,7 +26,7 @@ from fx_trader.modes.promotion_ledger import ledger_version_of
 from fx_trader.modes.rules import day_of
 from fx_trader.predict import evaluate
 from fx_trader.predict.backtest import Costs, EdgeWeight, simulate
-from fx_trader.predict.config import PredictConfig, rate_of
+from fx_trader.predict.config import PredictConfig, predict_config_defaults, rate_of
 from fx_trader.predict.decision import decide, entry_cost, entry_weight, method_expected_value
 from fx_trader.predict.features import build_features, subset
 from fx_trader.predict.models import combine, range_confidence
@@ -204,7 +204,10 @@ def build_series(
     progress: Callable[[str], None] = lambda message: None,
 ) -> SeriesResult:
     version = ledger_version_of(meta)
-    saved = meta["config"]
+    # 後から足した項目が無い古い版は、読込と同じ既定値で補う。meta は書き換えない
+    saved = dict(meta["config"])
+    for key, value in predict_config_defaults().items():
+        saved.setdefault(key, value)
     config = SimpleNamespace(**saved)
     method, decision = meta["method"], meta["decision"]
     horizon_min, step_min = int(meta["horizon_min"]), int(meta["step_min"])

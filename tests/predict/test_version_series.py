@@ -265,3 +265,46 @@ def test_pooled_version_is_rebuilt_with_the_same_features(fx_db, tmp_path):
 def store_trials(db):
     with Store.read_only(db) as store:
         return store.trials()
+
+
+# {
+#   "責務": {"test_old_version_keys": "後から足した項目が無い古い版も、既定値で補って同じ列になる"},
+#   "処理": ["同じ版を、古い版の項目を消した版と全部ある版で列を作り、行が同じことを確かめる"],
+#   "引数": {"trained_once": "学習の結果"},
+#   "戻り値": []
+# }
+def test_version_without_label_barrier_builds_like_zero(trained_once):
+    from predict_helpers import light_models
+
+    trained = trained_once
+    with light_models():
+        expected = build(trained)
+        meta = load_meta(trained.models, trained.record["version"])
+        for key in OLD_VERSION_MISSING_KEYS:
+            meta["config"].pop(key, None)
+        with Store.read_only(trained.db) as store:
+            actual = version_series.build_series(
+                store,
+                meta,
+                predict_config=small_config(),
+                risk=RiskConfig(min_confidence=0.51),
+                fx_holidays=(),
+                today=LATER_DAY,
+            )
+    assert actual.rows == expected.rows
+
+
+# 実際の古い版(AUD_JPY 1440m)が持っていなかった項目
+OLD_VERSION_MISSING_KEYS = (
+    "carry",
+    "spread_percentile",
+    "adopt_min_traded_day_ratio",
+    "model_profile",
+    "calibration",
+    "direction_floor_spreads",
+    "event_blackout_min",
+    "event_calendar",
+    "event_kinds",
+    "label_barrier",
+    "pool_symbols",
+)
