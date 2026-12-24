@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -61,6 +62,8 @@ _DIRECTIONS = {1: "上昇", -1: "下落", 0: "どちらとも言えない"}
 _POLICIES = {"model": "予測モデル", "external": "外部の戦略"}
 _LEVELS = {"warning": "警告", "critical": "重大"}
 _REFRESH_MS = 1000
+# 操作ボタンを折り返す列の数
+_BUTTON_COLUMNS = 5
 
 Table = tuple[list[str], list[list[str]]]
 
@@ -449,7 +452,8 @@ class StatusWindow(QMainWindow):
         help_lines.append(
             "APIキーの登録: 業者ごとのAPIキーを保存、削除します。キーを入れても注文は出ません。"
         )
-        buttons = QHBoxLayout()
+        # 800x600の窓でも切れないように、ボタンは5列で折り返す
+        buttons = QGridLayout()
         for kind, op in OPERATIONS.items():
             button = QPushButton(op.label)
             button.setObjectName(f"op-{kind}")
@@ -457,14 +461,16 @@ class StatusWindow(QMainWindow):
             button.setToolTip(op.description)
             button.setAccessibleDescription(op.description)
             button.clicked.connect(lambda _checked=False, k=kind: self.run_operation(k))
-            buttons.addWidget(button)
+            index = buttons.count()
+            buttons.addWidget(button, index // _BUTTON_COLUMNS, index % _BUTTON_COLUMNS)
         keys = QPushButton("APIキーの登録")
         keys.setObjectName("open-keys")
         keys.setAccessibleName("APIキーの登録")
         keys.setToolTip("業者ごとのAPIキーを保存、削除します。キーを入れても注文は出ません。")
         keys.setAccessibleDescription(keys.toolTip())
         keys.clicked.connect(lambda _checked=False: self.open_keys())
-        buttons.addWidget(keys)
+        index = buttons.count()
+        buttons.addWidget(keys, index // _BUTTON_COLUMNS, index % _BUTTON_COLUMNS)
         layout.addLayout(buttons)
         help_label = QLabel("\n".join(help_lines))
         help_label.setObjectName("op-help")
@@ -683,6 +689,10 @@ class StatusWindow(QMainWindow):
 
     # {
     #   "責務": {"_revoke_targets": "取り消しの対象を選んで確認し、依頼を作る"},
+    #   "処理": [
+    #     "停止中と対象なしは、依頼を作らず文を返す",
+    #     "対象を選び、確認して、対象ごとに submit_operation で依頼を作る"
+    #   ],
     #   "引数": {"kind": "revoke_approvalかconfirm_revoked"},
     #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
     #   "副作用": ["対象ごとに依頼を書く"]

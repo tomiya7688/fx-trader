@@ -38,7 +38,7 @@ def window(tmp_path, alive=True, run=True, **extra):
         fill_ledger(ledger)
     with StatusStore(status_path) as status:
         status.publish(sample_snapshot(), NOW - 1000 if alive else NOW - 60_000)
-    options = {"pick_scopes": lambda scopes: scopes[:1]}
+    options = {"pick_scopes": lambda scopes: scopes[:1], "confirm_revoke": lambda *_: None}
     options.update(extra)
     win = StatusWindow(
         ledger_path,
@@ -125,7 +125,7 @@ def test_price_cell_separates_price_time_and_age(tmp_path):
     view = load_view(ledger_path, status_path, NOW)
     rows = view_tables(view)["symbols"][1]
     btc = next(row for row in rows if row[0] == "BTC_JPY")
-    assert btc[2] == "9,600,000(10:04:30、30秒前)", btc
+    assert btc[3] == "9,600,000(10:04:30、30秒前)", btc
 
 
 def test_unreadable_database_message_has_no_english(tmp_path):

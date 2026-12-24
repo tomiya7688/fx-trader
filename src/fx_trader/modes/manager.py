@@ -586,6 +586,7 @@ class ModeManager:
 
     # {
     #   "責務": {"confirm_revoked": "取消失敗の対象を、利用者の確認で取消済みにする"},
+    #   "処理": ["取消失敗の状態を確かめて、取消済みを記録する"],
     #   "引数": {"scope": "allか銘柄", "now_ms": "時刻"},
     #   "戻り値": {"changes": "保存した変更"},
     #   "エラー": {"ModeError": "取消失敗の状態でない"}
@@ -614,6 +615,8 @@ class ModeManager:
 
     # {
     #   "責務": {"pending_revocations": "承認の取り消し中の対象を返す"},
+    #   "処理": ["全体と扱う銘柄のうち、取り消し中のものを集める"],
+    #   "引数": {},
     #   "戻り値": {"scopes": "全体を先頭にした、allか銘柄の一覧"}
     # }
     def pending_revocations(self) -> list[str]:
