@@ -30,9 +30,11 @@ from fx_trader.predict.trend_equity_trade import (
     SymbolBars,
     build_panel,
     buy_and_hold_daily,
+    buy_and_hold_equal_daily,
     daily_book,
     shifted_book,
     simulate_book,
+    simulate_book_slots,
 )
 from fx_trader.predict.trend_trade import block_interval
 
@@ -41,6 +43,7 @@ CONFIG = REPO / "config" / "trend_duration.toml"
 SCOREBOARD = REPO / "config" / "scoreboard.toml"
 DATA = Path("F:/fx_trader/data")
 OUT = REPO / "results" / "trend_duration" / "trade_equity_v1.json"
+OUT_V2 = REPO / "results" / "trend_duration" / "trade_equity_v2.json"
 EPOCH_ORDINAL = dt.date(1970, 1, 1).toordinal()
 
 
@@ -126,16 +129,26 @@ def run_market(
     rt = round_trip_cost(market)
     cost_bp = rt * 1e4
     panel = build_panel(bars, tcfg, tv["min_ref"], cost_bp)
-    lot = {s: float(market["lot"]) for s in bars}
     fx = fx_by_day(panel.days)
     start = max(first_valid(panel.opens[s]) for s in bars)
     n_days = len(panel.days) - start
     stats: dict = {}
-    trades = simulate_book(panel, lot, pot, fx, rt, start=start, stats=stats)
-    moved, dropped = shifted_book(trades, panel, lot, pot, fx, rt, shift=tv["shift_bars"])
+    if "slots" in tv:
+        # 版2: 固定の枠（元手÷枠数）に分け、1株単位で建てる。買って持つだけは全銘柄の等配分
+        unit = float(tv["unit_shares"])
+        lot = {s: unit for s in bars}
+        slot_pot = pot / tv["slots"]
+        trades = simulate_book_slots(panel, pot, tv["slots"], fx, rt, start, int(unit), stats)
+        moved, dropped = shifted_book(trades, panel, lot, slot_pot, fx, rt, tv["shift_bars"])
+        b = buy_and_hold_equal_daily(panel, pot, fx, rt, start, int(unit))
+    else:
+        # 版1: 同時1銘柄、元手の全額、単元（市場の設定）
+        lot = {s: float(market["lot"]) for s in bars}
+        trades = simulate_book(panel, lot, pot, fx, rt, start=start, stats=stats)
+        moved, dropped = shifted_book(trades, panel, lot, pot, fx, rt, shift=tv["shift_bars"])
+        b = buy_and_hold_daily(panel, lot, pot, fx, rt, start)
     g = daily_book(trades, start, n_days)
     nl = daily_book(moved, start, n_days)
-    b = buy_and_hold_daily(panel, lot, pot, fx, rt, start)
     return {
         "name": name,
         "start_pos": start,
@@ -213,14 +226,21 @@ def summarize(res: dict, tv: dict, K: int) -> dict:
 # }
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser()
-    p.add_argument("--out", type=Path, default=OUT)
+    p.add_argument("--out", type=Path, default=None)
+    p.add_argument(
+        "--section",
+        default="trade_equity_daily",
+        help="[trade_equity_daily] か [trade_equity_daily_v2]",
+    )
     p.add_argument("--config", type=Path, default=CONFIG)
     p.add_argument("--scoreboard", type=Path, default=SCOREBOARD)
     p.add_argument("--data-dir", type=Path, default=DATA)
     args = p.parse_args(argv)
 
     cfgf = tomllib.loads(args.config.read_text(encoding="utf-8"))
-    tv = cfgf["trade_equity_daily"]
+    tv = cfgf[args.section]
+    if args.out is None:
+        args.out = OUT_V2 if args.section.endswith("_v2") else OUT
     board = tomllib.loads(args.scoreboard.read_text(encoding="utf-8"))["equity_daily"]
     tcfg = TrendConfig(
         lag=tv["lag"],
@@ -257,7 +277,7 @@ def main(argv: list[str] | None = None) -> int:
         "version": tv["version"],
         "registered": tv["registered"],
         "元手円（市場ごとの口座）": pot,
-        "同時に建てる数": tv["max_open"],
+        "同時に建てる数": tv.get("slots", tv.get("max_open")),
         "帰無のずらし（営業日）": tv["shift_bars"],
         "多重性K": tv["K"],
         "市場": markets_out,

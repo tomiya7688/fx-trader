@@ -381,3 +381,130 @@ def buy_and_hold_daily(
         pnl[1:] = np.diff(value)
         out += np.nan_to_num(pnl)
     return out
+
+
+# {
+#   "責務": {"simulate_book_slots": "1市場の口座を、固定の枠（元手÷枠数）に分けて、空いている枠へ余白の大きい順に建てる（版2）"},
+#   "処理": [
+#     "判断日 t ごとに、いま持っている取引（決済が t より後のもの）の数を数え、空き枠を求める",
+#     "向きが 1・保有が有限・余白が 0 より大きい銘柄を、余白の大きい順に並べる（同じ余白は設定の順）",
+#     "同じ銘柄を既に持つ候補は飛ばす。空き枠の数だけ、寄値で1株単位の株数が1以上買える候補から建てる",
+#     "建ては t+1 の寄り、決済は保有の本数だけ後の寄り。建玉は1枠の代金以下",
+#     "決済は建てた足から保有の本数だけ後。決済が表の外の候補は飛ばす（件数を数える）"
+#   ],
+#   "引数": {
+#     "panel": "判断の表", "pot": "市場の元手（円）", "slots": "固定の枠数", "fx": "日ごとの円/通貨",
+#     "rt_cost": "往復の費用の割合", "start": "判断を始める位置", "unit": "1株単位（株数の刻み）",
+#     "stats": "件数の辞書（None なら数えない）"
+#   },
+#   "戻り値": {"trades": "EquityTrade の列（費用の後の円まで作る）"}
+# }
+def simulate_book_slots(
+    panel: Panel,
+    pot: float,
+    slots: int,
+    fx: np.ndarray,
+    rt_cost: float,
+    start: int,
+    unit: int,
+    stats: dict | None = None,
+) -> list[EquityTrade]:
+    n = len(panel.days)
+    slot_pot = pot / slots
+    trades: list[EquityTrade] = []
+    for t in range(start, n - 1):
+        live = [tr for tr in trades if tr.exit > t]
+        free = slots - len(live)
+        if free <= 0:
+            continue
+        held = {tr.symbol for tr in live}
+        cands: list[tuple[float, str]] = []
+        for s in panel.symbols:
+            m = panel.margin[s][t]
+            if s in held or panel.direction[s][t] != 1 or not np.isfinite(panel.hold[s][t]):
+                continue
+            if np.isfinite(m) and m > 0:
+                cands.append((float(m), s))
+        # 余白の大きい順。同じ余白は並びの順（sorted は安定）
+        cands.sort(key=lambda c: -c[0])
+        for _, s in cands:
+            if free <= 0:
+                break
+            bars = max(1, int(np.floor(panel.hold[s][t] + 0.5)))
+            e, x = t + 1, t + 1 + bars
+            if x >= n:
+                _count(stats, "決済が読めない")
+                continue
+            op_e, op_x = panel.opens[s][e], panel.opens[s][x]
+            if not (np.isfinite(op_e) and np.isfinite(op_x)):
+                _count(stats, "寄値が無い")
+                continue
+            price_jpy = float(op_e * fx[t])
+            if not np.isfinite(price_jpy) or price_jpy <= 0:
+                _count(stats, "寄値が無い")
+                continue
+            lots = int(np.floor(slot_pot / (price_jpy * unit)))
+            if lots < 1:
+                _count(stats, "単元が買えない")
+                continue
+            shares = lots * unit
+            notional = shares * price_jpy
+            gross = shares * float(op_x) * float(fx[x - 1]) - notional
+            cost = notional * rt_cost
+            trades.append(
+                EquityTrade(
+                    symbol=s,
+                    entry=e,
+                    exit=x,
+                    hold=bars,
+                    shares=shares,
+                    notional_jpy=notional,
+                    gross_jpy=gross,
+                    cost_jpy=cost,
+                    net_jpy=gross - cost,
+                )
+            )
+            _count(stats, "取引")
+            free -= 1
+    return trades
+
+
+# {
+#   "責務": {"buy_and_hold_equal_daily": "全銘柄を元手の等配分で1株単位に買い、最後の日の引けで売る場合の日ごとの損益を作る（版2）"},
+#   "処理": [
+#     "元手を銘柄数で均等に割り、寄値（開始日）と為替で、1株単位の株数を切り下げて求める",
+#     "1株も買えない銘柄は0株（残りの現金は遊ばせる）",
+#     "往復の費用は建ての代金に対して1回かける。日ごとの損益は時価（終値×為替×株数）の変化"
+#   ],
+#   "引数": {
+#     "panel": "判断の表", "pot": "元手（円）", "fx": "日ごとの円/通貨", "rt_cost": "往復の費用の割合",
+#     "start": "開始日の位置", "unit": "1株単位"
+#   },
+#   "戻り値": {"daily": "開始日から最後の日までの日ごとの損益の列（円）"}
+# }
+def buy_and_hold_equal_daily(
+    panel: Panel,
+    pot: float,
+    fx: np.ndarray,
+    rt_cost: float,
+    start: int,
+    unit: int,
+) -> np.ndarray:
+    n_days = len(panel.days) - start
+    out = np.zeros(n_days)
+    alloc = pot / len(panel.symbols)
+    for s in panel.symbols:
+        if not np.isfinite(panel.opens[s][start]):
+            continue
+        price_jpy = float(panel.opens[s][start] * fx[start])
+        lots = int(np.floor(alloc / (price_jpy * unit))) if price_jpy > 0 else 0
+        if lots < 1:
+            continue
+        shares = lots * unit
+        notional = shares * price_jpy
+        value = shares * _ffill(panel.closes[s][start:]) * fx[start:]
+        pnl = np.empty(n_days)
+        pnl[0] = value[0] - notional - notional * rt_cost
+        pnl[1:] = np.diff(value)
+        out += np.nan_to_num(pnl)
+    return out
