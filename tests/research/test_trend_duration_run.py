@@ -117,6 +117,8 @@ def test_config_is_pre_registered_and_stops_before_holdout():
     assert conf["end"] == "2026-08-29"
     assert conf["timeframes"]["h1"]["step"] >= 1
     assert set(conf["markets"]) == {"fx", "crypto", "jp", "us"}
+    # 版2: 多重性は区画数×3指標（A・B・経過の長さ版C）
+    assert conf["version"] == 2 and conf["indicators"] == 3
 
 
 def test_measure_cell_runs_on_synthetic_closes():
@@ -124,7 +126,8 @@ def test_measure_cell_runs_on_synthetic_closes():
     closes = [_closes(600, seed, drift=0.0) for seed in (11, 12, 13, 14)]
     cfg = tr.config_for(tr.load_config(CFG_FILE)["timeframes"]["d1"])
     boot = {"n": 200, "seed": 20261224, "alpha": 0.05, "min_n": 10, "min_blocks": 2, "k": 2}
-    cell = tr.measure_cell(closes, cfg, step=5, block_bars=20, k=2, boot=boot)
+    cell = tr.measure_cell(closes, cfg, step=5, block_bars=20, k=3, boot=boot)
     assert cell["rem"]["verdict"] in {"合格", "不合格", "件数不足"}
     assert cell["hold"]["verdict"] in {"合格", "不合格", "件数不足"}
+    assert cell["rem_age"]["verdict"] in {"合格", "不合格", "件数不足"}
     assert set(cell["summary"]) >= {"n", "censored", "no_estimate", "mae_model", "mae_baseline"}
