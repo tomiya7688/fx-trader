@@ -1,7 +1,10 @@
 # 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
 # 設計は docs/features/prediction-scoreboard.md。
-version = 7
-registered = "2026-12-24"
+version = 8
+registered = "2026-12-25"
+# v8: 為替の行に、CFTCの通貨先物の非商業の建玉の偏り(52週のz、版11の列 cot)を足す。部品 predict/cot.py の接続。
+# 暗号資産の行は変わらないので、判定は為替だけ(--markets fx)。版8の一覧は基準のv3_pooledと版11_cotだけにする。版10の結果は版7の記録に残し、版8では測らない。
+# 終わりは2026-08-29のまま。結果を見る前に登録した(設計書の版8)。
 # v7: 為替の行に、BTCの動きと、ドル円を除いたBTCの相対の動きを足す(版10の列 btc)。版5のcrossはBTCを暗号資産の行にだけ付けたので、為替では未測定。
 # 暗号資産の行は変わらないので、判定は為替だけ(--markets fx)。版7の一覧は基準のv3_pooledと版10_btcだけにする。版9の結果は版6の記録に残し、版7では測らない。
 # 終わりは2026-08-29のまま。結果を見る前に登録した(設計書の版7)。
@@ -49,6 +52,17 @@ holding_per_day = 0.0004
 leverage_limit = 2.0
 spread_percentile = 0
 assumed_spread_rate = 0.0003  # 気配の記録が無いので、価格に対する割合で仮定する
+
+# 版8の建玉の列。建玉のCSV(fetch-cot)は --cot で渡し、終わり以後の報告日の行は読まない。
+# 公表の遅れは報告日の7日後(閉鎖の期間は下の表の遅い方)、21日より古い値は欠け。config/predict.toml と同じ値。
+[cot]
+delays = [
+    ["2013-10-01", "2013-11-05", "2013-11-12"],
+    ["2018-12-18", "2019-03-05", "2019-03-12"],
+    ["2023-01-31", "2023-03-14", "2023-03-28"],
+    ["2025-09-30", "2025-12-16", "2025-12-30"],
+]
+max_age_days = 21
 
 # 版6の外部市場の系列。保存先は yahoo_aux.sqlite3 の日足(取得元 yahoo_1d)で、設定の形式は config/default.toml の [macro] と同じ。
 # 日足は取引日ごとに1本。close_time は終値が確定する現地の時刻、lag_days は取引日から確定の日までの日数。
@@ -113,11 +127,11 @@ pooled = true
 targets = []
 
 [[variants]]
-name = "v10_btc"
+name = "v11_cot"
 scale = true
 vol_features = true
 pooled = true
-btc = true
+cot = true
 against = "v3_pooled"
 targets = ["size_err", "pinball", "brier"]
 
