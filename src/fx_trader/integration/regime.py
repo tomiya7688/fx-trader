@@ -17,10 +17,18 @@ _DAY_MS = 86_400_000
 
 # {
 #   "責務": {"daily_features": "等間隔の終値から、取引日ごとの実現変動・出来高・向きの強さを求める"},
-#   "引数": {"t0_ms": "最初の足の時刻(UTCミリ秒)", "step_ms": "足の間隔", "close": "終値", "volume": "出来高(任意)"},
+#   "処理": [
+#     "終値の対数収益を日ごとに二乗和して実現変動を作る",
+#     "欠けの多い日（有効な収益の件数が、日の件数の中央値の半分未満）の実現変動を NaN にする",
+#     "causal_min_count が真なら、欠けの閾値は、その日までの日だけの中央値から求める（先読みなし）。偽なら全期間の中央値（従来どおり）"
+#   ],
+#   "引数": {
+#     "t0_ms": "最初の足の時刻(UTCミリ秒)", "step_ms": "足の間隔", "close": "終値", "volume": "出来高(任意)",
+#     "causal_min_count": "真なら欠けの閾値を、判断の日までの日だけで決める（既定は偽＝従来の全期間）"
+#   },
 #   "戻り値": {"days": "取引日の番号", "rv": "日の実現変動(対数収益の二乗和の平方根)", "vol": "日の出来高の合計", "eff": "日の向きの強さ=|合計の変化|÷実現変動(1に近いほどトレンド)"}
 # }
-def daily_features(t0_ms: int, step_ms: int, close, volume=None):
+def daily_features(t0_ms: int, step_ms: int, close, volume=None, causal_min_count: bool = False):
     close = np.asarray(close, dtype=float)
     ok = np.isfinite(close) & (close > 0)
     lc = np.where(ok, np.log(np.where(ok, close, 1.0)), np.nan)
@@ -39,7 +47,19 @@ def daily_features(t0_ms: int, step_ms: int, close, volume=None):
         if volume is not None
         else np.zeros(len(ud))
     )
-    rv[cnt < 0.5 * np.median(cnt[cnt > 0])] = np.nan  # 欠けの多い日は不明
+    if causal_min_count:
+        # 日ごとの閾値は、その日までの日の件数の中央値（将来の日の欠けを見ない）
+        thr = np.array(
+            [
+                0.5 * np.median(cnt[: i + 1][cnt[: i + 1] > 0])
+                if np.any(cnt[: i + 1] > 0)
+                else np.nan
+                for i in range(len(cnt))
+            ]
+        )
+        rv[cnt < thr] = np.nan  # 欠けの多い日は不明
+    else:
+        rv[cnt < 0.5 * np.median(cnt[cnt > 0])] = np.nan  # 欠けの多い日は不明（全期間の中央値）
     return ud, rv, vol, eff
 
 
