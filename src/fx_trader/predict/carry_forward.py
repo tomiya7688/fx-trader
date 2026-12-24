@@ -117,7 +117,7 @@ def confirmed_vix(
 #   "処理": [
 #     "確定したVIXのうち今日より前の行が、分位の計算に足りるかを見る",
 #     "最後のVIXの日が VIX_STALE_DAYS より前なら古いとする",
-#     "金利差が出ること、各通貨の使える最後の月が RATE_STALE_DAYS 以内であることを見る"
+#     "金利差が出ること、各通貨の最後の月が RATE_STALE_DAYS 以内であることを見る(rate_ages)"
 #   ],
 #   "引数": {
 #     "day": "判断する日", "now_ms": "今の時刻", "vix": "(日付の列, 終値の列)",
@@ -143,11 +143,15 @@ def input_problem(
         return f"VIXが古い(最後 {prior[-1]})"
     if rate_diff_on(rates, day) is None:
         return "金利差が不明"
+    ages = rate_ages(rates, day)
     for currency in ("MXN", "JPY"):
-        # 判断の月より前の月の値だけが使える
-        usable = [d for d in rates[currency][0] if d < day.replace(day=1)]
-        if (day - max(usable)).days > RATE_STALE_DAYS:
-            return f"{currency}の金利が古い(最後の月 {max(usable):%Y-%m})"
+        if currency not in ages:
+            return "金利差が不明"
+        last, age = ages[currency]
+        if age > RATE_STALE_DAYS:
+            return (
+                f"{currency}の古い金利(最後の月 {last:%Y-%m}、{age}日前、上限{RATE_STALE_DAYS}日)"
+            )
     return None
 
 
@@ -446,6 +450,40 @@ def rate_diff_on(rates: dict[str, tuple[list[dt.date], np.ndarray]], day: dt.dat
 
 
 # {
+#   "責務": {"rate_ages": "判断の日に使う各通貨の金利の、最後の月の日付と経過日数を返す"},
+#   "処理": [
+#     "判断の月より前の月だけを残す(monthly_usable と同じ規則。今日より後の値は使わない)",
+#     "通貨ごとに最大の日付と、判断の日からの日数を出す"
+#   ],
+#   "引数": {"rates": "通貨→(月の日付, 値%)", "day": "判断する日"},
+#   "戻り値": {"ages": "通貨→(最後の月の日付, 経過日数)。使える値が無い通貨は含めない"}
+# }
+def rate_ages(
+    rates: dict[str, tuple[list[dt.date], np.ndarray]], day: dt.date
+) -> dict[str, tuple[dt.date, int]]:
+    ages: dict[str, tuple[dt.date, int]] = {}
+    for currency in ("MXN", "JPY"):
+        if currency not in rates:
+            continue
+        usable = [d for d in rates[currency][0] if d < day.replace(day=1)]
+        if usable:
+            last = max(usable)
+            ages[currency] = (last, (day - last).days)
+    return ages
+
+
+# {
+#   "責務": {"_rate_text": "使った金利の最後の月と経過日数を、記録の表示の1行にする"},
+#   "処理": ["通貨ごとに『最後の月(経過日数日前)』を並べ、上限の日数を添える"],
+#   "引数": {"ages": "rate_ages の戻り値"},
+#   "戻り値": {"text": "表示の文字"}
+# }
+def _rate_text(ages: dict[str, tuple[dt.date, int]]) -> str:
+    parts = [f"{c} {ages[c][0]:%Y-%m-%d}({ages[c][1]}日前)" for c in ("MXN", "JPY") if c in ages]
+    return f"金利 {' '.join(parts)} 上限{RATE_STALE_DAYS}日"
+
+
+# {
 #   "責務": {"load_rates": "メキシコと日本の3か月の金利を、保存先かFREDのCSVから読む"},
 #   "処理": ["rates_db があれば series 表から、無ければ fred_dir のCSVから読む"],
 #   "引数": {"rates_db": "外部データの保存先かNone", "fred_dir": "FREDのCSVのフォルダかNone"},
@@ -583,6 +621,8 @@ def run_forward(
         f"{day} 保有={row.hold} {row.reason} 価格{row.price_jpy:.3f} "
         f"スワップ{row.swap_jpy_per_10k:+.0f}円/1万({row.swap_days}日) 損益{row.pnl_yen:+,.0f}円"
     )
+    # 使った金利の古さを、末尾3行の記録に残す(台帳の列は増やさない)
+    echo(_rate_text(rate_ages(rates, day)))
     total = summarize(Ledger(ledger_path), capital_yen)
     echo(
         f"累計: {total['days']}日 保有{total['held_days']}日 合計{total['total_yen']:+,.0f}円 "
