@@ -500,16 +500,12 @@ class StatusWindow(QMainWindow):
         KeysDialog(self._credential_store, self).exec()
 
     # {
-    #   "責務": {"refresh": "記録と状態を読んで、表示を差し替える"},
-    #   "処理": [
-    #     "読めない時は、最後の表示を残さず、読めないことだけを表示する",
-    #     "読めた時は、全体の文と5つの表を更新する"
-    #   ],
-    #   "引数": {},
+    #   "責務": {"_set_line": "全体と動作の1行の文と、UIAの名前(見出し: 値)を同時に更新する"},
+    #   "処理": ["文字を表示に出す", "Nameを見出しと今の値にする。値が読めるようにするため"],
+    #   "引数": {"name": "部品の名前(objectName)", "text": "表示する文"},
     #   "戻り値": []
     # }
     def _set_line(self, name: str, text: str) -> None:
-        # {
         #   "責務": {"_set_line": "全体と動作の1行の文と、UIAの名前(見出し: 値)を同時に更新する"},
         #   "処理": ["文字を表示に出す", "Nameを見出しと今の値にする。値が読めるようにするため"],
         #   "引数": {"name": "部品の名前(objectName)", "text": "表示する文"},
@@ -519,6 +515,15 @@ class StatusWindow(QMainWindow):
         label.setText(text)
         label.setAccessibleName(f"{self._line_titles[name]}: {text}")
 
+    # {
+    #   "責務": {"refresh": "記録と状態を読んで、表示を差し替える"},
+    #   "処理": [
+    #     "読めない時は、最後の表示を残さず、読めないことだけを表示する",
+    #     "読めた時は、全体の文と5つの表を更新する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
     def refresh(self) -> None:
         try:
             view = load_view(self.ledger_path, self.status_path, self.now_ms())
