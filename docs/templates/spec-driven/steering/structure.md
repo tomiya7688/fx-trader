@@ -1,7 +1,7 @@
 # 構成指示書
 
 - 最終確認日: YYYY-MM-DD
-- 関連: [製品指示書](product.md)、[技術指示書](tech.md)、[コード対応表](../../../docs/code-map.md)
+- 関連: [製品指示書](product.md)、[技術指示書](tech.md)、[コード対応表](../../../code-map.md)
 
 ## ディレクトリ構成
 

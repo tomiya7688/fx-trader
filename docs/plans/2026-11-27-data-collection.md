@@ -31,7 +31,7 @@
 - 足は、終了した分（`start_ms + 60000 <= now_ms`）だけを保存します。全部の取得元で同じです。
 - 迷った場合は、保存や取り込みをせず、理由を記録します。
 - 呼び出し間隔は、GMOコインが1秒以上、bitFlyerの履歴が1.5秒以上、現在価格が取得元と銘柄の組ごとに5秒です。
-- 作るクラスと関数には、[コメントルール](../../../templates/comment-rules/COMMENT_RULES.md)の日本語JSONコメントを付けます。
+- 作るクラスと関数には、コメントルール（`E:/projects/templates/comment-rules/COMMENT_RULES.md`、リポジトリの外）の日本語JSONコメントを付けます。
 - 依存ライブラリとキャッシュは、Eドライブに置きます。
 - Gitは使っていないため、commitはしません。各作業の区切りは `pwsh scripts/check.ps1` の終了コード0です。
 
@@ -375,7 +375,7 @@ reconcile(config: Config, store: Store, get, now_ms: int, days: int = 3) -> list
 - [ ] 照合は、直近3日の足を `force=True` で取り直し、bitFlyerの約定を追加して足を作り直します。`record` は毎日1回、別のスレッドと別の接続で実行します。
 - [ ] 照合の後に、品質のレポートと統計を `data/reports/` に出します。
 - [ ] `stats` と `reconcile` コマンドを実装します。設計書とコードの違いを直し、操作の一覧を設計書に追記します。
-- [ ] `pwsh scripts/check.ps1` と設計書の検査を通します。[レビュー手順](../../../REVIEW_OPERATIONS.md)に従ってレビューし、指摘の対応を記録します。
+- [ ] `pwsh scripts/check.ps1` と設計書の検査を通します。レビュー手順（`E:/projects/REVIEW_OPERATIONS.md`、リポジトリの外）に従ってレビューし、指摘の対応を記録します。
 
 ## 完了の確認
 
