@@ -649,24 +649,32 @@ class StatusWindow(QMainWindow):
     # {
     #   "責務": {"_approve_targets": "選んだ対象を確認してから、対象ごとに承認の依頼を作る"},
     #   "処理": [
+    #     "画面の表示と同じ口座(display_account)を1つ決め、判定と依頼の両方にその口座を使う",
     #     "対象が無ければ取りやめる",
     #     "銘柄を先、全体を最後に並べ、判定の内容を対象ごとに集める",
-    #     "確認で実行を選んだ時だけ、対象ごとに submit_operation で依頼を作る"
+    #     "確認で実行を選んだ時だけ、対象ごとに、その口座への submit_operation で依頼を作る"
     #   ],
     #   "引数": {"ledger": "記録の保存先", "status": "状態の保存先"},
     #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
     #   "副作用": ["承認の依頼を対象ごとに書く"]
     # }
     def _approve_targets(self, ledger: Store, status: StatusStore) -> str | None:
+        # 画面の表示と同じ口座を使う(mainが無い時も、表示と判定と依頼の口座を一致させる)
+        account_id = display_account(ledger, status)
         chosen = self._pick_scopes(self._scopes) or []
         if not chosen:
             return None
         ordered = [s for s in chosen if s != SCOPE_ALL] + [s for s in chosen if s == SCOPE_ALL]
-        items = [(scope, judgement_lines(ledger, scope)) for scope in ordered]
+        items = [(scope, judgement_lines(ledger, scope, account_id)) for scope in ordered]
         if not self._confirm_approve(items, False):
             return None
         results = [
-            (scope, submit_operation(ledger, status, "approve", self.now_ms(), scope=scope))
+            (
+                scope,
+                submit_operation(
+                    ledger, status, "approve", self.now_ms(), scope=scope, account_id=account_id
+                ),
+            )
             for scope in ordered
         ]
         return approve_summary(results)

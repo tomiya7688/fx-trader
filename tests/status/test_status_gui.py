@@ -558,6 +558,47 @@ def test_revoke_uses_the_account_shown_on_the_screen(tmp_path):
     assert sent == [{"scope": "EUR_JPY", "account_id": "only-01"}]
 
 
+# {
+#   "責務": {"test_approve_uses_shown_account": "mainが無い時、一括承認が画面の口座を使う検査"},
+#   "処理": [
+#     "mainの記録も公開も無く、only-01だけの記録と公開を用意する",
+#     "一括承認でUSD_JPYを選び、確認に出る判定と依頼の口座を見る"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "作業フォルダを変える道具"},
+#   "戻り値": []
+# }
+def test_approve_uses_the_account_shown_without_main(tmp_path):
+    QApplication.instance() or QApplication([])
+    ledger_path = tmp_path / "ledger.sqlite3"
+    status_path = tmp_path / "status.sqlite3"
+    with Store(ledger_path) as ledger:
+        save(
+            ledger,
+            [ModeChange(NOW - 100, "USD_JPY", "practice", make_reason("approve"), "only-01")],
+        )
+    detail = AccountDetail("only-01", "model", "evaluation", None)
+    with StatusStore(status_path) as status:
+        status.publish(sample_snapshot(accounts=(detail,)), NOW - 1000)
+    shown = []
+
+    def confirm_approve(items, down):
+        shown.extend(items)
+        return True
+
+    win = StatusWindow(
+        ledger_path,
+        status_path,
+        now_ms=lambda: NOW,
+        pick_scopes=lambda scopes: ["USD_JPY"],
+        confirm_approve=confirm_approve,
+    )
+    assert "受け付けました" in win.run_operation("approve")
+    with StatusStore(status_path) as status:
+        sent = [r.params for r in status.requests() if r.kind == "approve"]
+    assert sent == [{"scope": "USD_JPY", "account_id": "only-01"}]
+    assert [scope for scope, _ in shown] == ["USD_JPY"]
+
+
 def test_a_failure_in_the_middle_shows_accepted_and_missing_targets(tmp_path, monkeypatch):
     win, ledger_path, status_path = window(
         tmp_path,
