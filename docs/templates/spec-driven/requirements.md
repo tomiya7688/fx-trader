@@ -2,7 +2,7 @@
 
 - 状態: 草案 / 確定 / 実装済み
 - 最終確認日: YYYY-MM-DD
-- 関連: [設計](design.md)、[作業](tasks.md)、[製品指示書](../../steering/product.md)
+- 関連: [設計](design.md)、[作業](tasks.md)、[製品指示書](steering/product.md)
 
 ## 要約
 
