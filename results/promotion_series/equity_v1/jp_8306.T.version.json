@@ -1,0 +1,28 @@
+{
+  "currency": "JPY",
+  "end": "2026-08-29",
+  "lot": 100,
+  "market": "jp",
+  "market_symbols": [
+    "1321.T",
+    "1306.T",
+    "7203.T",
+    "6758.T",
+    "9984.T",
+    "8306.T"
+  ],
+  "params": {
+    "band": 0.25,
+    "cap": 2000,
+    "horizon": 60,
+    "lag": 60,
+    "min_ref": 30,
+    "rho": 0.5,
+    "scale_window": 240
+  },
+  "round_trip_cost": 0.0013,
+  "section": "trade_equity_daily",
+  "symbol": "8306.T",
+  "timeframe": "d1",
+  "version": 1
+}
