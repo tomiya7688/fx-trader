@@ -44,7 +44,8 @@ def keys_state_text(state: dict[str, bool]) -> str:
         return f"登録済み({_FIELD_NAMES})"
     if not any(state.values()):
         return "未登録"
-    return "一部だけ登録されています。両方の項目を入れてください"
+    missing = "、".join(FIELDS[field] for field, ok in state.items() if not ok)
+    return f"一部だけ登録されています(未登録: {missing})。足りない項目を入れてください"
 
 
 # {
@@ -193,9 +194,11 @@ class KeysDialog(QDialog):
     # {
     #   "責務": {"save_keys": "入力されたキーを保存し、欄を空にする"},
     #   "処理": [
-    #     "入力のある項目だけを保存する。何も入っていなければ、そう伝える",
+    #     "入力のある項目だけを保存する。前後の空白を落とし、空白だけなら入っていないとみなす",
+    #     "何も入っていなければ、そう伝える",
     #     "保存の成否にかかわらず、入力欄を空にする",
-    #     "お知らせには項目の名前だけを出し、値は出さない"
+    #     "お知らせには項目の名前だけを出し、値は出さない",
+    #     "一部だけ保存できた時は、保存できた項目も出す"
     #   ],
     #   "引数": {},
     #   "戻り値": [],
@@ -203,22 +206,29 @@ class KeysDialog(QDialog):
     #   "エラー": {"CredentialStoreError": "保存できない(お知らせに理由を出す)"}
     # }
     def save_keys(self) -> None:
+        # 貼り付けの前後の空白と改行を落とし、空白だけの入力は入っていないものとして扱う
         entered = [
-            (venue, field, edit.text())
+            (venue, field, edit.text().strip())
             for (venue, field), edit in self._edits.items()
-            if edit.text()
+            if edit.text().strip()
         ]
         if not entered:
+            # 空白だけの欄も伏せ字のまま残さないよう、早期に戻る前に欄を空にする
+            for edit in self._edits.values():
+                edit.clear()
             self._show_message("入力されたキーはありません。")
             return
+        saved: list[str] = []
         try:
             store = self._get_store()
             for venue, field, value in entered:
                 store.save(target_name(venue, field), value)
-            names = "、".join(f"{VENUE_LABELS[v]} {FIELDS[f]}" for v, f, _ in entered)
-            text = f"保存しました: {names}"
+                saved.append(f"{VENUE_LABELS[venue]} {FIELDS[field]}")
+            text = f"保存しました: {'、'.join(saved)}"
         except CredentialStoreError as error:
-            text = f"保存できませんでした: {error}"
+            # 一部だけ保存できた時は、保存できた項目も伝える(どこまで書けたかを分かるように)
+            done = f"保存できた項目: {'、'.join(saved)}。" if saved else ""
+            text = f"{done}保存できませんでした: {error}"
         finally:
             for edit in self._edits.values():
                 edit.clear()

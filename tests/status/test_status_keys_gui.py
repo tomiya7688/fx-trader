@@ -189,3 +189,91 @@ def test_widgets_carry_automation_names():
     ):
         widget = dialog.findChild(kind, name)
         assert widget is not None and widget.accessibleName(), name
+
+
+# {
+#   "責務": {"test_whitespace_only_value_is_not_saved": "空白だけの入力を保存しない検査"},
+#   "戻り値": []
+# }
+def test_whitespace_only_value_is_not_saved():
+    store = MemoryStore()
+    dialog = KeysDialog(lambda: store)
+    dialog.findChild(QLineEdit, "key-gmo-api_key").setText("   ")
+    dialog.save_keys()
+    assert store.items == {}
+    assert "入力されたキーはありません" in dialog.findChild(QLabel, "keys-message").text()
+
+
+# {
+#   "責務": {"test_whitespace_only_input_clears_the_field": "空白だけの欄を空にする検査"},
+#   "戻り値": []
+# }
+def test_whitespace_only_input_clears_the_field():
+    store = MemoryStore()
+    dialog = KeysDialog(lambda: store)
+    edit = dialog.findChild(QLineEdit, "key-gmo-api_key")
+    edit.setText("   ")
+    dialog.save_keys()
+    assert store.items == {}
+    assert edit.text() == ""
+
+
+# {
+#   "責務": {"test_pasted_value_is_saved_trimmed": "前後の空白と改行を落として保存する検査"},
+#   "戻り値": []
+# }
+def test_pasted_value_is_saved_trimmed():
+    store = MemoryStore()
+    dialog = KeysDialog(lambda: store)
+    dialog.findChild(QLineEdit, "key-gmo-api_key").setText(f" {SECRET}\n")
+    dialog.save_keys()
+    assert store.items[target_name("gmo", "api_key")] == SECRET
+
+
+# 保存先が途中で失敗するための偽の保存先。指定した対象だけ保存に失敗させる
+class FailingStore(MemoryStore):
+    def __init__(self, fail_on: str) -> None:
+        super().__init__()
+        self._fail_on = fail_on
+
+    # {
+    #   "責務": {"save": "失敗する対象だけ保存に失敗する"},
+    #   "引数": {"target": "対象の名前", "value": "値"},
+    #   "戻り値": [],
+    #   "エラー": {"CredentialStoreError": "失敗対象のとき"}
+    # }
+    def save(self, target: str, value: str) -> None:
+        from fx_trader.status.credentials import CredentialStoreError
+
+        if target == self._fail_on:
+            raise CredentialStoreError("保存できない(テスト)")
+        super().save(target, value)
+
+
+# {
+#   "責務": {"test_partial_save_failure_says_what_was_saved": "保存できた項目も伝える検査"},
+#   "戻り値": []
+# }
+def test_partial_save_failure_says_what_was_saved():
+    store = FailingStore(fail_on=target_name("gmo", "api_secret"))
+    dialog = KeysDialog(lambda: store)
+    dialog.findChild(QLineEdit, "key-gmo-api_key").setText(SECRET)
+    dialog.findChild(QLineEdit, "key-gmo-api_secret").setText("OTHER-SECRET-789")
+    dialog.save_keys()
+    message = dialog.findChild(QLabel, "keys-message").text()
+    assert "GMOコイン APIキー" in message
+    assert "保存できませんでした" in message
+    assert "一部だけ" in dialog.findChild(QLabel, "keys-state-gmo").text()
+    assert SECRET not in message and "OTHER-SECRET" not in message
+
+
+# {
+#   "責務": {"test_partial_state_names_the_missing_field": "足りない項目の名前を出す検査"},
+#   "戻り値": []
+# }
+def test_partial_state_names_the_missing_field():
+    from fx_trader.status.keys_gui import keys_state_text
+
+    text = keys_state_text({"api_key": True, "api_secret": False})
+    assert "APIシークレット" in text
+    assert "APIキーは登録済み" not in text
