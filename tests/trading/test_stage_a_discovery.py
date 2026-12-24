@@ -18,6 +18,27 @@ def row(t, real, xs=(3.0, 2.0, -1.0)):
     return DiscoveryRow(t_decide=t, t_exit=t + 1, opinions=ops, realized_bp=real, cost_bp=0.5)
 
 
+def test_cost_bp_is_required():
+    # 費用を渡し忘れると黙って費用なしになるので、既定値を持たせない
+    with pytest.raises(TypeError):
+        DiscoveryRow(t_decide=0, t_exit=1, opinions=[], realized_bp=1.0)  # type: ignore[call-arg]
+
+
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf"), -0.5])
+def test_rejects_non_finite_or_negative_cost(bad):
+    ops = [Opinion(pid="p0", x=1.0, t_avail=0)]
+    with pytest.raises(ValueError):
+        DiscoveryRow(t_decide=0, t_exit=1, opinions=ops, realized_bp=1.0, cost_bp=bad)
+
+
+def test_accepts_zero_cost():
+    ops = [Opinion(pid="p0", x=1.0, t_avail=0)]
+    assert (
+        DiscoveryRow(t_decide=0, t_exit=1, opinions=ops, realized_bp=1.0, cost_bp=0.0).cost_bp
+        == 0.0
+    )
+
+
 def test_rejects_rows_at_or_after_confirm_start():
     end = discovery_end_ms("fx")
     with pytest.raises(DiscoveryBoundaryError):
