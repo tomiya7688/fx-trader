@@ -6300,6 +6300,12 @@ state = "未接続"
 basis = "研究スクリプト。暗号資産・株・ETF・為替の日足を読み、積立てて売る16版と比べる相手を測って合否を付ける実行口（config/accumulate.toml）。結果は results/accumulate/v1.json、記録は docs/verification/20261224-accumulate-sell.md"
 
 [[part]]
+path = "scripts/research/accumulate_starts_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。積立てて売る版（月次・目標10%・損切り−30%）の開始日チェック。毎月の開始日で365日の窓と末尾までの窓を測り、積立てのみ・一括と比べる（config/accumulate_starts.toml、版1）。結果は results/accumulate/starts_v1.json、記録は docs/verification/20261224-accumulate-start-dates.md"
+
+[[part]]
 path = "docs/features/accumulate-sell.md"
 kind = "まとめ"
 state = "未接続"

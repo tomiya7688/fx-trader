@@ -4,6 +4,7 @@
 
 - 目的: 利用者の提案の「時間で定額を積み立てて、上がった時に売る」方式を、暗号資産（主な対象）・株・ETF・為替で、費用の後の円で測ります。
 - 状態: 版1の事前登録（`config/accumulate.toml`）を結果の前に固定し、測定しました。結果と合否は [検証記録](../verification/20261224-accumulate-sell.md) に書きます。
+- 開始日の偶然チェック: 暗号資産の売る版（月次・目標10%・損切り−30%）を開始日ごとにずらして測りました（事前登録 `config/accumulate_starts.toml`、実行口 `scripts/research/accumulate_starts_run.py`）。365日の窓では不合格です。記録は [開始日の偶然チェック](../verification/20261224-accumulate-start-dates.md)。
 - 最終確認日: 2026-12-24
 - 関連: [株・ETFの日足の取引](trend-duration.md#株etfの日足の取引)、[検証のポータル](../verification/README.md)、設定 `config/accumulate.toml`、結果 `results/accumulate/v1.json`
 
