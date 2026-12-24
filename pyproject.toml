@@ -58,6 +58,12 @@ select = ["E", "F", "I", "UP", "B"]
 "tests/research/test_multi_tf_scan.py" = ["E501"]
 "scripts/research/accuracy_stage_a_trade.py" = ["E501"]
 "tests/predict/test_accuracy_stage_a_store.py" = ["E501"]
+# 研究のテスト(LLM判定の試行・レジーム見送り・TSMOM柱)は、JSON風コメントの「責務」の1行が長く、折ると JSON として無効になるため、行の長さの検査から外す
+"tests/research/test_llm_judge_pilot.py" = ["E501"]
+"tests/research/test_llm_judge_pilot_v2.py" = ["E501"]
+"tests/research/test_llm_judge_pilot_v3.py" = ["E501"]
+"tests/research/test_regime_skip.py" = ["E501"]
+"tests/research/test_tsmom_pillar.py" = ["E501"]
 # 株・ETFの日足の物差し(版1)のテストは、JSON風コメントが長いので行の長さの検査から外す
 "tests/predict/test_equity_daily_run.py" = ["E501"]
 # 株・ETFの保有日数版(版2)の物差しとテストは、JSON風コメントが長いので行の長さの検査から外す

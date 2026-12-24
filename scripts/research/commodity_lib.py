@@ -13,7 +13,9 @@ from pathlib import Path
 import numpy as np
 
 DATA = Path("/tmp/w/data")
-CACHE = Path(__file__).resolve().parents[2] / "data" / "research_cache"  # 一時の /tmp は使わず、data/ の中(gitignore済み)
+CACHE = (
+    Path(__file__).resolve().parents[2] / "data" / "research_cache"
+)  # 一時の /tmp は使わず、data/ の中(gitignore済み)
 REPO = Path(__file__).resolve().parents[2]  # リポジトリの根(設定の data/ と同じ場所)
 DB = (REPO / "data" / "fx_trader.sqlite3").as_posix()
 
