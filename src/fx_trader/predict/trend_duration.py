@@ -218,6 +218,21 @@ def flows_until(close, t: int, cfg: TrendConfig = DEFAULT_CONFIG) -> list[Flow]:
 #   "引数": {"close": "価格の列（tより後は読まない）", "t": "判断時点の足", "cfg": "流れの見方の固定値"},
 #   "戻り値": {"state": "TrendState。向きが0なら速さはNaN"}
 # }
+# {
+#   "責務": {"direction_and_age": "全時点の向きと経過を、先頭から1回の計算で出す（取引の模擬用）"},
+#   "処理": [
+#     "各時点の向きは lag 本前との符号で決める（trend_state と同じ）",
+#     "各時点の経過は今の向きが続いた本数（trend_state と同じ、未来の足を読まない）"
+#   ],
+#   "引数": {"close": "終値の列", "cfg": "流れの固定値"},
+#   "戻り値": {"direction": "時点ごとの向き（整数の配列）", "age": "時点ごとの経過（整数の配列、向きが0の時は0）"}
+# }
+def direction_and_age(close, cfg: TrendConfig = DEFAULT_CONFIG) -> tuple[np.ndarray, np.ndarray]:
+    logc = _log(close)
+    sgn = _signs(logc, cfg.lag)
+    return sgn, _run_age(sgn)
+
+
 def trend_state(close, t: int, cfg: TrendConfig = DEFAULT_CONFIG) -> TrendState:
     logc = _log(np.asarray(close, dtype=float)[: t + 1])
     sgn = _signs(logc, cfg.lag)
