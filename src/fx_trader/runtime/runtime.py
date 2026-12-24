@@ -36,7 +36,7 @@ from fx_trader.ledger.analytics import Pair, by_account, join_outcomes
 from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.market_hours import is_open
 from fx_trader.models import MINUTE_MS, Quote
-from fx_trader.modes.gate import advance_revocations, guarded_submit
+from fx_trader.modes.gate import advance_revocations, confirm_revoked, guarded_submit
 from fx_trader.modes.manager import ModeError, ModeManager
 from fx_trader.modes.market_days import market_open_days
 from fx_trader.modes.promotion import ModeData
@@ -1343,7 +1343,10 @@ class Runtime:
 
     # {
     #   "責務": {"_approve"},
-    #   "処理": ["全体か銘柄の承認を、口座の運用モードに頼む。条件を満たさなければ理由を返す"],
+    #   "処理": [
+    #     "全体か銘柄の承認を、口座の運用モードに頼む。条件を満たさなければ理由を返す",
+    #     "取り消し中の銘柄は、確認期間を使う前に拒否する"
+    #   ],
     #   "引数": {"slot": "口座", "scope": "allか銘柄", "now_ms": "現在の時刻"},
     #   "戻り値": {"result": "(成功か, 結果の文)"}
     # }
@@ -1352,6 +1355,9 @@ class Runtime:
             if scope == "all":
                 slot.manager.approve_global(now_ms)
             else:
+                # 取り消し中は、確認期間を使う前に拒否する
+                if slot.manager.state.revoking(scope):
+                    return False, f"{scope}は承認の取り消し中です"
                 data = self._promotion_data(slot)
                 # 確認期間は判定の前に一度だけ使う。判定に入る前に記録し、二度目は使わせない
                 found = data.holdouts.get(scope)
@@ -1376,6 +1382,7 @@ class Runtime:
     #   "責務": {"_revoke": "承認の取り消しの開始か、取消失敗の確認を、口座の運用モードに頼む"},
     #   "処理": [
     #     "取り消しは、記録した時点で実の新規注文が止まる。続けて注文の取消を1回進める",
+    #     "取消失敗の確認は modes.gate に渡し、即時決済を始められない間は断る",
     #     "記録できない時は、全口座の新規注文を止める"
     #   ],
     #   "引数": {
@@ -1389,7 +1396,8 @@ class Runtime:
     ) -> tuple[bool, str]:
         try:
             if kind == "confirm_revoked":
-                slot.manager.confirm_revoked(scope, now_ms)
+                trader = self.real_trader if slot.account_id == led.ACCOUNT_MAIN else None
+                confirm_revoked(slot.manager, scope, now_ms, trader)
                 return True, f"{scope}を取消済みにしました"
             slot.manager.request_revoke(scope, now_ms, close_now=close_now)
         except ModeError as error:

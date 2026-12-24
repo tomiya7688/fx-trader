@@ -4,6 +4,7 @@
 # }
 import os
 import re
+import sqlite3
 
 import pytest
 from status_data import NOW, fill_ledger, sample_snapshot
@@ -19,6 +20,7 @@ from fx_trader.modes.state import make_reason  # noqa: E402
 from fx_trader.status.gui import StatusWindow, overall_lines, view_tables  # noqa: E402
 from fx_trader.status.operations import OPERATIONS  # noqa: E402
 from fx_trader.status.reasons import reason_text  # noqa: E402
+from fx_trader.status.snapshot import AccountDetail  # noqa: E402
 from fx_trader.status.store import StatusStore  # noqa: E402
 from fx_trader.status.view import load_view  # noqa: E402
 from fx_trader.storage import Store  # noqa: E402
@@ -492,7 +494,7 @@ def test_revoke_asks_only_approved_scopes(tmp_path):
     assert "EUR_JPY" in asked[0] and "BTC_JPY" not in asked[0]
     with StatusStore(status_path) as status:
         sent = [r.params for r in status.requests() if r.kind == "revoke_approval"]
-    assert {"scope": "EUR_JPY", "close_now": "1"} in sent
+    assert {"scope": "EUR_JPY", "close_now": "1", "account_id": "main"} in sent
 
 
 def test_revoke_cancel_creates_nothing(tmp_path):
@@ -527,3 +529,58 @@ def test_approval_state_is_shown_in_japanese(tmp_path):
     assert overall_lines(view)["status-approval"] == "未承認"
     for step in ("request", "retry", "failed", "done"):
         assert "revoke" not in reason_text(make_reason("revoke", [step]))
+
+
+def test_revoke_uses_the_account_shown_on_the_screen(tmp_path):
+    # mainの記録も公開も無く、only-01だけを使う形
+    QApplication.instance() or QApplication([])
+    ledger_path = tmp_path / "ledger.sqlite3"
+    status_path = tmp_path / "status.sqlite3"
+    with Store(ledger_path) as ledger:
+        change = ModeChange(NOW - 100, "EUR_JPY", "practice", make_reason("approve"), "only-01")
+        save(ledger, [change])
+    detail = AccountDetail("only-01", "model", "evaluation", None)
+    with StatusStore(status_path) as status:
+        status.publish(sample_snapshot(accounts=(detail,)), NOW - 1000)
+    win = StatusWindow(
+        ledger_path,
+        status_path,
+        now_ms=lambda: NOW,
+        pick_scopes=lambda scopes: scopes,
+        confirm_revoke=lambda scopes, down: False,
+    )
+    view = load_view(ledger_path, status_path, NOW)
+    rows = {row[0]: row for row in view_tables(view)["symbols"][1]}
+    assert rows["EUR_JPY"][2] == "承認済み"
+    assert "受け付けました" in win.run_operation("revoke_approval")
+    with StatusStore(status_path) as status:
+        sent = [r.params for r in status.requests() if r.kind == "revoke_approval"]
+    assert sent == [{"scope": "EUR_JPY", "account_id": "only-01"}]
+
+
+def test_a_failure_in_the_middle_shows_accepted_and_missing_targets(tmp_path, monkeypatch):
+    win, ledger_path, status_path = window(
+        tmp_path,
+        pick_scopes=lambda scopes: scopes,
+        confirm_revoke=lambda scopes, down: False,
+    )
+    with Store(ledger_path) as ledger:
+        save(
+            ledger,
+            [
+                ModeChange(NOW - 100, scope, "practice", make_reason("approve"))
+                for scope in ("EUR_JPY", "USD_JPY")
+            ],
+        )
+    original = StatusStore.add_request
+
+    def second_fails(self, kind, params, now_ms):
+        if params["scope"] != "EUR_JPY":
+            raise sqlite3.OperationalError("locked")
+        return original(self, kind, params, now_ms)
+
+    monkeypatch.setattr(StatusStore, "add_request", second_fails)
+    message = win.run_operation("revoke_approval")
+    assert "1件受け付けました" in message
+    missing = message.split("依頼を作っていない対象: ")[1]
+    assert "USD_JPY" in missing and "EUR_JPY" not in missing

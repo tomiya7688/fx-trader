@@ -5,7 +5,7 @@ from modes_data import D0, SYMBOL, at, cfg, change, open_every_day
 
 from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import ModeChange, Order
-from fx_trader.modes.gate import advance_revocations, guarded_submit
+from fx_trader.modes.gate import advance_revocations, confirm_revoked, guarded_submit
 from fx_trader.modes.manager import ModeError, ModeManager, closes_real
 from fx_trader.modes.promotion import ModeData
 from fx_trader.modes.state import make_reason, restore
@@ -400,3 +400,22 @@ def test_an_order_that_never_settles_ends_as_failed(store, case):
     assert "x" in load(store, ModeChange)[-1].reason
     manager.confirm_revoked(SYMBOL, LATE + 1)
     assert stage(manager) == "done"
+
+
+def test_a_failure_is_not_confirmed_while_the_close_cannot_start(store):
+    manager = make(store)
+    manager.request_revoke(SYMBOL, NOW, close_now=True)
+    broker = FakeBroker(order("entry"))
+    broker.fail = True
+    broker.positions = [position()]
+    broker.positions_down = True
+    trader = FakeTrader(broker)
+    for count in range(3):
+        step(manager, trader, NOW + count * 10_000)
+    assert stage(manager) == "failed" and trader.closed == []
+    with pytest.raises(ModeError, match="建玉"):
+        confirm_revoked(manager, SYMBOL, NOW + 40_000, trader)
+    assert stage(manager) == "failed"
+    broker.positions_down = False
+    confirm_revoked(manager, SYMBOL, NOW + 50_000, trader)
+    assert trader.closed == ["p1"] and stage(manager) == "done"

@@ -163,12 +163,22 @@ class StatusView:
 
 # {
 #   "責務": {"latest_modes": "口座の、対象ごとの最新のモード変更を返す"},
-#   "処理": ["その口座のモード変更を追記の順に読み、同じ対象は後の行を使う"],
+#   "処理": [
+#     "対象ごとに、記録の順で最後の変更を選ぶ",
+#     "復元した全体が緊急停止なら、全体は最後の緊急停止の記録を返す"
+#   ],
 #   "引数": {"ledger": "記録の保存先", "account_id": "口座の識別子。既定はmain"},
 #   "戻り値": {"modes": "対象(allか銘柄)から最新のモード変更への辞書"}
 # }
 def latest_modes(ledger: Store, account_id: str = ACCOUNT_MAIN) -> dict[str, ModeChange]:
-    return {change.scope: change for change in changes_for(load(ledger, ModeChange), account_id)}
+    changes = changes_for(load(ledger, ModeChange), account_id)
+    found = {change.scope: change for change in changes}
+    # 緊急停止の後に行き違いの記録が並んでも、解除の記録まで緊急停止として扱う
+    if restore(changes).mode(SCOPE_ALL) == "emergency" and found[SCOPE_ALL].mode != "emergency":
+        found[SCOPE_ALL] = next(
+            c for c in reversed(changes) if c.scope == SCOPE_ALL and c.mode == "emergency"
+        )
+    return found
 
 
 # {
@@ -332,6 +342,19 @@ def _account_ids(
         ids.remove(ACCOUNT_MAIN)
         ids.insert(0, ACCOUNT_MAIN)
     return ids
+
+
+# {
+#   "責務": {"display_account": "画面が全体のモードと承認を表示する口座を返す"},
+#   "処理": ["公開した口座と記録の口座を並べ、mainがあればmain、なければ先頭にする"],
+#   "引数": {"ledger": "記録の保存先", "status": "状態の保存先"},
+#   "戻り値": {"account_id": "口座の識別子"},
+#   "エラー": {"StatusDataError": "スナップショットを読めない"}
+# }
+def display_account(ledger: Store, status: StatusStore) -> str:
+    found = status.snapshot()
+    details = _details(None if found is None else found[1])
+    return _account_ids(ledger, details, load(ledger, Trade))[0]
 
 
 # {

@@ -496,3 +496,25 @@ def test_unreadable_mode_records_stop_real_orders(ledger, status, monkeypatch):
     monkeypatch.setattr("fx_trader.runtime.runtime.load", broken)
     runtime._reload_modes()
     assert runtime.manager.can_trade_real(SYMBOL) is False
+
+
+def test_approval_of_a_revoking_symbol_does_not_use_the_holdout(ledger, status, monkeypatch):
+    runtime = make(ledger, status)
+    runtime.start(START)
+    save(
+        ledger,
+        [
+            ModeChange(START, SYMBOL, "practice", make_reason("approve")),
+            ModeChange(START, SYMBOL, "evaluation", make_reason("stop", ["G1"])),
+            ModeChange(START, SYMBOL, "evaluation", make_reason("revoke", ["request"])),
+        ],
+    )
+    runtime._reload_modes()
+    claimed = []
+    holdout = SimpleNamespace(ledger_id="id", period="p")
+    data = SimpleNamespace(holdouts={SYMBOL: holdout})
+    monkeypatch.setattr(runtime, "_promotion_data", lambda slot: data)
+    runtime.promotion = SimpleNamespace(claim_holdout=lambda *args: claimed.append(args))
+    ok, message = runtime._approve(runtime._main, SYMBOL, START + MINUTE_MS)
+    assert not ok and "取り消し中" in message
+    assert claimed == []

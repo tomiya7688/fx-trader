@@ -52,7 +52,13 @@ from fx_trader.status.operations import (
 from fx_trader.status.reasons import reason_text, request_state_text
 from fx_trader.status.snapshot import PositionView, StatusDataError
 from fx_trader.status.store import StatusStore
-from fx_trader.status.view import StatusView, approval_states, judgement_lines, load_view
+from fx_trader.status.view import (
+    StatusView,
+    approval_states,
+    display_account,
+    judgement_lines,
+    load_view,
+)
 from fx_trader.storage import Store
 
 _MODES = {"evaluation": "評価", "practice": "実践", "emergency": "緊急停止"}
@@ -691,7 +697,8 @@ class StatusWindow(QMainWindow):
     #   "責務": {"_revoke_targets": "取り消しの対象を選んで確認し、依頼を作る"},
     #   "処理": [
     #     "停止中と対象なしは、依頼を作らず文を返す",
-    #     "対象を選び、確認して、対象ごとに submit_operation で依頼を作る"
+    #     "画面の表示と同じ口座の承認から対象を選び、確認して、その口座への依頼を対象ごとに作る",
+    #     "途中で保存に失敗したら、受け付けた件数と、依頼を作っていない対象を返す"
     #   ],
     #   "引数": {"kind": "revoke_approvalかconfirm_revoked"},
     #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
@@ -708,7 +715,9 @@ class StatusWindow(QMainWindow):
                 )
             # 取消失敗の対象は、取り消しをもう一度依頼できる(決済を送り直すため)
             wanted = ("valid", "failed") if revoking else ("failed",)
-            states = approval_states(ledger)
+            # 画面の表示と同じ口座の承認を対象にし、依頼もその口座へ向ける
+            account_id = display_account(ledger, status)
+            states = approval_states(ledger, account_id)
             found = [scope for scope, state in states.items() if state in wanted]
             candidates = sorted(found, key=lambda scope: (scope != SCOPE_ALL, scope))
             if not candidates:
@@ -726,20 +735,25 @@ class StatusWindow(QMainWindow):
                 lines = [("対象", "、".join(scope_label(s) for s in chosen))]
                 if not self._confirm(kind, op.description, lines, False):
                     return None
-            results = [
-                (
-                    scope,
-                    submit_operation(
+            results: list[tuple[str, OperationResult]] = []
+            for index, scope in enumerate(chosen):
+                try:
+                    result = submit_operation(
                         ledger,
                         status,
                         kind,
                         self.now_ms(),
                         scope=scope,
+                        account_id=account_id,
                         close_now=close_now,
-                    ),
-                )
-                for scope in chosen
-            ]
+                    )
+                except Exception as error:  # 受け付け済みの依頼は残るので、分けて知らせる
+                    missing = "、".join(scope_label(s) for s in chosen[index:])
+                    return (
+                        f"{approve_summary(results, op.label)} 保存に失敗したため({error})、"
+                        f"依頼を作っていない対象: {missing}"
+                    )
+                results.append((scope, result))
         return approve_summary(results, op.label)
 
     # {

@@ -14,7 +14,7 @@ from collections.abc import Sequence
 
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange
 from fx_trader.ledger.records import Order as LedgerOrder
-from fx_trader.modes.manager import ModeManager, closes_real
+from fx_trader.modes.manager import ModeError, ModeManager, closes_real
 from fx_trader.trading.broker import BrokerError, OrderNotFound
 from fx_trader.trading.records import UNSETTLED_STATES, OrderRequest, OrderState
 from fx_trader.trading.trader import SubmitResult, Trader
@@ -162,6 +162,37 @@ def advance_revocations(
             note = " ".join(f"{name}: {','.join(ids)}" for name, ids in parts if ids)
             out += manager.record_revoke(scope, "failed", now_ms, note)
     return out
+
+
+# {
+#   "責務": {"confirm_revoked": "取消失敗の利用者の確認を、即時決済を失わない形で受け付ける"},
+#   "処理": [
+#     "取消失敗で即時決済を選んでいれば、まだ始めていない決済を先に始める",
+#     "建玉の一覧を取れなければ、確認を断って取消失敗のままにする",
+#     "それ以外は運用モードの確認に渡す"
+#   ],
+#   "引数": {
+#     "manager": "モードの管理", "scope": "allか銘柄", "now_ms": "時刻",
+#     "trader": "実口座の trader。実の接続がなければNone"
+#   },
+#   "戻り値": {"changes": "保存した変更"},
+#   "エラー": {
+#     "ModeError": "取消失敗でない、建玉の一覧を取れない",
+#     "LedgerWriteError": "保存できない"
+#   }
+# }
+def confirm_revoked(
+    manager: ModeManager, scope: str, now_ms: int, trader: Trader | None
+) -> list[ModeChange]:
+    item = manager.state.scope(scope)
+    out: list[ModeChange] = []
+    if trader is not None and item.revoke == "failed" and item.revoke_close_now:
+        out, remaining = _close_positions(manager, trader, scope, now_ms)
+        if remaining is None:
+            raise ModeError(
+                f"{scope}は建玉の一覧を取れず、即時決済を始められないため、取消済みにできません"
+            )
+    return out + manager.confirm_revoked(scope, now_ms)
 
 
 # {

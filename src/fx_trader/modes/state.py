@@ -12,8 +12,10 @@
 #     "revoke: 承認の取り消し。番号はrequest(取消要求)、retry(取消再試行)、failed(取消失敗)、done(取消済み)、",
 #     "close(建玉の即時決済を始めた。メモは建玉の番号)",
 #     "revokeの記録のモードは確かめず、今のモードに当てはめます(画面の緊急停止の追記と行き違うため)",
-#     "緊急停止から実践へは直接移れません。そのような記録は不正として、全体を評価に戻します",
-#     "読めない記録と不正な並びがあれば、それまでの状態を捨てて、評価モードに戻します"
+#     "緊急停止から実践へは直接移れません。そのような記録は不正として、状態を捨てます",
+#     "緊急停止は、記録の行き違いや読めない記録があっても消しません。解除の記録だけで外れます",
+#     "緊急停止の後に届いた全体のhit、model、review、stopは、モードを変えずに当てはめます",
+#     "読めない記録と不正な並びがあれば、緊急停止を除く状態を捨てて、評価モードに戻します"
 #   ]
 # }
 from collections.abc import Iterable
@@ -239,7 +241,10 @@ class ModeState:
 
     # {
     #   "責務": {"apply": "記録を1件当てはめて、状態を変える"},
-    #   "処理": ["理由を読み、種類ごとに、移れるモードか確かめて、状態を変える"],
+    #   "処理": [
+    #     "理由を読み、種類ごとに、移れるモードか確かめて、状態を変える",
+    #     "緊急停止中の全体に届いた停止は、理由と時刻だけを足してモードは変えない"
+    #   ],
     #   "引数": {"item": "モード変更の記録"},
     #   "戻り値": [],
     #   "エラー": {"ModeStateError": "読めない、または今の状態から移れない。状態は変えない"}
@@ -249,7 +254,13 @@ class ModeState:
         scope = self.scope(item.scope)
         ts = item.ts_ms
         before = scope.mode
-        if event == "emergency":
+        # 画面の緊急停止の追記と行き違った、古い状態を見た記録。緊急停止のまま当てはめる
+        overtaken = item.scope == SCOPE_ALL and before == "emergency"
+        if event == "stop" and overtaken:
+            self._need(bool(codes), "停止の理由の番号がありません")
+            scope.reasons = tuple(codes)
+            scope.stops_ms = (*scope.stops_ms, ts)
+        elif event == "emergency":
             self._need(
                 item.scope == SCOPE_ALL and item.mode == "emergency", "緊急停止は全体だけです"
             )
@@ -358,12 +369,17 @@ class ModeState:
 
     # {
     #   "責務": {"_note": "モードを変えない記録(hit、model、review)を当てはめる"},
+    #   "処理": [
+    #     "記録のモードが今のモードと同じことを確かめて、値を足す",
+    #     "緊急停止中の全体は、行き違いの記録として、モードを確かめずに当てはめる"
+    #   ],
     #   "引数": {"event": "種類", "codes": "番号", "item": "記録", "scope": "対象の状態"},
     #   "戻り値": [],
     #   "エラー": {"ModeStateError": "記録のモードが今のモードと違う、値が不正"}
     # }
     def _note(self, event: str, codes: list[str], item: ModeChange, scope: ScopeState) -> None:
-        self._need(item.mode == scope.mode, "記録のモードが今のモードと違います")
+        overtaken = item.scope == SCOPE_ALL and scope.mode == "emergency"
+        self._need(overtaken or item.mode == scope.mode, "記録のモードが今のモードと違います")
         if event == "hit":
             self._need(bool(codes), "該当の番号がありません")
             if scope.mode != "practice":
@@ -378,7 +394,7 @@ class ModeState:
             if kind == "changed":
                 scope.blocks["model"] = item.ts_ms
         else:
-            self._need(scope.mode == "evaluation", "見直しは評価の間だけです")
+            self._need(overtaken or scope.mode == "evaluation", "見直しは評価の間だけです")
             scope.blocks["review"] = item.ts_ms
 
 
@@ -392,10 +408,32 @@ def changes_for(changes: Iterable[ModeChange], account_id: str) -> list[ModeChan
 
 
 # {
+#   "責務": {"_reset": "緊急停止だけを引き継いだ、評価の状態を作る"},
+#   "処理": [
+#     "緊急停止の期間の一覧は、解除の済んだ分も引き継ぐ",
+#     "全体が緊急停止なら、モード、始まった時刻、自動で戻さない理由を引き継ぐ"
+#   ],
+#   "引数": {"old": "捨てる状態"},
+#   "戻り値": {"state": "新しい状態"}
+# }
+def _reset(old: ModeState) -> ModeState:
+    state = ModeState()
+    state.emergencies = old.emergencies
+    before = old.scope(SCOPE_ALL)
+    if before.mode == "emergency":
+        kept = state.scope(SCOPE_ALL)
+        kept.mode = "emergency"
+        kept.since_ms = before.since_ms
+        kept.blocks["emergency"] = before.blocks["emergency"]
+    return state
+
+
+# {
 #   "責務": {"restore": "保存した記録の並びから、状態を復元する"},
 #   "処理": [
 #     "記録を順に当てはめる",
-#     "読めない記録や、移れない記録があれば、それまでの状態を捨てて評価に戻し、続きを当てはめる"
+#     "読めない記録や、移れない記録があれば、それまでの状態を捨てて評価に戻し、続きを当てはめる",
+#     "状態を捨てる時も、緊急停止の期間と、続いている緊急停止は引き継ぐ"
 #   ],
 #   "引数": {"changes": "追記した順のモード変更の記録"},
 #   "戻り値": {"state": "状態。捨てた回数はresets"}
@@ -408,6 +446,6 @@ def restore(changes: list[ModeChange]) -> ModeState:
             state.apply(item)
         except ModeStateError:
             resets += 1
-            state = ModeState()
+            state = _reset(state)
     state.resets = resets
     return state
