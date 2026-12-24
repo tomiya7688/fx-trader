@@ -94,7 +94,8 @@ class Flow:
 #     "rem_median": "残りの長さの中央値（本数）。足りない時はNaN",
 #     "p_hold": "今のペースが次のhorizon本の間続く確率（今の速さのrho倍を下回らない）",
 #     "base_hold": "速さを見ない基準のペース継続の確率",
-#     "base_rem": "基準：全体の完了した流れの長さの中央値（経過によらない定数）"
+#     "base_rem": "基準：全体の完了した流れの長さの中央値（経過によらない定数）",
+#     "base_rem_age": "基準（経過の長さ版）：経過age以上続いた完了した流れの、残り（長さ−経過）の中央値。速さは見ない"
 #   }
 # }
 @dataclass(frozen=True)
@@ -108,6 +109,7 @@ class TrendEstimate:
     p_hold: float
     base_hold: float
     base_rem: float
+    base_rem_age: float
 
 
 # {
@@ -381,13 +383,38 @@ def _reference(closes, target, t, cfg, d, a, v, band):
 #   "引数": {"closes": "銘柄ごとの価格", "t": "判断時点", "cfg": "固定値"},
 #   "戻り値": {"median": "中央値。流れが無ければNaN"}
 # }
-def _completed_median(closes, t, cfg) -> float:
+def _completed_lengths(closes, t, cfg) -> list[int]:
     lengths = []
     for c in closes:
         for f in flows_until(c, t, cfg):
             if f.ended and not f.truncated:
                 lengths.append(f.end - f.start)
+    return lengths
+
+
+# {
+#   "責務": {"_completed_median": "判断時点までに完了した流れの長さの中央値（全体の基準）を返す"},
+#   "処理": ["_completed_lengths の長さの中央値を取る。無ければNaN"],
+#   "引数": {"closes": "銘柄ごとの価格（tより後は読まない）", "t": "判断時点の足", "cfg": "流れの見方の固定値"},
+#   "戻り値": {"median": "中央値（本数）。無ければNaN"}
+# }
+def _completed_median(closes, t, cfg) -> float:
+    lengths = _completed_lengths(closes, t, cfg)
     return float(np.median(lengths)) if lengths else float("nan")
+
+
+# {
+#   "責務": {"completed_age_median": "経過age以上続いた完了した流れの、残りの長さ（長さ−age）の中央値を返す（速さは見ない）"},
+#   "処理": [
+#     "長さがage以上の流れだけを選ぶ",
+#     "選んだ流れの長さからageを引き、その中央値を取る"
+#   ],
+#   "引数": {"lengths": "完了した流れの長さ（本数）の列", "age": "判断時点の経過（本数）"},
+#   "戻り値": {"median": "残りの長さの中央値（本数）。該当する流れが無ければNaN"}
+# }
+def completed_age_median(lengths, age: int) -> float:
+    rem = [L - age for L in lengths if L >= age]
+    return float(np.median(rem)) if rem else float("nan")
 
 
 # {
@@ -407,10 +434,12 @@ def _completed_median(closes, t, cfg) -> float:
 def estimate(closes, target: int, t: int, cfg: TrendConfig = DEFAULT_CONFIG) -> TrendEstimate:
     state = trend_state(closes[target], t, cfg)
     nan = float("nan")
-    base_rem = _completed_median(closes, t, cfg)
+    lengths = _completed_lengths(closes, t, cfg)
+    base_rem = float(np.median(lengths)) if lengths else nan
+    base_rem_age = completed_age_median(lengths, state.age) if state.direction != 0 else nan
     if state.direction == 0 or not state.speed > 0:
         return TrendEstimate(
-            state.direction, state.age, state.speed, 0, nan, nan, nan, nan, base_rem
+            state.direction, state.age, state.speed, 0, nan, nan, nan, nan, base_rem, base_rem_age
         )
     d, a, v = state.direction, state.age, state.speed
 
@@ -428,7 +457,9 @@ def estimate(closes, target: int, t: int, cfg: TrendConfig = DEFAULT_CONFIG) -> 
         times, surv = km_survival(bt_all, be_all)
         base_hold = float(_km_at(times, surv, cfg.horizon))
 
-    return TrendEstimate(d, a, v, n_ref, rem_mean, rem_median, p_hold, base_hold, base_rem)
+    return TrendEstimate(
+        d, a, v, n_ref, rem_mean, rem_median, p_hold, base_hold, base_rem, base_rem_age
+    )
 
 
 # {
@@ -474,6 +505,7 @@ def evaluate(closes, cfg: TrendConfig = DEFAULT_CONFIG, step: int = 10) -> list[
                     "n_ref": est.n_ref,
                     "pred_rem": est.rem_mean,
                     "base_rem": est.base_rem,
+                    "base_rem_age": est.base_rem_age,
                     "real_rem": real_rem,
                     "pred_hold": est.p_hold,
                     "base_hold": est.base_hold,
