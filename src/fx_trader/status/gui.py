@@ -146,16 +146,21 @@ def scope_label(scope: str) -> str:
 
 
 # {
-#   "責務": {"approve_detail_text": "一括承認の確認の画面に出す、対象ごとの判定の内容の文を作る"},
+#   "責務": {"approve_detail_text": "一括承認の確認に出す、承認先の口座と判定の文を作る"},
 #   "処理": [
-#     "承認は取引してよいという許可で、取引するかは仮想口座の判定が決めることを先頭に書く",
+#     "先頭に、承認先の口座を出す(依頼と同じ口座)",
+#     "承認は取引してよいという許可で、取引するかは仮想口座の判定が決めることを書く",
 #     "対象ごとに、判定の項目と値を全部並べる"
 #   ],
-#   "引数": {"items": "(対象, 判定の項目と値の一覧)の一覧"},
+#   "引数": {
+#     "items": "(対象, 判定の項目と値の一覧)の一覧",
+#     "account_id": "承認先の口座(確認を開いた時に固定した口座)"
+#   },
 #   "戻り値": {"text": "確認の画面の本文"}
 # }
-def approve_detail_text(items: list[tuple[str, list[tuple[str, str]]]]) -> str:
+def approve_detail_text(items: list[tuple[str, list[tuple[str, str]]]], account_id: str) -> str:
     lines = [
+        f"承認先の口座: {account_id}(仮想)",
         "承認は「取引してもよい」という許可です。",
         "実際に取引するかは、仮想口座の成績による判定が別に決めます。",
         "銘柄を先に、全体(all)は最後に依頼します。",
@@ -337,7 +342,7 @@ class StatusWindow(QMainWindow):
     #     "now_ms": "現在の時刻を返す関数。なければ実時刻",
     #     "confirm": "(操作の名前, 説明, 判定の内容, 停止中か)を受けて実行するかを返す関数",
     #     "pick_scopes": "承認の対象を複数選ぶ関数。候補を受けて選んだ対象の一覧かNoneを返す",
-    #     "confirm_approve": "(対象と判定の内容の一覧, 停止中か)を受けて実行するかを返す関数",
+    #     "confirm_approve": "(対象と判定, 停止中か, 承認先の口座)を受けて実行するかを返す関数",
     #     "confirm_revoke": "(対象, 停止中か)を受け、即時決済の有無かNone(取りやめ)を返す関数",
     #     "credential_store": "APIキーの保存先を作る関数。既定はWindowsの資格情報マネージャー",
     #     "interval_ms": "更新の間隔"
@@ -351,7 +356,7 @@ class StatusWindow(QMainWindow):
         now_ms: Callable[[], int] | None = None,
         confirm: Callable[[str, str, list[tuple[str, str]], bool], bool] | None = None,
         pick_scopes: Callable[[list[str]], list[str] | None] | None = None,
-        confirm_approve: Callable[[list[tuple[str, list[tuple[str, str]]]], bool], bool]
+        confirm_approve: Callable[[list[tuple[str, list[tuple[str, str]]]], bool, str], bool]
         | None = None,
         confirm_revoke: Callable[[list[str], bool], bool | None] | None = None,
         credential_store: Callable[[], CredentialStore] | None = None,
@@ -649,24 +654,33 @@ class StatusWindow(QMainWindow):
     # {
     #   "責務": {"_approve_targets": "選んだ対象を確認してから、対象ごとに承認の依頼を作る"},
     #   "処理": [
+    #     "画面の表示と同じ口座(display_account)を1つ決め、判定と依頼の両方にその口座を使う",
     #     "対象が無ければ取りやめる",
     #     "銘柄を先、全体を最後に並べ、判定の内容を対象ごとに集める",
-    #     "確認で実行を選んだ時だけ、対象ごとに submit_operation で依頼を作る"
+    #     "確認で実行を選んだ時だけ、対象ごとに、その口座への submit_operation で依頼を作る"
     #   ],
     #   "引数": {"ledger": "記録の保存先", "status": "状態の保存先"},
     #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
     #   "副作用": ["承認の依頼を対象ごとに書く"]
     # }
     def _approve_targets(self, ledger: Store, status: StatusStore) -> str | None:
+        # 画面の表示と同じ口座を使う(mainが無い時も、表示と判定と依頼の口座を一致させる)
+        account_id = display_account(ledger, status)
         chosen = self._pick_scopes(self._scopes) or []
         if not chosen:
             return None
         ordered = [s for s in chosen if s != SCOPE_ALL] + [s for s in chosen if s == SCOPE_ALL]
-        items = [(scope, judgement_lines(ledger, scope)) for scope in ordered]
-        if not self._confirm_approve(items, False):
+        items = [(scope, judgement_lines(ledger, scope, account_id)) for scope in ordered]
+        # 確認の文と依頼に同じ口座を渡し、確認の後で承認先が変わらないようにする
+        if not self._confirm_approve(items, False, account_id):
             return None
         results = [
-            (scope, submit_operation(ledger, status, "approve", self.now_ms(), scope=scope))
+            (
+                scope,
+                submit_operation(
+                    ledger, status, "approve", self.now_ms(), scope=scope, account_id=account_id
+                ),
+            )
             for scope in ordered
         ]
         return approve_summary(results)
@@ -850,10 +864,16 @@ class StatusWindow(QMainWindow):
     #     "本文に、対象ごとの判定の内容と、承認が許可にすぎない旨を出す",
     #     "実行するを選んだ時だけ真を返す。既定の選択はキャンセル"
     #   ],
-    #   "引数": {"items": "(対象, 判定の内容)の一覧", "down": "停止中か(未使用)"},
+    #   "引数": {
+    #     "items": "(対象, 判定の内容)の一覧",
+    #     "down": "停止中か(未使用)",
+    #     "account_id": "承認先の口座。確認の文の先頭に出す"
+    #   },
     #   "戻り値": {"run": "実行するか"}
     # }
-    def _ask_approve(self, items: list[tuple[str, list[tuple[str, str]]]], down: bool) -> bool:
+    def _ask_approve(
+        self, items: list[tuple[str, list[tuple[str, str]]]], down: bool, account_id: str
+    ) -> bool:
         dialog = QDialog(self)
         dialog.setObjectName("confirm-approve")
         dialog.setWindowTitle("確認: 銘柄と全体の承認")
@@ -863,7 +883,7 @@ class StatusWindow(QMainWindow):
         layout.addWidget(
             QLabel(f"{len(items)}件の対象を承認します。下の判定の内容を確認してください。")
         )
-        detail = QPlainTextEdit(approve_detail_text(items))
+        detail = QPlainTextEdit(approve_detail_text(items, account_id))
         detail.setObjectName("approve-detail")
         detail.setAccessibleName("承認の判定の内容")
         detail.setReadOnly(True)
