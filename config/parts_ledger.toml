@@ -3769,6 +3769,12 @@ state = "土台で接続不要"
 basis = "研究スクリプト。種類が道具の土台として扱う。物差し・取引器からは import されない"
 
 [[part]]
+path = "scripts/research/scoreboard_btc_recheck.py"
+kind = "予想"
+state = "未接続"
+basis = "研究スクリプト。版7(BTCの列)の検証記録の数値を控えから再現する(分析の実行口)。物差し・取引器からは import されない"
+
+[[part]]
 path = "scripts/research/scoreboard_decompose.py"
 kind = "予想"
 state = "未接続"
