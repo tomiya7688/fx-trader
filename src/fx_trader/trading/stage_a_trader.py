@@ -162,7 +162,7 @@ def _jpy_per_quote(row: dict, asset: str) -> float | None:
 #   ],
 #   "引数": {"rows": "取引器の行(asset,symbol,t_decide を使う)", "rate_bars": "見積通貨の円レートの足({t_end, c})。JPY建てなら None でよい", "step_ms": "足の長さ(ms)"},
 #   "戻り値": {"rows": "quote_jpy を付けた行の新しいリスト"},
-#   "補足": "見積通貨が非円で rate_bars が無い行は quote_jpy=None になり、取引器が no_rate として建てない"
+#   "補足": "見積通貨が非円で rate_bars が無い行は quote_jpy=None になる。取引器は最小注文が有効(min_units が正)な時だけ、これを no_rate として見送る(最小注文が無効なら換算を使わず建てる)"
 # }
 def attach_quote_jpy(rows: list[dict], rate_bars: dict | None, step_ms: int) -> list[dict]:
     t_end = np.asarray(rate_bars["t_end"]) if rate_bars is not None else None
@@ -274,7 +274,7 @@ def _validate(rows: list[dict], rule: TradeRule, asset: str) -> list[dict]:
 #   "処理": [
 #     "資本に対し share を掛けた建玉。倍率の上限(設定とmax_leverageの小さい方)×資本を超えないよう切り詰める",
 #     "損切りの幅は stop_log があればそれ、なければ建てる足より前の stop_window 本の変化の標準偏差×stop_k(足りない・0なら見送り)",
-#     "最小注文(数量×判断時の価格×見積通貨の円レート)の単位へ切り下げ、届かなければ建てない。円レートが無い非円建ての行は建てず no_rate と数える",
+#     "最小注文(数量×判断時の価格×見積通貨の円レート)の単位へ切り下げ、届かなければ建てない。最小注文が有効(min_units が正)な時だけ、円レートが無い非円建ての行は建てず no_rate と数える(無効なら換算は不要で建てる)",
 #     "向きが0、または確率が下限未満なら建てない",
 #     "建値は次の足の始値o1(判断の足の終値で確定し、次の足の始値で約定する)",
 #     "損切りの価格は判断の終値c0基準。次の足の始値が既に損切りを越えていれば始値で決済(窓あき、理由gap)",

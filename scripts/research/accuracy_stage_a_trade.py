@@ -15,6 +15,33 @@ DEFAULT_PRED_DIR = "F:/fx_trader/data/stage_a_preds"
 
 
 # {
+#   "責務": {"load_cached_series": "組の1分足を、キャッシュに無ければ読んで返す(同じ組は1回だけ読む)"},
+#   "処理": ["(資産,銘柄)がキャッシュに無ければ、設定のsourceで段階Aの系列を読んで覚える", "覚えた値(無いならNone)を返す"],
+#   "引数": {"store": "読み取り専用のストア", "cache": "(資産,銘柄)→系列またはNoneのキャッシュ", "key": "asset,symbol,frame,..."},
+#   "戻り値": {"series": "1分足の系列、または系列が無い時 None"}
+# }
+def load_cached_series(store, cache: dict, key: dict):
+    k = (key["asset"], key["symbol"])
+    if k not in cache:
+        cfg = da.asset_config(key["asset"])
+        cache[k] = da.load_series_for_stage_a(store, cfg["source"], key["symbol"], key["asset"])
+    return cache[k]
+
+
+# {
+#   "責務": {"get_rate_bars_for": "円レート(USD_JPY等)の足を key の足で集約して返す。系列が無ければ None を返し、取引器が no_rate として見送れるようにする"},
+#   "処理": ["load_cached_series で系列を得る", "系列が None なら frame_bars を呼ばず None を返す", "あれば key の足で集約する"],
+#   "引数": {"store": "読み取り専用のストア", "cache": "系列のキャッシュ", "key": "asset,symbol(円レートの銘柄),frame,..."},
+#   "戻り値": {"bars": "frame_barsの結果、または系列が無い時 None"}
+# }
+def get_rate_bars_for(store, cache: dict, key: dict):
+    series = load_cached_series(store, cache, key)
+    if series is None:
+        return None  # 系列が無い時は frame_bars に渡さない(None の時刻参照で落ちるのを防ぐ)
+    return da.frame_bars(series, key["frame"])
+
+
+# {
 #   "責務": {"main": "データベースから足を作って run_compact_path を回し、結果のJSONを書く"},
 #   "処理": ["引数を読む", "銘柄ごとに1分足を読んで足にし、キャッシュする", "run_compact_path を呼ぶ"],
 #   "引数": [],
@@ -30,27 +57,21 @@ def main() -> int:
     with Store.read_only(a.db) as store:
         # {
         #   "責務": {"get_bars": "組の足を返す(銘柄ごとに1分足を1回だけ読む)"},
-        #   "処理": ["1分足を読み、足にして覚える"],
+        #   "処理": ["系列を読んで覚え、足にする"],
         #   "引数": {"key": "asset,symbol,frame,..."},
         #   "戻り値": {"bars": "frame_barsの結果"}
         # }
         def get_bars(key: dict) -> dict:
-            k = (key["asset"], key["symbol"])
-            if k not in cache:
-                cfg = da.asset_config(key["asset"])
-                cache[k] = da.load_series_for_stage_a(
-                    store, cfg["source"], key["symbol"], key["asset"]
-                )
-            return da.frame_bars(cache[k], key["frame"])
+            return da.frame_bars(load_cached_series(store, cache, key), key["frame"])
 
         # {
-        #   "責務": {"get_rate_bars": "非円建ての組の見積通貨の円レート(例 USD_JPY)の足を返す(1分足を1回だけ読む)"},
-        #   "処理": ["key の symbol(USD_JPY等)の1分足を読み、key の足で足にして覚える"],
+        #   "責務": {"get_rate_bars": "非円建ての組の見積通貨の円レート(例 USD_JPY)の足を返す。系列が無ければ None"},
+        #   "処理": ["get_rate_bars_for に委ねる"],
         #   "引数": {"key": "asset,symbol(円レートの銘柄),frame,..."},
-        #   "戻り値": {"bars": "frame_barsの結果"}
+        #   "戻り値": {"bars": "frame_barsの結果、または None"}
         # }
-        def get_rate_bars(key: dict) -> dict:
-            return get_bars(key)
+        def get_rate_bars(key: dict):
+            return get_rate_bars_for(store, cache, key)
 
         res = run_compact_path(a.pred_dir, get_bars, out_path=a.out, get_rate_bars=get_rate_bars)
     print(res["yen"]["total"])
