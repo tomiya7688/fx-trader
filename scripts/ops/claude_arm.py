@@ -24,12 +24,13 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from fx_trader.analysis.inference_overfit import hac_tstat
+from fx_trader.costs.canonical import STUDY_ROUNDTRIP_BP
 
 ROOT = Path(__file__).resolve().parents[2]
 AUX_DB = ROOT / "data" / "yahoo_aux.sqlite3"
 PREDICTIONS = ROOT / "results" / "forward" / "claude_arm_predictions.jsonl"
 OUT = ROOT / "results" / "forward" / "claude_arm.json"
-COST_BP = 10.0
+COST_BP = STUDY_ROUNDTRIP_BP
 # この秒数より古いロックファイルは、強制終了の残骸として取り除く
 STALE_LOCK_S = 600.0
 MIN_TRADES = 120

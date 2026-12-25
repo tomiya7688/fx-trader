@@ -14,12 +14,14 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from fx_trader.costs.canonical import STUDY_ROUNDTRIP_BP
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "results" / "discovery" / "tsmom_pillar.json"
 # 仕様で固定した値(変えない)
 LOOKBACK = 252
 HOLD = 5
-COST_BP = 10.0
+COST_BP = STUDY_ROUNDTRIP_BP
 DISC_START = pd.Timestamp("2021-12-01")
 DISC_END = pd.Timestamp("2023-06-30")
 HOLDOUT_START = pd.Timestamp("2026-08-29")
