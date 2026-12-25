@@ -19,6 +19,7 @@
 #     "実際のお金で取引してよいのは、識別子がmainの口座だけです"
 #   ]
 # }
+import copy
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
@@ -52,6 +53,20 @@ _HOUR_MS = 3_600_000
 _DAY_MS = 24 * _HOUR_MS
 # 取引日の番号から、その日の始め(日本時間7時)への差
 _DAY_SHIFT_MS = 2 * _HOUR_MS
+
+
+# 止める側の記録の種類。緊急停止、停止ルールによる停止、承認の取り消しが該当する。実践への承認は含まない
+_STOP_EVENTS = frozenset({"emergency", "stop", "revoke"})
+
+
+# {
+#   "責務": {"_all_stop_side": "変更の全てが止める側の記録かを返す"},
+#   "処理": ["各記録の理由の種類が止める側(緊急停止、停止、取り消し)のどれかを確かめる"],
+#   "引数": {"changes": "変更の一覧"},
+#   "戻り値": {"ok": "全てが止める側ならTrue。空の一覧はFalse"}
+# }
+def _all_stop_side(changes: Sequence[ModeChange]) -> bool:
+    return bool(changes) and all(parse_reason(item.reason)[0] in _STOP_EVENTS for item in changes)
 
 
 # {
@@ -225,6 +240,7 @@ class ModeManager:
     #   "責務": {"_commit": "変更を保存してから、状態に反映する"},
     #   "処理": [
     #     "保存された記録を読み直して、今の状態を作る。画面など別の書き手の緊急停止を取り込むため",
+    #     "読み直せない時は、変更が全て止める側の場合だけ、メモリの状態の写しを使う。承認などは拒否する",
     #     "読み直した状態に変更を当てはめて、移れるか確かめる。古い状態では確かめない",
     #     "保存する。失敗したら状態は変えない",
     #     "状態を、当てはめた写しに替える"
@@ -241,7 +257,10 @@ class ModeManager:
         try:
             trial = restore(changes_for(load(self._store, ModeChange), self.account_id))
         except (sqlite3.Error, KeyError, TypeError, ValueError) as error:
-            raise LedgerWriteError(f"記録を読み直せません: {error}") from error
+            # 止める側の記録は、壊れた記録があっても保存する。写しで確かめ、承認などは従来どおり拒否する
+            if not _all_stop_side(changes):
+                raise LedgerWriteError(f"記録を読み直せません: {error}") from error
+            trial = copy.deepcopy(self.state)
         try:
             for item in changes:
                 trial.apply(item)

@@ -8,10 +8,10 @@
 import pytest
 from modes_data import D0, SYMBOL, at, cfg, change
 
-from fx_trader.ledger.journal import load, save
+from fx_trader.ledger.journal import LedgerWriteError, kind_of_type, load, save
 from fx_trader.ledger.records import SCOPE_ALL, ModeChange
 from fx_trader.modes.manager import ModeError, ModeManager
-from fx_trader.modes.state import make_reason
+from fx_trader.modes.state import make_reason, parse_reason
 from fx_trader.storage import Store
 
 OTHER = "EUR_JPY"
@@ -58,3 +58,57 @@ def test_global_approval_is_refused_after_another_writer_stopped_everything(stor
     assert restored.mode(SCOPE_ALL) == "emergency"
     assert restored.mode(SYMBOL) == "practice"
     assert restored.state.resets == 0
+
+
+# {
+#   "責務": {"_break_ledger": "記録の一行を壊し、読み直しを失敗させる"},
+#   "処理": ["モード変更の種類に、中身の無い行を足す。読むと鍵の欠けで失敗する"],
+#   "引数": {"store": "保存先"},
+#   "戻り値": []
+# }
+def _break_ledger(store):
+    store.append_ledger([(kind_of_type(ModeChange), "broken", {})])
+
+
+# {
+#   "責務": {
+#     "test_user_stop_is_recorded_when_the_ledger_cannot_be_reread": "読めなくても停止は残る"
+#   },
+#   "処理": [
+#     "実践の銘柄がある状態で管理を開き、記録を壊す",
+#     "利用者の停止を実行すると、保存され、緊急停止になる",
+#     "保存された記録に緊急停止の理由がある"
+#   ],
+#   "引数": {"store": "保存先"},
+#   "戻り値": []
+# }
+def test_user_stop_is_recorded_when_the_ledger_cannot_be_reread(store):
+    save(store, [MODEL, change(at(D0, 2), SYMBOL, "practice", make_reason("approve"))])
+    manager = _open(store)
+    _break_ledger(store)
+    manager.user_stop(at(D0 + 1, 1))
+    assert manager.mode(SCOPE_ALL) == "emergency"
+    last = store.ledger_rows("mode")[-1][3]
+    assert parse_reason(last["reason"])[0] == "emergency"
+
+
+# {
+#   "責務": {
+#     "test_approval_is_refused_when_the_ledger_cannot_be_reread": "読めない時は承認を拒否する"
+#   },
+#   "処理": [
+#     "実践の銘柄がある状態で管理を開き、記録を壊す",
+#     "全体の承認は、保存できない扱いで拒否され、記録は増えない"
+#   ],
+#   "引数": {"store": "保存先"},
+#   "戻り値": []
+# }
+def test_approval_is_refused_when_the_ledger_cannot_be_reread(store):
+    save(store, [MODEL, change(at(D0, 2), SYMBOL, "practice", make_reason("approve"))])
+    manager = _open(store)
+    _break_ledger(store)
+    before = store.ledger_rows("mode")
+    with pytest.raises(LedgerWriteError):
+        manager.approve_global(at(D0 + 1, 2))
+    assert store.ledger_rows("mode") == before
+    assert manager.mode(SCOPE_ALL) == "evaluation"
