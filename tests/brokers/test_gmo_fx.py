@@ -1,0 +1,323 @@
+"""GMOコインFXの接続部品の試験。偽の通信と偽のキーだけを使い、実通信はしない。"""
+
+import importlib.util
+import json
+from pathlib import Path
+
+import pytest
+
+from fx_trader.brokers.dedup import SubmissionGuard
+from fx_trader.brokers.errors import BrokerMaintenance, SpecUnconfirmed
+from fx_trader.brokers.gmo_fx import (
+    GET_MIN_INTERVAL_S,
+    POST_MIN_INTERVAL_S,
+    GmoFxBroker,
+    GmoFxClient,
+    load_client,
+    sign,
+)
+from fx_trader.http import RateLimiter
+from fx_trader.status.credentials import VenueSecret
+from fx_trader.trading.broker import BrokerError, BrokerTimeout, GuardedBroker
+from fx_trader.trading.records import CloseRequest, Order, OrderRequest, OrderState, StopRequest
+
+URL = "https://forex-api.coin.z.com/private/test-only"
+PATH = "/test-only"
+KEY = "fake-key-0001"
+SECRET = "fake-secret-0002"
+
+
+# {
+#   "責務": {"FakeTransport": "決めた応答を返し、呼び出しを覚える偽の通信"},
+#   "フィールド": {
+#     "status": "HTTPの状態", "body": "本文", "error": "起こす例外", "calls": "呼び出し"
+#   }
+# }
+class FakeTransport:
+    # {
+    #   "責務": {"__init__": "返す応答を決める"},
+    #   "処理": ["値を覚える"],
+    #   "引数": {"body": "本文の値かバイト列", "status": "HTTPの状態", "error": "起こす例外"},
+    #   "戻り値": []
+    # }
+    def __init__(self, body: object = None, status: int = 200, error: Exception | None = None):
+        self.body = body if isinstance(body, bytes) else json.dumps(body).encode()
+        self.status = status
+        self.error = error
+        self.calls: list[tuple[str, str, dict[str, str]]] = []
+
+    # {
+    #   "責務": {"__call__": "呼び出しを覚えて応答を返す"},
+    #   "処理": ["例外の指定があれば起こす"],
+    #   "引数": {"method": "メソッド", "url": "呼び出し先", "headers": "ヘッダー"},
+    #   "戻り値": {"response": "(HTTPの状態, 本文)"}
+    # }
+    def __call__(self, method, url, headers):
+        self.calls.append((method, url, dict(headers)))
+        if self.error is not None:
+            raise self.error
+        return self.status, self.body
+
+
+# {
+#   "責務": {"_client": "偽の通信と偽のキーを持つ接続を作る"},
+#   "処理": ["待たない制限器と固定の時刻を使う"],
+#   "引数": {"transport": "偽の通信"},
+#   "戻り値": {"client": "接続"}
+# }
+def _client(transport: FakeTransport) -> GmoFxClient:
+    return GmoFxClient(
+        VenueSecret(KEY),
+        VenueSecret(SECRET),
+        transport,
+        limiter=RateLimiter(0),
+        clock_ms=lambda: 1700000000000,
+    )
+
+
+# {
+#   "責務": {"test_sign_matches_recorded_tool": "署名が、記録のある道具の署名と一致する"},
+#   "処理": ["道具のスクリプトを読み込み、同じ入力で比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_sign_matches_recorded_tool():
+    path = Path(__file__).resolve().parents[2] / "scripts" / "ops" / "gmo_order_latency.py"
+    spec = importlib.util.spec_from_file_location("gmo_order_latency", path)
+    tool = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(tool)
+    args = ("1700000000000", "POST", "/v1/order", '{"a":1}')
+    assert sign(VenueSecret(SECRET), *args) == tool.sign(SECRET, *args)
+
+
+# {
+#   "責務": {"test_get_signs_and_returns_data": "GETが3つのヘッダーを付け、dataを返す"},
+#   "処理": ["外枠だけの成功の応答を返す"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_get_signs_and_returns_data():
+    transport = FakeTransport({"status": 0, "data": {}})
+    assert _client(transport).get(URL, PATH) == {}
+    ((method, url, headers),) = transport.calls
+    assert (method, url) == ("GET", URL)
+    assert headers["API-KEY"] == KEY
+    assert headers["API-TIMESTAMP"] == "1700000000000"
+    assert headers["API-SIGN"] == sign(VenueSecret(SECRET), "1700000000000", "GET", PATH, "")
+
+
+# {
+#   "責務": {"test_maintenance": "メンテナンスの番号はBrokerMaintenanceにする"},
+#   "処理": ["2つの番号と、HTTPの失敗の場合を試す"],
+#   "引数": {"code": "番号", "http": "HTTPの状態"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(("code", "http"), [("ERR-5201", 200), ("ERR-5202", 503)])
+def test_maintenance(code, http):
+    body = {"status": 5, "messages": [{"message_code": code}]}
+    with pytest.raises(BrokerMaintenance):
+        _client(FakeTransport(body, http)).get(URL, PATH)
+
+
+# {
+#   "責務": {"test_bad_responses": "失敗や壊れた応答はBrokerErrorにし、秘密を文に含めない"},
+#   "処理": ["失敗の形を順に試し、再試行がないことも確かめる"],
+#   "引数": {"body": "本文", "http": "HTTPの状態"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("body", "http"),
+    [
+        ({"status": 1, "messages": [{"message_code": "ERR-0000"}]}, 200),
+        ({"status": 0}, 200),
+        ({"status": False, "data": {}}, 200),
+        ({"status": 0, "data": {}}, 500),
+        ([1], 200),
+        (b"<html>", 200),
+    ],
+)
+def test_bad_responses(body, http):
+    transport = FakeTransport(body, http)
+    with pytest.raises(BrokerError) as raised:
+        _client(transport).get(URL, PATH)
+    assert not isinstance(raised.value, BrokerMaintenance)
+    assert KEY not in str(raised.value) and SECRET not in str(raised.value)
+    assert len(transport.calls) == 1
+
+
+# {
+#   "責務": {"test_transport_failures": "時間切れと通信の失敗を、秘密を含まない例外にする"},
+#   "処理": ["秘密を含む例外を偽の通信が起こす"],
+#   "引数": {"error": "起こす例外", "expected": "期待する例外"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [(TimeoutError(SECRET), BrokerTimeout), (ConnectionError(SECRET), BrokerError)],
+)
+def test_transport_failures(error, expected):
+    with pytest.raises(expected) as raised:
+        _client(FakeTransport(error=error)).get(URL, PATH)
+    assert SECRET not in str(raised.value)
+    assert raised.value.__suppress_context__
+
+
+# {
+#   "責務": {"test_get_rejects_unsafe_targets": "クエリや別のホストは、通信せず拒否する"},
+#   "処理": ["ValueErrorと呼び出し0回を確かめる"],
+#   "引数": {"url": "呼び出し先", "path": "署名のパス"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("url", "path"),
+    [
+        (URL + "?a=1", PATH),
+        (URL, PATH + "?a=1"),
+        ("https://example.com/test-only", PATH),
+        ("http://forex-api.coin.z.com/test-only", PATH),
+        (URL, "/other"),
+    ],
+)
+def test_get_rejects_unsafe_targets(url, path):
+    transport = FakeTransport({"status": 0, "data": {}})
+    with pytest.raises(ValueError):
+        _client(transport).get(url, path)
+    assert transport.calls == []
+
+
+# {
+#   "責務": {"test_rate_limit": "GETの間隔が1秒6回を超えない"},
+#   "処理": ["偽の時計と待つ関数で、2回目の待ち時間を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_rate_limit():
+    slept: list[float] = []
+    limiter = RateLimiter(GET_MIN_INTERVAL_S, clock=lambda: 0.0, sleep=slept.append)
+    client = GmoFxClient(
+        VenueSecret(KEY), VenueSecret(SECRET), FakeTransport({"status": 0, "data": []}), limiter
+    )
+    client.get(URL, PATH)
+    client.get(URL, PATH)
+    assert slept == [pytest.approx(1 / 6)]
+    assert POST_MIN_INTERVAL_S == 1.0
+
+
+# {
+#   "責務": {"test_unconfirmed_operations": "未確認の操作は、通信せず明示の例外で止まる"},
+#   "処理": ["8つの操作を呼ぶ"],
+#   "引数": {"operation": "操作の呼び出し"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    "operation",
+    [
+        lambda b: b.list_orders(),
+        lambda b: b.list_fills(),
+        lambda b: b.list_positions(),
+        lambda b: b.get_balance(),
+        lambda b: b.place_order(OrderRequest("c1", "USD_JPY", 1, 1.0, 1.0, 0)),
+        lambda b: b.place_stop(StopRequest("c2", "p", 1.0, 0)),
+        lambda b: b.close_position(CloseRequest("c3", "p", None, 0, "user")),
+        lambda b: b.cancel_order("c1", 0),
+    ],
+)
+def test_unconfirmed_operations(operation):
+    transport = FakeTransport({"status": 0, "data": {}})
+    with pytest.raises(SpecUnconfirmed) as raised:
+        operation(GmoFxBroker(_client(transport)))
+    assert not isinstance(raised.value, BrokerError)
+    assert transport.calls == []
+
+
+# {
+#   "責務": {"test_default_gate_rejects_entry": "既定の門では、建ては拒否になり通信しない"},
+#   "処理": ["GuardedBrokerで包んで建てる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_default_gate_rejects_entry():
+    transport = FakeTransport({"status": 0, "data": {}})
+    broker = GuardedBroker(GmoFxBroker(_client(transport)))
+    order = broker.place_order(OrderRequest("c1", "USD_JPY", 1, 1.0, 1.0, 0))
+    assert order.state == OrderState.REJECTED
+    assert not broker.virtual
+    assert transport.calls == []
+
+
+# {
+#   "責務": {"test_load_client": "キーが両方ある時だけ接続を作り、表示に値が出ない"},
+#   "処理": ["偽の保存先を使う"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_load_client():
+    saved = {"fx-trader:gmo:api_key": KEY, "fx-trader:gmo:api_secret": SECRET}
+
+    # {
+    #   "責務": {"Reader": "辞書を読む偽の保存先"}, "フィールド": {"values": "値"}
+    # }
+    class Reader:
+        def __init__(self, values):
+            self.values = values
+
+        def read(self, target):
+            return self.values.get(target)
+
+    client = load_client(Reader(saved), FakeTransport({}))
+    assert client is not None
+    assert KEY not in repr(vars(client)) and SECRET not in repr(vars(client))
+    del saved["fx-trader:gmo:api_secret"]
+    assert load_client(Reader(saved), FakeTransport({})) is None
+
+
+# {
+#   "責務": {"_order": "試験用の送る前の注文を作る"},
+#   "処理": ["送信中の建ての注文にする"],
+#   "引数": {"units": "数量"},
+#   "戻り値": {"order": "注文"}
+# }
+def _order(units: float = 1.0) -> Order:
+    return Order("c1", "USD_JPY", 1, units, "entry", "market", OrderState.SENDING, 0, 0)
+
+
+# {
+#   "責務": {"test_guard_sends_once": "同じ番号は1回だけ送る。内容が違えば拒否する"},
+#   "処理": ["2回送り、数量を変えて3回目を試す"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_guard_sends_once():
+    sent: list[int] = []
+
+    def send():
+        sent.append(1)
+        return Order("c1", "USD_JPY", 1, 1.0, "entry", "market", OrderState.ACCEPTED, 0, 1)
+
+    guard = SubmissionGuard()
+    first = guard.submit(_order(), send)
+    assert guard.submit(_order(), send) == first
+    assert first.state == OrderState.ACCEPTED and sent == [1]
+    with pytest.raises(ValueError):
+        guard.submit(_order(2.0), send)
+
+
+# {
+#   "責務": {"test_guard_unknown_is_not_resent": "結果が分からない番号は送り直さない"},
+#   "処理": ["送信で例外を起こし、同じ番号を送る。送信中の再入も確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_guard_unknown_is_not_resent():
+    guard = SubmissionGuard()
+    sent: list[int] = []
+
+    def send():
+        sent.append(1)
+        assert guard.submit(_order(), send).state == OrderState.UNKNOWN
+        raise BrokerTimeout("x")
+
+    with pytest.raises(BrokerTimeout):
+        guard.submit(_order(), send)
+    assert guard.submit(_order(), send).state == OrderState.UNKNOWN
+    assert sent == [1]

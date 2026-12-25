@@ -93,6 +93,7 @@
 | `src/fx_trader/storage.py` | 価格データ、取り込みの状態、予測の試行の記録をSQLiteに保存する | [2026-11-27-data-collection](plans/2026-11-27-data-collection.md) | | |
 | `src/fx_trader/strategies/` |  | [adoption-log](features/adoption-log.md)、[commodity-tokens](features/commodity-tokens.md) | | |
 | `src/fx_trader/streams.py` | 起動の方法に関係なく、出力を日本語で残せるようにする |  | | |
+| `src/fx_trader/brokers/` | 実際の業者の接続部品(GMOコインFX)。実注文は送らない | [gmo-fx-adapter](features/gmo-fx-adapter.md) | | `tests/brokers/` |
 | `src/fx_trader/trading/` |  | [fx-pro-review](features/fx-pro-review.md)、[2026-11-29-accounts-and-risk](plans/2026-11-29-accounts-and-risk.md) | | |
 | `scripts/ops/backup_stores.py` | 記録の保存先を別の物理ディスクへ写して確かめる。最後の控えの検査 | [データ収集の記録の控え](features/data-collection.md#記録の控え) | [初回の実測](verification/20261205-store-backup.md) | `tests/ops/test_backup_stores.py` |
 | `.claude/hooks/prompt_cloud.py` | 「次」の入力に、一巡の指示と毎回の設計の手順を添える | [設計の毎回の手順](workflow/designer.md) | `tests/test_cloud_hooks.py` |
