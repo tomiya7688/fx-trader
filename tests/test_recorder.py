@@ -87,6 +87,16 @@ def test_gap_not_filled(store):
     assert [b.start_ms - T0 for b in saved_bars(store)] == [0, 300_000]
 
 
+HEARTBEAT = '{"command": "heartbeat"}'
+
+
+def message_for(symbol, offset_s):
+    """指定した銘柄の気配の通知を作る。"""
+    item = json.loads(message(offset_s))
+    item["symbol"] = symbol
+    return json.dumps(item)
+
+
 class FakeSocket:
     def __init__(self, script):
         self.script = list(script)
@@ -104,6 +114,10 @@ class FakeSocket:
     async def recv(self):
         # 実際の受信と同じく、他の処理へ順番を渡す
         await asyncio.sleep(0)
+        if self.script[0] == "beat":
+            # 実データのない心拍を、無言になるまで送り続ける
+            await asyncio.sleep(0.01)
+            return HEARTBEAT
         item = self.script.pop(0)
         if item == "silent":
             await asyncio.sleep(10)
@@ -112,7 +126,7 @@ class FakeSocket:
         return item
 
 
-def run_stream(sink, scripts, symbols=("USD_JPY",)):
+def run_stream(sink, scripts, symbols=("USD_JPY",), recv_timeout_s=0.05):
     """scriptsの数だけ接続し、使い切ったら停止する。"""
     sockets, delays = [], []
 
@@ -129,7 +143,9 @@ def run_stream(sink, scripts, symbols=("USD_JPY",)):
             if len(sockets) == len(scripts) and seconds != 1.1:
                 stop.set()
 
-        await record_stream(connect, symbols, sink, stop, recv_timeout_s=0.05, sleep=fake_sleep)
+        await record_stream(
+            connect, symbols, sink, stop, recv_timeout_s=recv_timeout_s, sleep=fake_sleep
+        )
 
     asyncio.run(asyncio.wait_for(main(), 5))
     return sockets, delays
@@ -183,6 +199,76 @@ def test_error_response_does_not_reconnect_the_quote_stream(store):
     sockets, delays = run_stream(QuoteSink(store, 1000), [[error] * 5 + [message(1), closed()]])
     assert len(sockets) == 1
     assert len(store.quotes("gmo_fx", "USD_JPY", 0, 10**15)) == 1
+
+
+# {
+#   "責務": {
+#     "test_heartbeats_alone_do_not_keep_the_connection":
+#       "心拍だけが届く接続は、実データが無言の時間を超えたら接続し直すことを確かめる"
+#   },
+#   "処理": ["心拍だけの接続の後に、待ちを倍にして接続し直すかを調べる"],
+#   "引数": {"store": "保存先"},
+#   "戻り値": []
+# }
+def test_heartbeats_alone_do_not_keep_the_connection(store):
+    # 心拍の間隔(0.01秒)より十分長い無言の時間で、タイマーの揺れに左右されないようにする
+    sockets, delays = run_stream(
+        QuoteSink(store, 1000), [["beat"], ["beat"], ["beat"], [closed()]], recv_timeout_s=0.3
+    )
+    assert len(sockets) == 4
+    assert [d for d in delays if d != 1.1] == [1, 2, 4, 8]
+
+
+# {
+#   "責務": {
+#     "test_rejected_subscription_keeps_other_symbols":
+#       "1件の購読が拒否されても、他の銘柄の気配が同じ接続で保存されることを確かめる"
+#   },
+#   "処理": ["拒否の応答の後に、別の銘柄の気配を送り、保存されるか調べる"],
+#   "引数": {"store": "保存先"},
+#   "戻り値": []
+# }
+def test_rejected_subscription_keeps_other_symbols(store):
+    error = '{"error": "ERR-5003 Request too many."}'
+    script = [error, message_for("EUR_JPY", 1), closed()]
+    sockets, _ = run_stream(QuoteSink(store, 1000), [script], ("USD_JPY", "EUR_JPY"))
+    assert len(sockets) == 1
+    assert len(store.quotes("gmo_fx", "EUR_JPY", 0, 10**15)) == 1
+
+
+# {
+#   "責務": {
+#     "test_repeated_disconnects_are_logged_sparsely_at_the_cap":
+#       "上限の待ちで切れ続ける時は、ログを間隔を空けて残すことを確かめる"
+#   },
+#   "処理": ["上限に達してからの切断のログの数を数える"],
+#   "引数": {"store": "保存先", "caplog": "ログの記録"},
+#   "戻り値": []
+# }
+def test_repeated_disconnects_are_logged_sparsely_at_the_cap(store, caplog):
+    run_stream(QuoteSink(store, 1000), [[closed()] for _ in range(9)])
+    cut = [r for r in caplog.records if "接続が切れました" in r.getMessage()]
+    # 1,2,4,8,16,32秒の間は毎回、上限の60秒は間隔を空けて1回
+    assert len(cut) == 7
+
+
+# {
+#   "責務": {
+#     "test_invalid_silence_is_rejected": "無言の秒数が正の有限の値でなければ拒むことを確かめる"
+#   },
+#   "処理": ["0、負数、NaNを渡して、ValueErrorになるか調べる"],
+#   "引数": {"store": "保存先"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("value", [0, -1, float("nan"), float("inf")])
+def test_invalid_silence_is_rejected(store, value):
+    async def main():
+        await record_stream(
+            lambda: None, ["USD_JPY"], QuoteSink(store, 1000), asyncio.Event(), recv_timeout_s=value
+        )
+
+    with pytest.raises(ValueError):
+        asyncio.run(main())
 
 
 def test_storage_failure_stops():

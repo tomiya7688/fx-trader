@@ -241,6 +241,7 @@ def run_stream(
     parse=parse_gmo_book,
     on_pause=None,
     books=None,
+    recv_timeout_s=0.05,
     **options,
 ):
     """接続を順に使い、使い切った後の再接続の待ちで停止する。"""
@@ -291,7 +292,7 @@ def run_stream(
             store,
             stop,
             subscribe_interval_s=1.1,
-            recv_timeout_s=0.05,
+            recv_timeout_s=recv_timeout_s,
             sleep=sleep,
             clock=clock,
             monotonic=lambda: (clock.now - T0) / 1000,
@@ -679,6 +680,43 @@ def test_broken_message_does_not_stop_other_symbols(store, caplog):
 
 
 # {
+#   "責務": {"Beats": "実データがなく心拍だけが届く接続を作る"},
+#   "フィールド": {},
+#   "処理": ["心拍を無言になるまで返し続ける"],
+#   "引数": {},
+#   "戻り値": []
+# }
+class Beats(FakeSocket):
+    # {
+    #   "責務": {"recv": "心拍を返す"},
+    #   "処理": ["少し待ってから心拍を返す"],
+    #   "引数": {},
+    #   "戻り値": {"result": "心拍"}
+    # }
+    async def recv(self):
+        await asyncio.sleep(0.01)
+        return '{"command": "heartbeat"}'
+
+
+# {
+#   "責務": {
+#     "test_heartbeats_alone_do_not_keep_the_connection":
+#       "心拍だけの接続は、実データが無言の時間を超えたら接続し直すことを確かめる"
+#   },
+#   "処理": ["心拍だけの接続の後に、接続し直して待ちが増えるか調べる"],
+#   "引数": {"store": "保存先"},
+#   "戻り値": []
+# }
+def test_heartbeats_alone_do_not_keep_the_connection(store):
+    clock = Clock()
+    connected, delays = run_stream(
+        store, clock, [Beats(clock, []), FakeSocket(clock, [(1, closed())])], recv_timeout_s=0.3
+    )
+    assert len(connected) == 2
+    assert delays == [1, 2]
+
+
+# {
 #   "責務": {"refused": "板を受け取った直後に、失敗の応答が届く接続を作る"},
 #   "処理": ["正しい通知の後に失敗の応答を返し、その後にも通知を残す"],
 #   "引数": {"clock": "偽の時計", "offset": "受信のミリ秒"},
@@ -950,6 +988,33 @@ def test_failed_connections_do_not_count_as_clean_time(store):
     sockets += [Unreachable(clock, []), Unreachable(clock, []), sixth]
     run_stream(store, clock, sockets)
     assert sixth.script == []
+
+
+# {
+#   "責務": {
+#     "test_silence_keeps_the_floor_set_by_a_refusal":
+#       "失敗の応答で決めた待ちの下限が、無言の切断で1秒に戻らないことを確かめる"
+#   },
+#   "処理": [
+#     "2回断られた接続の後に、実データのない接続を無言にする",
+#     "無言の切断の待ちが、直前の下限(2秒)より短くならず倍になるか調べる"
+#   ],
+#   "引数": {"store": "保存先"},
+#   "戻り値": []
+# }
+def test_silence_keeps_the_floor_set_by_a_refusal(store):
+    clock = Clock()
+    silent = Beats(clock, [])
+    sockets = [
+        refused(clock, 1000),
+        refused(clock, 2000),
+        silent,
+        FakeSocket(clock, [(1, closed())]),
+    ]
+    connected, delays = run_stream(store, clock, sockets, recv_timeout_s=0.3)
+    assert len(connected) == 4
+    # 1回目の断りは1秒、2回目は2秒。無言の切断はその倍を待つ
+    assert delays == [1, 2, 4, 8]
 
 
 # {

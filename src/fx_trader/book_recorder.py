@@ -205,7 +205,7 @@ async def record_book_stream(
     #     "StreamFault": "失敗の応答で接続し直す"
     #   }
     # }
-    def handle(message: str) -> None:
+    def handle(message: str) -> bool:
         try:
             events = parse(message)
         except SourceRejected as error:
@@ -217,6 +217,8 @@ async def record_book_stream(
         # 出来事がない通知も、接続が生きている証拠になる
         store.insert(books.confirm(source, now_ms))
         live_step(events, now_ms)
+        # 実データ(出来事)がある時だけ真。心拍などは無言の判定に数えない
+        return bool(events)
 
     # {
     #   "責務": {"cut": "受信が途切れた取得元の状態を捨てる"},
