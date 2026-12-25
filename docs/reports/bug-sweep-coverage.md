@@ -48,8 +48,8 @@
 | `live_bars（モジュール）` | 未確認 | - | - | - |
 | `live_check（モジュール）` | 未確認 | - | - | - |
 | `locks（モジュール）` | 未確認 | - | - | - |
-| `macro（モジュール）` | 未確認 | - | - | - |
-| `macro_context` | 未確認 | - | - | - |
+| `macro（モジュール）` | 一部 | 2026-12-26 | 0 | `macro.py` の全行と `predict/macro.py` を読み、夏時間の切替日（2026-03-08・11-01前後）と日本の確定時刻を実測で確認（手計算と一致）。未確認: `load_macro` の1系列欠けで全体が止まる設計（仕様として記述）、保存済みの日足の確定前の値（データの版は未検証）|
+| `macro_context` | 一部 | 2026-12-26 | 1件（修正済み: `features._aligned_level` が、記号Bの観測が始まる前の日に先頭の未来の値を使う。回帰テスト `tests/macro_context/test_aligned_level.py`） | `timing`・`_aligned` を読み、同じ日付の規則を確認。未確認: `features.py` の残りの式、`walkforward`・`country`・`breadth`・`universe` の各規則。関連の設計上の注意: `fx_factors.monthly_usable` は月次金利を翌月1日から使うが、公表の遅れ（1〜3か月）との差は未確認 |
 | `market_hours（モジュール）` | 未確認 | - | - | - |
 | `models（モジュール）` | 未確認 | - | - | - |
 | `modes` | 一部 | 2026-12-26 | 1件（修正済み: 本番の即時決済を選んだ取消が業者なしで取消済みになる。回帰テストあり `tests/modes/test_modes_bughunt.py`） | 2026-12-26: 承認の取り消しはコードにある（`gate.py`・`state.py`）ので、取消の段階・業者なしの経路を読み、再現テストで確認。 承認（approve_symbol・approve_global）、確認期間の使用、台帳の読み書き、C1〜C10を確認。詳細は下の節。承認の取り消しは未実装（設計書どおり） 2026-12-25に緊急停止後の自動再開の不具合2件を直した（PR155と後続）。詳細は [運用モードの報告](bug-report-2026-12-25-modes.md) |
