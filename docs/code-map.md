@@ -202,3 +202,4 @@
 | `scripts/research/r17_growth_frontier.py` | 日次損益から、推定誤差・建玉の滑り・倍率を入れた1年後の分布を測る | [R17](reports/r17-growth-frontier.md) | [記録](verification/20261204-r17-growth-frontier.md) | |
 | `scripts/research/r18_concentration.py` | 先行遅行の稼ぎの、BCH・大きい日・遅れ・返しの待ちへの依存を測る | [R18](reports/r18-lag-concentration.md) | [記録](verification/20261204-r18-lag-concentration.md) | `tests/analysis/test_r18_concentration.py` |
 | `scripts/research/r18_exit_split.py` | 取引表との行の照合と、返しの待ち別・捨てた合図の分解 | [R18](reports/r18-lag-concentration.md) | [記録](verification/20261204-r18-lag-concentration.md) | |
+| `scripts/research/core_satellite_starts_run.py`（関数 window_core、measure_market） | 核と衛星の開始日チェック。毎月1日の開始日・365日の窓で、9版と一括の差を判定する（先読みなし） | [核と衛星](features/core-satellite.md#開始日の偶然チェック版1事前登録) | `tests/test_core_satellite_starts.py` | [検証記録](verification/20261225-core-satellite-starts.md) |
