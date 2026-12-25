@@ -720,3 +720,121 @@ def test_stop_text_reads_naturally_for_any_cause():
         assert "未満ため" not in text and "低いため" not in text and "未知ため" not in text
     assert "（原因は直近の利益÷損失が基準未満）" in reason_text("stop:S2")
     assert "（原因はZZ9）" in reason_text("stop:ZZ9")
+
+
+# {
+#   "責務": {"test_empty_tables_show_a_note_and_hide_it_when_rows_arrive":
+#     "行が無い表に空の説明を出し、行で消すことを確かめる"},
+#   "処理": [
+#     "依頼が無い窓で空の説明を出すことを見る",
+#     "依頼を1件入れて更新し、説明が消えることを見る"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_empty_tables_show_a_note_and_hide_it_when_rows_arrive(tmp_path):
+    win, _, status_path = window(tmp_path)
+    label = win.findChild(QLabel, "empty-requests")
+    assert label is not None and label.text() == "まだ依頼はありません"
+    assert not label.isHidden()
+    with StatusStore(status_path) as status:
+        status.add_request("emergency_stop", {}, NOW)
+    win.refresh()
+    assert label.isHidden()
+
+
+# {
+#   "責務": {"test_every_table_has_an_empty_note_with_its_own_text":
+#     "全部の表に空の説明があり、表ごとに文が違うことを確かめる"},
+#   "処理": ["5つの表の空の説明の文を集め、5つとも空でなく、重ならないことを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_every_table_has_an_empty_note_with_its_own_text(tmp_path):
+    win, *_ = window(tmp_path)
+    texts = {}
+    for name in ("accounts", "positions", "symbols", "alerts", "requests"):
+        label = win.findChild(QLabel, f"empty-{name}")
+        assert label is not None, name
+        texts[name] = label.text()
+    assert all(texts.values()), texts
+    assert len(set(texts.values())) == 5, texts
+    assert texts["alerts"] == "異常はありません"
+
+
+# {
+#   "責務": {"test_unreadable_database_does_not_claim_empty_tables":
+#     "読めない時は、空の表を『異常はありません』と言わないことを確かめる"},
+#   "処理": ["壊れたDBで更新し、空の説明が『読めない』を出すことを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_unreadable_database_does_not_claim_empty_tables(tmp_path):
+    QApplication.instance() or QApplication([])
+    ledger_path = tmp_path / "ledger.sqlite3"
+    status_path = tmp_path / "status.sqlite3"
+    ledger_path.write_bytes(b"not a database" * 100)
+    status_path.write_bytes(b"not a database" * 100)
+    win = StatusWindow(ledger_path, status_path, now_ms=lambda: NOW)
+    win.refresh()
+    for name in ("alerts", "requests"):
+        assert "読めない" in win.findChild(QLabel, f"empty-{name}").text()
+
+
+# {
+#   "責務": {"test_resume_column_names_its_numbers":
+#     "再開の基準の値に、取引日と件数の名前が付くことを確かめる"},
+#   "処理": ["銘柄の表の再開の基準の欄が、名前つきの文になっていることを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_resume_column_names_its_numbers(tmp_path):
+    _, ledger_path, status_path = window(tmp_path)
+    view = load_view(ledger_path, status_path, NOW)
+    header, rows = view_tables(view)["symbols"]
+    assert header[-1] == "再開の基準(取引日、件数)", header
+    cells = [row[-1] for row in rows if row[-1] != "-"]
+    assert cells and all(cell.startswith("取引日 ") and "、件数 " in cell for cell in cells), cells
+
+
+# {
+#   "責務": {"test_operation_names_say_what_happens": "操作名が起きることを表すことを確かめる"},
+#   "処理": ["3つの操作の名前を見る。内部の識別子は変わらないことも見る"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_operation_names_say_what_happens():
+    assert OPERATIONS["confirm_revoked"].label == "取消失敗を取消済みにする"
+    assert OPERATIONS["evaluation_stop"].label == "仮想口座の評価を止める"
+    assert OPERATIONS["evaluation_start"].label == "仮想口座の評価を再開する"
+    assert set(OPERATIONS) >= {"confirm_revoked", "evaluation_stop", "evaluation_start"}
+
+
+# {
+#   "責務": {
+#     "test_stopping_evaluation_asks_and_cancel_creates_nothing":
+#     "評価の停止で確認の画面が出て、取りやめると依頼が作られないことを確かめる"
+#   },
+#   "処理": ["確認の画面の実物を差し替えずに開き、キャンセルで閉じた時に依頼が無いことを見る"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え"},
+#   "戻り値": []
+# }
+def test_stopping_evaluation_asks_and_cancel_creates_nothing(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    shown = []
+
+    def fake_exec(self):
+        # 確認の画面は出るが、利用者は何も押さない(取りやめと同じ)
+        shown.append((self.windowTitle(), self.text()))
+        return 0
+
+    monkeypatch.setattr(QMessageBox, "exec", fake_exec)
+    _, ledger_path, status_path = window(tmp_path)
+    win = StatusWindow(ledger_path, status_path, now_ms=lambda: NOW)
+    assert win.run_operation("evaluation_stop") is None
+    assert len(shown) == 1, shown
+    assert shown[0][0] == "確認: 仮想口座の評価を止める"
+    assert "仮想口座の評価を止めます" in shown[0][1]
+    with StatusStore(status_path) as status:
+        assert not any(r.kind == "evaluation_stop" for r in status.requests())

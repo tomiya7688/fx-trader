@@ -191,6 +191,21 @@ def approve_summary(results: list[tuple[str, OperationResult]], label: str = "�
 
 
 # {
+#   "責務": {"EMPTY_NOTES": "行が無い表に出す、表ごとの空の説明の文"},
+#   "処理": ["表の名前から空の説明の文を引けるようにする。読めない時も同じ表の名前を使う"],
+#   "引数": {},
+#   "戻り値": {"notes": "表の名前から空の説明の文への辞書"}
+# }
+EMPTY_NOTES: dict[str, str] = {
+    "accounts": "仮想口座はまだありません",
+    "positions": "建玉はありません",
+    "symbols": "銘柄はありません",
+    "alerts": "異常はありません",
+    "requests": "まだ依頼はありません",
+}
+
+
+# {
 #   "責務": {"view_tables": "表示の値を、画面の表の内容にする"},
 #   "処理": [
 #     "口座の一覧、建玉、銘柄、異常、依頼の結果の5つの表を作る",
@@ -246,8 +261,8 @@ def view_tables(view: StatusView) -> dict[str, Table]:
         resume = (
             "-"
             if row.resume is None
-            else f"{row.resume.days_done}/{row.resume.days_needed}取引日、"
-            f"{row.resume.trades_done}/{row.resume.trades_needed}件"
+            else f"取引日 {row.resume.days_done}/{row.resume.days_needed}、"
+            f"件数 {row.resume.trades_done}/{row.resume.trades_needed}"
         )
         approval = APPROVAL_TEXT.get(row.approval or "", "未承認")
         mode = _MODES.get(row.mode, row.mode)
@@ -286,7 +301,7 @@ def view_tables(view: StatusView) -> dict[str, Table]:
                 "現在の価格",
                 "価格の状態",
                 "直近の予測と自信",
-                "再開の基準",
+                "再開の基準(取引日、件数)",
             ],
             symbols,
         ),
@@ -381,6 +396,7 @@ class StatusWindow(QMainWindow):
         self._lines: dict[str, QLabel] = {}
         self._line_titles: dict[str, str] = {}
         self._tables: dict[str, QTableWidget] = {}
+        self._empty_notes: dict[str, QLabel] = {}
         self.setWindowTitle("状態の画面")
         self.setObjectName("status-window")
         self.setAccessibleName("状態の画面")
@@ -451,8 +467,18 @@ class StatusWindow(QMainWindow):
             table.horizontalHeader().setStretchLastSection(True)
             table.verticalHeader().setVisible(False)
             table.setMinimumHeight(_min_table_height(table))
-            tabs.addTab(table, title)
+            # 行が無い時は空の説明を出し、表は隠す。行が入ると説明を消して表を出す
+            page = QWidget()
+            page_layout = QVBoxLayout(page)
+            note = QLabel(EMPTY_NOTES[name])
+            note.setObjectName(f"empty-{name}")
+            note.setAccessibleName(EMPTY_NOTES[name])
+            note.setWordWrap(True)
+            page_layout.addWidget(note)
+            page_layout.addWidget(table, 1)
+            tabs.addTab(page, title)
             self._tables[name] = table
+            self._empty_notes[name] = note
 
         from fx_trader.services.gui import ServicesPanel
 
@@ -520,7 +546,8 @@ class StatusWindow(QMainWindow):
     #   "責務": {"refresh": "記録と状態を読んで、表示を差し替える"},
     #   "処理": [
     #     "読めない時は、最後の表示を残さず、読めないことだけを表示する",
-    #     "読めた時は、全体の文と5つの表を更新する"
+    #     "読めた時は、全体の文と5つの表を更新する",
+    #     "行が無い表は、表の上に空の説明を出す。読めない時は『読めないため表示できません』と出す"
     #   ],
     #   "引数": {},
     #   "戻り値": []
@@ -531,8 +558,12 @@ class StatusWindow(QMainWindow):
         except StatusDataError as error:
             for name in self._lines:
                 self._set_line(name, "-")
-            for table in self._tables.values():
+            for name, table in self._tables.items():
                 table.setRowCount(0)
+                # 読めないのに「異常はありません」などと出すと誤解するので、読めないことを出す
+                self._empty_notes[name].setText("読めないため表示できません")
+                self._empty_notes[name].setAccessibleName("読めないため表示できません")
+                self._empty_notes[name].setVisible(True)
             self._set_line("status-trader", f"読めません: {error}")
             return
         for name, text in overall_lines(view).items():
@@ -547,6 +578,11 @@ class StatusWindow(QMainWindow):
                 for c, cell in enumerate(row):
                     table.setItem(r, c, QTableWidgetItem(cell))
             _fit_columns(table)
+            # 行が無い時だけ空の説明を出す(行が入ったら消す)
+            note = self._empty_notes[name]
+            note.setText(EMPTY_NOTES[name])
+            note.setAccessibleName(EMPTY_NOTES[name])
+            note.setVisible(not rows)
 
     # {
     #   "責務": {"run_operation": "操作1つを、必要なら確認してから実行する"},

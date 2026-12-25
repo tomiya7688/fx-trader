@@ -340,8 +340,8 @@ def _symbols(view: StatusView) -> str:
         resume = (
             "-"
             if row.resume is None
-            else f"{row.resume.days_done}/{row.resume.days_needed}取引日、"
-            f"{row.resume.trades_done}/{row.resume.trades_needed}件"
+            else f"取引日 {row.resume.days_done}/{row.resume.days_needed}、"
+            f"件数 {row.resume.trades_done}/{row.resume.trades_needed}"
         )
         rows.append(
             (
@@ -356,7 +356,14 @@ def _symbols(view: StatusView) -> str:
                 ],
             )
         )
-    header = ["銘柄", "モード", "現在の価格", "価格の状態", "直近の予測と自信", "再開の基準"]
+    header = [
+        "銘柄",
+        "モード",
+        "現在の価格",
+        "価格の状態",
+        "直近の予測と自信",
+        "再開の基準(取引日、件数)",
+    ]
     body = _table("銘柄の状態", header, rows, "銘柄がありません")
     return _section("symbols", "銘柄", body)
 
@@ -417,7 +424,9 @@ def _requests(view: StatusView) -> str:
                 ],
             )
         )
-    body = _table("依頼の結果", ["依頼の時刻", "操作", "状態", "結果"], rows, "依頼はありません")
+    body = _table(
+        "依頼の結果", ["依頼の時刻", "操作", "状態", "結果"], rows, "まだ依頼はありません"
+    )
     return _section("requests", "依頼の結果", body)
 
 
