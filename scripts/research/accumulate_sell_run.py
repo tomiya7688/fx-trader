@@ -24,7 +24,11 @@ sys.path.insert(0, str(REPO / "src"))
 sys.path.insert(0, str(REPO / "scripts" / "research"))
 
 from equity_daily_run import load_daily as load_yahoo_daily  # noqa: E402
-from fx_trader.predict.equity_units import load_split_events, min_unit_by_day  # noqa: E402
+from fx_trader.predict.equity_units import (  # noqa: E402
+    load_split_events,
+    load_unit_factors,
+    min_unit_by_day,
+)
 from fx_trader.predict.accumulate_sell import (  # noqa: E402
     asof_value,
     contribution_days,
@@ -206,6 +210,7 @@ def build_markets(cfg: dict, data: Path) -> dict:
     split_events, split_unresolved = load_split_events(
         REPO / "config" / "equity_splits.json", end, to_day_number
     )
+    unit_factors = load_unit_factors(REPO / "config" / "equity_splits.json")
     for key in ("jp", "us"):
         mk = acc["markets"][key]
         series, excl = {}, dict(mk["excluded"])
@@ -229,7 +234,9 @@ def build_markets(cfg: dict, data: Path) -> dict:
                 "cost": cost,
                 "unit": unit_base,
                 # 分割の前の日は、調整後の株数で比の分だけ多い（1株＝実際の1株）
-                "unit_by_day": min_unit_by_day(days, unit_base, sym_splits),
+                "unit_by_day": min_unit_by_day(
+                    days, unit_base, sym_splits, unit_factors.get(sym, 1.0)
+                ),
                 "splits_used": [(str(_EPOCH + dt.timedelta(days=d)), r) for d, r in sym_splits],
                 "unit_unresolved": sym in split_unresolved,
                 "split": split_check(days, c),
