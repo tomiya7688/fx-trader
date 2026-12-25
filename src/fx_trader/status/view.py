@@ -17,7 +17,7 @@ from pathlib import Path
 from fx_trader.ledger.analytics import by_account, confidence_of, trade_metrics, trading_date
 from fx_trader.ledger.journal import load
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, Prediction, Trade
-from fx_trader.modes.state import changes_for, restore
+from fx_trader.modes.state import ModeState, changes_for, restore
 from fx_trader.status.fmt import percent, signed_yen
 from fx_trader.status.snapshot import (
     AccountDetail,
@@ -277,7 +277,15 @@ def build_view(ledger: Store, status: StatusStore, now_ms: int) -> StatusView:
         ),
         evaluation_running=None if snapshot is None else snapshot.evaluation_running,
         accounts=accounts,
-        symbols=_symbols(ledger, snapshot, modes, now_ms, main_id, approvals),
+        symbols=_symbols(
+            ledger,
+            snapshot,
+            modes,
+            now_ms,
+            main_id,
+            approvals,
+            restored=restore(changes_for(load(ledger, ModeChange), main_id)),
+        ),
         approvals=approvals,
         alerts=()
         if snapshot is None
@@ -436,12 +444,14 @@ def _account(name: str, snapshot: AccountSnapshot | None, today: list[Trade]) ->
 #   "処理": [
 #     "スナップショット、予測、モード変更に現れる銘柄を集める",
 #     "モードは銘柄の最新の変更、なければ評価にする",
+#     "最新の変更が実践でも、実の注文ができない銘柄は評価と表示する",
 #     "直近の予測は、時刻が最新の予測にする"
 #   ],
 #   "引数": {
 #     "ledger": "記録", "snapshot": "スナップショット。なければNone", "modes": "最新のモード",
 #     "now_ms": "現在の時刻", "account_id": "予測と取引を読む口座の識別子",
-#     "approvals": "対象ごとの承認の状態"
+#     "approvals": "対象ごとの承認の状態",
+#     "restored": "承認の復元の結果。なければNone（最新の変更をそのまま表示する）"
 #   },
 #   "戻り値": {"symbols": "銘柄の表示。銘柄の名前順"}
 # }
@@ -452,6 +462,7 @@ def _symbols(
     now_ms: int,
     account_id: str = ACCOUNT_MAIN,
     approvals: dict[str, str] | None = None,
+    restored: ModeState | None = None,
 ) -> tuple[SymbolStatus, ...]:
     known = {} if snapshot is None else {item.symbol: item for item in snapshot.symbols}
     latest: dict[str, Prediction] = {}
@@ -464,10 +475,14 @@ def _symbols(
         item = known.get(name)
         made = latest.get(name)
         price_ms = None if item is None else item.price_ms
+        shown = modes[name].mode if name in modes else _DEFAULT_MODE
+        # 実の注文ができない銘柄（承認なし、全体が実践でない、取り消し中）は、実践と表示しない
+        if shown == "practice" and restored is not None and not restored.can_trade_real(name):
+            shown = "evaluation"
         rows.append(
             SymbolStatus(
                 symbol=name,
-                mode=modes[name].mode if name in modes else _DEFAULT_MODE,
+                mode=shown,
                 price=None if item is None else item.price,
                 price_ms=price_ms,
                 price_stale=price_ms is not None and is_stale(price_ms, now_ms),

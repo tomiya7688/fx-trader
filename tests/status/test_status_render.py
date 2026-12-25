@@ -42,7 +42,7 @@ def test_fragment_shows_the_sample_values(tmp_path):
         assert expected in text
     assert "売り" in text and "-500円" in text and "なし" in text
     # 銘柄
-    for expected in ("実践", "150.25", "上昇", "75%", "15分", "取引日 3/10", "件数 40/100"):
+    for expected in ("評価", "150.25", "上昇", "75%", "15分", "取引日 3/10", "件数 40/100"):
         assert expected in text
     # 動作
     assert "動作中" in text and "EUR_JPYの価格が遅れています" in text

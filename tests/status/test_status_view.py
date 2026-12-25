@@ -49,7 +49,8 @@ def test_symbols_show_mode_price_prediction_and_resume(tmp_path):
     rows = by_symbol(build_view(ledger, status, NOW))
     assert set(rows) == {"USD_JPY", "BTC_JPY", "EUR_JPY"}
     usd = rows["USD_JPY"]
-    assert usd.mode == "practice" and usd.price == 150.25 and usd.price_stale is False
+    # 全体は評価（日の損失の停止）なので、銘柄の記録が実践でも実の注文はできず評価と表示する
+    assert usd.mode == "evaluation" and usd.price == 150.25 and usd.price_stale is False
     assert usd.prediction.direction == 1 and usd.prediction.confidence == 0.75
     assert usd.prediction.horizon_min == 15
     assert usd.resume.days_done == 3 and usd.resume.trades_needed == 100
