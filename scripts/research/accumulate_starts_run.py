@@ -109,6 +109,8 @@ def window_net(
         days = s["days"][mask]
         opens = s["opens"][mask]
         closes = s["closes"][mask]
+        # 日ごとの最小数量（株の分割で変わる日本株）があれば、窓の中の日だけ切り出す。無ければ固定の値
+        unit = s["unit_by_day"][mask] if "unit_by_day" in s else s["unit"]
         if freq is None:
             cidx = np.array([0], dtype=np.int64)
             amount = slot
@@ -121,7 +123,7 @@ def window_net(
             closes,
             slot=slot,
             cost=s["cost"],
-            unit=s["unit"],
+            unit=unit,
             contrib_idx=cidx,
             amount=amount,
             target=target,
