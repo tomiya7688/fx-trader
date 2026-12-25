@@ -11,7 +11,7 @@
 
 - 4モジュールを全行読んだ。重視した経路は、足の時刻、未完成の足の混入、重複と欠けの扱い、未来の値が過去の足に入る経路。
 - 既存テスト（`tests/test_bitflyer.py`、`test_storage.py`、`test_quality.py`、`test_recorder.py`、`test_live_bars.py`、`test_yahoo.py`、`test_gmo.py`、`test_fxcm.py`、`test_histdata.py`）を実行した。結果は169件合格、終了コード0。
-- 再現スクリプトは `E:/program_files/soft/claude/tmp/bughunt-bars/probe1.py`（リポジトリの外）。約定から作る1分足について、増分の作り直しと全体の作り直しを比べた。結果は一致（5本、差なし）。
+- 再現スクリプトはリポジトリの外の一時フォルダに置いた（リポジトリには含めない）。約定から作る1分足について、増分の作り直しと全体の作り直しを比べた。結果は一致（5本、差なし）。
 - 作業は `fix/bughunt-bars`（origin/main から作成）で行った。データベースへの書込みと通信はしていない。2026-08-29より後のデータは読んでいない。
 
 ## 確認済みの不具合
