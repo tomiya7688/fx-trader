@@ -232,7 +232,8 @@ def reprice(t: Trades, notional: np.ndarray, grid: np.ndarray, cost_bp: np.ndarr
 def past_adverse(values: np.ndarray, quantile: float, min_rows: int, floor: float) -> np.ndarray:
     values = np.asarray(values, dtype=float)
     out = np.full(len(values), np.nan)
-    for i in range(min_rows, len(values)):
+    # 前の行が1つもない行は分位を求められないので、min_rows が0でも最初の行はNaNのままにする
+    for i in range(max(min_rows, 1), len(values)):
         out[i] = max(floor, -float(np.quantile(values[:i], 1 - quantile)))
     return out
 

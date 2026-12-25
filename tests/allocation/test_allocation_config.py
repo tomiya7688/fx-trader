@@ -66,3 +66,19 @@ def test_account_id_is_read_from_the_file_and_defaults_to_no_filter(tmp_path):
     path.write_text("[allocation]\naccount_id = 'trend-01'\n", encoding="utf-8")
     assert load_allocation_config(path).account_id == "trend-01"
     assert AllocationConfig().account_id is None
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # kind_caps の値が数でない。ValueError ではなく ConfigError にする
+        '[allocation.kind_caps]\nstock = "abc"\n',
+        # kinds が表でない。AttributeError ではなく ConfigError にする
+        "[allocation]\nkinds = 3\n",
+    ],
+)
+def test_wrong_value_types_in_tables_raise_config_error(tmp_path, text):
+    path = tmp_path / "bad.toml"
+    path.write_text(text, encoding="utf-8")
+    with pytest.raises(ConfigError):
+        load_allocation_config(path)

@@ -266,3 +266,10 @@ def test_open_notional_handles_exits_out_of_entry_order():
     # 1件目が最後まで残り、2件目が3件目の建てる時刻より前に決済する
     t.exit = np.array([t.ts[0] + 10 * HOUR, t.ts[1] + HOUR // 2, t.ts[2] + HOUR])
     assert bg.open_notional(t, np.array([100.0, 200.0, 400.0])).tolist() == [100.0, 300.0, 500.0]
+
+
+def test_past_adverse_with_zero_min_rows_leaves_first_row_nan_and_does_not_fail():
+    # 前の行が1つもない行は NaN のままにする(空の分位を求めて落ちない)
+    out = bg.past_adverse(np.array([0.1, -0.2, 0.3]), 0.99, 0, 0.0)
+    assert np.isnan(out[0])
+    assert np.isfinite(out[1:]).all()
