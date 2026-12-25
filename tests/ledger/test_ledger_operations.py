@@ -45,6 +45,19 @@ def test_missing_and_mismatched_fills_are_reported():
     }
 
 
+def test_duplicate_fill_in_ledger_is_reported():
+    # 同じ業者の約定を2回記録した場合、照合で隠さず差にする
+    ledger = [fill(fill_id="f1"), fill(fill_id="f1-again", ts_ms=T0 + 2000)]
+    found = compare_fills(ledger, [broker()])
+    assert [(d.kind, d.broker_fill_id) for d in found] == [("duplicate_in_ledger", "b1")]
+
+
+def test_duplicate_fill_at_broker_is_reported():
+    # 業者の一覧に同じ番号が2件あれば、照合で隠さず差にする
+    found = compare_fills([fill()], [broker(), broker(ts_ms=T0 + 2000)])
+    assert [(d.kind, d.broker_fill_id) for d in found] == [("duplicate_at_broker", "b1")]
+
+
 def test_real_fill_without_broker_id_is_a_difference():
     found = compare_fills([fill(broker_fill_id=None)], [])
     assert [d.kind for d in found] == ["missing_broker_id"]
