@@ -7,6 +7,7 @@
 #   ]
 # }
 import asyncio
+import json
 import logging
 import sqlite3
 import time
@@ -35,10 +36,30 @@ log = logging.getLogger("fx_trader.leadlag")
 _GMO_SUBSCRIBE_GAP_S = 1.1
 # つなぎ直す前に待つ秒数の上限
 _MAX_BACKOFF_S = 60.0
+# 実データが届かないまま接続を切るまでの秒数の既定。GMOコインの気配は通常は数秒に1回以上届く
+_DEFAULT_SILENCE_S = 120.0
+# GMOコインの電文のうち、実データとして数える経路(板と約定)
+_GMO_DATA_CHANNELS = ("orderbooks", "trades")
 
 
 # 接続を開く関数の型。接続先を受け取り、with文で使える接続を返す
 Connect = Callable[[str], AbstractAsyncContextManager[Any]]
+
+
+# {
+#   "責務": {"SilentFeed": "接続は開いたままでも、実データが一定秒数届かないことを知らせる例外"},
+#   "補足": ["受け取る側は接続を切ってつなぎ直します"]
+# }
+class SilentFeed(Exception):
+    pass
+
+
+# {
+#   "責務": {"FeedRejected": "購読の失敗の応答を受け取ったことを知らせる例外"},
+#   "補足": ["受け取る側は警告を出して接続をつなぎ直します"]
+# }
+class FeedRejected(Exception):
+    pass
 
 
 # {
@@ -77,6 +98,59 @@ def _now_ms() -> int:
 # }
 def _default_connect(url: str) -> AbstractAsyncContextManager[Any]:
     return websockets.connect(url, open_timeout=10, user_agent_header="fx-trader")
+
+
+# {
+#   "責務": {"_is_rejection": "購読の失敗の応答かどうかを判定する"},
+#   "処理": ["電文が辞書で、errorの項目か、codeとmsgの項目を持つかを見る"],
+#   "引数": {"message": "読み取った電文"},
+#   "戻り値": {"rejected": "失敗の応答ならTrue"}
+# }
+def _is_rejection(message: Any) -> bool:
+    return isinstance(message, dict) and (
+        "error" in message or ("code" in message and "msg" in message)
+    )
+
+
+# {
+#   "責務": {"_receive_data": "実データが無言の秒数を超えたら止め、それ以外は受け取りを続ける"},
+#   "処理": [
+#     "最後の実データの時刻から、残りの秒数だけ次の電文を待つ",
+#     "電文を渡し、実データと判断された時だけ最後の時刻を更新する",
+#     "残りの秒数が0になったら接続を止める",
+#     "接続が閉じられたら正常に終える"
+#   ],
+#   "引数": {
+#     "socket": "接続", "handle": "電文を処理し、実データならTrueを返す関数",
+#     "silence_s": "実データが無いと見なす秒数", "clock": "単調な時計"
+#   },
+#   "戻り値": [],
+#   "エラー": {
+#     "SilentFeed": "実データが silence_s 秒届かない",
+#     "FeedRejected": "handleが購読の失敗の応答を送出した場合(そのまま送出する)"
+#   },
+#   "補足": ["応答や購読の確認では時刻を更新しません。配信が止まった接続を見つけるためです"]
+# }
+async def _receive_data(
+    socket: Any,
+    handle: Callable[[str | bytes], bool],
+    silence_s: float,
+    clock: Callable[[], float] = time.monotonic,
+) -> None:
+    messages = aiter(socket)
+    last_data = clock()
+    while True:
+        left = silence_s - (clock() - last_data)
+        if left <= 0:
+            raise SilentFeed(f"{silence_s:g}秒、実データが届きません")
+        try:
+            raw = await asyncio.wait_for(anext(messages), left)
+        except StopAsyncIteration:
+            return
+        except TimeoutError:
+            raise SilentFeed(f"{silence_s:g}秒、実データが届きません") from None
+        if handle(raw):
+            last_data = clock()
 
 
 # {
@@ -127,6 +201,7 @@ async def _forever(
 #   "責務": {"run_recorder": "先行遅行の記録を、止める合図か指定の秒数まで続ける"},
 #   "処理": [
 #     "Binanceの約定とGMOコインの板・約定の2つの接続を動かす",
+#     "実データが無言の秒数を超えた接続は切ってつなぎ直す",
 #     "Binanceは区切りに束ね、GMOコインはそのまま行にする",
 #     "1秒ごとに閉じた区切りと行をまとめて保存する",
 #     "終わる時に残りの行を保存する",
@@ -136,7 +211,8 @@ async def _forever(
 #     "store": "保存先", "pairs": "GMOコインの銘柄からBinanceの銘柄への対応",
 #     "duration_s": "記録する秒数。Noneなら止める合図まで", "bucket_ms": "Binanceの区切りの長さ",
 #     "connect": "接続を開く関数(試験で差し替える)", "stop": "止める合図(Noneなら作る)",
-#     "now_ms": "手元の時刻を返す関数", "progress": "進み具合を知らせる関数"
+#     "now_ms": "手元の時刻を返す関数", "progress": "進み具合を知らせる関数",
+#     "silence_s": "実データがこの秒数届かない接続は切ってつなぎ直す(既定120秒。0より大きいこと)"
 #   },
 #   "戻り値": {"stats": "進み具合の数"},
 #   "副作用": {"保存先": "行を足す", "通信": "公開の配信へつなぐ"},
@@ -152,22 +228,47 @@ async def run_recorder(
     stop: asyncio.Event | None = None,
     now_ms: Callable[[], int] = _now_ms,
     progress: Callable[[str], None] | None = None,
+    silence_s: float = _DEFAULT_SILENCE_S,
 ) -> RecorderStats:
+    if not silence_s > 0:
+        raise ValueError("silence_s は0より大きい秒数にしてください")
     stop = stop or asyncio.Event()
     stats = RecorderStats()
     bucketer = TickBucketer(bucket_ms)
 
-    # Binanceの約定を受け取り、区切りに束ねる
+    # Binanceの約定を1通ずつ受け取り、区切りに束ねる。約定が実データ
+    def handle_binance(raw: str | bytes) -> bool:
+        if _is_rejection(json.loads(raw)):
+            raise FeedRejected(f"Binanceが購読の失敗を返しました: {str(raw)[:200]}")
+        parsed = parse_binance_trade(raw)
+        if parsed is None:
+            return False
+        symbol, exch_ms, price, qty, is_buy = parsed
+        closed = bucketer.add(symbol, now_ms(), exch_ms, price, qty, is_buy)
+        if closed is not None:
+            stats.pending.append(closed)
+            stats.ticks += 1
+        return True
+
+    # GMOコインの板と約定を1通ずつ受け取る。板と約定の電文が実データ
+    def handle_gmo(raw: str | bytes) -> bool:
+        message = json.loads(raw)
+        if _is_rejection(message):
+            raise FeedRejected(f"GMOコインが購読の失敗を返しました: {str(raw)[:200]}")
+        if not isinstance(message, dict) or message.get("channel") not in _GMO_DATA_CHANNELS:
+            return False
+        row = parse_gmo(raw, now_ms())
+        if row is None:
+            return True
+        stats.pending.append(row)
+        if isinstance(row, Top):
+            stats.tops += 1
+        else:
+            stats.fills += 1
+        return True
+
     async def binance_session(socket: Any) -> None:
-        async for raw in socket:
-            parsed = parse_binance_trade(raw)
-            if parsed is None:
-                continue
-            symbol, exch_ms, price, qty, is_buy = parsed
-            closed = bucketer.add(symbol, now_ms(), exch_ms, price, qty, is_buy)
-            if closed is not None:
-                stats.pending.append(closed)
-                stats.ticks += 1
+        await _receive_data(socket, handle_binance, silence_s)
 
     # GMOコインの板と約定を受け取る。つなぐたびに購読し直す
     async def gmo_session(socket: Any) -> None:
@@ -178,15 +279,7 @@ async def run_recorder(
 
         sender = asyncio.create_task(subscribe())
         try:
-            async for raw in socket:
-                row = parse_gmo(raw, now_ms())
-                if row is None:
-                    continue
-                stats.pending.append(row)
-                if isinstance(row, Top):
-                    stats.tops += 1
-                else:
-                    stats.fills += 1
+            await _receive_data(socket, handle_gmo, silence_s)
         finally:
             sender.cancel()
 
