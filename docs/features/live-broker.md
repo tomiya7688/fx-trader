@@ -88,8 +88,10 @@ flowchart LR
 
 - 承認（`approve_symbol`、`manager.py:523`）は、昇格の条件（`eligible`）を満たさない銘柄を拒否します（`NotEligible`）。
 - 承認後は `can_trade_real` が真になり、`live_gate` が門に渡します。
-- 承認した後に基準を下回った時、実取引をどう止めるかは停止ルールで定めます（[運用モード](modes.md)）。実装前に、この止めが実の門へ届くことを確かめます（未確認。実装単位 U5 で確認）。
-- 方針: 基準を満たさない銘柄は、承認の記録があっても実取引の門を通しません。判定は承認の時と、毎回の門の作成の時の両方で行います。
+- 承認した後に基準を下回った時、実取引をどう止めるかは停止ルールで定めます（[運用モード](modes.md)）。
+- 確かめた経路（テスト `tests/modes/test_modes_gate.py` の停止ルール2件で確認済み）: 停止の判定 `ModeManager.on_result`（`src/fx_trader/modes/manager.py:355`、銘柄のS1からS3）と `on_tick`（`manager.py:331`、全体のG1、G2、G7、G8）が、`_react`（`manager.py:311`）と `_stop`（`manager.py:302`）で評価に変え、`_commit`（`manager.py:252`）が状態を保存して更新します。建ての判定 `guarded_submit`（`src/fx_trader/modes/gate.py:47`）は、呼ぶたびに `may_enter`（`manager.py:202`）→ `can_trade_real`（`manager.py:185`、`src/fx_trader/modes/state.py:173`）で今の状態を読むため、評価に変わった後は建てずに `mode` で拒否します。運転本体の呼び出しは `src/fx_trader/runtime/runtime.py:1231` と `:1236` です。
+- 未接続: `ModeManager.live_gate`（`manager.py:214`）と `GuardedBroker`（`src/fx_trader/trading/broker.py:172`）は、実業者の接続（U3、U4）が未実装のため、本番の呼び出し元がありません。テストだけが両方を呼びます。実業者の接続を作る時は、`live_gate` を毎回の門の作成に使うことを U3、U4 で結線します。
+- 方針: 基準を満たさない銘柄は、承認の記録があっても実取引の門を通しません。承認の時は `eligible` で判定します。`live_gate` は毎回、保存された状態（停止ルールの結果）だけを読み、基準の式は再判定しません（未実装。停止ルールに当たらない基準割れの扱いは未決事項を参照）。
 
 ### 承認の一括（利用者の要件2）
 

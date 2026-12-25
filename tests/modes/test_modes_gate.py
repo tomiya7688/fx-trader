@@ -2,7 +2,7 @@ from dataclasses import replace
 from decimal import Decimal
 
 import pytest
-from modes_data import D0, SYMBOL, at, cfg, change, open_every_day, trade
+from modes_data import D0, SYMBOL, at, cfg, change, open_every_day, results, trade
 
 from fx_trader.ledger.journal import save
 from fx_trader.models import MINUTE_MS, Quote
@@ -215,3 +215,63 @@ def test_the_live_gate_approves_nothing_for_a_non_main_account(store):
     inner, _ = make_trader()
     order = GuardedBroker(inner, gate).place_order(request())
     assert order.state.value == "rejected" and inner.entries == 0
+
+
+# 停止ルール(銘柄のS1、全体のG1)による評価への移行が、実の建ての門と承認の門へ届くことを確かめる
+MODEL_FIXED = change(at(D0, 1), "all", "evaluation", make_reason("model", ["v1|same"]))
+
+
+# {
+#   "責務": {"_rule_data": "停止ルールの入力を、取引と結果の組から作る"},
+#   "処理": ["開いている日の一覧(全日)と一緒にModeDataへ入れる"],
+#   "引数": {"trades": "取引", "pairs": "予測と結果の組"},
+#   "戻り値": {"data": "停止ルールの入力"}
+# }
+def _rule_data(trades=(), pairs=()):
+    return ModeData(list(trades), list(pairs), open_every_day())
+
+
+# {
+#   "責務": {"テスト": "S1の停止の後、建ての門と承認の門が閉じることを確かめる"},
+#   "処理": ["実践の銘柄に、S1に当たる直近の結果を渡して評価にし、各門の応答を確かめる"],
+#   "引数": {"store": "保存先のテスト用ストア"},
+#   "戻り値": []
+# }
+def test_a_symbol_rule_stop_reaches_the_real_entry_gate_and_the_live_gate(store):
+    manager = manager_with(store, MODEL_FIXED, *PRACTICE)
+    broker, trader = make_trader()
+    assert guarded_submit(manager, trader, request(), 99.0, "real").reason == "ok"
+    assert broker.entries == 1
+    # S1(直近の勝率の下回り)で銘柄を評価にする
+    pairs = results(D0 + 1, 13, 17)
+    changes = manager.on_result(at(D0 + 2, 1), _rule_data(pairs=pairs))
+    assert closes_real(changes) == [SYMBOL] and manager.mode(SYMBOL) == "evaluation"
+    assert guarded_submit(manager, trader, request("e2"), 99.0, "real").reason == "mode"
+    assert broker.entries == 1
+    base = LiveGate(enabled=True)
+    assert manager.live_gate(base).approved_symbols == frozenset()
+    order = GuardedBroker(trader.broker, manager.live_gate(base)).place_order(request("e3"))
+    assert order.state.value == "rejected" and broker.entries == 1
+    # 保存された記録を読み直した後も、建ての注文は出ない
+    reopened = ModeManager.open(store, cfg(), [SYMBOL, "EUR_JPY"])
+    assert reopened.may_enter("real", SYMBOL) is False
+
+
+# {
+#   "責務": {"テスト": "G1の停止の後、全体の実の建ての門が閉じることを確かめる"},
+#   "処理": ["実口座の日の損失を渡して全体を評価にし、建ての門と承認の門を確かめる"],
+#   "引数": {"store": "保存先のテスト用ストア"},
+#   "戻り値": []
+# }
+def test_a_whole_rule_stop_reaches_the_real_entry_gate(store):
+    manager = manager_with(store, MODEL_FIXED, *PRACTICE)
+    broker, trader = make_trader()
+    open_position(broker, trader)
+    # G1(実口座の日の損失)で全体を評価にする
+    changes = manager.on_tick(at(D0 + 1, 5), _real_loss_data(-100_000))
+    assert closes_real(changes) == ["all"] and manager.mode() == "evaluation"
+    assert guarded_submit(manager, trader, request("e2"), 99.0, "real").reason == "mode"
+    assert broker.entries == 1
+    assert manager.live_gate(LiveGate(enabled=True)).approved_symbols == frozenset()
+    reopened = ModeManager.open(store, cfg(), [SYMBOL, "EUR_JPY"])
+    assert reopened.may_enter("real", SYMBOL) is False
