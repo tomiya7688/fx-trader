@@ -18,7 +18,13 @@ from fx_trader.ledger.journal import save  # noqa: E402
 from fx_trader.ledger.records import ModeChange  # noqa: E402
 from fx_trader.modes.state import make_reason  # noqa: E402
 from fx_trader.status.fmt import signed_yen  # noqa: E402
-from fx_trader.status.gui import StatusWindow, overall_lines, result_lines, view_tables  # noqa: E402
+from fx_trader.status.gui import (  # noqa: E402
+    StatusWindow,
+    overall_lines,
+    result_lines,
+    scope_label,
+    view_tables,
+)
 from fx_trader.status.operations import NOTICES, OPERATIONS  # noqa: E402
 from fx_trader.status.reasons import reason_text  # noqa: E402
 from fx_trader.status.snapshot import AccountDetail, PositionView  # noqa: E402
@@ -919,13 +925,15 @@ def test_batch_result_covers_more_than_recent_requests(tmp_path):
     )
     win.run_operation("approve")
     with StatusStore(status_path) as status:
-        ids = [r.id for r in status.requests() if r.kind == "approve"]
         status.claim(NOW)
-        for request_id in ids:
-            assert status.finish(request_id, True, "承認しました", NOW)
+        for request in [r for r in status.requests() if r.kind == "approve"]:
+            # 結果文に依頼の対象を入れ、行がどの依頼の結果かを検査できるようにする
+            assert status.finish(request.id, True, request.params["scope"], NOW)
     win.refresh()
-    text = win.findChild(QLabel, "op-result").text()
-    assert text.count("通りました: 承認しました") == len(scopes)
+    lines = win.findChild(QLabel, "op-result").text().splitlines()
+    assert len(lines) == len(scopes)
+    for scope in scopes:
+        assert f"{scope_label(scope)}: 通りました: {scope}" in lines
 
 
 # {
@@ -997,3 +1005,93 @@ def test_cancel_clears_the_result_panel(tmp_path):
     picks["scopes"] = []
     assert win.run_operation("approve") is None
     assert win.findChild(QLabel, "op-result").text() == ""
+
+
+# {
+#   "責務": {"検査": "期限切れの判定に読取前の時刻を使う"},
+#   "処理": [
+#     "読取の前の時刻は60秒以内、読取の後の時刻は60秒を過ぎた状態にする",
+#     "結果の欄を描き直し、処理中のまま残ることを見る"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_expiry_uses_the_time_taken_before_reading(tmp_path, monkeypatch):
+    clock = {"t": NOW}
+    original = StatusStore.requests
+
+    def requests_then_time_passes(self):
+        found = original(self)
+        clock["t"] = NOW + 61_000  # 読取の最中に時刻が進んだ場合を模す
+        return found
+
+    win, _, status_path = window(tmp_path, pick_scopes=lambda s: ["EUR_JPY"])
+    monkeypatch.setattr(StatusStore, "requests", requests_then_time_passes)
+    win.now_ms = lambda: clock["t"]
+    with StatusStore(status_path) as status:
+        status.add_request("approve", {"scope": "EUR_JPY"}, NOW - 59_999)
+    win._tracked = [(1, "EUR_JPY")]
+    win._render_results()
+    text = win.findChild(QLabel, "op-result").text()
+    assert "処理中" in text and "期限切れ" not in text
+
+
+# {
+#   "責務": {"test_old_result_is_cleared_before_choosing": "押した時点で前の結果が消える検査"},
+#   "処理": ["承認の結果を出し、次の承認の対象の選択が開く時点で欄が空なことを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_old_result_is_cleared_before_choosing(tmp_path):
+    seen = {}
+    picks = {"first": True}
+
+    def pick(scopes):
+        if picks["first"]:
+            picks["first"] = False
+            return ["EUR_JPY"]
+        seen["panel"] = win.findChild(QLabel, "op-result").text()
+        return []
+
+    win, _, _ = window(
+        tmp_path, pick_scopes=pick, confirm_approve=lambda items, down, account_id: True
+    )
+    win.run_operation("approve")
+    assert "EUR_JPY" in win.findChild(QLabel, "op-result").text()
+    assert win.run_operation("approve") is None
+    assert seen["panel"] == ""
+
+
+# {
+#   "責務": {"検査": "途中の保存失敗で保存済みの依頼を出す"},
+#   "処理": [
+#     "3対象の承認で、2件目の保存だけを失敗させる",
+#     "1件目の処理中が欄に出て、お知らせに作れなかった対象が出ることを見る"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替えの道具"},
+#   "戻り値": []
+# }
+def test_partial_save_failure_shows_accepted_and_missing(tmp_path, monkeypatch):
+    import fx_trader.status.gui as gui_module
+
+    real = gui_module.submit_operation
+    calls = {"n": 0}
+
+    def flaky(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 2:
+            raise RuntimeError("disk full")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(gui_module, "submit_operation", flaky)
+    win, _, status_path = window(
+        tmp_path,
+        pick_scopes=lambda s: ["EUR_JPY", "USD_JPY", "AUD_JPY"],
+        confirm_approve=lambda items, down, account_id: True,
+    )
+    message = win.run_operation("approve")
+    assert "保存に失敗" in message and "USD_JPY、AUD_JPY" in message
+    panel = win.findChild(QLabel, "op-result").text()
+    assert panel.startswith("EUR_JPY: 処理中")
+    with StatusStore(status_path) as status:
+        assert [r.params["scope"] for r in status.requests() if r.kind == "approve"] == ["EUR_JPY"]

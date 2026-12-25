@@ -653,6 +653,8 @@ class StatusWindow(QMainWindow):
     #   "副作用": ["依頼とモード変更を書く"]
     # }
     def run_operation(self, kind: str) -> str | None:
+        # 対象の選択や確認の前に、前の結果を消す(押した時点で古い結果を残さない)
+        self._clear_results()
         if kind == "approve":
             return self._run_approve()
         if kind in ("revoke_approval", "confirm_revoked"):
@@ -692,6 +694,18 @@ class StatusWindow(QMainWindow):
         self._banner.setAccessibleName(f"お知らせ: {message}")
 
     # {
+    #   "責務": {"_clear_results": "押した操作の前に、結果の欄と対象を空にする"},
+    #   "処理": ["今回の依頼の対象と前の対象を空にし、結果の欄を空にする"],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "副作用": ["結果の欄の表示を空にする"]
+    # }
+    def _clear_results(self) -> None:
+        self._tracked = []
+        self._pending_tracked = []
+        self._set_result_text("")
+
+    # {
     #   "責務": {"_show_result": "お知らせを出し、押した操作の依頼を結果の欄の対象に入れ替える"},
     #   "処理": [
     #     "お知らせを出す",
@@ -714,6 +728,7 @@ class StatusWindow(QMainWindow):
     #   "責務": {"_render_results": "対象の依頼の今の状態を読み、結果の欄に出す"},
     #   "処理": [
     #     "対象が無ければ欄を空にする",
+    #     "時刻は状態を読む前に1回取り、期限切れの判定にその時刻を使う",
     #     "依頼の記録を読んで、対象ごとの状態の文にする。読めなければ読めないことを出す"
     #   ],
     #   "引数": {},
@@ -725,10 +740,12 @@ class StatusWindow(QMainWindow):
         if not self._tracked:
             self._set_result_text("")
             return
+        # 状態を読む前に時刻を固定し、読んでいる間に進んだ時刻で期限切れにしないようにする
+        now = self.now_ms()
         try:
             with StatusStore(self.status_path) as status:
                 found = {request.id: request for request in status.requests()}
-            text = "\n".join(result_lines(self._tracked, found, self.now_ms()))
+            text = "\n".join(result_lines(self._tracked, found, now))
         except Exception as error:  # 画面は落とさず、読めないことを表示する
             text = f"依頼の結果を読めないため表示できません({error})"
         self._set_result_text(text)
@@ -795,7 +812,6 @@ class StatusWindow(QMainWindow):
     #   "副作用": ["対象ごとに依頼を書く"]
     # }
     def _run_approve(self) -> str | None:
-        self._pending_tracked = []
         try:
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
                 if not trader_alive(status, self.now_ms()):
@@ -819,7 +835,8 @@ class StatusWindow(QMainWindow):
     #     "画面の表示と同じ口座(display_account)を1つ決め、判定と依頼の両方にその口座を使う",
     #     "対象が無ければ取りやめる",
     #     "銘柄を先、全体を最後に並べ、判定の内容を対象ごとに集める",
-    #     "確認で実行を選んだ時だけ、対象ごとに、その口座への submit_operation で依頼を作る"
+    #     "確認で実行を選んだ時だけ、対象ごとに、その口座への submit_operation で依頼を作る",
+    #     "途中で保存に失敗したら、保存済みの依頼を結果の欄に出し、作れなかった対象を知らせる"
     #   ],
     #   "引数": {"ledger": "記録の保存先", "status": "状態の保存先"},
     #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
@@ -836,15 +853,20 @@ class StatusWindow(QMainWindow):
         # 確認の文と依頼に同じ口座を渡し、確認の後で承認先が変わらないようにする
         if not self._confirm_approve(items, False, account_id):
             return None
-        results = [
-            (
-                scope,
-                submit_operation(
+        results: list[tuple[str, OperationResult]] = []
+        for index, scope in enumerate(ordered):
+            try:
+                result = submit_operation(
                     ledger, status, "approve", self.now_ms(), scope=scope, account_id=account_id
-                ),
-            )
-            for scope in ordered
-        ]
+                )
+            except Exception as error:  # 受け付け済みの依頼は残るので、分けて知らせる
+                missing = "、".join(scope_label(s) for s in ordered[index:])
+                self._collect_tracked(results)
+                return (
+                    f"{approve_summary(results)} 保存に失敗したため({error})、"
+                    f"依頼を作っていない対象: {missing}"
+                )
+            results.append((scope, result))
         self._collect_tracked(results)
         return approve_summary(results)
 
@@ -872,7 +894,6 @@ class StatusWindow(QMainWindow):
     #   "副作用": ["対象ごとに依頼を書く"]
     # }
     def _run_revoke(self, kind: str) -> str | None:
-        self._pending_tracked = []
         try:
             message = self._revoke_targets(kind)
         except Exception as error:  # 画面は落とさず、読めないことを表示する
