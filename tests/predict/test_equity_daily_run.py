@@ -42,11 +42,11 @@ def test_round_trip_cost_matches_design_values():
 # {"責務": "単元の値段が割り当てを超える時は建てないことを確かめる", "処理": "10万円の割り当てで、1単元が買えない例と買える例を試す", "引数": [], "戻り値": []}
 def test_simulate_trade_skips_when_lot_not_affordable():
     traded, *_ = edr.simulate_trade(
-        JP, open_px=3116.0, close_px=3200.0, alloc_jpy=100_000, fx_in=1.0, fx_out=1.0
+        JP, open_px=3116.0, close_px=3200.0, alloc_jpy=100_000, fx_in=1.0, fx_out=1.0, lot=100.0
     )
     assert traded is False
     traded, shares, notional, gross, net = edr.simulate_trade(
-        JP, open_px=432.0, close_px=440.0, alloc_jpy=100_000, fx_in=1.0, fx_out=1.0
+        JP, open_px=432.0, close_px=440.0, alloc_jpy=100_000, fx_in=1.0, fx_out=1.0, lot=100.0
     )
     # 432円×100株=43,200円なので、10万円では2単元(200株)まで買える
     assert traded and shares == 200

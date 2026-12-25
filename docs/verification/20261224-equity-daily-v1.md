@@ -61,3 +61,20 @@
 - 行数の確認: `.venv/Scripts/python.exe scripts/research/equity_daily_run.py --count-only`
 - 測定: `.venv/Scripts/python.exe scripts/research/equity_daily_run.py`（結果は `results/equity_daily/equity_daily_v1.json`）
 - 検査: `.venv/Scripts/python.exe -m pytest -q tests/predict/test_equity_daily_run.py`
+
+## 追記（2026-12-26）: 単元の二重掛けの修正後の再測定
+
+- 原因: 倍率を持つ銘柄（1321.T の調整の倍率100）に、市場の単元（100株）と倍率を両方掛けていた。また 1306.T の10口（運用会社の情報）を使わず100株のままだった。equity_daily_run は分割の比も使っていなかった。
+- 修正: 単元の換算を `equity_units.lot_units_by_day`（上書き・分割の比・倍率を1回ずつ掛ける）に一本化した。`symbol_series` と `equity_daily_run` の両方がこれを使う。版1の条件（判定の4条件、期間、費用）は変えていない。
+- 再測定: `.venv/Scripts/python.exe scripts/research/equity_daily_run.py --out <作業先>` を修正前（修正を外した作業コピー）と修正後で1回ずつ実行。結果は `results/equity_daily/lot-fix/before_equity_daily_v1.json` と `after_equity_daily_v1.json`。
+- 日本株（費用の後の円、元手10万円）:
+  - 模型: −5,189円 → −5,396円（建て40回、買えず120回は変わらず）
+  - 毎日の買い: −738円 → −4,122円
+  - 直近365日: −4,784円 → −4,990円
+  - 判定: 強くなっていません（変わらず。4条件のうち「毎日の買いを上回る」「全期間が正」「直近365日が正」「95%区間の下限が0超」は、修正前後とも全て満たさず）
+- 1306.T の1単元: 43,200円（100株）→ 4,320円（10株、分割の前は100株）。
+- 米国株: 費用の後の円・毎日の買いとも変わらず（−2,251円）。
+- 寄与の内訳は分けていない。日本株の変化は、1306.T の単元の修正と、6758.T・9984.T の分割の前の単元の換算（分割の比）の両方によるもの。
+- 株の銘柄別の列（promotion_series）の再測定: `.venv/Scripts/python.exe scripts/ops/promotion_series.py --equity --out-dir <作業先>`。1306.T は 取引 1件・合計 1,151円 → 取引 6件・合計 −4,529円。版ID（c17fe9936e1444eb）、他の銘柄の判定（1321.T は保留期間の分割の確認が未確認、7203・6758・9984 は単元が買えない、8306 は0円）と米国株は変わらず。
+- 未確認: 1321.T の保留期間の分割の比（従来どおり未確認）。1306.T の10口が分割の前も10口だったかは未確認。
+- 元の判定の文言（強くなっていません）と版1の条件は変えていない。

@@ -91,6 +91,40 @@ def lot_base_for(symbol: str, default: float, overrides: dict[str, float]) -> fl
 
 
 # {
+#   "責務": {"lot_units_by_day": "銘柄の日ごとの最小数量(調整後の株数)を求める"},
+#   "処理": [
+#     "lot_base_for で銘柄の基本の単位(上書きがあれば口数、無ければ市場の単元)を決める",
+#     "min_unit_by_day に基本の単位と分割の表と倍率を渡し、日ごとの数量を求める"
+#   ],
+#   "引数": {
+#     "days": "日の番号の配列(昇順)",
+#     "default": "市場の既定の単元（株数）",
+#     "symbol": "銘柄（例: 1306.T）",
+#     "overrides": "銘柄 → 単元の上書き（口数。倍率を掛ける前の値）",
+#     "splits": "(分割の日の番号, 比)の列",
+#     "factor": "保存価格の調整の倍率。倍率が無い銘柄は1.0"
+#   },
+#   "戻り値": {"units": "日ごとの最小数量の配列（調整後の株数、days と同じ長さ）"},
+#   "副作用": [],
+#   "エラー": {"ValueError": "上書きの値、比、倍率のいずれかが有限で正でない"},
+#   "補足": [
+#     "上書き・分割・倍率を1回ずつ掛ける。二重掛けを防ぐため、単元の換算はこの関数だけで行う",
+#     "symbol_series と equity_daily_run が共通で使う"
+#   ]
+# }
+def lot_units_by_day(
+    days: np.ndarray,
+    default: float,
+    symbol: str,
+    overrides: dict[str, float],
+    splits: Sequence[tuple[int, float]],
+    factor: float,
+) -> np.ndarray:
+    base = lot_base_for(symbol, default, overrides)
+    return min_unit_by_day(days, base, splits, factor)
+
+
+# {
 #   "責務": {"unit_factors_from_data": "読み込み済みの表から、調整の倍率を持つ銘柄の倍率を返す"},
 #   "処理": [
 #     "銘柄ごとに「調整の倍率」の項目があるものだけを取り出す",

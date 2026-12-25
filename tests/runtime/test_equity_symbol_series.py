@@ -14,6 +14,7 @@ import pytest
 from fx_trader.modes.criteria import version_id
 from fx_trader.predict.equity_symbol_series import (
     CUTOFF_DAY,
+    STATUS_OK,
     STATUS_UNJUDGED,
     day_to_iso,
     load_bars,
@@ -286,3 +287,28 @@ def test_unit_factor_reaches_symbol_series():
         unit_factors={"AAA": 1.0},
     )
     assert np.array_equal(plain["AAA"].yen, unit_one["AAA"].yen)
+
+
+# {
+#   "責務": {"test_lot_overrides_reach_symbol_series": "単元の上書きが symbol_series に届き、倍率との二重掛けにならないことを確かめる"},
+#   "処理": ["上書き1口・倍率100の銘柄の列を、倍率も上書きも無い市場の単元100株の列と比べる", "両者が全日一致し、判定が可能であることを確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_lot_overrides_reach_symbol_series():
+    bars = _bundle({"AAA": 1})
+    plain = _run(bars)
+    with_override = symbol_series(
+        JP_MARKET,
+        bars,
+        lambda days: np.ones(len(days)),
+        TCFG,
+        TV,
+        POT,
+        split_events=None,
+        split_unresolved=None,
+        unit_factors={"AAA": 100.0},
+        lot_overrides={"AAA": 1.0},
+    )
+    assert with_override["AAA"].status == STATUS_OK
+    assert np.array_equal(plain["AAA"].yen, with_override["AAA"].yen)

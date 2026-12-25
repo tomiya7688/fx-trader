@@ -22,7 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
-from fx_trader.predict.equity_units import min_unit_by_day
+from fx_trader.predict.equity_units import lot_units_by_day
 from fx_trader.predict.trend_duration import TrendConfig
 from fx_trader.predict.trend_equity_trade import (
     Panel,
@@ -208,7 +208,8 @@ def _unbuyable_reason(unit_yen: np.ndarray, pot: float) -> str:
 #     "tv": "[trade_equity_daily] の版の設定", "pot": "元手(円)",
 #     "split_events": "銘柄 → (分割の日の番号, 比) の列。無ければ None",
 #     "split_unresolved": "単位が未確認の銘柄。無ければ None",
-#     "unit_factors": "銘柄 → 調整の倍率（保存価格が調整された銘柄の、実際の1単位の株数）。無ければ None"
+#     "unit_factors": "銘柄 → 調整の倍率（保存価格が調整された銘柄の、実際の1単位の株数）。無ければ None",
+#     "lot_overrides": "銘柄 → 単元の上書き（口数。倍率を掛ける前）。無ければ None（市場の単元のまま）"
 #   },
 #   "戻り値": {"out": "銘柄 → SymbolSeries（設定の順）"},
 #   "副作用": [],
@@ -224,6 +225,7 @@ def symbol_series(
     split_events: Mapping[str, Sequence[tuple[int, float]]] | None = None,
     split_unresolved: Sequence[str] | None = None,
     unit_factors: Mapping[str, float] | None = None,
+    lot_overrides: Mapping[str, float] | None = None,
 ) -> dict[str, SymbolSeries]:
     if "slots" in tv:
         raise ValueError("版2（枠の版）の銘柄別の列は未対応です")
@@ -238,6 +240,7 @@ def symbol_series(
     events = split_events or {}
     unresolved = set(split_unresolved or [])
     factors = unit_factors or {}
+    overrides = {k: float(v) for k, v in (lot_overrides or {}).items()}
     base = float(market["lot"])
     out: dict[str, SymbolSeries] = {}
     for s in bars:
@@ -251,7 +254,9 @@ def symbol_series(
                 0,
             )
             continue
-        lot = min_unit_by_day(panel.days, base, events.get(s, []), factors.get(s, 1.0))
+        lot = lot_units_by_day(
+            panel.days, base, s, overrides, events.get(s, []), factors.get(s, 1.0)
+        )
         unit_yen = panel.opens[s][start:] * fx[start:] * lot[start:]
         reason = _unbuyable_reason(unit_yen, pot)
         if reason:

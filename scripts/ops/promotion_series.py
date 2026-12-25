@@ -185,6 +185,7 @@ def run_equity(args: argparse.Namespace) -> int:
                 split_events,
                 unresolved,
                 unit_factors,
+                market.get("lot_overrides", {}),
             )
             for symbol, item in results.items():
                 if item.status != STATUS_OK:

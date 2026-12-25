@@ -20,10 +20,14 @@ from pathlib import Path
 import numpy as np
 from sklearn.linear_model import LogisticRegression
 
+from fx_trader.predict.equity_symbol_series import to_day_number
+from fx_trader.predict.equity_units import load_split_events, load_unit_factors, lot_units_by_day
+
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "config" / "scoreboard.toml"
 DEFAULT_OUT = ROOT / "results" / "equity_daily"
 DEFAULT_DATA = Path("F:/fx_trader/data")
+EQUITY_SPLITS = ROOT / "config" / "equity_splits.json"
 # 特徴を作るのに必要な過去の日数(r20と20日の窓)
 WARMUP = 21
 
@@ -129,11 +133,16 @@ def walk_forward(
     return prob
 
 
-# {"責務": "1銘柄の1日の建玉を、割り当ての元手と単元から決めて損益を出す", "処理": "寄値で単元の数量を買えるか確かめ、買えれば終値で売る。費用を引く。為替は建ての日と決済の日の値を使う", "引数": {"market": "市場の設定", "rate": "ドル円の関数", "open_px": "寄値", "close_px": "終値", "alloc_jpy": "割り当ての元手(円)", "fx_in": "建ての日の換算(円/通貨)", "fx_out": "決済の日の換算(円/通貨)"}, "戻り値": "(建てたか, 数量, 円の建値, 費用の前の円, 費用の後の円)"}
+# {"責務": "1銘柄の1日の建玉を、割り当ての元手と単元から決めて損益を出す", "処理": "寄値で単元の数量を買えるか確かめ、買えれば終値で売る。費用を引く。為替は建ての日と決済の日の値を使う", "引数": {"market": "市場の設定", "rate": "ドル円の関数", "open_px": "寄値", "close_px": "終値", "alloc_jpy": "割り当ての元手(円)", "fx_in": "建ての日の換算(円/通貨)", "fx_out": "決済の日の換算(円/通貨)", "lot": "建ての日の単元(調整後の株数。銘柄の上書きと分割を反映済み)"}, "戻り値": "(建てたか, 数量, 円の建値, 費用の前の円, 費用の後の円)"}
 def simulate_trade(
-    market: dict, open_px: float, close_px: float, alloc_jpy: float, fx_in: float, fx_out: float
+    market: dict,
+    open_px: float,
+    close_px: float,
+    alloc_jpy: float,
+    fx_in: float,
+    fx_out: float,
+    lot: float,
 ) -> tuple[bool, float, float, float, float]:
-    lot = market["lot"]
     price_jpy = open_px * fx_in
     lots = math.floor(alloc_jpy / (price_jpy * lot))
     if lots < 1:
@@ -166,7 +175,13 @@ def run_market(market: dict, series: dict, capital: float, mode: str, usd: tuple
             fx_in = 1.0 if market["currency"] == "JPY" else usdjpy_on(usd[0], usd[1], days[t])
             fx_out = 1.0 if market["currency"] == "JPY" else usdjpy_on(usd[0], usd[1], days[t + 1])
             traded, _, notional, gross, net = simulate_trade(
-                market, item["open"][t + 1], item["close"][t + 1], alloc, fx_in, fx_out
+                market,
+                item["open"][t + 1],
+                item["close"][t + 1],
+                alloc,
+                fx_in,
+                fx_out,
+                item["lot"][t + 1],
             )
             row = book.setdefault(day, {"net": 0.0, "gross": 0.0, "trades": 0, "unaffordable": 0})
             if traded:
@@ -190,13 +205,17 @@ def buy_and_hold(market: dict, series: dict, capital: float, usd: tuple) -> floa
         fx_in = 1.0 if market["currency"] == "JPY" else usdjpy_on(usd[0], usd[1], days[first])
         fx_out = 1.0 if market["currency"] == "JPY" else usdjpy_on(usd[0], usd[1], days[last + 1])
         traded, _, _, _, _ = simulate_trade(
-            market, item["open"][first + 1], item["close"][last + 1], alloc, fx_in, fx_out
+            market,
+            item["open"][first + 1],
+            item["close"][last + 1],
+            alloc,
+            fx_in,
+            fx_out,
+            item["lot"][first + 1],
         )
         if traded:
-            shares = (
-                math.floor(alloc / (item["open"][first + 1] * fx_in * market["lot"]))
-                * market["lot"]
-            )
+            lot = item["lot"][first + 1]
+            shares = math.floor(alloc / (item["open"][first + 1] * fx_in * lot)) * lot
             notional = shares * item["open"][first + 1] * fx_in
             gross = shares * (item["close"][last + 1] * fx_out - item["open"][first + 1] * fx_in)
             total += gross - notional * round_trip_cost(market)
@@ -270,6 +289,8 @@ def main() -> None:
     end = cfg["end"]
     yahoo = args.data_dir / "yahoo_aux.sqlite3"
     usd = load_usdjpy(args.data_dir / "external.sqlite3", end)
+    split_events, _unresolved = load_split_events(EQUITY_SPLITS, end, to_day_number)
+    unit_factors = load_unit_factors(EQUITY_SPLITS)
     results: dict[str, dict] = {}
     counts: dict[str, dict] = {}
     for name, market in cfg["markets"].items():
@@ -278,8 +299,19 @@ def main() -> None:
             days, opens, closes = load_daily(yahoo, symbol, market["start"], end)
             features, trade_ret, magnitude = build_features(opens, closes)
             step = np.abs(np.log(closes[1:] / closes[:-1]))
-            lot_yen = float(closes[-1]) * (
-                1.0 if market["currency"] == "JPY" else usdjpy_on(*usd, days[-1])
+            # 日ごとの単元(調整後の株数)。単元の上書き・分割の比・調整の倍率を1回ずつ掛ける
+            lot = lot_units_by_day(
+                np.array([to_day_number(d) for d in days], dtype=np.int64),
+                float(market["lot"]),
+                symbol,
+                {k: float(v) for k, v in market.get("lot_overrides", {}).items()},
+                split_events.get(symbol, []),
+                unit_factors.get(symbol, 1.0),
+            )
+            lot_yen = (
+                float(closes[-1])
+                * lot[-1]
+                * (1.0 if market["currency"] == "JPY" else usdjpy_on(*usd, days[-1]))
             )
             counts[symbol] = {
                 "行数": len(days),
@@ -288,7 +320,7 @@ def main() -> None:
                 "検証の行数の見込み": max(0, len(days) - 1 - (WARMUP + cfg["train_days"] + 1)),
                 "最大の日次変化(対数)": round(float(step.max()), 4),
                 "最後の終値": float(closes[-1]),
-                "最後の1単元(円、概算)": round(lot_yen * market["lot"], 0),
+                "最後の1単元(円、概算)": round(lot_yen, 0),
             }  # fmt: skip
             if args.count_only:
                 continue
@@ -296,7 +328,7 @@ def main() -> None:
             test = [t for t in range(len(prob)) if not math.isnan(prob[t]) and t + 1 < len(days)]
             series[symbol] = {
                 "days": days, "open": opens, "close": closes, "prob": prob,
-                "magnitude": magnitude, "test": test,
+                "magnitude": magnitude, "test": test, "lot": lot,
             }  # fmt: skip
         if args.count_only:
             continue
