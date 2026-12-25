@@ -262,7 +262,12 @@ class WindowsCredentialStore:
         blob = self._apis().read(target)
         if not blob:
             return None
-        return blob.decode("utf-8")
+        # 例外の文脈に値を残さないため、捕まえた後で例外を出す(__context__ を付けない)
+        try:
+            return blob.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+        raise CredentialStoreError("保存された値をUTF-8で読めません") from None
 
 
 # {

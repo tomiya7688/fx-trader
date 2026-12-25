@@ -254,3 +254,24 @@ def test_status_screen_does_not_read_values():
         text = path.read_text(encoding="utf-8")
         assert "read_venue_secret" not in text, path.name
         assert ".read(target_name" not in text, path.name
+
+
+# {
+#   "責務": {"test_non_utf8_error_hides_value": "非UTF-8の値で例外に値が出ないことを確かめる"},
+#   "処理": ["非UTF-8の値を返す", "文・args・repr・__context__に値が無いことを見る"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_non_utf8_value_error_hides_value():
+    store, api = make_store()
+    api.items[target_name("gmo", "api_key")] = SECRET.encode("utf-8") + b"\xff\xfe"
+
+    with pytest.raises(CredentialStoreError) as info:
+        read_venue_secret(store, "gmo", "api_key")
+
+    err = info.value
+    assert SECRET not in str(err)
+    assert SECRET not in repr(err)
+    assert all(SECRET not in str(arg) for arg in err.args)
+    assert err.__context__ is None
+    assert err.__cause__ is None
