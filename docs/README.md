@@ -27,6 +27,7 @@ fx_traderは、FXと暗号資産の自動売買を目標にするアプリです
 | 取引の方法の既存の結果一覧 | 試した取引の方法を建てる条件・方法・閉じ方・大きさ・費用・組み合わせで1表にまとめ、次に試す組み合わせを選ぶ | [一覧](features/trade-method-results.md) | 有効 | 2026-12-15
 | [全体設計](architecture/overview.md) | 目的、制約、構成、実行の流れ、用語 |
 | [業者とデータの調査](architecture/research.md) | 業者の条件、過去データ、税の区分 |
+| [GMOコインの公式API仕様の調査](research/broker-api-spec.md) | 暗号資産・FXのAPIの認証、注文、決済、制限、規約。未確認の項目も明記 |
 | [開発の進め方](roadmap.md) | 週ごとの予定と未決事項 |
 
 ## 機能別設計
