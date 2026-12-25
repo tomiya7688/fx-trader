@@ -6402,3 +6402,57 @@ path = "scripts/research/regime_label_compare.py"
 kind = "局面"
 state = "未接続"
 basis = "研究スクリプト。旧版と因果版の局面の列を比べる検証用（検証 docs/verification/20261224-regime-causal-default.md）"
+
+[[part]]
+path = "config/ideas/new_methods.toml#DIP-1"
+kind = "特徴"
+state = "未接続"
+basis = "再検討の登録簿の項目。下がった時に買って持つ版の測定結果と試していないやり方。取引器への接続はまだ"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB13"
+kind = "特徴"
+state = "未接続"
+basis = "再検討の登録簿の項目。版9（流れの長さの列）は不採用。試していないやり方を3つ記録"
+
+[[part]]
+path = "docs/features/core-satellite.md"
+kind = "まとめ"
+state = "未接続"
+basis = "研究の設計書。持つ分と売る分を分ける版の事前登録と規則。全期間の測定も開始日ずらしも合格0"
+
+[[part]]
+path = "scripts/research/accumulate_starts_markets_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。積立てて売る版の開始日チェック（日本株・ETF と為替）。不合格"
+
+[[part]]
+path = "scripts/research/core_satellite_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。持つ分と売る分を分ける9版を一括で持つ版と比べる。合格0"
+
+[[part]]
+path = "scripts/research/core_satellite_starts_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。分ける版の開始日ずらし検査（27件すべて不合格）。暗号資産では下落が浅くなる"
+
+[[part]]
+path = "scripts/research/dipbuy_hold_run.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。下がった時に買って持つ版の測定"
+
+[[part]]
+path = "src/fx_trader/predict/core_satellite.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究用の部品。持つ分と売る分の模擬。取引器からは import されない。下落を浅くする効果があるので保有の割合を決める部品の候補"
+
+[[part]]
+path = "src/fx_trader/predict/dipbuy_hold.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究用の部品。下がった時に買って持つ模擬。取引器からは import されない"
