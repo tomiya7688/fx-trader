@@ -1,6 +1,6 @@
 # 暗号資産の現物で、安い時に買って上がったら売る（長く持つ）方式を、保存データで測る。
 # config/dipbuy_hold.toml の事前登録どおりに合否を付ける（版1）。
-# 入力: E:/projects/fx_trader/data の fx_trader.sqlite3（gmo_crypto の1分足。読み取り専用）、
+# 入力: data/ の fx_trader.sqlite3（既定はリポジトリ直下。--data で指定可）（gmo_crypto の1分足。読み取り専用）、
 #       config/dipbuy_hold.toml、config/gmo_symbols.toml
 # 出力: results/dipbuy_hold/v1.json（8版の表、比べる相手との差の区間、合否、開始日ごとの窓の集計）
 # 使い方: python scripts/research/dipbuy_hold_run.py [--out 出力先]
@@ -39,7 +39,9 @@ from fx_trader.predict.dipbuy_hold import (  # noqa: E402
     simulate_dipbuy,
 )
 
-DATA = Path("E:/projects/fx_trader/data")
+# 既定はリポジトリ直下の data（相対）。別の場所は --data で指定する
+DATA_DEFAULT = REPO / "data"
+DATA = DATA_DEFAULT
 CONFIG = REPO / "config" / "dipbuy_hold.toml"
 GMO_CONFIG = REPO / "config" / "gmo_symbols.toml"
 OUT = REPO / "results" / "dipbuy_hold" / "v1.json"
@@ -526,9 +528,17 @@ def window_summary(series, table, capital, dip, labels) -> dict:
 #   "エラー": ["版の数が sell_versions と違う時は ValueError"]
 # }
 def main(argv: list[str] | None = None) -> int:
+    global DATA
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument(
+        "--data",
+        type=Path,
+        default=DATA_DEFAULT,
+        help="fx_trader.sqlite3 のある場所（読み取り専用）",
+    )
     args = ap.parse_args(argv)
+    DATA = args.data
     cfg = load_config()
     dip = cfg["dip"]
     n_versions = len(dip["lookbacks"]) * len(dip["drops"]) * len(dip["targets"])

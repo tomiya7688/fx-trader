@@ -18,7 +18,7 @@
 
 | 項目 | 内容 |
 | --- | --- |
-| 取得元 | fx_trader.sqlite3 の gmo_crypto の1分足（約定）、E:/projects/fx_trader/data（読み取り専用） |
+| 取得元 | fx_trader.sqlite3 の gmo_crypto の1分足（約定）、保存データ（読み取り専用。既定はリポジトリ直下の data/、今回は --data で本体の保存データを指定） |
 | 期間 | 各銘柄の保存データの初めから 2026-08-28 まで（日本時間7時境の日足） |
 | 件数（日・取引・流れ） | 銘柄12。保存日数は BTC・ETH・XRP・BCH・LTC は1963日、SOL・DOT・ATOM・ADA・LINK・DOGE は868日、SUI は224日 |
 | 版（ファイルのハッシュ、結果ファイルの場所） | 版1の設定 `config/dipbuy_hold.toml`。結果 `results/dipbuy_hold/v1.json` |
@@ -93,6 +93,6 @@
 
 ## 再現手順
 
-1. `E:/projects/fx_trader/data` の読み取りを確認し、`.venv/Scripts/python.exe scripts/research/dipbuy_hold_run.py` を実行（約数分、CPU 1コア）。
+1. 保存データ（`fx_trader.sqlite3`）を `data/` に置く（または `--data <場所>` で指定）。`.venv/Scripts/python.exe scripts/research/dipbuy_hold_run.py [--data <場所>]` を実行（約数分、CPU 1コア）。
 2. テスト: `.venv/Scripts/python.exe -m pytest -q tests/test_dipbuy_hold.py`（14件）。
 3. 結果は `results/dipbuy_hold/v1.json`。
