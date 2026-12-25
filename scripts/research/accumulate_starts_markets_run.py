@@ -75,13 +75,15 @@ def window_stats(values: np.ndarray) -> dict:
 #   "引数": {
 #     "series": "build_markets の市場の銘柄ごとの日足",
 #     "starts": "開始日の日の番号の配列", "to_end": "読む最後の日の次の日の番号",
-#     "sc": "事前登録の設定（load_markets_config の結果）", "capital": "元手（円）"
+#     "sc": "事前登録の設定（load_markets_config の結果）", "capital": "元手（円）",
+#     "fx": "この市場の固定の版（freq・target・stop）"
 #   },
 #   "戻り値": {"結果": "開始日ごとの行・判定・合否・窓ごとの統計"}
 # }
-def measure_market(series: dict, starts: np.ndarray, to_end: int, sc: dict, capital: float) -> dict:
+def measure_market(
+    series: dict, starts: np.ndarray, to_end: int, sc: dict, capital: float, fx: dict
+) -> dict:
     st = sc["starts"]
-    fx = sc["fixed_version"]
     freq = fx["freq"]
     target = fx["target"]
     stop = fx["stop"] or None
@@ -162,7 +164,9 @@ def main(argv: list[str] | None = None) -> int:
     }
     for mk in sc["markets"]["names"]:
         series = built[mk]["series"]
-        res = measure_market(series, starts, to_end, sc, float(sc["capital_jpy"]))
+        res = measure_market(
+            series, starts, to_end, sc, float(sc["capital_jpy"]), sc["fixed_version"][mk]
+        )
         res["固定の版"] = sc["fixed_version"][mk]
         res["銘柄"] = sorted(series)
         res["除外"] = built[mk]["excluded"]
