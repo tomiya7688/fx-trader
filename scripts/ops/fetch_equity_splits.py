@@ -36,6 +36,8 @@ SPLIT_RANGE = "10y"
 GAP_S = 4.0
 # 測定の終わり。この日以降の分割は保存しない(保留期間)
 DEFAULT_END = "2026-08-29"
+# 手で足す項目。取得のたびに上書きせず、前回の値を残す（例: 1321.T の調整の倍率）
+MANUAL_FIELDS = ("調整の倍率", "調整の倍率の根拠")
 
 
 # {
@@ -93,6 +95,30 @@ def _splits_before(result: dict, end: str) -> tuple[list[dict], int]:
 
 
 # {
+#   "責務": {"_keep_manual_fields": "前回の表で手で足した調整の倍率と根拠を、新しい取得結果へ移す"},
+#   "処理": [
+#     "前回の表の銘柄ごとに、MANUAL_FIELDS の項目（調整の倍率、その根拠）を取り出す",
+#     "新しい取得結果に同じ銘柄があり、その項目が無い時だけ移す",
+#     "取得した分割・失敗の記録は新しい取得結果のまま残す"
+#   ],
+#   "引数": {
+#     "previous": "前回の config/equity_splits.json の 銘柄 の辞書（無ければ空の辞書）",
+#     "fresh": "今回の取得結果（銘柄 → 情報）"
+#   },
+#   "戻り値": {"merged": "手の項目を移した後の取得結果（fresh を書き換えて返す）"},
+#   "副作用": [],
+#   "エラー": {}
+# }
+def _keep_manual_fields(previous: dict, fresh: dict) -> dict:
+    for symbol, info in fresh.items():
+        old = previous.get(symbol, {})
+        for key in MANUAL_FIELDS:
+            if key in old and key not in info:
+                info[key] = old[key]
+    return fresh
+
+
+# {
 #   "責務": {"main": "株式・ETFの分割を銘柄ごとに1回取り、JSONに保存する"},
 #   "処理": [
 #     "設定から銘柄を読む",
@@ -144,6 +170,10 @@ def main(argv: list[str]) -> int:
         "読んでよい最後の日の次の日": end,
         "銘柄": report,
     }
+    # 前回の表で手で足した項目（調整の倍率など）を消さないため、保存の前に移す
+    if out.exists():
+        previous = json.loads(out.read_text(encoding="utf-8")).get("銘柄", {})
+        report = _keep_manual_fields(previous, report)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(payload_out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(f"銘柄 {len(report)}件、失敗 {len(failed)}件 → {out}")
