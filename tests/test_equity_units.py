@@ -20,6 +20,7 @@ from fx_trader.predict.accumulate_sell import contribution_days, simulate_symbol
 from fx_trader.predict.equity_units import (
     load_unit_factors,
     lot_base_for,
+    lot_units_by_day,
     min_unit_by_day,
     split_events_from_data,
     unit_factors_from_data,
@@ -346,3 +347,20 @@ def test_scoreboard_jp_lot_overrides_match_the_registered_units():
     assert jp["lot_overrides"] == {"1321.T": 1, "1306.T": 10}
     assert set(jp["lot_overrides"]) <= set(jp["symbols"])
     assert "7203.T" not in jp["lot_overrides"]
+
+
+# {
+#   "責務": {"test_lot_units_by_day_applies_override_once": "上書きの口数と分割の比は1回ずつ掛かり、二重掛けにならないことを確かめる"},
+#   "処理": ["1306.T(10口・分割10倍)は分割の前が100株、後が10株になることを確かめる", "1321.T(1口・倍率100)は全日100株になることを確かめる", "上書きの無い銘柄は市場の単元のままになることを確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_lot_units_by_day_applies_override_once():
+    split = _day("2026-03-30")
+    days = np.array([_day("2026-03-27"), split, _day("2026-04-01")])
+    units = lot_units_by_day(days, 100.0, "1306.T", {"1306.T": 10.0}, [(split, 10.0)], 1.0)
+    assert units.tolist() == [100.0, 10.0, 10.0]
+    units_1321 = lot_units_by_day(days, 100.0, "1321.T", {"1321.T": 1.0}, [], 100.0)
+    assert units_1321.tolist() == [100.0, 100.0, 100.0]
+    units_other = lot_units_by_day(days, 100.0, "7203.T", {"1321.T": 1.0}, [], 1.0)
+    assert units_other.tolist() == [100.0, 100.0, 100.0]

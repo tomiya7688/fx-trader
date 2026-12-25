@@ -67,3 +67,17 @@
 - 行数の確認: `.venv/Scripts/python.exe scripts/research/equity_holding_run.py --count-only --data-dir F:/fx_trader/data`
 - 測定: `.venv/Scripts/python.exe scripts/research/equity_holding_run.py --data-dir F:/fx_trader/data`（結果は `results/equity_holding/equity_holding_v1.json`）
 - 検査: `.venv/Scripts/python.exe -m pytest -q tests/predict/test_equity_holding_run.py`
+
+## 追記（2026-12-26）: 単元の二重掛けの修正後の再測定（保有の版）
+
+- 原因と修正は `20261224-equity-daily-v1.md` の追記と同じ。保有の測定（scripts/research/equity_holding_run.py）も単元の換算を `equity_units.lot_units_by_day` に一本化した。
+- 設定: `config/scoreboard.toml` の [equity_holding] を版3（2026-12-26）に上げ、日本株に lot_overrides（1321.T=1口、1306.T=10口）を追加した。版2の結果は版2の記録に残す。1321.T は倍率100と合わせて従来どおり100株、1306.T は10株（分割の前は100株）になる。
+- 修正前: origin/main の scripts を使った測定。修正後: 本枝の版3。実行コマンド（両方とも作業先を指定）: `.venv/Scripts/python.exe scripts/research/equity_holding_run.py --out <作業先>`。結果は `results/equity_holding/lot-fix/before_equity_holding_v1.json` と `after_equity_holding_v1.json`。
+- 日本株（費用の後の円、元手10万円。取引の件数は建てた回数）:
+  - 保有5日: 建て 11回 → 25回、模型 −660円 → 5,594円、毎回買い −2,186円 → −980円、直近365日 849円 → 7,104円。判定は「強くなっていません」のまま。
+  - 保有20日: 建て 6回 → 11回、模型 2,667円 → 4,834円、毎回買い −2,517円 → −646円、直近365日 878円 → 3,045円。判定は「強くなっていません」のまま。
+- 米国株: 修正前後で全項目が一致（単元は1株のままで、分割の換算の影響なし）。
+- 未確認: 1306.T の10口の出典、1321.T の保留期間の分割比（従来どおり未確認）。日本株の変化は、1306.T の単元の修正と、6758.T・9984.T の分割の前の単元の換算の合算で、内訳は未分離。
+
+## 1306.T の分割前の売買単位
+- 未確認です。運用会社の告知のページ(nextfunds.jp)は、ローカルの接続先の許可一覧に無いため読めませんでした。現在の10口は検索の要約で確認し、分割前も10口という前提で計算しています。

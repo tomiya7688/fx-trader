@@ -22,11 +22,18 @@ from sklearn.linear_model import LogisticRegression
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import equity_daily_run as edr  # noqa: E402
+from fx_trader.predict.equity_symbol_series import to_day_number  # noqa: E402
+from fx_trader.predict.equity_units import (  # noqa: E402
+    load_split_events,
+    load_unit_factors,
+    lot_units_by_day,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_CONFIG = ROOT / "config" / "scoreboard.toml"
 DEFAULT_OUT = ROOT / "results" / "equity_holding"
 DEFAULT_DATA = Path("F:/fx_trader/data")
+EQUITY_SPLITS = ROOT / "config" / "equity_splits.json"
 WARMUP = edr.WARMUP
 
 
@@ -78,7 +85,7 @@ def walk_forward_holding(
     return prob
 
 
-# {"責務": "1市場を保有H日で測り、決済の日ごとの損益と建玉の記録を返す", "処理": "日付を順に進め、決済の日に損益を計上する。同じ銘柄は決済まで建てない。新規の建ては、シグナル日dの終わりの空き現金(元手+実現損益-建玉の金額)を候補数で均等に割り、約定は翌日(建てた日=days[t+1])の寄値で行う。検証の日が無いときは空の結果を返す。mode=signalは規則を満たす候補だけ、mode=allは検証の日の候補を全部建てる", "引数": {"market": "市場の設定", "series": "銘柄ごとの(日付, 寄値, 終値, 予想, 荒さ, 検証の行の集合)", "capital": "元手(円)", "hold": "保有日数H", "mode": "signal(模型)またはall(毎回買う)", "usd": "(日付, ドル円)", "cost": "往復の費用(割合)"}, "戻り値": "{settle: {決済日: {net, gross}}, trades: [取引], unaffordable: 買えなかった回数, axis: 損益を並べる日付の一覧}"}
+# {"責務": "1市場を保有H日で測り、決済の日ごとの損益と建玉の記録を返す", "処理": "日付を順に進め、決済の日に損益を計上する。同じ銘柄は決済まで建てない。新規の建ては、シグナル日dの終わりの空き現金(元手+実現損益-建玉の金額)を候補数で均等に割り、約定は翌日(建てた日=days[t+1])の寄値で行う。検証の日が無いときは空の結果を返す。mode=signalは規則を満たす候補だけ、mode=allは検証の日の候補を全部建てる", "引数": {"market": "市場の設定", "series": "銘柄ごとの(日付, 寄値, 終値, 予想, 荒さ, 検証の行の集合, 日ごとの単元)", "capital": "元手(円)", "hold": "保有日数H", "mode": "signal(模型)またはall(毎回買う)", "usd": "(日付, ドル円)", "cost": "往復の費用(割合)"}, "戻り値": "{settle: {決済日: {net, gross}}, trades: [取引], unaffordable: 買えなかった回数, axis: 損益を並べる日付の一覧}"}
 def simulate_market(
     market: dict,
     series: dict,
@@ -143,7 +150,13 @@ def simulate_market(
                 1.0 if market["currency"] == "JPY" else edr.usdjpy_on(usd[0], usd[1], days[exit_t])
             )
             traded, shares, notional, gross, net = edr.simulate_trade(
-                market, item["open"][t + 1], item["close"][exit_t], alloc, fx_in, fx_out
+                market,
+                item["open"][t + 1],
+                item["close"][exit_t],
+                alloc,
+                fx_in,
+                fx_out,
+                item["lot"][t + 1],
             )
             if not traded:
                 unaffordable += 1
@@ -219,10 +232,13 @@ def main() -> None:
     end = cfg["end"]
     yahoo = args.data_dir / "yahoo_aux.sqlite3"
     usd = edr.load_usdjpy(args.data_dir / "external.sqlite3", end)
+    split_events, _unresolved = load_split_events(EQUITY_SPLITS, end, to_day_number)
+    unit_factors = load_unit_factors(EQUITY_SPLITS)
     results: dict[str, dict] = {}
     counts: dict[str, dict] = {}
     for name, market in cfg["markets"].items():
         cost = edr.round_trip_cost(market)
+        overrides = {k: float(v) for k, v in market.get("lot_overrides", {}).items()}
         per_symbol: dict[str, dict] = {}
         for symbol in market["symbols"]:
             days, opens, closes = edr.load_daily(yahoo, symbol, market["start"], end)
@@ -242,6 +258,15 @@ def main() -> None:
                     for t in range(len(prob))
                     if not np.isnan(prob[t]) and t + hold < len(raw["days"])
                 }
+                # 日ごとの単元(調整後の株数)。上書き・分割の比・調整の倍率を1回ずつ掛ける
+                lot = lot_units_by_day(
+                    np.array([to_day_number(d) for d in raw["days"]], dtype=np.int64),
+                    float(market["lot"]),
+                    symbol,
+                    overrides,
+                    split_events.get(symbol, []),
+                    unit_factors.get(symbol, 1.0),
+                )
                 series[symbol] = {
                     "days": raw["days"],
                     "open": raw["open"],
@@ -249,6 +274,7 @@ def main() -> None:
                     "prob": prob,
                     "magnitude": magnitude,
                     "test_set": test_set,
+                    "lot": lot,
                 }
             signal = simulate_market(market, series, cfg["capital_jpy"], hold, "signal", usd, cost)
             baseline = simulate_market(market, series, cfg["capital_jpy"], hold, "all", usd, cost)
