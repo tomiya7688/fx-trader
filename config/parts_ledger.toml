@@ -1251,8 +1251,8 @@ basis = "scripts/research/scoreboard_run.py から import をたどって到達(
 [[part]]
 path = "src/fx_trader/predict/trend_duration.py"
 kind = "特徴"
-state = "未接続"
-basis = "物差し・取引器から未到達。合成データの試験のみ（実データ未測定。設計は docs/features/trend-duration.md）"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py の add_trend から import で到達(物差しの版9の為替の列trend、2026-12-25接続。測定は未実施。合成データの試験のみ・実データは未測定。設計は docs/features/trend-duration.md と docs/features/prediction-scoreboard.md の版9)"
 
 [[part]]
 path = "src/fx_trader/predict/context.py"
@@ -5521,7 +5521,13 @@ basis = "手法の案ではなく、運用・記録・索引の文書"
 path = "docs/features/trend-duration.md"
 kind = "特徴"
 state = "未接続"
-basis = "物差し・取引器から未到達。合成データの試験のみ（実データ未測定）。部品は src/fx_trader/predict/trend_duration.py"
+basis = "設計書（文書は import されない）。部品 src/fx_trader/predict/trend_duration.py は物差しの版9に接続済み（2026-12-25、測定は未実施）"
+
+[[part]]
+path = "docs/features/live-broker.md"
+kind = "まとめ"
+state = "土台で接続不要"
+basis = "手法の案ではなく、取引の実装の設計書（ブローカーの接続の設計）。物差しの部品ではない"
 
 [[part]]
 path = "docs/features/adoption-log.md"

@@ -1,7 +1,11 @@
 # 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
 # 設計は docs/features/prediction-scoreboard.md。
-version = 8
+version = 9
 registered = "2026-12-25"
+# v9: 為替の行に、流れの長さとペース(部品 predict/trend_duration.py の trend_columns、版12の列 trend)を足す。
+# 列は4つ（向きと速さの積、経過の本数、残りの長さの中央値、今のペースが続く確率）。判断時点は1時間足の48本ごと、直近の判断時点の値を使う。
+# 固定値は [trend]（1時間足の登録値）。暗号資産の行は変わらないので、判定は為替だけ(--markets fx)。版9の一覧は基準のv3_pooledと版12_trendだけにする。版11の結果は版8の記録に残し、版9では測らない。
+# 終わりは2026-08-29のまま。結果を見る前に登録した(設計書の版9)。
 # v8: 為替の行に、CFTCの通貨先物の非商業の建玉の偏り(52週のz、版11の列 cot)を足す。部品 predict/cot.py の接続。
 # 暗号資産の行は変わらないので、判定は為替だけ(--markets fx)。版8の一覧は基準のv3_pooledと版11_cotだけにする。版10の結果は版7の記録に残し、版8では測らない。
 # 終わりは2026-08-29のまま。結果を見る前に登録した(設計書の版8)。
@@ -52,6 +56,18 @@ holding_per_day = 0.0004
 leverage_limit = 2.0
 spread_percentile = 0
 assumed_spread_rate = 0.0003  # 気配の記録が無いので、価格に対する割合で仮定する
+
+# 版9の流れの列の固定値。1時間足の登録値（config/trend_duration.toml の [timeframes.h1] と同じ値。流れの見方は結果を見る前に固定する）。
+# step は判断時点の間隔(本数)。計算量の上限のため48本(2日)ごとに見積もり、行は直近の判断時点の値を使う（未来の足は使わない）。
+[trend]
+lag = 60
+scale_window = 240
+horizon = 60
+rho = 0.5
+band = 0.25
+min_ref = 30
+cap = 2000
+step = 48
 
 # 版8の建玉の列。建玉のCSV(fetch-cot)は --cot で渡し、終わり以後の報告日の行は読まない。
 # 公表の遅れは報告日の7日後(閉鎖の期間は下の表の遅い方)、21日より古い値は欠け。config/predict.toml と同じ値。
@@ -127,11 +143,11 @@ pooled = true
 targets = []
 
 [[variants]]
-name = "v11_cot"
+name = "v12_trend"
 scale = true
 vol_features = true
 pooled = true
-cot = true
+trend = true
 against = "v3_pooled"
 targets = ["size_err", "pinball", "brier"]
 
