@@ -6456,3 +6456,9 @@ path = "src/fx_trader/predict/dipbuy_hold.py"
 kind = "特徴"
 state = "未接続"
 basis = "研究用の部品。下がった時に買って持つ模擬。取引器からは import されない"
+
+[[part]]
+path = "docs/features/holding-plus-fx-account.md"
+kind = "まとめ"
+state = "未接続"
+basis = "事前登録の設計（版1）。未実装・未測定で、結果は見ていない。文書は import されない"

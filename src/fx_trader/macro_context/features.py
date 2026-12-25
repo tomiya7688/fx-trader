@@ -172,13 +172,18 @@ def _aligned(panel, a, b):
 
 
 # {
-#   "責務": {"_aligned_level": "記号Aの観測日に、記号Bの水準(同じ日付が無ければ直前の値)を合わせる"},
-#   "引数": {"panel": "パネル", "a": "記号A", "b": "記号B"}, "戻り値": {"v": "水準"}
+#   "責務": {"_aligned_level": "記号Aの観測日に、記号Bの水準(同じ日付が無ければ直前の値)を合わせる。Bの観測が始まる前の日は未来の値を使わずnanにする"},
+#   "処理": ["Aの各日について、Bの観測日がその日以前で最新の位置を求める", "位置が無い日(Bより前)はnanにする", "残りはBの水準を取る"],
+#   "引数": {"panel": "パネル", "a": "記号A", "b": "記号B"}, "戻り値": {"v": "水準(Bの観測前の日はnan)"}
 # }
 def _aligned_level(panel, a, b):
     da, db = panel[a][0], panel[b][0]
-    pos = np.clip(np.searchsorted(db, da, side="right") - 1, 0, len(db) - 1)
-    return panel[b][1][pos]
+    raw = np.searchsorted(db, da, side="right") - 1
+    # 直前のBが無い日は位置が-1になる。0に丸めると、Bの先頭の値(未来の値)を使ってしまう
+    level = np.full(len(da), np.nan)
+    found = raw >= 0
+    level[found] = np.asarray(panel[b][1], dtype=float)[raw[found]]
+    return level
 
 
 # {
