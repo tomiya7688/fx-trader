@@ -204,6 +204,7 @@ class ModeState:
     #   "処理": [
     #     "最後に実践にした時刻より後の、緊急停止、見直し、手法を変えたモデルの固定を集める",
     #     "銘柄は、全体の手法を変えたモデルの固定も数える",
+    #     "銘柄は、全体の緊急停止も数える。緊急停止の後は、銘柄も自動で実践に戻さない",
     #     "承認の取り消し中はrevokeを足す"
     #   ],
     #   "引数": {"name": "allか銘柄"},
@@ -214,9 +215,11 @@ class ModeState:
         since = scope.approve_ms if scope.approve_ms is not None else _NEVER
         found = dict(scope.blocks)
         if name != SCOPE_ALL:
-            fixed = self.scope(SCOPE_ALL).blocks.get("model")
-            if fixed is not None:
-                found["model"] = max(found.get("model", _NEVER), fixed)
+            # 全体の緊急停止と手法を変えたモデルは、銘柄の自動の再開も止める
+            whole = self.scope(SCOPE_ALL).blocks
+            for key in ("emergency", "model"):
+                if key in whole:
+                    found[key] = max(found.get(key, _NEVER), whole[key])
         names = [key for key in ("emergency", "review", "model") if found.get(key, _NEVER) > since]
         return names + (["revoke"] if self.revoking(name) else [])
 

@@ -623,3 +623,16 @@ def test_each_account_restores_only_its_own_mode_changes(tmp_path):
         second.release_emergency(at(D0, 4))
         assert ModeManager.open(store, cfg(), [SYMBOL], "random-01").mode() == "evaluation"
         assert ModeManager.open(store, cfg(), [SYMBOL], "trend-01").mode() == "emergency"
+
+
+def test_a_stopped_symbol_is_not_resumed_automatically_during_an_emergency(store):
+    # 緊急停止の間は、評価の銘柄も自動で実践に戻さない(設計: 緊急停止の後は自動で戻らない)
+    stop = change(at(D0 + 1, 5), SYMBOL, "evaluation", make_reason("stop", ["S1"]))
+    emergency = change(
+        at(D0 + 11, 0), "all", "emergency", make_reason("emergency", ["position_mismatch"])
+    )
+    manager = make(store, MODEL, *PRACTICE, stop, emergency)
+    ten = data(winning_trades(range(D0 + 2, D0 + 12)))
+    changes = manager.on_day_end(day_end(D0 + 11), ten)
+    assert [item for item in changes if item.scope == SYMBOL] == []
+    assert manager.state.mode(SYMBOL) == "evaluation"
