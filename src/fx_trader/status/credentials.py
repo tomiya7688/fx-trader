@@ -1,10 +1,14 @@
 # {
-#   "責務": {"status.credentials": "APIキーを資格情報マネージャーに保存、削除、有無の確認をする"},
+#   "責務": {
+#     "status.credentials": "APIキーを資格情報マネージャーに保存、削除、有無の確認をする",
+#     "読み出しは業者用"
+#   },
 #   "補足": [
 #     "保存先は CredentialStore の型で差し替えます。画面が使うのは3操作だけです",
 #     "値は資格情報マネージャーだけに入ります。ログ、例外、記録には出しません",
 #     "Windows以外では使えません。呼び出しは標準の ctypes(advapi32)で行います",
-#     "キーを入れただけでは注文は出ません。キーを読んで業者へ接続する部分は、まだありません"
+#     "キーを入れただけでは注文は出ません。read_venue_secret は業者アダプタだけが使います",
+#     "画面は読み出しを使いません"
 #   ]
 # }
 import sys
@@ -134,6 +138,31 @@ def _load_win_api() -> Any:
                 raise _error("資格情報マネージャーに保存できません")
 
         # {
+        #   "責務": {"read": "対象の値を読む。業者アダプタからだけ呼ばれる"},
+        #   "処理": [
+        #     "CredReadWで値のbytesを取り出し、コピーしてからCredFreeする",
+        #     "無ければNone。失敗は値を含まない例外にする"
+        #   ],
+        #   "引数": {"target": "対象の名前"},
+        #   "戻り値": {"blob": "値のbytes。無ければNone"},
+        #   "エラー": {"CredentialStoreError": "読めない(値は含めない)"}
+        # }
+        def read(self, target: str) -> bytes | None:
+            found = ctypes.POINTER(_Credential)()
+            if not advapi.CredReadW(target, _CRED_TYPE_GENERIC, 0, ctypes.byref(found)):
+                if ctypes.get_last_error() == _ERROR_NOT_FOUND:
+                    return None
+                raise _error("資格情報マネージャーを読めません")
+            try:
+                size = found.contents.CredentialBlobSize
+                if size == 0:
+                    return b""
+                address = ctypes.cast(found.contents.CredentialBlob, ctypes.c_void_p).value
+                return ctypes.string_at(address, size)
+            finally:
+                advapi.CredFree(found)
+
+        # {
         #   "責務": {"read_present": "対象が登録されているかを返す。値は読まない"},
         #   "処理": ["CredReadWで見て、あればCredFreeする。無ければ見つからない扱い"],
         #   "引数": {"target": "対象の名前"},
@@ -221,6 +250,122 @@ class WindowsCredentialStore:
     # }
     def delete(self, target: str) -> bool:
         return bool(self._apis().delete(target))
+
+    # {
+    #   "責務": {"read": "対象の値を読む。業者アダプタ専用で、画面からは呼ばない"},
+    #   "処理": ["資格情報マネージャーから値を読み、UTF-8の文字列にする"],
+    #   "引数": {"target": "対象の名前"},
+    #   "戻り値": {"value": "値。無ければNone。空の値もNone"},
+    #   "エラー": {"CredentialStoreError": "読めない、またはWindows以外"}
+    # }
+    def read(self, target: str) -> str | None:
+        blob = self._apis().read(target)
+        if not blob:
+            return None
+        # 例外の文脈に値を残さないため、捕まえた後で例外を出す(__context__ を付けない)
+        try:
+            return blob.decode("utf-8")
+        except UnicodeDecodeError:
+            pass
+        raise CredentialStoreError("保存された値をUTF-8で読めません") from None
+
+
+# {
+#   "責務": {"CredentialReader": "業者アダプタが値を読むための保存先の型。画面は使わない"},
+#   "処理": ["読み出しの1操作だけを持つ"],
+#   "引数": {},
+#   "戻り値": {}
+# }
+class CredentialReader(Protocol):
+    # {
+    #   "責務": {"read": "対象の値を読む"},
+    #   "引数": {"target": "対象の名前"},
+    #   "戻り値": {"value": "値。無ければNone"},
+    #   "エラー": {"CredentialStoreError": "読めない"}
+    # }
+    def read(self, target: str) -> str | None: ...
+
+
+# {
+#   "責務": {"VenueSecret": "業者の値を包み、表示・記録・複製で値が出ないようにする"},
+#   "処理": ["値は reveal() でだけ取り出す。repr、str、format は伏せ字にする"],
+#   "フィールド": {"_value": "値(外には出さない)"},
+#   "補足": ["pickle と copy は拒否する。メモリにだけ置く前提"]
+# }
+class VenueSecret:
+    __slots__ = ("_value",)
+
+    # {
+    #   "責務": {"__init__": "値を包む"},
+    #   "処理": ["値を覚える"],
+    #   "引数": {"value": "業者の値"},
+    #   "戻り値": []
+    # }
+    def __init__(self, value: str) -> None:
+        self._value = value
+
+    # {
+    #   "責務": {"reveal": "値を取り出す。業者への送信でだけ使う"},
+    #   "処理": ["包んだ値をそのまま返す"],
+    #   "引数": {},
+    #   "戻り値": {"value": "値"}
+    # }
+    def reveal(self) -> str:
+        return self._value
+
+    # {
+    #   "責務": {"__repr__": "表示用の文字列を、値を含まない伏せ字にする"},
+    #   "処理": ["固定の文字列を返す"],
+    #   "引数": {},
+    #   "戻り値": {"text": "伏せ字"}
+    # }
+    def __repr__(self) -> str:
+        return "VenueSecret(***)"
+
+    # {
+    #   "責務": {"__str__": "文字列化しても値が出ないようにする"},
+    #   "処理": ["repr と同じ伏せ字を返す"],
+    #   "引数": {},
+    #   "戻り値": {"text": "伏せ字"}
+    # }
+    def __str__(self) -> str:
+        return self.__repr__()
+
+    # {
+    #   "責務": {"__format__": "書式付きの文字列化でも値が出ないようにする"},
+    #   "処理": ["書式の指定に関係なく伏せ字を返す"],
+    #   "引数": {"spec": "書式の指定"},
+    #   "戻り値": {"text": "伏せ字"}
+    # }
+    def __format__(self, spec: str) -> str:
+        return "***"
+
+    # {
+    #   "責務": {"__reduce__": "pickle を拒否して値の複製を防ぐ"},
+    #   "処理": ["常に TypeError を出す"],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "エラー": {"TypeError": "常に出す"}
+    # }
+    def __reduce__(self) -> None:
+        raise TypeError("VenueSecret は保存も複製もできません")
+
+
+# {
+#   "責務": {"read_venue_secret": "業者と項目から値を読み、包んで返す。業者アダプタ専用"},
+#   "処理": [
+#     "対象の名前を作って保存先から読む",
+#     "空でなければVenueSecretに包む"
+#   ],
+#   "引数": {"reader": "保存先", "venue": "業者の名前", "field": "項目の名前"},
+#   "戻り値": {"secret": "包んだ値。無ければNone"},
+#   "エラー": {"ValueError": "知らない業者か項目", "CredentialStoreError": "読めない"}
+# }
+def read_venue_secret(reader: CredentialReader, venue: str, field: str) -> VenueSecret | None:
+    value = reader.read(target_name(venue, field))
+    if value is None:
+        return None
+    return VenueSecret(value)
 
 
 # {

@@ -56,7 +56,7 @@
 | 全体の承認 `approve_global` | `modes/manager.py:560` | 実装済み。実践の銘柄が1つ以上必要 | 同上 |
 | 一括承認（画面） | [状態の画面](status-screen.md#一括承認) | 実装済み。銘柄ごとに依頼を1件ずつ作る | 同上 |
 | 資格情報の保存・有無・削除 `CredentialStore` | `src/fx_trader/status/credentials.py:38`（`save` `:45`、`exists` `:53`、`delete` `:61`） | 実装済み（Windows資格情報マネージャー） | 状態の画面から使用 |
-| 資格情報の読み出し | 無し（`read_present` は有無の確認だけ、`:142`） | **無い** | — |
+| 資格情報の読み出し `read_venue_secret`（業者アダプタ専用） | `src/fx_trader/status/credentials.py`（`WindowsCredentialStore.read`、`read_venue_secret`、`VenueSecret`） | 実装済み（U1）。値は `VenueSecret` に包み、表示・記録・pickle で出ない。業者アダプタからの呼び出しは未実装（U3） | 業者アダプタ（U3）から使用。画面からは使わない |
 | 業者の読み取り（残高・建玉・注文・約定） | 無し | **無い**（GMOとbitFlyerの公開APIは価格取得のみ。`sources/gmo.py`、`sources/bitflyer.py`） | — |
 | 起動時の業者との照合（口座の建玉を業者と比べる） | 呼び出し口は `Trader.startup`（`trader.py:413`）。業者の接続が無いため動かない | **未結線** | — |
 | 記録の足の照合（実約定ではない） | `src/fx_trader/live_check.py` | 実装済み。業者の口座には触れない | 仮想の判定の口座の入力を制限 |
@@ -188,7 +188,7 @@ stateDiagram-v2
 
 | 単位 | 内容 | 依存 | 完了の確認 |
 | --- | --- | --- | --- |
-| U1 | 資格情報の読み出し（業者アダプタ専用）と、値を表示・記録しない決まりのテスト | なし | 偽の保存先で読み書き・削除を確認 |
+| U1 | 資格情報の読み出し（業者アダプタ専用）と、値を表示・記録しない決まりのテスト | なし | 偽の保存先で読み書き・削除を確認（実装済み） |
 | U2 | 業者の仕様の記録（上の表）と、記録の確認日 | なし（公式の資料が要る） | 表の項目がすべて出典つき、または未確認 |
 | U3 | GMOコイン暗号資産の読み取りアダプタ（残高・建玉・注文・約定） | U1、U2 | 偽のHTTPの応答で取得と失敗の扱いを確認 |
 | U4 | 照合（業者と仮想・記録）と起動時の緊急停止の結線 | U3 | 一致・不一致・取得失敗の各テスト |
@@ -209,4 +209,4 @@ stateDiagram-v2
 ## 関連資料
 
 - 実装の場所: `src/fx_trader/trading/broker.py`、`src/fx_trader/trading/trader.py`、`src/fx_trader/modes/gate.py`、`src/fx_trader/modes/manager.py`、`src/fx_trader/runtime/runtime.py`、`src/fx_trader/status/credentials.py`
-- テスト: `tests/trading/test_trading_broker.py`、`tests/trading/test_trading_trader.py`、`tests/modes/test_modes_gate.py`、`tests/status/test_status_credentials.py`
+- テスト: `tests/trading/test_trading_broker.py`、`tests/trading/test_trading_trader.py`、`tests/modes/test_modes_gate.py`、`tests/status/test_status_credentials.py`、`tests/status/test_status_credentials_read.py`
