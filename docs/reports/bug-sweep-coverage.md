@@ -37,7 +37,7 @@
 | `events` | 未確認 | - | - | - |
 | `evolve` | 未確認 | - | - | - |
 | `external` | 一部 | 2026-12-26 | 0 | 4モジュールを読み、予想役の鮮度（bar終わり<=予測時刻のみ）、範囲抜けの因果（同日の範囲のみ）、コマンドの境界を原文で確認。tests/external 50件通過。未確認: `evaluate.py` の統計部、`signals.py` の各パターンの式 |
-| `flows` | 未確認 | - | - | - |
+| `flows` | 一部 | 2026-12-26 | 1（修正済み） | 強制フローの窓の基準（forced._direction）: 月曜以外の日で前の金曜を3日前で引いていた。火曜は土曜、水曜は日曜（欠け、建てず）、木曜は月曜を基準にしていた。修正し、回帰テスト tests/flows/test_forced.py::test_friday_reference_is_last_friday_for_any_weekday を追加。未確認: forward・xlag・expiry・calendar・prices・features・rollover・trend_venue・settle_sizing・carry_gates は読みで確認のみ（再現テストなし）。 |
 | `freshness（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、tests/test_freshness.py を通過。未確認: 保存時刻が現在より未来の行（経過が負になり、止まりに出ない）の扱いは設計判断のため未修正、再現テストなし |
 | `fxclock（モジュール）` | 未確認 | - | - | - |
 | `groups` | 未確認 | - | - | - |

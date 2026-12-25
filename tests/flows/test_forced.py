@@ -3,6 +3,7 @@
 import datetime as dt
 
 import numpy as np
+import pytest
 
 from fx_trader.flows.calendar import local_ms
 from fx_trader.flows.forced import Spec, day_set, fills, yen_per_trade
@@ -71,3 +72,23 @@ def test_day_sets_and_yen_units():
     yen = yen_per_trade(f, 100000, 20, 4, 100)
     units = np.floor(500000 / f.mid_in / 100) * 100
     assert np.isclose(yen[0], f.net[0] * 1e-4 * units[0] * f.mid_in[0])
+
+
+# {
+#   "責務": {"test_friday_reference_is_last_friday_for_any_weekday": "火〜木でも基準は直前の金曜"},
+#   "処理": ["金曜16:55(NY)の中値を150.0、それ以後を150.3にして、火〜木の入りの向きを見る"],
+#   "引数": {"day": "対象の日(火・水・木)"},
+#   "戻り値": ["[]。向きが-1(逆張り)になること"]
+# }
+@pytest.mark.parametrize("day", [dt.date(2024, 3, 12), dt.date(2024, 3, 13), dt.date(2024, 3, 14)])
+def test_friday_reference_is_last_friday_for_any_weekday(day):
+    friday = dt.date(2024, 3, 8)  # 金曜。NY16:55の基準
+    start = local_ms([friday - dt.timedelta(days=1)], "00:00", "UTC")[0]
+    ts = start + np.arange(9 * 1440) * MIN_MS
+    mid = np.full(ts.size, 150.0)
+    # 金曜16:55(NY)より後の中値を150.3にし、対象の日の入り(日本時間9:05)も150.3のままにする
+    at = np.searchsorted(ts, local_ms([friday], "16:55", "America/New_York")[0] + MIN_MS)
+    mid[at:] = 150.3
+    q = Quotes(ts, mid - 0.005, mid + 0.005)
+    spec = Spec("g", "Asia/Tokyo", "09:05", "15:00", 0, ref="friday_NY_16:55", min_gap_bp=10.0)
+    assert fills(q, spec, [day], 0.2, 0.5).side.tolist() == [-1]
