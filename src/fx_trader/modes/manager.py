@@ -19,7 +19,6 @@
 #     "実際のお金で取引してよいのは、識別子がmainの口座だけです"
 #   ]
 # }
-import copy
 import sqlite3
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
@@ -225,7 +224,8 @@ class ModeManager:
     # {
     #   "責務": {"_commit": "変更を保存してから、状態に反映する"},
     #   "処理": [
-    #     "状態の写しに変更を当てはめて、移れるか確かめる",
+    #     "保存された記録を読み直して、今の状態を作る。画面など別の書き手の緊急停止を取り込むため",
+    #     "読み直した状態に変更を当てはめて、移れるか確かめる。古い状態では確かめない",
     #     "保存する。失敗したら状態は変えない",
     #     "状態を、当てはめた写しに替える"
     #   ],
@@ -237,7 +237,11 @@ class ModeManager:
         if not changes:
             return []
         changes = [replace(item, account_id=self.account_id) for item in changes]
-        trial = copy.deepcopy(self.state)
+        # 古い状態で確かめると、別の書き手が追記した緊急停止の後に承認が並び、復元で承認が捨てられる
+        try:
+            trial = restore(changes_for(load(self._store, ModeChange), self.account_id))
+        except (sqlite3.Error, KeyError, TypeError, ValueError) as error:
+            raise LedgerWriteError(f"記録を読み直せません: {error}") from error
         try:
             for item in changes:
                 trial.apply(item)
