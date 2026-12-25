@@ -6,7 +6,7 @@
 - 状態: 版2で測定しました（2026-12-25）。版1は暗号資産の銘柄キーが証拠金取引（`BTC_JPY` 等）で、現物の積立てを証拠金の価格で測っていたため無効です。版2で現物の銘柄名（`BTC` 等）に直し、条件は変えていません。結果と合否は [検証記録](../verification/20261224-accumulate-sell.md) に書きます。
 - 開始日の偶然チェック: 暗号資産の売る版（月次・目標10%・損切り−30%）を開始日ごとにずらして測りました（事前登録 `config/accumulate_starts.toml`、実行口 `scripts/research/accumulate_starts_run.py`）。365日の窓では不合格です。記録は [開始日の偶然チェック](../verification/20261224-accumulate-start-dates.md)。
 - 最終確認日: 2026-12-25
-- 関連: [株・ETFの日足の取引](trend-duration.md#株etfの日足の取引)、[検証のポータル](../verification/README.md)、設定 `config/accumulate.toml`（版2）、結果 `results/accumulate/v2.json`（旧版1の結果 `v1.json` は参照用で無効）
+- 関連: [核と衛星（一括で買い、持つ分と売る分に分ける）](core-satellite.md)、[株・ETFの日足の取引](trend-duration.md#株etfの日足の取引)、[検証のポータル](../verification/README.md)、設定 `config/accumulate.toml`（版2）、結果 `results/accumulate/v2.json`（旧版1の結果 `v1.json` は参照用で無効）
 
 ## 目的と問い
 
