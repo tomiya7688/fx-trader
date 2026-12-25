@@ -37,4 +37,6 @@
 
 ## Issue
 
-- 2件の Issue 作成は、実行環境の外部送信ガードに拒否されたため未作成です。Issue化は未完了です。
+- 1件目: 設定の型の誤り（[#167](https://github.com/tomiya7688/fx-trader/issues/167)）。
+- 2件目: `past_adverse` の min_rows=0（[#168](https://github.com/tomiya7688/fx-trader/issues/168)）。
+- 修正の commit は `6940c7de`（枝 `fix/bughunt-allocation`）です。
