@@ -29,12 +29,16 @@ CAPITAL = smt.CAPITAL
 # {
 #   "責務": {"carry_series": "キャリーの日の割合(建玉=元手、費用の正本の後)を暦日の列にする"},
 #   "処理": ["R27と同じく持つ日の印を戻す", "倍率の建玉で費用表を作り、建て替えの費用を引く", "暦日へ並べる"],
-#   "引数": {"cfg": "R27の固定値", "path": "キャリーの日のCSV", "lev": "キャリーの倍率", "key": "main か stress", "a": "最初の暦日の番号", "b": "終わりの暦日の番号(含まない)"},
+#   "引数": {"cfg": "R27の固定値", "path": "キャリーの日のCSV", "lev": "キャリーの倍率", "key": "main か stress", "a": "最初の暦日の番号", "b": "終わりの暦日の番号(含まない)", "end": "この日付以後の行は持ち高を戻す前に除く。Noneは全部の行"},
 #   "戻り値": {"result": "暦日ごとの割合の配列"}
 # }
-def carry_series(cfg: dict, path: Path, lev: float, key: str, a: int, b: int) -> np.ndarray:
+def carry_series(
+    cfg: dict, path: Path, lev: float, key: str, a: int, b: int, end: str | None = None
+) -> np.ndarray:
     c = cfg["carry"]
     d = pd.read_csv(path)
+    if end is not None:
+        d = d[d["day"] < end]
     name = c["symbol"].split("_")[0]
     half = c["old_roundtrip_bp"] / 2 / 1e4
     daily, held = smt.recover_held(

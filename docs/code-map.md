@@ -4,7 +4,7 @@
 
 - 目的: どのコードが、どの設計書・検証記録・テストに対応するかを1か所で引けるようにします。コードから設計を、設計からコードを、たどれます。
 - 状態: 運用開始（2026-12-03）。`src/fx_trader` の最上位は、設計書で言及されたパスから自動で推定した行です（設計書が無い行は空欄で、触る作業のたびに埋めます）。`scripts` は今回の作業の分だけを載せています。
-- 最終確認日: 2026-12-24
+- 最終確認日: 2026-12-26
 - 親ページ: [設計書の目次](README.md)
 - 関連: [検証のポータル](verification/README.md)、[手法の信頼の軸](features/method-reliability-axes.md)
 
@@ -136,6 +136,7 @@
 | `scripts/research/stream_money_table.py`、`config/stream_money_table.toml` | 全部の流れを費用の正本と元手10万円の1表にする | [費用の正本](features/canonical-cost.md) | [流れの円の1表](verification/20261205-stream-money-table.md) | `tests/analysis/test_stream_money_table.py` |
 | `src/fx_trader/predict/carry_leverage.py`、`scripts/research/r29_carry_leverage.py`、`scripts/research/r29_sensitivity.py`、`config/r29_carry_leverage.toml` | 倍率をかけたキャリーの複利、ロスカット、1年の分布を測る | [スワップとキャリー](features/fx-swaps.md) | [キャリーの倍率](verification/20261205-carry-leverage.md) | `tests/predict/test_carry_leverage.py` |
 | `scripts/research/r30_one_account.py`、`config/r30_one_account.toml` | キャリーと決済日の流れを外国為替FXの1口座で同時に持った円を測る | [円の天井の統合設計](features/yen-ceiling-architecture.md) | [1口座の記録](verification/20261205-one-account.md) | なし（研究の測定。R27の関数を使う） |
+| `scripts/research/holding_fx_account_run.py`、`src/fx_trader/predict/holding_fx.py`、`config/holding_fx_account.toml` | 持つ分と為替の口座を分けた円・落ち込み・証拠金を測る | [持つ分と為替の口座](features/holding-plus-fx-account.md) | [版1の記録](verification/20261226-holding-plus-fx.md) | `tests/predict/test_holding_fx.py` |
 | `scripts/research/r32_gotobi_execution.py`、`config/r32_gotobi_execution.toml` | 決済日の仲値の売りが、建てと返しの遅れ、分の中の不利な約定にどれだけ耐えるかを円で測る | [時刻が決まった流れ](features/flow-windows.md#決済日の仲値の戻り) | [約定の感度の記録](verification/20261205-gotobi-execution.md) | `tests/test_r32_gotobi_execution.py` |
 | `scripts/research/r33_spread_in_fills.py`、`config/r33_spread_in_fills.toml`、`config/r33_spread_in_fills_confirm.toml` | 公開約定の価格を直前の気配と突き合わせ、価格差が入っているかを判定する | [費用の正本](features/canonical-cost.md#約定価格から作った値) | [価格差の突き合わせの記録](verification/20261205-spread-in-fills.md) | `tests/test_r33_spread_in_fills.py` |
 | `scripts/research/r41_fx_quote_check.py`、`config/r41_fx_quote_check.toml` | 外国為替FXの費用の表を受け取った気配と1分足で突き合わせ、建てる時刻の費用を円で測る | [費用の正本](features/canonical-cost.md) | [気配の突き合わせの記録](verification/20261205-fx-quote-check.md) | `tests/predict/test_r41_fx_quote_check.py` |
