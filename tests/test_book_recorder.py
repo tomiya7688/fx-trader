@@ -241,6 +241,7 @@ def run_stream(
     parse=parse_gmo_book,
     on_pause=None,
     books=None,
+    recv_timeout_s=0.05,
     **options,
 ):
     """接続を順に使い、使い切った後の再接続の待ちで停止する。"""
@@ -291,7 +292,7 @@ def run_stream(
             store,
             stop,
             subscribe_interval_s=1.1,
-            recv_timeout_s=0.05,
+            recv_timeout_s=recv_timeout_s,
             sleep=sleep,
             clock=clock,
             monotonic=lambda: (clock.now - T0) / 1000,
@@ -679,277 +680,60 @@ def test_broken_message_does_not_stop_other_symbols(store, caplog):
 
 
 # {
-#   "責務": {"refused": "板を受け取った直後に、失敗の応答が届く接続を作る"},
-#   "処理": ["正しい通知の後に失敗の応答を返し、その後にも通知を残す"],
-#   "引数": {"clock": "偽の時計", "offset": "受信のミリ秒"},
-#   "戻り値": {"socket": "偽の接続"}
+#   "責務": {"Beats": "実データがなく心拍だけが届く接続を作る"},
+#   "フィールド": {},
+#   "処理": ["心拍を無言になるまで返し続ける"],
+#   "引数": {},
+#   "戻り値": []
 # }
-def refused(clock, offset):
-    return FakeSocket(clock, [(offset, gmo_board()), (offset, GMO_ERROR), (offset, gmo_board(999))])
-
-
-# {
-#   "責務": {"errors": "ERRORのログを取り出す"},
-#   "処理": ["水準がERRORの記録を選ぶ"],
-#   "引数": {"caplog": "ログの記録"},
-#   "戻り値": {"records": "ERRORの記録の一覧"}
-# }
-def errors(caplog):
-    return [r for r in caplog.records if r.levelno == logging.ERROR]
+class Beats(FakeSocket):
+    # {
+    #   "責務": {"recv": "心拍を返す"},
+    #   "処理": ["少し待ってから心拍を返す"],
+    #   "引数": {},
+    #   "戻り値": {"result": "心拍"}
+    # }
+    async def recv(self):
+        await asyncio.sleep(0.01)
+        return '{"command": "heartbeat"}'
 
 
 # {
 #   "責務": {
-#     "test_error_response_reconnects_and_resubscribes":
-#       "失敗の応答で接続し直し、購読し直すことを確かめる"
+#     "test_heartbeats_alone_do_not_keep_the_connection":
+#       "心拍だけの接続は、実データが無言の時間を超えたら接続し直すことを確かめる"
 #   },
-#   "処理": ["取得元ごとに失敗の応答を返し、次の接続の購読と、残った通知を調べる"],
-#   "引数": {
-#     "store": "保存先", "source": "取得元", "parse": "解析の関数",
-#     "commands": "購読の要求", "error": "失敗の応答"
-#   },
+#   "処理": ["心拍だけの接続の後に、接続し直して待ちが増えるか調べる"],
+#   "引数": {"store": "保存先"},
 #   "戻り値": []
 # }
-@pytest.mark.parametrize(
-    ("source", "parse", "commands", "error"),
-    [
-        ("gmo_crypto", parse_gmo_book, gmo_subscriptions(SYMBOLS), GMO_ERROR),
-        ("bitflyer", parse_bitflyer_book, bitflyer_subscriptions(PRODUCTS), BF_ERROR),
-    ],
-)
-def test_error_response_reconnects_and_resubscribes(store, source, parse, commands, error):
+def test_heartbeats_alone_do_not_keep_the_connection(store):
     clock = Clock()
-    first = FakeSocket(clock, [(1000, error), (1001, error)])
-    second = FakeSocket(clock, [(2000, closed())])
     connected, delays = run_stream(
-        store, clock, [first, second], source=source, parse=parse, commands=commands
+        store, clock, [Beats(clock, []), FakeSocket(clock, [(1, closed())])], recv_timeout_s=0.3
     )
     assert len(connected) == 2
-    assert len(first.script) == 1
-    assert second.sent == commands
     assert delays == [1, 2]
 
 
 # {
 #   "責務": {
-#     "test_error_response_resets_the_source":
-#       "失敗の応答で接続し直す時に、板を捨てることを確かめる"
+#     "test_rejected_subscription_keeps_connection_and_other_symbols":
+#       "購読の失敗の応答では接続を閉じず、他の銘柄の行が保存されることを確かめる"
 #   },
-#   "処理": ["失敗の応答の後の接続で差分だけを返し、前の板の行がないか調べる"],
+#   "処理": ["失敗の応答を挟み、別の銘柄の板と約定が保存されるか、接続の数を調べる"],
 #   "引数": {"store": "保存先"},
 #   "戻り値": []
 # }
-def test_error_response_resets_the_source(store):
+def test_rejected_subscription_keeps_connection_and_other_symbols(store, caplog):
     clock = Clock()
-    first = FakeSocket(
-        clock,
-        [
-            (1000, bf_board(150.0)),
-            (11_000, bf_board(150.0)),
-            (20_200, bf_board(150.0)),
-            (20_500, BF_ERROR),
-        ],
-    )
-    second = FakeSocket(clock, [(31_000, bf_board(110.0, snapshot=False)), (41_000, closed())])
-    run_stream(
-        store,
-        clock,
-        [first, second],
-        source="bitflyer",
-        commands=bitflyer_subscriptions(PRODUCTS),
-        parse=parse_bitflyer_book,
-    )
-    # 区切りの後に正しい通知を受けてから断られた区切りは保存する
-    assert [r.ts_ms - T0 for r in saved(store, "bitflyer", "BTC_JPY")] == [20_000]
-
-
-# {
-#   "責務": {
-#     "test_three_refused_connections_then_stay_open":
-#       "失敗の応答が3回続いた次の接続は、保ったまま記録することを確かめる"
-#   },
-#   "処理": [
-#     "良い通知の後に失敗の応答を返す接続を3回続ける",
-#     "4回目の接続で失敗の応答の後も行が保存され、待ちとERRORのログが決まりどおりか調べる"
-#   ],
-#   "引数": {"store": "保存先", "caplog": "ログの記録"},
-#   "戻り値": []
-# }
-def test_three_refused_connections_then_stay_open(store, caplog):
-    clock = Clock()
-    tolerated = FakeSocket(
-        clock,
-        [
-            (31_000, GMO_ERROR),
-            (31_000, gmo_board()),
-            (35_000, GMO_ERROR),
-            (41_000, gmo_board()),
-            (51_000, gmo_board()),
-            (52_000, closed()),
-        ],
-    )
-    sockets = [refused(clock, 1000), refused(clock, 2000), refused(clock, 3000), tolerated]
-    connected, delays = run_stream(store, clock, sockets)
-    assert len(connected) == 4
-    assert all(len(socket.script) == 1 for socket in sockets[:3])
-    assert tolerated.script == []
-    # 途中の良い通知で、待ちは1秒に戻らない。保った接続の切断の後は、普通の待ちに戻る
-    assert delays == [1, 2, 4, 1]
-    assert [r.ts_ms - T0 for r in saved(store)] == [50_000]
-    assert len(errors(caplog)) == 1
-
-
-# {
-#   "責務": {
-#     "test_refusal_error_log_is_throttled":
-#       "ERRORのログを10分に1回までにすることを確かめる"
-#   },
-#   "処理": ["保った接続で、時間を空けて失敗の応答を返し、ERRORの数を調べる"],
-#   "引数": {"store": "保存先", "caplog": "ログの記録"},
-#   "戻り値": []
-# }
-def test_refusal_error_log_is_throttled(store, caplog):
-    clock = Clock()
-    times = (10_000, 300_000, 609_999, 610_000, 700_000, 1_210_000)
-    tolerated = FakeSocket(clock, [(t, GMO_ERROR) for t in times] + [(1_210_001, closed())])
-    sockets = [refused(clock, 1000), refused(clock, 2000), refused(clock, 3000), tolerated]
-    run_stream(store, clock, sockets)
-    assert tolerated.script == []
-    # 10秒、610秒、1210秒の3回
-    assert len(errors(caplog)) == 3
-
-
-# {
-#   "責務": {
-#     "test_refusal_count_returns_after_ten_clean_minutes":
-#       "失敗の応答がない接続が10分続くと、回数が0に戻ることを確かめる"
-#   },
-#   "処理": [
-#     "3回断られた後の接続を、条件を変えて動かす",
-#     "次の接続の失敗の応答で、接続し直すかを調べる"
-#   ],
-#   "引数": {
-#     "store": "保存先", "script": "4回目の接続の(受信のミリ秒, 通知)の一覧",
-#     "next_error": "5回目の接続の失敗の応答を受け取るミリ秒",
-#     "returns": "回数が0に戻り、次の失敗の応答で接続し直すならTrue"
-#   },
-#   "戻り値": []
-# }
-@pytest.mark.parametrize(
-    ("script", "next_error", "returns"),
-    [
-        # 失敗の応答がないまま、ちょうど10分で切れた
-        ([(10_000, "board"), (603_000, "closed")], 603_500, True),
-        # 10分に足りない
-        ([(10_000, "board"), (602_999, "closed")], 603_500, False),
-        # 接続を保った場合は、最後の失敗の応答から数える
-        ([(10_000, "error"), (610_000, "closed")], 610_500, True),
-        ([(10_000, "error"), (609_999, "closed")], 610_500, False),
-    ],
-)
-def test_refusal_count_returns_after_ten_clean_minutes(store, script, next_error, returns):
-    clock = Clock()
-    items = {"board": gmo_board(), "error": GMO_ERROR, "closed": closed()}
-    fourth = FakeSocket(clock, [(offset, items[name]) for offset, name in script])
-    fifth = FakeSocket(clock, [(next_error, GMO_ERROR), (next_error + 1, closed())])
-    sockets = [refused(clock, 1000), refused(clock, 2000), refused(clock, 3000), fourth, fifth]
-
-    # {
-    #   "責務": {"on_pause": "4回目の接続を3秒の時点で始める"},
-    #   "処理": ["3回目の切断の後の時刻を決める"],
-    #   "引数": {"connections": "接続の回数"},
-    #   "戻り値": []
-    # }
-    def on_pause(connections):
-        if connections == 3:
-            clock.now = T0 + 3000
-
-    run_stream(store, clock, sockets, on_pause=on_pause)
-    assert len(fifth.script) == (1 if returns else 0)
-
-
-# {
-#   "責務": {
-#     "test_error_after_ten_clean_minutes_reconnects":
-#       "保った接続が10分正常なら、同じ接続の次の失敗の応答で接続し直すことを確かめる"
-#   },
-#   "処理": ["正常に10分動いた接続に失敗の応答を返し、接続し直しと待ちを調べる"],
-#   "引数": {"store": "保存先"},
-#   "戻り値": []
-# }
-def test_error_after_ten_clean_minutes_reconnects(store):
-    clock = Clock()
-    fourth = FakeSocket(clock, [(10_000, gmo_board()), (700_000, GMO_ERROR), (700_001, closed())])
-    fifth = FakeSocket(clock, [(700_002, closed())])
-    sockets = [refused(clock, 1000), refused(clock, 2000), refused(clock, 3000), fourth, fifth]
-    connected, delays = run_stream(store, clock, sockets)
-    assert len(connected) == 5
-    assert len(fourth.script) == 1
-    assert delays[:3] == [1, 2, 4]
-
-
-# {
-#   "責務": {
-#     "test_kept_connection_retries_a_later_refusal":
-#       "接続を保った後も、10分正常なら次の失敗の応答で接続し直すことを確かめる"
-#   },
-#   "処理": [
-#     "保った接続で失敗の応答の後、間隔を変えて次の失敗の応答を返す",
-#     "接続し直すかを、残った通知で調べる"
-#   ],
-#   "引数": {
-#     "store": "保存先",
-#     "second_ms": "2回目の失敗の応答の時刻",
-#     "retried": "接続し直すならTrue"
-#   },
-#   "戻り値": []
-# }
-@pytest.mark.parametrize(("second_ms", "retried"), [(609_999, False), (610_000, True)])
-def test_kept_connection_retries_a_later_refusal(store, second_ms, retried):
-    clock = Clock()
-    fourth = FakeSocket(
-        clock, [(10_000, GMO_ERROR), (second_ms, GMO_ERROR), (second_ms + 1, closed())]
-    )
-    fifth = FakeSocket(clock, [(second_ms + 2, closed())])
-    sockets = [refused(clock, 1000), refused(clock, 2000), refused(clock, 3000), fourth, fifth]
-    run_stream(store, clock, sockets)
-    assert len(fourth.script) == (1 if retried else 0)
-
-
-# {
-#   "責務": {
-#     "test_failed_connections_do_not_count_as_clean_time":
-#       "接続できない時間は、正常に動いた時間に数えないことを確かめる"
-#   },
-#   "処理": ["断られた後に接続の失敗を長く挟み、次の失敗の応答で接続を保つか調べる"],
-#   "引数": {"store": "保存先"},
-#   "戻り値": []
-# }
-def test_failed_connections_do_not_count_as_clean_time(store):
-    clock = Clock()
-
-    # {
-    #   "責務": {"Unreachable": "接続の開始に失敗する偽の接続"},
-    #   "フィールド": {}
-    # }
-    class Unreachable(FakeSocket):
-        # {
-        #   "責務": {"__aenter__": "時刻を進めて、接続に失敗する"},
-        #   "処理": ["長い時間を進めて、OSErrorを送出する"],
-        #   "引数": {},
-        #   "戻り値": [],
-        #   "エラー": {"OSError": "常に"}
-        # }
-        async def __aenter__(self):
-            self.clock.now += 700_000
-            raise OSError("接続できません")
-
-    fourth = FakeSocket(clock, [(3000, gmo_board()), (4000, closed())])
-    sixth = FakeSocket(clock, [(2_000_000, GMO_ERROR), (2_000_001, closed())])
-    sockets = [refused(clock, 1000), refused(clock, 2000), refused(clock, 3000), fourth]
-    sockets += [Unreachable(clock, []), Unreachable(clock, []), sixth]
-    run_stream(store, clock, sockets)
-    assert sixth.script == []
+    script = [(1000, gmo_board(symbol="ETH")), (1500, GMO_ERROR)]
+    script += [(11_000, gmo_board(symbol="ETH")), (13_000, gmo_trade(symbol="ETH"))]
+    script += [(21_000, gmo_board(symbol="ETH")), (22_000, closed())]
+    connected, delays = run_stream(store, clock, [FakeSocket(clock, script)])
+    assert len(connected) == 1
+    assert [r.trades for r in saved(store, symbol="ETH")] == [1]
+    assert any("購読が拒否" in r.getMessage() for r in caplog.records)
 
 
 # {

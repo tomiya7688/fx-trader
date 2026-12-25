@@ -4,6 +4,7 @@
 import asyncio
 import json
 import logging
+import math
 import time
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor
@@ -14,7 +15,7 @@ from fx_trader.bars import MinuteBarBuilder
 from fx_trader.http import FetchError, HttpStatusError
 from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS, Quote
-from fx_trader.sources import SourceError
+from fx_trader.sources import SourceError, SourceRejected
 from fx_trader.sources.gmo import parse_ws_ticker
 from fx_trader.sources.yahoo import THROTTLE_WAITS_S, Chart, YahooThrottled
 from fx_trader.storage import Store
@@ -24,23 +25,17 @@ log = logging.getLogger("fx_trader.recorder")
 _MAX_DELAY_S = 60
 # 同じ種類の受信の失敗を、ログに残す間隔(秒)
 _BAD_MESSAGE_LOG_S = 60
+# 上限の待ちで切れ続ける時に、接続の切断をログに残す間隔(秒)
+_CUT_LOG_S = 600
 _FETCH_ERRORS = (FetchError, HttpStatusError, SourceError, OSError)
 
 
 # {
-#   "責務": {"StreamFault": "受信の側が、接続をやり直すと決めたことを表す"},
-#   "フィールド": {"delay_s": "接続し直すまでの待ちの下限(秒)。受信で1秒に戻った待ちより優先する"}
+#   "責務": {"SilentFeed": "実データが無言の秒数を超えて届かず、接続をやり直すことを表す"},
+#   "フィールド": {}
 # }
-class StreamFault(OSError):
-    # {
-    #   "責務": {"__init__": "理由と待ちの下限を持つ"},
-    #   "処理": ["理由を例外に渡し、待ちの下限を残す"],
-    #   "引数": {"reason": "理由", "delay_s": "待ちの下限(秒)"},
-    #   "戻り値": []
-    # }
-    def __init__(self, reason: str, delay_s: float) -> None:
-        super().__init__(reason)
-        self.delay_s = delay_s
+class SilentFeed(OSError):
+    pass
 
 
 # {
@@ -121,33 +116,49 @@ async def _subscribe(socket, commands: Sequence[dict], interval_s: float, sleep:
 
 
 # {
-#   "責務": {"receive_stream": "WebSocketを受信し続け、切れたら接続し直す"},
+#   "責務": {"_check_seconds": "無言とみなす秒数が、正の有限の値であることを確かめる"},
+#   "処理": ["0以下、NaN、無限大を拒む"],
+#   "引数": {"name": "引数の名前", "value": "秒数"},
+#   "戻り値": [],
+#   "エラー": {"ValueError": "正の有限の秒数ではない"}
+# }
+def _check_seconds(name: str, value: float) -> None:
+    if not math.isfinite(value) or value <= 0:
+        raise ValueError(f"{name}は正の有限の秒数にしてください: {value!r}")
+
+
+# {
+#   "責務": {"receive_stream": "WebSocketを受信し続け、実データが途絶えたら接続し直す"},
 #   "処理": [
 #     "接続し、受信と並行して購読の要求を間隔を空けて送る",
-#     "受信した1通を渡す。壊れた1通は件数をまとめて記録して続ける",
+#     "受信した1通を渡す。実データと判断された時だけ、最後に届いた時刻を更新する",
+#     "心拍や購読の応答では時刻を更新せず、無言の時間を超えたら接続し直す",
+#     "失敗の応答と壊れた1通は警告か件数にまとめて残し、接続は閉じずに読み続ける",
 #     "購読の送信に失敗したら接続し直し、接続を終える時は残りの送信を取り消す",
-#     "切断か無言の時間切れで、待ちを倍にしながら接続し直す",
-#     "接続できた時はon_connectを、切れた時か接続に失敗した時はon_disconnectを呼ぶ"
+#     "切断か無言の時間切れで、待ちを倍にしながら接続し直す。実データで1秒に戻す",
+#     "接続できた時はon_connectを、切れた時はon_disconnectを呼ぶ"
 #   ],
 #   "引数": {
 #     "connect": "接続の非同期context managerを返す関数", "commands": "購読の要求",
-#     "handle": "受信した1通を受け取る関数。想定外の形はSourceErrorにする",
-#     "stop": "停止の指示", "label": "ログに出す接続の名前", "recv_timeout_s": "無言とみなす秒数",
+#     "handle": "受信した1通を受け取る関数。実データならTrue、それ以外はFalse",
+#     "stop": "停止の指示", "label": "ログに出す接続の名前",
+#     "recv_timeout_s": "実データが届かないとみなす秒数(正の有限の値だけ受け付ける)",
 #     "subscribe_interval_s": "購読の送信の前に空ける秒数", "sleep": "待つ関数",
 #     "on_connect": "接続できたことを伝える関数。なければ呼ばない",
 #     "on_disconnect": "受信が途切れたことを伝える関数。なければ呼ばない"
 #   },
 #   "戻り値": [],
-#   "エラー": {"Exception": "SourceError以外の、handleと通知の関数の失敗"},
+#   "エラー": {"Exception": "SourceError・SourceRejected以外の、handleと通知の関数の失敗"},
 #   "補足": [
-#     "handleがOSErrorを出した場合は、接続の失敗と同じに扱います",
-#     "handleがStreamFaultを出した場合は、その下限より短い待ちにしません"
+#     "handleのSourceErrorは無視し、SourceRejected(購読の失敗の応答)は警告して読み続けます",
+#     "心拍と購読の応答だけが届く接続は、実データがないため無言として接続し直します",
+#     "休場などで実データが来ない時は、待ちが上限(60秒)まで延びます"
 #   ]
 # }
 async def receive_stream(
     connect: Callable,
     commands: Sequence[dict],
-    handle: Callable,
+    handle: Callable[[str], bool],
     stop: asyncio.Event,
     *,
     label: str,
@@ -157,26 +168,48 @@ async def receive_stream(
     on_connect: Callable[[], None] | None = None,
     on_disconnect: Callable[[], None] | None = None,
 ) -> None:
+    _check_seconds("recv_timeout_s", recv_timeout_s)
     delay = 1
     ignored = 0
     next_log = 0.0
+    next_rejected_log = 0.0
+    next_cut_log = 0.0
     while not stop.is_set():
         try:
             async with connect() as socket:
                 if on_connect is not None:
                     on_connect()
+                # 実データが届いた時刻。心拍や購読の応答では更新しない
+                last_data = time.monotonic()
                 # 購読が多いと送り終えるまで長いので、受信を止めずに送る
                 sender = asyncio.create_task(
                     _subscribe(socket, commands, subscribe_interval_s, sleep)
                 )
                 try:
                     while not stop.is_set():
-                        message = await asyncio.wait_for(socket.recv(), recv_timeout_s)
+                        left = recv_timeout_s - (time.monotonic() - last_data)
+                        if left <= 0:
+                            raise SilentFeed(f"{recv_timeout_s:g}秒、実データが届きません")
+                        try:
+                            message = await asyncio.wait_for(socket.recv(), left)
+                        except TimeoutError:
+                            raise SilentFeed(
+                                f"{recv_timeout_s:g}秒、実データが届きません"
+                            ) from None
                         if sender.done():
                             # 送信の失敗は、ここで送出して接続し直す
                             sender.result()
                         try:
-                            handle(message)
+                            real = handle(message)
+                        except SourceRejected as error:
+                            # 1件の拒否で接続を閉じない。他の銘柄の受信を続ける
+                            now = time.monotonic()
+                            if now >= next_rejected_log:
+                                log.warning(
+                                    "%sの購読が拒否されました。記録は続けます: %s", label, error
+                                )
+                                next_rejected_log = now + _BAD_MESSAGE_LOG_S
+                            continue
                         except SourceError as error:
                             # 大量に届いてもログがあふれないように、件数をまとめて残す
                             ignored += 1
@@ -187,16 +220,19 @@ async def receive_stream(
                                 ignored = 0
                                 next_log = time.monotonic() + _BAD_MESSAGE_LOG_S
                             continue
-                        delay = 1
+                        if real:
+                            last_data = time.monotonic()
+                            delay = 1
                 finally:
                     sender.cancel()
                     await asyncio.gather(sender, return_exceptions=True)
         except (OSError, WebSocketException) as error:
-            # 時間切れ(TimeoutError)はOSErrorに含まれる
-            log.warning("%sの接続が切れました: %r", label, error)
-            if isinstance(error, StreamFault):
-                # 失敗した接続で正しい通知を受けても、待ちを短くしない
-                delay = max(delay, error.delay_s)
+            # 時間切れと無言(SilentFeed)はOSErrorに含まれる。上限の待ちでは間隔を空けて記録する
+            if delay < _MAX_DELAY_S:
+                log.warning("%sの接続が切れました: %r", label, error)
+            elif time.monotonic() >= next_cut_log:
+                log.warning("%sの接続が切れました(待ちは上限): %r", label, error)
+                next_cut_log = time.monotonic() + _CUT_LOG_S
         if stop.is_set():
             break
         if on_disconnect is not None:
@@ -233,13 +269,15 @@ async def record_stream(
     #   "責務": {"handle": "受信した1通の気配を渡す"},
     #   "処理": ["気配にする", "気配でない通知は何もしない"],
     #   "引数": {"message": "受信した1通"},
-    #   "戻り値": [],
+    #   "戻り値": {"real": "気配なら真。心拍などの気配でない通知は偽"},
     #   "エラー": {"SourceError": "通知の形が違う"}
     # }
-    def handle(message: str) -> None:
+    def handle(message: str) -> bool:
         quote = parse_ws_ticker(message)
-        if quote is not None:
-            sink.accept(quote)
+        if quote is None:
+            return False
+        sink.accept(quote)
+        return True
 
     commands = [{"command": "subscribe", "channel": "ticker", "symbol": s} for s in symbols]
     await receive_stream(
