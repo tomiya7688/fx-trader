@@ -192,7 +192,9 @@ def _unconfirmed(operation: str, missing: str) -> NoReturn:
 
 # {
 #   "責務": {"GmoFxBroker": "Brokerの形をしたGMOコインFXの接続。今はどの操作も止める"},
-#   "フィールド": {"name": "gmo_fx", "virtual": "False", "client": "仕様の確認後に読み取りで使う接続"},
+#   "フィールド": {
+#     "name": "gmo_fx", "virtual": "False", "client": "仕様の確認後に読み取りで使う接続"
+#   },
 #   "補足": ["注文は常に送りません。Traderは例外を受け止めないので、実装までは渡しません"]
 # }
 class GmoFxBroker:
