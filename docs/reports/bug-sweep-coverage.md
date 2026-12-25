@@ -22,7 +22,7 @@
 | `__main__（モジュール）` | 未確認 | - | - | - |
 | `allocation` | 確認済み | 2026-12-26 | 2件（Issue #167・#168、修正済み、回帰テストあり） | 9モジュールを原文で確認。詳細は [バグ報告 2026-12-26](bug-report-2026-12-26.md) |
 | `analysis` | 一部 | 2026-12-26 | 1件（修正済み: `new_methods_c.deflated_sharpe` の試行数1の割引、回帰テストあり。本番の呼出はなし） | `inference_overfit.py` 全体を式・不変条件・モンテカルロで確認し否定（誤り率・検出力・PBO・BH/BY/Holm）。未確認: `hansen_spa` の lower の中心化の原典照合、`audit`・`data`・`importance`・`inference_forecast`・`leadlag_estimators`・`methods`・`pnl`・`portfolio_stats`・`report`・`robust`・`timeseries`・`token_basis` など。詳細は [バグ報告 2026-12-26（analysis）](bug-report-2026-12-26-analysis.md) |
-| `backfill（モジュール）` | 一部 | 2026-12-26 | 0 | 4モジュールを全行読み、約定の増分の作り直しを再現（増分と全体が一致）。否定: 未完成の足の混入、保存の重複。未確認: `backfill_klines` の飛ばし日付、`backfill_fxcm` の週の定義、`backfill_executions` の400判定。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
+| `backfill（モジュール）` | 一部 | 2026-12-26 | 0 | 4モジュールを全行読み、約定の増分の作り直しを再現（増分と全体が一致）。未確認: 未完成の足の混入と保存の重複（読みのみ）、`backfill_klines` の飛ばし日付、`backfill_fxcm` の週の定義、`backfill_executions` の400判定。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
 | `bars（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、既存テスト（test_recorder・test_live_bars）を確認。保留: 同じ分で古い気配が後から届いた時の始値（既存テストが仕様として記述）。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
 | `book（モジュール）` | 未確認 | - | - | - |
 | `book_recorder（モジュール）` | 未確認 | - | - | - |
@@ -67,7 +67,7 @@
 | `sources` | 未確認 | - | - | - |
 | `stats（モジュール）` | 未確認 | - | - | - |
 | `status` | 一部 | 2026-12-24 | 0 | 一括承認の対象選び・判定の文・依頼の作成・期限切れ（60秒）を確認。Web版の承認は未確認 |
-| `storage（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、保存の重複・ホールドアウトの境目・約定の保存を否定。未使用の `latest_quote_close` を保留。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
+| `storage（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、未確認: 保存の重複、ホールドアウトの境目、約定の保存（読みのみ）。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
 | `strategies` | 未確認 | - | - | - |
 | `streams（モジュール）` | 未確認 | - | - | - |
 | `trading` | 一部 | 2026-12-25 | 0 | 費用を呼ぶ経路（段階Aの取引器と費用の関門、発見期間の往復費用、仮想口座の手数料、判断の費用ゲート）を実行順に確認。既存テスト（tests/trading と tests/costs の265件）通過。未確認: 取引器の全機能、為替の円換算（注意点1）。詳細は [費用経路の報告](bug-report-2026-12-25-trading-cost.md)。2026-12-25に建ての注文の記録失敗を直した（[取引の報告](bug-report-2026-12-25-trading.md)）。未確認: 注文の入口 `modes/gate.py` が倍率の上限を通るか（実取引の接続の前に確かめる） |

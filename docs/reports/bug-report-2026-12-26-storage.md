@@ -18,18 +18,23 @@
 
 - なし。
 
-## 否定した候補（理由つき）
+## 否定した候補（再現で確かめたもの）
 
-- 未完成の足の混入（`backfill_klines`、`backfill_fxcm`、`backfill_yahoo`）: 足の終わり（開始+長さ）が現在時刻以下のものだけを保存している。当日の営業日は完了として記録しない。読みで否定。
 - 約定の増分の作り直し（`rebuild_execution_bars`）: 最初の分と最後の分（または現在の分）を除き、前回より後の約定がある分から作り直す。増分と全体が一致することを再現で確認。
-- 保存の重複（`storage.upsert_bars`、`save_executions`）: 主キーと `INSERT OR IGNORE` で同じ足・約定は1件になる。上書きは優先順位（`origin_rank`）が同じか高い場合だけ。
-- 期間の境目（`advance_holdout_boundary`、`claim_holdout`）: 使用の記録と重なる期間は拒否する。境目は後ろに戻らない。読みで否定。
-- `quality.assess` の重複入力: 呼出元（`reports.py`、`predict/evaluate.py`）は `Store` の1つの価格種別を渡し、主キーにより重複しない。読みで否定。
+
+## 読んだだけの候補（再現していないため未確認）
+
+[作業手順](../workflow/bug-hunt.md)の決まりにより、コードを読んで問題なしと見ただけのものは否定にしません。
+
+- 未完成の足の混入（`backfill_klines`、`backfill_fxcm`、`backfill_yahoo`）: 読みでは、足の終わり（開始+長さ）が現在時刻以下のものだけを保存し、当日の営業日は完了として記録しない。
+- 保存の重複（`storage.upsert_bars`、`save_executions`）: 読みでは、主キーと `INSERT OR IGNORE` で同じ足・約定は1件になり、上書きは優先順位（`origin_rank`）が同じか高い場合だけ。
+- 期間の境目（`advance_holdout_boundary`、`claim_holdout`）: 読みでは、使用の記録と重なる期間は拒否し、境目は後ろに戻らない。
+- `quality.assess` の重複入力: 読みでは、呼出元（`reports.py`、`predict/evaluate.py`）は `Store` の1つの価格種別を渡し、主キーにより重複しない。
 
 ## 保留（設計の判断。直していない）
 
 - `bars.MinuteBarBuilder`: 同じ分で、時刻が古い気配が後から届いた場合、始値は変えず高値と安値だけを更新する。既存テスト `test_late_quote` の注釈がこの仕様を明示している。時刻順の始値にする場合は、仕様の変更として設計書と合わせて決める。
-- `Store.latest_quote_close`: 呼出元がない（未使用）。`last_start_ms` を含む（`<=`）ため、使う時は確定した足だけであることを呼出元で確かめる。
+- `Store.latest_quote_close`: 呼出元は `paper/signals.py` の `LiveRates.at`（仮想口座の円換算）。`<=` で比べるため、呼出元は `ts_ms - MINUTE_MS` を渡し、作りかけの足を使わないようにしている。直すものはない。
 
 ## 未確認（理由つき）
 
