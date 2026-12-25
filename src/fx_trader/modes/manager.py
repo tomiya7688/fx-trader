@@ -55,6 +55,20 @@ _DAY_MS = 24 * _HOUR_MS
 _DAY_SHIFT_MS = 2 * _HOUR_MS
 
 
+# 止める側の記録の種類。緊急停止、停止ルールによる停止、承認の取り消しが該当する。実践への承認は含まない
+_STOP_EVENTS = frozenset({"emergency", "stop", "revoke"})
+
+
+# {
+#   "責務": {"_all_stop_side": "変更の全てが止める側の記録かを返す"},
+#   "処理": ["各記録の理由の種類が止める側(緊急停止、停止、取り消し)のどれかを確かめる"],
+#   "引数": {"changes": "変更の一覧"},
+#   "戻り値": {"ok": "全てが止める側ならTrue。空の一覧はFalse"}
+# }
+def _all_stop_side(changes: Sequence[ModeChange]) -> bool:
+    return bool(changes) and all(parse_reason(item.reason)[0] in _STOP_EVENTS for item in changes)
+
+
 # {
 #   "責務": {"ModeError": "今の状態でできない操作を表す"}
 # }
@@ -225,7 +239,9 @@ class ModeManager:
     # {
     #   "責務": {"_commit": "変更を保存してから、状態に反映する"},
     #   "処理": [
-    #     "状態の写しに変更を当てはめて、移れるか確かめる",
+    #     "保存された記録を読み直して、今の状態を作る。画面など別の書き手の緊急停止を取り込むため",
+    #     "読み直せない時は、変更が全て止める側の場合だけ、メモリの状態の写しを使う。承認などは拒否する",
+    #     "読み直した状態に変更を当てはめて、移れるか確かめる。古い状態では確かめない",
     #     "保存する。失敗したら状態は変えない",
     #     "状態を、当てはめた写しに替える"
     #   ],
@@ -237,7 +253,14 @@ class ModeManager:
         if not changes:
             return []
         changes = [replace(item, account_id=self.account_id) for item in changes]
-        trial = copy.deepcopy(self.state)
+        # 古い状態で確かめると、別の書き手が追記した緊急停止の後に承認が並び、復元で承認が捨てられる
+        try:
+            trial = restore(changes_for(load(self._store, ModeChange), self.account_id))
+        except (sqlite3.Error, KeyError, TypeError, ValueError) as error:
+            # 止める側の記録は、壊れた記録があっても保存する。写しで確かめ、承認などは従来どおり拒否する
+            if not _all_stop_side(changes):
+                raise LedgerWriteError(f"記録を読み直せません: {error}") from error
+            trial = copy.deepcopy(self.state)
         try:
             for item in changes:
                 trial.apply(item)
