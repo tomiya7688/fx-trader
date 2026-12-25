@@ -25,7 +25,12 @@ from pathlib import Path
 import numpy as np
 
 from equity_daily_run import load_daily, load_usdjpy, round_trip_cost
-from fx_trader.predict.equity_units import load_split_events, load_unit_factors, min_unit_by_day
+from fx_trader.predict.equity_units import (
+    load_split_events,
+    load_unit_factors,
+    lot_base_for,
+    min_unit_by_day,
+)
 from fx_trader.predict.trend_duration import TrendConfig
 from fx_trader.predict.trend_equity_trade import (
     SymbolBars,
@@ -154,9 +159,15 @@ def run_market(
         b = buy_and_hold_equal_daily(panel, pot, fx, rt, start, lot)
     else:
         # 版1: 同時1銘柄、元手の全額、単元（市場の設定）
-        base = float(market["lot"])
+        # 単元の上書き（銘柄ごとの口数。例: 1321.T は1口）。無い銘柄は市場の単元のまま
+        overrides = {s: float(v) for s, v in market.get("lot_overrides", {}).items()}
         lot = {
-            s: min_unit_by_day(panel.days, base, events.get(s, []), factors.get(s, 1.0))
+            s: min_unit_by_day(
+                panel.days,
+                lot_base_for(s, float(market["lot"]), overrides),
+                events.get(s, []),
+                factors.get(s, 1.0),
+            )
             for s in bars
         }
         trades = simulate_book(panel, lot, pot, fx, rt, start=start, stats=stats)

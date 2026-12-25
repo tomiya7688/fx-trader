@@ -19,6 +19,7 @@ import pytest
 from fx_trader.predict.accumulate_sell import contribution_days, simulate_symbol
 from fx_trader.predict.equity_units import (
     load_unit_factors,
+    lot_base_for,
     min_unit_by_day,
     split_events_from_data,
     unit_factors_from_data,
@@ -277,3 +278,71 @@ def test_factor_does_not_clear_unresolved():
 def test_config_has_factor_for_1321():
     path = Path(__file__).resolve().parents[1] / "config" / "equity_splits.json"
     assert load_unit_factors(path) == {"1321.T": 100.0}
+
+
+# {
+#   "責務": {"test_lot_override_replaces_only_the_listed_symbol": "単元の上書きは一覧の銘柄だけに効き、他は市場の既定の単元のままになることを確かめる"},
+#   "処理": ["上書きに1321.Tの1と1306.Tの10を入れ、各銘柄の基本の単位を求める", "一覧に無い銘柄は既定の単元を返すことを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_lot_override_replaces_only_the_listed_symbol():
+    overrides = {"1321.T": 1.0, "1306.T": 10.0}
+    assert lot_base_for("1321.T", 100.0, overrides) == 1.0
+    assert lot_base_for("1306.T", 100.0, overrides) == 10.0
+    assert lot_base_for("7203.T", 100.0, overrides) == 100.0
+    assert lot_base_for("1321.T", 100.0, {}) == 100.0
+
+
+# {
+#   "責務": {"test_invalid_lot_override_raises": "0以下や有限でない単元の上書きはエラーにすることを確かめる"},
+#   "処理": ["0、負の数、無限大を入れ、ValueError になることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("bad", [0.0, -1.0, float("inf")])
+def test_invalid_lot_override_raises(bad):
+    with pytest.raises(ValueError):
+        lot_base_for("1321.T", 100.0, {"1321.T": bad})
+
+
+# {
+#   "責務": {"test_1321_lot_equals_one_unit_with_factor_100": "1321.Tの1口に調整の倍率100を掛けると、元の版1と同じ100調整株になることを確かめる（二重掛けの回帰テスト）"},
+#   "処理": ["上書き1を基本の単位にし、倍率100を掛けて日ごとの最小数量を求める", "全日が100（1口の代金は100調整株）になることを確かめる", "基本の単位を100のまま倍率を掛けた誤り（10000）にならないことを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_1321_lot_equals_one_unit_with_factor_100():
+    days = np.array([_day("2021-12-07"), _day("2026-08-28")])
+    base = lot_base_for("1321.T", 100.0, {"1321.T": 1.0})
+    units = min_unit_by_day(days, base, [], 100.0)
+    assert units.tolist() == [100.0, 100.0]
+
+
+# {
+#   "責務": {"test_1306_lot_of_ten_units_follows_split": "1306.Tの10口は、分割の前の日だけ分割の比を掛けた株数になることを確かめる"},
+#   "処理": ["上書き10を基本の単位にし、分割の比10（2026-03-30）を入れて日ごとの最小数量を求める", "分割の前は100、後は10になることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_1306_lot_of_ten_units_follows_split():
+    days = np.array([_day("2026-03-27"), _day("2026-03-30"), _day("2026-08-28")])
+    base = lot_base_for("1306.T", 100.0, {"1306.T": 10.0})
+    units = min_unit_by_day(days, base, [(_day("2026-03-30"), 10.0)], 1.0)
+    assert units.tolist() == [100.0, 10.0, 10.0]
+
+
+# {
+#   "責務": {"test_scoreboard_jp_lot_overrides_match_the_registered_units": "scoreboard の日本株の単元の上書きが登録の値（1321.T=1口、1306.T=10口）で、上書きは日本株の一覧の銘柄だけを指すことを確かめる"},
+#   "処理": ["config/scoreboard.toml を読み、日本株の銘柄と上書きを比べる", "個別株（7203.T など）は上書きに無いことを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_scoreboard_jp_lot_overrides_match_the_registered_units():
+    import tomllib
+
+    path = Path(__file__).resolve().parents[1] / "config" / "scoreboard.toml"
+    jp = tomllib.loads(path.read_text(encoding="utf-8"))["equity_daily"]["markets"]["jp"]
+    assert jp["lot_overrides"] == {"1321.T": 1, "1306.T": 10}
+    assert set(jp["lot_overrides"]) <= set(jp["symbols"])
+    assert "7203.T" not in jp["lot_overrides"]

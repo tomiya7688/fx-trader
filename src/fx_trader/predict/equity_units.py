@@ -61,6 +61,36 @@ def min_unit_by_day(
 
 
 # {
+#   "責務": {"lot_base_for": "銘柄の基本の単位を、上書きがあればその値、無ければ既定の単元で返す"},
+#   "処理": [
+#     "上書きの辞書に銘柄があれば、その値を基本の単位にする",
+#     "無ければ市場の既定の単元を返す",
+#     "上書きの値が有限で正でなければエラーにする"
+#   ],
+#   "引数": {
+#     "symbol": "銘柄（例: 1321.T）",
+#     "default": "市場の既定の単元（株数）",
+#     "overrides": "銘柄 → 単元の上書き（口数。調整の倍率を掛ける前の値）。無ければ空の辞書"
+#   },
+#   "戻り値": {"base": "基本の単位（min_unit_by_day の base_unit に渡す値）"},
+#   "副作用": [],
+#   "エラー": {"ValueError": "上書きの値が有限で正でない"},
+#   "補足": [
+#     "1321.Tは1口に調整の倍率100を掛けると100調整株（1口の代金）になる",
+#     "市場の単元100株に倍率を掛けると二重掛けになるため、上書きで1口を入れる",
+#     "1306.Tの10口は運用会社の情報による（分割前も10口だったかは未確認）"
+#   ]
+# }
+def lot_base_for(symbol: str, default: float, overrides: dict[str, float]) -> float:
+    if symbol not in overrides:
+        return float(default)
+    value = float(overrides[symbol])
+    if not (math.isfinite(value) and value > 0):
+        raise ValueError(f"単元の上書きが正ではありません: {symbol} {value}")
+    return value
+
+
+# {
 #   "責務": {"unit_factors_from_data": "読み込み済みの表から、調整の倍率を持つ銘柄の倍率を返す"},
 #   "処理": [
 #     "銘柄ごとに「調整の倍率」の項目があるものだけを取り出す",
