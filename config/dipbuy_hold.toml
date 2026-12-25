@@ -1,0 +1,64 @@
+# 暗号資産の現物の「安い時に買って、上がったら売る（長く持ってよい）」方式の事前登録(版1)。結果を見る前に固定する(2026-12-25)。
+# 設計は docs/features/accumulate-sell.md の「押し目買いの版」の節。測るのは scripts/research/dipbuy_hold_run.py だけ。
+# 結果を見た後はこの値を変えない。変える時は version を上げ、変更の理由を検証記録に書く。
+version = 1
+registered = "2026-12-25"
+# 読むのは end より前の日だけ(2026-08-29以降は読まない)
+end = "2026-08-29"
+# 市場（暗号資産のみ）の元手の合計。保存データのある銘柄に等分する（選ばない）。1倍（借りない）
+capital_jpy = 100000
+bar = "d1"
+# 日の区切り: 日本時間7時（UTC22時）。accumulate.toml と同じ
+crypto_day_shift_hours = 2
+
+# 買い（押し目）: 日tの寄りの前に、前日の引け（日t−1の終値）が、日t−N から日t−1 までの各日の高値の最大から D 以上下にある時。
+#   条件は日t−1の引けまでの値だけで決まる。窓は連続するN日（欠けた日があれば買わない）。履歴がN日に満たない日は買わない（慣らし）。
+#   買う額 = 枠 × buy_fraction（現金が足りなければ現金の全部）。買付は最小数量の整数倍に切り下げ、届かない回は「買えなかった回」に数える。
+lookbacks = [90, 365]
+drops = [0.30, 0.50]
+buy_fraction = 0.10
+# 同じ銘柄の次の買いは、前の買いの日から min_gap_days 日以上あと（日の番号の差。暦の日で数える）。間隔が足りない条件は件数に数えない
+min_gap_days = 7
+
+# 売り（利益の目標）: 平均取得価格に対し、net = 引け×(1−片道費用)/平均取得価格 − 1 が目標に達した日の翌日の寄りで全部売る。損切りなし。
+# 売った代金は現金に戻し、次の押し目で再び買える。
+targets = [0.20, 0.50]
+
+# 版の数 = lookbacks × drops × targets = 8
+# 日の中の順序: 日tは、(1) 前日の引けで決まった売りを寄りで約定 → (2) 押しの条件が成り立てば寄りで買う（同じ日に売った後でも買える）→ (3) 引けで口座の値を評価
+
+# 比べる相手（同じ元手・同じ銘柄・同じ費用）: 積立てのみ・monthly（売らない、各月の最初の取引日の寄りで、枠を積立ての回数で等分して入金）、一括で持つ（初日に枠の全額を買って持つ）
+compare_freq = "monthly"
+
+[measure]
+# 全期間の判定（accumulate-sell と同じ方式）: 日の損益の差を20日ブロックの再標本で求め、片側の下限が0より大きい版だけを合格とする
+block_days = 20
+bootstrap_n = 2000
+bootstrap_seed = 20261224
+alpha = 0.05
+# 多重性: 8版 × 比べる相手2つ = 16 で Bonferroni（片側 0.05 ÷ 16）
+sell_versions = 8
+comparisons = 2
+
+[starts]
+# 開始日の偏り（報告のみ、合否には使わない）: 毎月1日の開始日から365日の窓を、窓の中だけで模擬し直す（accumulate_starts と同じ規則）
+# 買いの条件の高値・終値は窓より前の履歴を使ってよい（前の日の情報。未来は使わない）
+first = "2021-05-01"
+step_months = 1
+window_days = 365
+# 銘柄の集合（窓ごと）: 窓の開始日に保存データが始まっている銘柄だけを使い、元手を等分する。開始日より後に始まる銘柄はその窓では建てない
+# 勝ち: 版の窓の費用の後の円が、比べる相手の窓の費用の後の円より大きい開始日。勝ちの割合・差の中央値・最悪を報告する
+win_share_report = true
+# 注意: 窓は重なるので、勝ちの割合は独立な回数ではない
+
+# 各市場の銘柄。accumulate.toml の markets.crypto から引き写し（同じ値。test で一致を確かめる）
+[markets.crypto]
+# GMOコイン現物。日足は fx_trader.sqlite3 の gmo_crypto の1分足（約定）から作る（高値・安値・寄値・終値）
+symbols = ["BTC_JPY", "ETH_JPY", "XRP_JPY", "SOL_JPY", "BCH_JPY", "LTC_JPY", "DOT_JPY", "ATOM_JPY", "ADA_JPY", "LINK_JPY", "DOGE_JPY", "SUI_JPY"]
+excluded = { MNT_JPY = "2026-08-28より後に保存データが始まる", BNB_JPY = "2026-08-28より後に保存データが始まる" }
+# 片道の費用 = 手数料（成行）5bp + 価格差の半分。BTC・ETHは trend_venue.toml の実測、他は仮定3bp
+fee_per_side_bp = 5.0
+spread_bp = { BTC_JPY = 0.384, ETH_JPY = 3.809 }
+assumed_spread_bp = 3.0
+# 最小数量: BTC・ETHは trend_venue.toml、他は config/gmo_symbols.toml の値（現物は未確認の仮定）
+min_units = { BTC_JPY = 0.00001, ETH_JPY = 0.001 }
