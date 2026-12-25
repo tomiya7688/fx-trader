@@ -4,7 +4,7 @@
 
 - 目的: アプリ全体のパッケージごとに、バグ探索をどこまで確認したかを記録します。
 - 状態: 有効（承認と昇格の経路を2026-12-24に確認。見つかった件数は0）
-- 最終確認日: 2026-12-25
+- 最終確認日: 2026-12-26
 - 親ページ: [バグハンターの作業手順](../workflow/bug-hunt.md)
 - 関連: [バグ報告の一覧](README.md)
 
@@ -20,8 +20,8 @@
 | --- | --- | --- | --- | --- |
 | `__init__（モジュール）` | 未確認 | - | - | - |
 | `__main__（モジュール）` | 未確認 | - | - | - |
-| `allocation` | 未確認 | - | - | - |
-| `analysis` | 未確認 | - | - | - |
+| `allocation` | 確認済み | 2026-12-26 | 2件（Issue #167・#168、修正済み、回帰テストあり） | 9モジュールを原文で確認。詳細は [バグ報告 2026-12-26](bug-report-2026-12-26.md) |
+| `analysis` | 一部 | 2026-12-26 | 1件（修正済み: `new_methods_c.deflated_sharpe` の試行数1の割引、回帰テストあり。本番の呼出はなし） | `inference_overfit.py` 全体を式・不変条件・モンテカルロで確認し否定（誤り率・検出力・PBO・BH/BY/Holm）。未確認: `hansen_spa` の lower の中心化の原典照合、`audit`・`data`・`importance`・`inference_forecast`・`leadlag_estimators`・`methods`・`pnl`・`portfolio_stats`・`report`・`robust`・`timeseries`・`token_basis` など。詳細は [バグ報告 2026-12-26（analysis）](bug-report-2026-12-26-analysis.md) |
 | `backfill（モジュール）` | 未確認 | - | - | - |
 | `bars（モジュール）` | 未確認 | - | - | - |
 | `book（モジュール）` | 未確認 | - | - | - |

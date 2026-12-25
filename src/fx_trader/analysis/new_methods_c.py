@@ -211,10 +211,13 @@ def deflated_sharpe(pnl, n_trials: int, sr_var: float) -> float:
         return float("nan")
     sr = x.mean() / x.std(ddof=1)
     g = 0.5772156649
-    sr0 = sqrt(max(sr_var, 1e-12)) * (
-        (1 - g) * norm.ppf(1 - 1.0 / max(n_trials, 2))
-        + g * norm.ppf(1 - 1.0 / (max(n_trials, 2) * np.e))
-    )
+    # 試行が1つ以下なら選択による割引は無いので、基準のシャープは0(max(n,2)で2本分の割引を入れない)
+    if n_trials <= 1:
+        sr0 = 0.0
+    else:
+        sr0 = sqrt(max(sr_var, 1e-12)) * (
+            (1 - g) * norm.ppf(1 - 1.0 / n_trials) + g * norm.ppf(1 - 1.0 / (n_trials * np.e))
+        )
     sk, ku = float(skew(x)), float(kurtosis(x, fisher=False))
     den = sqrt(max(1 - sk * sr + (ku - 1) / 4 * sr * sr, 1e-9))
     return float(norm.cdf((sr - sr0) * sqrt(t - 1) / den))

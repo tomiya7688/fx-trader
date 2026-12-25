@@ -160,9 +160,12 @@ def load_allocation_config(path: Path) -> AllocationConfig:
     unknown = set(table) - {item.name for item in fields(AllocationConfig)}
     if unknown:
         raise ConfigError(f"知らない項目です: {sorted(unknown)}")
-    kinds = {str(kind): tuple(map(str, names)) for kind, names in table.pop("kinds", {}).items()}
-    caps = {str(kind): float(cap) for kind, cap in table.pop("kind_caps", {}).items()}
     try:
+        kinds = {
+            str(kind): tuple(map(str, names)) for kind, names in table.pop("kinds", {}).items()
+        }
+        caps = {str(kind): float(cap) for kind, cap in table.pop("kind_caps", {}).items()}
         return AllocationConfig(**table, kinds=kinds, kind_caps=caps)
-    except TypeError as error:
+    # 表でない、数でない値は、型の違いとして設定の誤りに統一する
+    except (TypeError, ValueError, AttributeError) as error:
         raise ConfigError(f"設定の型が違います: {error}") from error
