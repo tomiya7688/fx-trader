@@ -40,7 +40,12 @@ def describe(state: ModeState) -> list[str]:
             parts.append(REVOKE_TEXT[item.revoke])
         if item.reasons:
             parts.append("理由 " + ",".join(item.reasons))
-        blocked = [_BLOCKS[k] for k in state.blocked(name) if k in _BLOCKS and item.approved]
+        # 実践中の銘柄は「自動で戻さない」の対象外。全体から継承した理由は表示しない
+        blocked = [
+            _BLOCKS[k]
+            for k in state.blocked(name, inherited=item.mode != "practice")
+            if k in _BLOCKS and item.approved
+        ]
         if blocked:
             parts.append("自動で戻さない: " + "、".join(blocked))
         lines.append(" / ".join(parts))

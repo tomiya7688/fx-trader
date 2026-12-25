@@ -636,3 +636,21 @@ def test_a_stopped_symbol_is_not_resumed_automatically_during_an_emergency(store
     changes = manager.on_day_end(day_end(D0 + 11), ten)
     assert [item for item in changes if item.scope == SYMBOL] == []
     assert manager.state.mode(SYMBOL) == "evaluation"
+
+
+def test_a_practicing_symbol_does_not_block_the_global_resume_after_an_old_emergency(store):
+    # 銘柄は実践のまま。全体の緊急停止は解除して承認し直し、その後の全体の停止だけを戻す
+    records = [
+        change(at(D0 + 1, 1), "all", "emergency", make_reason("emergency", ["position_mismatch"])),
+        change(at(D0 + 1, 2), "all", "evaluation", make_reason("release")),
+        change(at(D0 + 2, 0), "all", "practice", make_reason("approve")),
+        change(at(D0 + 3, 5), "all", "evaluation", make_reason("stop", ["G7"])),
+    ]
+    manager = make(store, MODEL, *PRACTICE, *records)
+    assert manager.state.mode(SYMBOL) == "practice"
+    days = range(D0 + 4, D0 + 7)
+    # 全体の停止は3取引日と30件で満たす。古い緊急停止を銘柄の再開判定に持ち込まない
+    changes = manager.on_day_end(day_end(D0 + 6), data(winning_trades(days)))
+    assert kinds(changes) == [("all", "practice", ("resume", ["auto"]))]
+    assert manager.mode() == "practice"
+    assert manager.can_trade_real(SYMBOL) is True
