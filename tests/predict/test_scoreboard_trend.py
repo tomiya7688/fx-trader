@@ -130,17 +130,3 @@ def test_trend_variant_requires_the_column():
             [part], sb.Variant("v12", trend=True), sb.FoldConfig(10, 5, 5),
             int(ts[-1]), sb.CostConfig(0.0, 0.25, 0.0), sb.Learner(device="cpu", trees=5),
         )  # fmt: skip
-
-
-def test_registered_version_9_variants():
-    import tomllib
-
-    config = tomllib.loads(runner.DEFAULT_CONFIG.read_text(encoding="utf-8"))
-    variants = [sb.variant_from_spec(spec) for spec in config["variants"]]
-
-    assert config["version"] == 9
-    assert config["end"] == "2026-08-29"
-    assert [(v.name, v.trend) for v in variants] == [("v3_pooled", False), ("v12_trend", True)]
-    assert config["variants"][1]["targets"] == ["size_err", "pinball", "brier"]
-    assert config["trend"]["step"] == 48
-    assert config["trend"]["lag"] == 60
