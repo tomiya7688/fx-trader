@@ -32,7 +32,7 @@
 | `costs` | 一部 | 2026-12-25 | 0 | `costs/canonical.py` の往復費用（手数料・価格差・滑り・持ち越し・仮定の印）を、既存テスト29件（通過）と模型の境界値の確認で見た。取引側の経路は `trading` の行と bug-report-2026-12-25-trading-cost.md で確認済み。未確認: 遅れの分（delay_bp）の実際の入力。詳細は bug-report-2026-12-25.md |
 | `dbcheck（モジュール）` | 未確認 | - | - | - |
 | `discovery` | 未確認 | - | - | - |
-| `engine` | 未確認 | - | - | - |
+| `engine` | 一部 | 2026-12-26 | 0 | `engine/retests.py` の `run_trades`（約定の遅延1分、先読みなし、損切りと利確の添字）を読み、既存テスト（tests/engine）で確認。未確認: `catalog.py`・`features.py`・`registry.py`・`screen.py`・`validate.py` などの他モジュール。 |
 | `equities（モジュール）` | 未確認 | - | - | - |
 | `events` | 未確認 | - | - | - |
 | `evolve` | 未確認 | - | - | - |
@@ -53,11 +53,11 @@
 | `market_hours（モジュール）` | 未確認 | - | - | - |
 | `models（モジュール）` | 未確認 | - | - | - |
 | `modes` | 一部 | 2026-12-26 | 1件（修正済み: 本番の即時決済を選んだ取消が業者なしで取消済みになる。回帰テストあり `tests/modes/test_modes_bughunt.py`） | 2026-12-26: 承認の取り消しはコードにある（`gate.py`・`state.py`）ので、取消の段階・業者なしの経路を読み、再現テストで確認。 承認（approve_symbol・approve_global）、確認期間の使用、台帳の読み書き、C1〜C10を確認。詳細は下の節。承認の取り消しは未実装（設計書どおり） 2026-12-25に緊急停止後の自動再開の不具合2件を直した（PR155と後続）。詳細は [運用モードの報告](bug-report-2026-12-25-modes.md) |
-| `paper` | 未確認 | - | - | - |
+| `paper` | 一部 | 2026-12-26 | 0 | `account.py` の損益（手数料・持ち越し・評価の行とdayごとの按分）、数量（予算・リスク・口座の上限、ロット丸め）、約定と決済の経路、再起動後の復元（`__init__`・`_restored`・`store.open_state`）を読み、保存側の集計と突き合わせた。`account.py` の一部（口座の初期化・日の締め・`_costs`・`_fill`系の細部）は未読。(版, 予測時刻)の一意性はDBの UNIQUE で担保されると読んだ（再現テストなし）。未確認: `runner.py`・`signals.py`・`analysis.py`・`store.py` の大部分、`modes.py`。reconcile の印は `_check_reconcile` で価格の保持を作り直すだけで、誤った数字は出ないと読んだ（再現テストなし）。 |
 | `predict` | 一部 | 2026-12-25 | 1件（修正済み: ECEの非有限行、回帰テストあり） | 確認: `decision.py`、`expected_value.py`、`calibration.py`、`eligibility.py`。未確認: 他の約100モジュール（大規模な `compare.py`、`evaluate.py`、`portfolio.py`、`report.py`、`scoreboard.py`、`carry_forward.py`、`cot.py`、`config.py` は今回の範囲外） |
 | `probe（モジュール）` | 未確認 | - | - | - |
 | `quality（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、呼出元（reports・predict/evaluate）の入力を確認。未確認: 休場・時間外の境界、`known_first_ms`。既存テスト test_quality は通過。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
-| `reconcile（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、既存テストと呼出元（cli・paper/runner）を確認。未確認: 足の取り直しが期限切れの銘柄の印の書き方。足の取り直しを飛ばした（ロック取得失敗）時も印を書く動作は読みのみで、印の読み手（paper/runner）への影響は未確認。 |
+| `reconcile（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、既存テストと呼出元（cli・paper/runner）を確認。足の取り直しをロックで飛ばしても印を書く件は、読み手の `paper/runner._check_reconcile` が価格の保持を作り直すだけで、誤った数字は出ないと読んだ（再現テストなし）。未確認: 足の取り直しが期限切れの銘柄の印の書き方。 |
 | `recorder（モジュール）` | 未確認 | - | - | - |
 | `relative` | 未確認 | - | - | - |
 | `reports（モジュール）` | 未確認 | - | - | - |
