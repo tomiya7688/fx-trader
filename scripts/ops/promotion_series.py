@@ -35,7 +35,7 @@ from fx_trader.predict.equity_symbol_series import (
     to_day_number,
     write_rows_csv,
 )
-from fx_trader.predict.equity_units import load_split_events
+from fx_trader.predict.equity_units import load_split_events, load_unit_factors
 from fx_trader.predict.registry import load_meta
 from fx_trader.predict.trend_duration import TrendConfig
 from fx_trader.runtime.accounts import load_accounts_config
@@ -159,6 +159,7 @@ def run_equity(args: argparse.Namespace) -> int:
     yahoo = args.data_dir / "yahoo_aux.sqlite3"
     fx_days, fx_vals = load_usdjpy(args.data_dir / "external.sqlite3", end)
     split_events, unresolved = load_split_events(EQUITY_SPLITS, end, to_day_number)
+    unit_factors = load_unit_factors(EQUITY_SPLITS)
     args.out_dir.mkdir(parents=True, exist_ok=True)
     try:
         for name in tv["markets"]:
@@ -175,7 +176,15 @@ def run_equity(args: argparse.Namespace) -> int:
                     return fx_on_days(fx_days, fx_vals, days)
 
             results = symbol_series(
-                market, bars, fx_by_day, tcfg, tv, CAPITAL_YEN, split_events, unresolved
+                market,
+                bars,
+                fx_by_day,
+                tcfg,
+                tv,
+                CAPITAL_YEN,
+                split_events,
+                unresolved,
+                unit_factors,
             )
             for symbol, item in results.items():
                 if item.status != STATUS_OK:

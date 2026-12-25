@@ -1,3 +1,4 @@
+# ruff: noqa: E501  (JSON風コメントは日本語の長い文を含むため、行の長さの検査を外す)
 """株・ETFの分割から、分割の前の日の最小数量を調整後の株数へ直す部品(equity_units)のテスト。
 
 確かめること:
@@ -10,14 +11,17 @@
 from __future__ import annotations
 
 import datetime as dt
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from fx_trader.predict.accumulate_sell import contribution_days, simulate_symbol
 from fx_trader.predict.equity_units import (
+    load_unit_factors,
     min_unit_by_day,
     split_events_from_data,
+    unit_factors_from_data,
 )
 
 _EPOCH = dt.date(1970, 1, 1)
@@ -193,3 +197,83 @@ def test_inserted_split_keeps_yen_results():
     assert np.isclose(before.spent_total, after.spent_total)
     assert np.isclose(before.proceeds_total, after.proceeds_total)
     assert np.array_equal(before.starved, after.starved)
+
+
+# {
+#   "責務": {"test_unit_factor_scales_every_day": "倍率は全日の最小数量に掛かることを確かめる"},
+#   "処理": [
+#     "倍率100だけを入れ、全日の最小数量が100になることを確かめる",
+#     "分割(比2)と倍率100を同時に入れ、分割の前は200、後は100になることを確かめる"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_unit_factor_scales_every_day():
+    days = np.arange(_day("2024-01-01"), _day("2024-01-06"))
+    assert min_unit_by_day(days, 1.0, [], factor=100.0).tolist() == [100.0] * 5
+    split = _day("2024-01-03")
+    units = min_unit_by_day(days, 1.0, [(split, 2.0)], factor=100.0)
+    assert units[days < split].tolist() == [200.0] * 2
+    assert units[days >= split].tolist() == [100.0] * 3
+
+
+# {
+#   "責務": {"test_invalid_factor_raises": "正でない倍率はエラーにすることを確かめる"},
+#   "処理": ["0、負の値、無限大、非数を順に入れ、ValueError になることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("factor", [0.0, -100.0, float("inf"), float("nan")])
+def test_invalid_factor_raises(factor):
+    days = np.arange(_day("2024-01-01"), _day("2024-01-03"))
+    with pytest.raises(ValueError):
+        min_unit_by_day(days, 1.0, [], factor=factor)
+
+
+# {
+#   "責務": {"test_unit_factors_from_data": "表から調整の倍率だけを取り出すことを確かめる"},
+#   "処理": [
+#     "倍率のある銘柄と無い銘柄を持つ表を作る",
+#     "倍率のある銘柄だけが辞書に入り、値が数値で返ることを確かめる",
+#     "倍率が0の表はエラーになることを確かめる"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_unit_factors_from_data():
+    data = {
+        "銘柄": {
+            "1321.T": {"splits": [], "held_after_end": 1, "調整の倍率": 100.0},
+            "A.T": {"splits": [], "held_after_end": 0},
+        }
+    }
+    assert unit_factors_from_data(data) == {"1321.T": 100.0}
+    with pytest.raises(ValueError):
+        unit_factors_from_data({"銘柄": {"X.T": {"splits": [], "調整の倍率": 0.0}}})
+
+
+# {
+#   "責務": {"test_factor_does_not_clear_unresolved": "倍率があっても保留の分割は未確認のままを確かめる"},
+#   "処理": [
+#     "保留期間の分割があり倍率を持つ銘柄を読み込み、未確認の一覧に残ることを確かめる",
+#     "分割の表には件が入らないことを確かめる"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_factor_does_not_clear_unresolved():
+    data = {"銘柄": {"1321.T": {"splits": [], "held_after_end": 1, "調整の倍率": 100.0}}}
+    events, unresolved = split_events_from_data(data, "2026-08-29", _day_iso)
+    assert events["1321.T"] == []
+    assert unresolved == ["1321.T"]
+
+
+# {
+#   "責務": {"test_config_has_factor_for_1321": "分割の表に1321.Tの倍率100が入っていることを確かめる"},
+#   "処理": ["config/equity_splits.json を読み、倍率が {1321.T: 100.0} だけか確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_config_has_factor_for_1321():
+    path = Path(__file__).resolve().parents[1] / "config" / "equity_splits.json"
+    assert load_unit_factors(path) == {"1321.T": 100.0}

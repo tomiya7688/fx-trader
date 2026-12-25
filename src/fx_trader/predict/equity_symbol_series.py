@@ -207,7 +207,8 @@ def _unbuyable_reason(unit_yen: np.ndarray, pot: float) -> str:
 #     "fx_by_day": "和集合の軸の日の番号 → 円/通貨", "tcfg": "流れの固定値",
 #     "tv": "[trade_equity_daily] の版の設定", "pot": "元手(円)",
 #     "split_events": "銘柄 → (分割の日の番号, 比) の列。無ければ None",
-#     "split_unresolved": "単位が未確認の銘柄。無ければ None"
+#     "split_unresolved": "単位が未確認の銘柄。無ければ None",
+#     "unit_factors": "銘柄 → 調整の倍率（保存価格が調整された銘柄の、実際の1単位の株数）。無ければ None"
 #   },
 #   "戻り値": {"out": "銘柄 → SymbolSeries（設定の順）"},
 #   "副作用": [],
@@ -222,6 +223,7 @@ def symbol_series(
     pot: float,
     split_events: Mapping[str, Sequence[tuple[int, float]]] | None = None,
     split_unresolved: Sequence[str] | None = None,
+    unit_factors: Mapping[str, float] | None = None,
 ) -> dict[str, SymbolSeries]:
     if "slots" in tv:
         raise ValueError("版2（枠の版）の銘柄別の列は未対応です")
@@ -235,6 +237,7 @@ def symbol_series(
     days_iso = tuple(day_to_iso(int(d)) for d in panel.days[start:])
     events = split_events or {}
     unresolved = set(split_unresolved or [])
+    factors = unit_factors or {}
     base = float(market["lot"])
     out: dict[str, SymbolSeries] = {}
     for s in bars:
@@ -248,7 +251,7 @@ def symbol_series(
                 0,
             )
             continue
-        lot = min_unit_by_day(panel.days, base, events.get(s, []))
+        lot = min_unit_by_day(panel.days, base, events.get(s, []), factors.get(s, 1.0))
         unit_yen = panel.opens[s][start:] * fx[start:] * lot[start:]
         reason = _unbuyable_reason(unit_yen, pot)
         if reason:

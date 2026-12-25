@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from equity_daily_run import load_daily, load_usdjpy, round_trip_cost
-from fx_trader.predict.equity_units import load_split_events, min_unit_by_day
+from fx_trader.predict.equity_units import load_split_events, load_unit_factors, min_unit_by_day
 from fx_trader.predict.trend_duration import TrendConfig
 from fx_trader.predict.trend_equity_trade import (
     SymbolBars,
@@ -115,7 +115,7 @@ def verdict(lowers: list[float], n: int, blocks: int, min_n: int, min_blocks: in
 #     "判断を始める日は、全銘柄に寄値が出そろった日",
 #     "門の取引・帰無・買って持つだけを作り、決済日ごとの費用の後の円の列にする"
 #   ],
-#   "引数": {"name": "市場名", "market": "市場の設定", "bars": "銘柄 → SymbolBars", "fx_by_day": "和集合の軸の日の番号 → 円/通貨", "tcfg": "流れの固定値", "tv": "[trade_equity_daily] の設定", "pot": "市場の口座の元手（円）", "split_events": "銘柄 → 分割の列（日, 比）。無ければ None", "split_unresolved": "比が未確認の銘柄。無ければ None"},
+#   "引数": {"name": "市場名", "market": "市場の設定", "bars": "銘柄 → SymbolBars", "fx_by_day": "和集合の軸の日の番号 → 円/通貨", "tcfg": "流れの固定値", "tv": "[trade_equity_daily] の設定", "pot": "市場の口座の元手（円）", "split_events": "銘柄 → 分割の列（日, 比）。無ければ None", "split_unresolved": "比が未確認の銘柄。無ければ None", "unit_factors": "銘柄 → 調整の倍率。無ければ None"},
 #   "戻り値": {"res": "市場の結果の辞書（取引・日の列・件数）"}
 # }
 def run_market(
@@ -128,6 +128,7 @@ def run_market(
     pot: float,
     split_events: dict | None = None,
     split_unresolved: list[str] | None = None,
+    unit_factors: dict[str, float] | None = None,
 ) -> dict:
     rt = round_trip_cost(market)
     cost_bp = rt * 1e4
@@ -139,10 +140,14 @@ def run_market(
     # 分割の前の日の最小数量は、調整後の株数で比の分だけ多い（建てる日の値を使う）
     events = split_events or {}
     unresolved = set(split_unresolved or [])
+    factors = unit_factors or {}
     if "slots" in tv:
         # 版2: 固定の枠（元手÷枠数）に分け、1株単位で建てる。買って持つだけは全銘柄の等配分
         base = float(tv["unit_shares"])
-        lot = {s: min_unit_by_day(panel.days, base, events.get(s, [])) for s in bars}
+        lot = {
+            s: min_unit_by_day(panel.days, base, events.get(s, []), factors.get(s, 1.0))
+            for s in bars
+        }
         slot_pot = pot / tv["slots"]
         trades = simulate_book_slots(panel, pot, tv["slots"], fx, rt, start, lot, stats)
         moved, dropped = shifted_book(trades, panel, lot, slot_pot, fx, rt, tv["shift_bars"])
@@ -150,7 +155,10 @@ def run_market(
     else:
         # 版1: 同時1銘柄、元手の全額、単元（市場の設定）
         base = float(market["lot"])
-        lot = {s: min_unit_by_day(panel.days, base, events.get(s, [])) for s in bars}
+        lot = {
+            s: min_unit_by_day(panel.days, base, events.get(s, []), factors.get(s, 1.0))
+            for s in bars
+        }
         trades = simulate_book(panel, lot, pot, fx, rt, start=start, stats=stats)
         moved, dropped = shifted_book(trades, panel, lot, pot, fx, rt, shift=tv["shift_bars"])
         b = buy_and_hold_daily(panel, lot, pot, fx, rt, start)
@@ -271,6 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     split_events, split_unresolved = load_split_events(
         REPO / "config" / "equity_splits.json", end, to_day_number
     )
+    unit_factors = load_unit_factors(REPO / "config" / "equity_splits.json")
     markets_out: dict[str, dict] = {}
     for name in tv["markets"]:
         market = board["markets"][name]
@@ -286,7 +295,16 @@ def main(argv: list[str] | None = None) -> int:
                 return fx_on_days(fx_days, fx_vals, days)
 
         res = run_market(
-            name, market, bars, fx_by_day, tcfg, tv, pot, split_events, split_unresolved
+            name,
+            market,
+            bars,
+            fx_by_day,
+            tcfg,
+            tv,
+            pot,
+            split_events,
+            split_unresolved,
+            unit_factors,
         )
         markets_out[name] = summarize(res, tv, tv["K"])
 

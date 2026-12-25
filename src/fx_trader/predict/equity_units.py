@@ -22,26 +22,33 @@ import numpy as np
 
 
 # {
-#   "責務": {"min_unit_by_day": "日ごとの最小数量を、基本の単位と分割の表から求める"},
+#   "責務": {"min_unit_by_day": "日ごとの最小数量を、基本の単位と分割の表と調整の倍率から求める"},
 #   "処理": [
 #     "日ごとに基本の単位を入れた配列を作る",
 #     "分割の各件について、その日の番号より前の日に比を掛ける",
-#     "比が有限で正でない件はエラーにする"
+#     "全日に調整の倍率を掛ける(保存価格が倍率の分だけ調整されている銘柄用)",
+#     "比か倍率が有限で正でない時はエラーにする"
 #   ],
 #   "引数": {
 #     "days": "日の番号の配列(昇順)",
 #     "base_unit": "実際の1株(分割の前の株数)の単位。通常は1",
-#     "splits": "(分割の日の番号, 比)の列。比は新しい株数/古い株数"
+#     "splits": "(分割の日の番号, 比)の列。比は新しい株数/古い株数",
+#     "factor": "保存価格の調整の倍率(実際の1単位が調整後の何株か)。倍率が無い銘柄は1.0"
 #   },
 #   "戻り値": {"units": "日ごとの最小数量の配列(同じ長さ)"},
 #   "副作用": [],
-#   "エラー": {"ValueError": "比が有限で正でない、または基本の単位が正でない"}
+#   "エラー": {"ValueError": "比か倍率が有限で正でない、または基本の単位が正でない"}
 # }
 def min_unit_by_day(
-    days: np.ndarray, base_unit: float, splits: Sequence[tuple[int, float]]
+    days: np.ndarray,
+    base_unit: float,
+    splits: Sequence[tuple[int, float]],
+    factor: float = 1.0,
 ) -> np.ndarray:
     if not (math.isfinite(base_unit) and base_unit > 0):
         raise ValueError(f"基本の単位が正ではありません: {base_unit}")
+    if not (math.isfinite(factor) and factor > 0):
+        raise ValueError(f"調整の倍率が正ではありません: {factor}")
     day_numbers = np.asarray(days, dtype=np.int64)
     units = np.full(len(day_numbers), float(base_unit))
     for split_day, ratio in splits:
@@ -49,7 +56,43 @@ def min_unit_by_day(
             raise ValueError(f"分割の比が正ではありません: {ratio}")
         # 分割の日より前だけに比を掛ける。分割の日の当日は分割の後の株数の価格
         units = np.where(day_numbers < split_day, units * ratio, units)
-    return units
+    # 保留期間の分割は end より後にあるため、保存価格の全日に同じ倍率が掛かる
+    return units * float(factor)
+
+
+# {
+#   "責務": {"unit_factors_from_data": "読み込み済みの表から、調整の倍率を持つ銘柄の倍率を返す"},
+#   "処理": [
+#     "銘柄ごとに「調整の倍率」の項目があるものだけを取り出す",
+#     "倍率が有限で正でない項目は、エラーにする"
+#   ],
+#   "引数": {"data": "config/equity_splits.json の内容(銘柄 → 情報を含む辞書)"},
+#   "戻り値": {"factors": "銘柄 → 調整の倍率。倍率を持たない銘柄は含まない"},
+#   "副作用": [],
+#   "エラー": {"ValueError": "倍率が有限で正でない"}
+# }
+def unit_factors_from_data(data: dict) -> dict[str, float]:
+    factors: dict[str, float] = {}
+    for symbol, info in data["銘柄"].items():
+        if "調整の倍率" not in info:
+            continue
+        factor = float(info["調整の倍率"])
+        if not (math.isfinite(factor) and factor > 0):
+            raise ValueError(f"調整の倍率が正ではありません: {symbol} {factor}")
+        factors[symbol] = factor
+    return factors
+
+
+# {
+#   "責務": {"load_unit_factors": "保存した分割の表から、調整の倍率を持つ銘柄の倍率を読む"},
+#   "処理": ["JSONを読み、unit_factors_from_data に渡す"],
+#   "引数": {"path": "config/equity_splits.json のパス"},
+#   "戻り値": {"factors": "銘柄 → 調整の倍率"},
+#   "副作用": ["ファイルを読む"],
+#   "エラー": {"ValueError": "倍率が有限で正でない"}
+# }
+def load_unit_factors(path: Path) -> dict[str, float]:
+    return unit_factors_from_data(json.loads(path.read_text(encoding="utf-8")))
 
 
 # {

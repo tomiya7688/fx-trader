@@ -14,6 +14,7 @@ import pytest
 from fx_trader.modes.criteria import version_id
 from fx_trader.predict.equity_symbol_series import (
     CUTOFF_DAY,
+    STATUS_UNJUDGED,
     day_to_iso,
     load_bars,
     symbol_series,
@@ -247,3 +248,41 @@ def test_version_id_is_stable_per_content():
     design = {"symbol": "1321.T", "section": "trade_equity_daily", "version": 1}
     assert version_id(design) == version_id(dict(design))
     assert version_id(design) != version_id({**design, "symbol": "1306.T"})
+
+
+# {
+#   "責務": {"test_unit_factor_reaches_symbol_series": "調整の倍率が銘柄の最小数量に届き、倍率1では結果が変わらないことを確かめる"},
+#   "処理": [
+#     "倍率100の銘柄を symbol_series に渡し、1単元が元手を超えて判定できないになることを確かめる",
+#     "倍率1.0を渡した列が、倍率を渡さない列と全日一致することを確かめる"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_unit_factor_reaches_symbol_series():
+    bars = _bundle({"AAA": 1})
+    tv_factor = symbol_series(
+        JP_MARKET,
+        bars,
+        lambda days: np.ones(len(days)),
+        TCFG,
+        TV,
+        POT,
+        split_events=None,
+        split_unresolved=None,
+        unit_factors={"AAA": 100.0},
+    )
+    assert tv_factor["AAA"].status == STATUS_UNJUDGED
+    plain = _run(bars)
+    unit_one = symbol_series(
+        JP_MARKET,
+        bars,
+        lambda days: np.ones(len(days)),
+        TCFG,
+        TV,
+        POT,
+        split_events=None,
+        split_unresolved=None,
+        unit_factors={"AAA": 1.0},
+    )
+    assert np.array_equal(plain["AAA"].yen, unit_one["AAA"].yen)
