@@ -278,7 +278,7 @@ class Trader:
     #     "同じ番号の注文があれば、送らずにその注文を返す",
     #     "緊急停止中、逆指値の価格がない、同じ銘柄の未確定の注文か建玉がある、",
     #     "建玉を確認できない時は、送らない",
-    #     "送る前に、未送信と送信中を記録する。記録できなければ送らず、新規注文を止める",
+    #     "送る前に、未送信と送信中を記録する。どちらかを記録できなければ送らず、新規注文を止める",
     #     "業者へ送る。応答がなければ不明にする"
     #   ],
     #   "引数": {"request": "注文の依頼", "stop_price": "約定した後に置く逆指値の価格"},
@@ -326,7 +326,11 @@ class Trader:
             del self._orders[order.client_id]
             return SubmitResult(None, "journal")
         self._planned[request.client_id] = float(stop_price)
-        sent = self._transmit(order, lambda: self.broker.place_order(request), ts_ms)
+        sent = self._transmit(order, lambda: self.broker.place_order(request), ts_ms, strict=True)
+        if sent is None:
+            # 送信中を記録できず、業者へは送っていない
+            del self._orders[order.client_id]
+            return SubmitResult(None, "journal")
         return SubmitResult(sent, "ok")
 
     # {
@@ -492,16 +496,26 @@ class Trader:
     # {
     #   "責務": {"_transmit": "送信中を記録して業者へ送り、応答を保存する"},
     #   "処理": [
-    #     "送信中にして記録する",
+    #     "送信中にして記録する。記録に失敗し、strictがTrueなら、業者へ送らない",
+    #     "業者へ送らないときは、一覧を送る前の状態に戻す",
+    #     "strictがFalse(逆指値と決済)は、記録に失敗しても送る。建玉を守る操作を止めないため",
     #     "応答があれば、その状態を保存する",
     #     "応答がなければ不明にして記録し、通知する。送り直さない"
     #   ],
-    #   "引数": {"order": "未送信の注文", "call": "業者へ送る関数", "ts_ms": "時刻"},
-    #   "戻り値": {"order": "保存した注文"}
+    #   "引数": {
+    #     "order": "未送信の注文(記録済み)", "call": "業者へ送る関数", "ts_ms": "時刻",
+    #     "strict": "送信中の記録に失敗したら送らないならTrue(建ての注文)"
+    #   },
+    #   "戻り値": {"order": "保存した注文。strictで送らなかった場合はNone"}
     # }
-    def _transmit(self, order: Order, call: Callable[[], Order], ts_ms: int) -> Order:
+    def _transmit(
+        self, order: Order, call: Callable[[], Order], ts_ms: int, strict: bool = False
+    ) -> Order | None:
         sending = replace(order, state=OrderState.SENDING, updated_ms=ts_ms)
-        self._store(sending, ts_ms)
+        if not self._store(sending, ts_ms) and strict:
+            # 送信中の記録がなければ、業者は注文を知らないままにする
+            self._orders[order.client_id] = order
+            return None
         try:
             result = call()
         except BrokerError as error:

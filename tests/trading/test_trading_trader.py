@@ -146,6 +146,44 @@ def test_journal_failure_stops_new_orders_without_sending():
     assert trader.submit_entry(request("e2"), 99.0).reason == "emergency"
 
 
+class SendingFailingJournal(MemoryJournal):
+    """送信中の記録だけを失敗させる記録先。送る前の記録の失敗を再現する"""
+
+    def __init__(self):
+        super().__init__()
+        self.failing = False
+
+    def record(self, order):
+        if self.failing and order.state == OrderState.SENDING:
+            raise JournalError("disk full")
+        super().record(order)
+
+
+def test_entry_is_not_sent_when_sending_record_fails():
+    journal = SendingFailingJournal()
+    broker, _, trader = make(journal=journal)
+    broker.on_quote(quote(T0))
+    journal.failing = True
+    result = trader.submit_entry(request(), 99.0)
+    # 送信中を記録できなければ、業者へ送らず、新規注文を止める
+    assert result.order is None and result.reason == "journal"
+    assert broker.count("place_order") == 0
+    assert trader.emergency
+
+
+def test_stop_is_sent_even_when_sending_record_fails():
+    journal = SendingFailingJournal()
+    broker, _, trader = make(journal=journal)
+    broker.on_quote(quote(T0))
+    trader.submit_entry(request(), 99.0)
+    broker.on_quote(quote(T0 + MINUTE_MS))
+    journal.failing = True
+    trader.step(T0 + MINUTE_MS)
+    # 逆指値は、記録に失敗しても送る(建玉を守る操作を止めない。設計書の決まり)
+    assert broker.count("place_stop") == 1
+    assert len(stops(broker, state=OrderState.ACCEPTED)) == 1
+
+
 def test_entry_is_sent_once_for_the_same_client_id():
     broker, _, trader = make()
     broker.on_quote(quote(T0))
