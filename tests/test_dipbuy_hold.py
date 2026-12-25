@@ -305,14 +305,18 @@ def test_daily_high_is_max_and_close_is_last_within_day():
     assert dcl[0] == 4.5
 
 
-def test_pre_registration_matches_accumulate_crypto_block():
+def test_pre_registration_matches_accumulate_crypto_costs():
+    # 版2は現物の保存キー。銘柄名の末尾（_JPY）を除けば、費用・最小数量の値は accumulate.toml と同じ
     dip = tomllib.loads((REPO / "config" / "dipbuy_hold.toml").read_text(encoding="utf-8"))
     acc = tomllib.loads((REPO / "config" / "accumulate.toml").read_text(encoding="utf-8"))
     dc = dip["markets"]["crypto"]
     ac = acc["markets"]["crypto"]
-    for key in ("symbols", "fee_per_side_bp", "spread_bp", "assumed_spread_bp", "min_units"):
-        assert dc[key] == ac[key], key
-    assert dict(dc["excluded"]) == dict(ac["excluded"])
+    assert dip["version"] == 2 and dip["replaces_version"] == 1
+    assert dc["fee_per_side_bp"] == ac["fee_per_side_bp"]
+    assert dc["assumed_spread_bp"] == ac["assumed_spread_bp"]
+    assert [x.removesuffix("_JPY") for x in ac["symbols"]] == dc["symbols"]
+    for key in ("spread_bp", "min_units"):
+        assert {k.removesuffix("_JPY"): v for k, v in ac[key].items()} == dc[key], key
     assert dip["end"] == acc["end"]
     assert dip["capital_jpy"] == acc["capital_jpy"]
     assert dip["crypto_day_shift_hours"] == acc["crypto_day_shift_hours"]

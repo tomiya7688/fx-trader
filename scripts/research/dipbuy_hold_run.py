@@ -44,7 +44,7 @@ DATA_DEFAULT = REPO / "data"
 DATA = DATA_DEFAULT
 CONFIG = REPO / "config" / "dipbuy_hold.toml"
 GMO_CONFIG = REPO / "config" / "gmo_symbols.toml"
-OUT = REPO / "results" / "dipbuy_hold" / "v1.json"
+OUT = REPO / "results" / "dipbuy_hold" / "v2.json"
 _EPOCH = dt.date(1970, 1, 1)
 _DAY_MS = 86_400_000
 
@@ -85,7 +85,8 @@ def crypto_ohlc(symbol: str, end: str, shift_ms: int):
     con = sqlite3.connect(f"file:{DATA / 'fx_trader.sqlite3'}?mode=ro", uri=True, timeout=60)
     try:
         df = pd.read_sql(
-            "select start_ms t, cast(open as real) o, cast(high as real) h, cast(close as real) c "
+            "select start_ms t, cast(open as real) o, cast(high as real) h, cast(close as real) c, "
+            "cast(volume as real) v "
             "from bars where source='gmo_crypto' and symbol=? and timeframe='1m' "
             "and price_type='trade' and start_ms<? order by start_ms",
             con,
@@ -95,7 +96,19 @@ def crypto_ohlc(symbol: str, end: str, shift_ms: int):
         con.close()
     if df.empty:
         empty = np.array([], dtype=float)
-        return np.array([], dtype=np.int64), empty, empty, empty
+        return np.array([], dtype=np.int64), empty, empty, empty, {}
+    # 現物の足の欠けと出来高の薄さ（報告のみ。判定の規則は変えない）
+    day_of = (df["t"].to_numpy(np.int64) + shift_ms) // _DAY_MS
+    bars_per_day = pd.Series(day_of).value_counts()
+    vol_per_day = pd.Series(df["v"].to_numpy(float)).groupby(day_of).sum()
+    ndays = int(day_of.max() - day_of.min() + 1)
+    med_vol = float(vol_per_day.median())
+    stats = {
+        "1分足の充足率": float(len(df) / (ndays * 1440)),
+        "1分足が90%未満の日（日数）": int((bars_per_day < 1440 * 0.9).sum()),
+        "出来高の中央値（日・基礎通貨）": med_vol,
+        "出来高が中央値の10%未満の日（日数）": int((vol_per_day < 0.1 * med_vol).sum()),
+    }
     days, o, h, c = daily_from_minutes(
         df["t"].to_numpy(np.int64),
         df["o"].to_numpy(float),
@@ -103,7 +116,7 @@ def crypto_ohlc(symbol: str, end: str, shift_ms: int):
         df["c"].to_numpy(float),
         shift_ms,
     )
-    return days, o, h, c
+    return days, o, h, c, stats
 
 
 # {
@@ -123,7 +136,7 @@ def build_series(cfg: dict) -> tuple[dict, dict]:
     excluded = dict(mk["excluded"])
     series: dict[str, dict] = {}
     for sym in mk["symbols"]:
-        days, o, h, c = crypto_ohlc(sym, end, shift_ms)
+        days, o, h, c, stats = crypto_ohlc(sym, end, shift_ms)
         if len(days) == 0:
             excluded[sym] = "2026-08-28までの保存データが無い"
             continue
@@ -137,6 +150,7 @@ def build_series(cfg: dict) -> tuple[dict, dict]:
             "cost": (mk["fee_per_side_bp"] + spread / 2.0) / 1e4,
             "unit": float(unit),
             "spread_assumed": sym not in mk["spread_bp"],
+            "coverage": stats,
         }
     return series, excluded
 
@@ -433,6 +447,8 @@ def window_summary(series, table, capital, dip, labels) -> dict:
     per_version: dict[str, dict] = {}
     for label, (n, d, t) in labels.items():
         per_version[label] = {"net": [], "vs_hold": [], "vs_contrib": []}
+    per_hold: list[float] = []
+    per_contrib: list[float] = []
     for s0 in starts:
         universe = [sym for sym in series if series[sym]["days"][0] <= s0]
         if not universe:
@@ -462,6 +478,8 @@ def window_summary(series, table, capital, dip, labels) -> dict:
             per_version[label]["net"].append(net)
         hold = 0.0
         contrib = 0.0
+        per_hold.append(0.0)
+        per_contrib.append(0.0)
         for sym in universe:
             ser = series[sym]
             a = int(np.searchsorted(ser["days"], s0))
@@ -481,6 +499,7 @@ def window_summary(series, table, capital, dip, labels) -> dict:
                 stop=None,
             )
             hold += r_hold.final_value - r_hold.invested
+            per_hold[-1] += r_hold.final_value - r_hold.invested
             cidx = contribution_days(days_w, dip["compare_freq"])
             r_c = simulate_symbol(
                 days_w,
@@ -495,6 +514,7 @@ def window_summary(series, table, capital, dip, labels) -> dict:
                 stop=None,
             )
             contrib += r_c.final_value - r_c.invested
+            per_contrib[-1] += r_c.final_value - r_c.invested
         for label in labels:
             per_version[label]["vs_hold"].append(per_version[label]["net"][-1] - hold)
             per_version[label]["vs_contrib"].append(per_version[label]["net"][-1] - contrib)
@@ -512,7 +532,21 @@ def window_summary(series, table, capital, dip, labels) -> dict:
             "積立てのみとの差の最悪（円）": float(vc.min()) if len(vc) else float("nan"),
             "窓の費用の後の円の中央値": float(np.median(pv["net"])) if pv["net"] else float("nan"),
             "窓の費用の後の円の最悪": float(np.min(pv["net"])) if pv["net"] else float("nan"),
+            "窓の費用の後の円の最悪（元手に対する割合）": float(np.min(pv["net"])) / capital
+            if pv["net"]
+            else float("nan"),
         }
+    # 比べる相手の窓の円（元本の損失の大きさの目安）
+    ph = np.array(per_hold, dtype=float)
+    pc = np.array(per_contrib, dtype=float)
+    out["_比べる相手"] = {
+        "一括で持つ: 窓の費用の後の円の中央値": float(np.median(ph)) if len(ph) else float("nan"),
+        "一括で持つ: 窓の費用の後の円の最悪": float(ph.min()) if len(ph) else float("nan"),
+        "積立てのみ・月次: 窓の費用の後の円の中央値": float(np.median(pc))
+        if len(pc)
+        else float("nan"),
+        "積立てのみ・月次: 窓の費用の後の円の最悪": float(pc.min()) if len(pc) else float("nan"),
+    }
     return out
 
 
@@ -570,6 +604,7 @@ def main(argv: list[str] | None = None) -> int:
                 "往復の費用（割合）": 2 * v["cost"],
                 "最小数量": v["unit"],
                 "仮定の価格差": bool(v["spread_assumed"]),
+                "現物の足の状況（報告のみ）": v["coverage"],
             }
             for s, v in series.items()
         },
