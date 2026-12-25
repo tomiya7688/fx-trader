@@ -8,6 +8,7 @@
 # }
 import argparse
 import csv
+import http.client
 import io
 import json
 import sqlite3
@@ -161,10 +162,10 @@ def open_db(path: Path) -> sqlite3.Connection:
 
 # {
 #   "責務": {"fetch_text": "URLを取得して本文を返す。間隔を空け、失敗は数回やり直す"},
-#   "処理": ["前回の要求から0.5秒あける", "正直なUser-Agentで取得する", "429と5xxと通信の失敗は待って再試行する"],
+#   "処理": ["前回の要求から0.5秒あける", "正直なUser-Agentで取得する", "429と5xxと通信の失敗と本文の途中切れは待って再試行する", "UTF-8として読めない本文は再試行せず失敗にする"],
 #   "引数": {"url": "取得先", "params": "クエリ"},
 #   "戻り値": {"text": "本文(UTF-8)"},
-#   "エラー": {"RuntimeError": "再試行しても取れない時"},
+#   "エラー": {"RuntimeError": "再試行しても取れない時、またはUTF-8として読めない時"},
 #   "副作用": {"ネットワーク": "1回以上の要求"}
 # }
 def fetch_text(url: str, params: dict[str, str] | None = None) -> str:
@@ -179,15 +180,23 @@ def fetch_text(url: str, params: dict[str, str] | None = None) -> str:
         request = urllib.request.Request(full, headers={"User-Agent": USER_AGENT})
         try:
             with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
-                return response.read().decode("utf-8-sig")
+                body = response.read()
         except urllib.error.HTTPError as error:
             last_error = f"HTTP {error.code}"
             if error.code not in (429, 500, 502, 503, 504):
                 break
         except TimeoutError as error:  # 読み取りの時間切れ(socket.timeout を含む)
             last_error = f"時間切れ({_TIMEOUT_S}秒): {error}"
-        except (urllib.error.URLError, OSError) as error:
+        except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
+            # 本文の途中切れ(IncompleteRead等)もHTTPExceptionで、再試行の対象
             last_error = str(error)
+        else:
+            try:
+                return body.decode("utf-8-sig")
+            except UnicodeDecodeError as error:
+                # 本文が壊れている時は、同じ要求を繰り返さず失敗にする
+                last_error = f"本文がUTF-8ではありません: {error}"
+                break
         if attempt + 1 < _RETRIES:  # 最後の回の後は待たない
             time.sleep(min(2.0 * (attempt + 1), _RETRY_WAIT_MAX_S))
     raise RuntimeError(f"取得できません: {url} ({last_error})")
