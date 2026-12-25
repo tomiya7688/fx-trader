@@ -14,12 +14,16 @@
 """
 
 import argparse
+import contextlib
 import datetime as dt
 import importlib.util
 import re
 import subprocess
 import sys
+import threading
+import time
 import tomllib
+from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -31,6 +35,13 @@ QUIET_DAYS = 2
 # 宛先の担当に作業中の宣言がないまま、この時間を過ぎた依頼は統合・設計へ回す
 ROUTE_HOURS = 24
 DESIGN_ROLE = "統合・設計"
+# 作業コピーの未コミット確認に使う全体の時間上限(秒)と並列数。打ち切りは「未確認」として表示する
+_BRANCH_BUDGET_S = 15.0
+_BRANCH_WORKERS = 6
+
+
+# 要約の1回の実行の中だけ使う覚え書き。Noneの間は覚えず、書く処理には影響しない
+_MEMO: dict | None = None
 
 
 # {
@@ -39,6 +50,36 @@ DESIGN_ROLE = "統合・設計"
 # }
 class Refused(Exception):
     pass
+
+
+# {
+#   "責務": {"_remembered": "要約の作成中だけ、ファイルの読みとgitの一覧を1回ずつにするための覚え書きを有効にする"},
+#   "処理": ["覚え書きの辞書を作って有効にし、終わったら必ず無効に戻す"],
+#   "引数": {},
+#   "戻り値": ["なし(with文で使う)"],
+#   "副作用": ["終わると覚え書きを捨てる"]
+# }
+@contextlib.contextmanager
+def _remembered() -> Iterator[None]:
+    global _MEMO
+    _MEMO = {}
+    try:
+        yield
+    finally:
+        _MEMO = None
+
+
+# {
+#   "責務": {"_once": "覚え書きがあれば同じ鍵の結果を返し、無ければ作って覚える"},
+#   "引数": {"key": "鍵", "make": "結果を作る関数"},
+#   "戻り値": ["結果"]
+# }
+def _once(key: tuple, make: Callable[[], object]) -> object:
+    if _MEMO is None:
+        return make()
+    if key not in _MEMO:
+        _MEMO[key] = make()
+    return _MEMO[key]
 
 
 # {
@@ -108,6 +149,16 @@ def _git(root: Path, *args: str) -> str:
 #   "戻り値": ["(場所, 枝の名前)の一覧"]
 # }
 def _worktrees(root: Path) -> list[tuple[Path, str]]:
+    return _once(("worktrees", str(root)), lambda: _list_worktrees(root))
+
+
+# {
+#   "責務": {"_list_worktrees": "git worktree list を1回実行して作業コピーの一覧を作る"},
+#   "処理": ["gitの出力を作業コピーごとに分け、フォルダが無いものは除く", "一覧が空なら、rootだけを返す"],
+#   "引数": {"root": "プロジェクト"},
+#   "戻り値": ["(場所, 枝の名前)の一覧"]
+# }
+def _list_worktrees(root: Path) -> list[tuple[Path, str]]:
     if not (root / ".git").exists():
         return [(root, "")]
     out = []
@@ -125,6 +176,15 @@ def _worktrees(root: Path) -> list[tuple[Path, str]]:
 #   "戻り値": ["{ファイル名: 本文}"]
 # }
 def _published(root: Path, folder: Path) -> dict[str, str]:
+    return _once(("published", str(root), folder.as_posix()), lambda: _read_published(root, folder))
+
+
+# {
+#   "責務": {"_read_published": "origin/mainにある、フォルダの直下の記録を、gitを2回だけ使って読む"},
+#   "引数": {"root": "プロジェクト", "folder": "フォルダ"},
+#   "戻り値": ["{ファイル名: 本文}"]
+# }
+def _read_published(root: Path, folder: Path) -> dict[str, str]:
     if not (root / ".git").exists():
         return {}
     listed = _git(root, "ls-tree", "--name-only", "origin/main", f"{folder.as_posix()}/")
@@ -167,6 +227,15 @@ def _stamp(d: dict) -> tuple[str, bool]:
 #   "戻り値": ["本文。読めなければ空、UTF-8でない部分は置き換える"]
 # }
 def _read(path: Path) -> str:
+    return _once(("read", str(path)), lambda: _read_file(path))
+
+
+# {
+#   "責務": {"_read_file": "記録のファイルを実際に読む。読めなければ空"},
+#   "引数": {"path": "ファイル"},
+#   "戻り値": ["本文。読めなければ空、UTF-8でない部分は置き換える"]
+# }
+def _read_file(path: Path) -> str:
     try:
         return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -196,8 +265,11 @@ def _unreadable(trees: list[tuple[Path, str]]) -> list[str]:
 def _merged(root: Path, folder: Path) -> dict[str, dict]:
     published = {k: _parse(v) for k, v in _published(root, folder).items()}
     found = list(published.items())
-    for tree, _ in _worktrees(root):
-        found += [(f.stem, _parse(_read(f))) for f in (tree / folder).glob("*.md")]
+    trees = [tree for tree, _ in _worktrees(root)]
+    # 作業コピーごとの読みは互いに独立なので並べて読む(ファイルの読みは待ちが大きい)。順は作業コピーの順のまま
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        for part in pool.map(lambda tree: _folder_records(tree, folder), trees):
+            found += part
     out: dict[str, dict] = {}
     for name, d in found:
         if name not in out or _stamp(d) > _stamp(out[name]):
@@ -208,6 +280,15 @@ def _merged(root: Path, folder: Path) -> dict[str, dict]:
         same = all(shared.get(k) == d.get(k) for k in ("状態", "場所"))
         out[name] = d | {"公開": same or not has_git}
     return dict(sorted(out.items()))
+
+
+# {
+#   "責務": {"_folder_records": "1つの作業コピーのフォルダの記録を、(名前, 辞書)の一覧で読む"},
+#   "引数": {"tree": "作業コピーの場所", "folder": "記録のフォルダ"},
+#   "戻り値": ["(名前, 記録の辞書)の一覧"]
+# }
+def _folder_records(tree: Path, folder: Path) -> list[tuple[str, dict]]:
+    return [(f.stem, _parse(_read(f))) for f in (tree / folder).glob("*.md")]
 
 
 # {
@@ -638,11 +719,12 @@ def answer(root: Path, name: str, did: str, now: dt.datetime) -> None:
 #   "引数": {"item": "(場所, 枝の名前)"},
 #   "戻り値": ["(枝の名前, 行)。該当しなければ None"]
 # }
-def _branch_state(item: tuple[Path, str]) -> tuple[str, str] | None:
-    tree, name = item
+def _branch_state(item: tuple[Path, str, str | None]) -> tuple[str, str] | None:
+    tree, name, ahead = item
     if not name:
         return None
-    ahead = _git(tree, "rev-list", "--count", "origin/main..HEAD").strip()
+    if ahead is None:
+        ahead = _git(tree, "rev-list", "--count", "origin/main..HEAD").strip()
     dirty = bool(_git(tree, "status", "--porcelain", "-uno").strip())
     if ahead in ("", "0") and not dirty:
         return None
@@ -651,16 +733,84 @@ def _branch_state(item: tuple[Path, str]) -> tuple[str, str] | None:
 
 
 # {
-#   "責務": {"_branches": "作業コピーの枝のうち、origin/mainより進んでいるか未コミットがあるものを返す"},
-#   "処理": ["作業コピーが多いと遅いので、並べて調べる。順は作業コピーの順のまま"],
+#   "責務": {"_branches": "作業コピーの枝のうち、origin/mainより進んでいるか未コミットがあるものを返す。時間上限を超えた分は数だけ返す"},
+#   "処理": ["進んだ数は、全枝をgitを1回呼んでまとめて取る", "未コミットの有無は作業コピーごとに並べて調べ、_BRANCH_BUDGET_S秒で打ち切る", "打ち切った作業コピーは未確認として数え、変更なしとは扱わない。進んだ数が分かるものは未コミットを未確認と明記した行にする"],
 #   "引数": {"root": "プロジェクト", "trees": "(場所, 枝の名前)の一覧"},
-#   "戻り値": ["(枝の名前, 行)の一覧"]
+#   "戻り値": ["((枝の名前, 行)の一覧, 未確認の作業コピーの数)"]
 # }
-def _branches(root: Path, trees: list[tuple[Path, str]]) -> list[tuple[str, str]]:
+def _branches(root: Path, trees: list[tuple[Path, str]]) -> tuple[list[tuple[str, str]], int]:
     if not (root / ".git").exists():
-        return []
-    with ThreadPoolExecutor(max_workers=6) as pool:
-        return [x for x in pool.map(_branch_state, trees) if x]
+        return [], 0
+    counts = _ahead_counts(root)
+    items = [(tree, name, counts.get(name)) for tree, name in trees if name]
+    results = _scan_dirty(items, _BRANCH_BUDGET_S, _BRANCH_WORKERS)
+    rows, unchecked = [], 0
+    for index, (tree, name, ahead) in enumerate(items):
+        if index not in results:
+            unchecked += 1
+            if ahead not in (None, "", "0"):
+                rows.append(
+                    (name, f"{name}: main未反映{ahead}件、未コミットは未確認 ({tree.name})")
+                )
+        elif results[index]:
+            rows.append(results[index])
+    return rows, unchecked
+
+
+# {
+#   "責務": {"_scan_dirty": "作業コピーごとの未コミット確認を、時間上限つきで並べて行う"},
+#   "処理": ["作業コピーの数だけ見る役を並べて動かし、上限の時間になったら待つのをやめる", "上限の後は新しい確認を始めない。動いている確認は見捨て、結果に入れない", "見る役は裏の作業にし、終了をこれで止めないようにする(gitの起動が遅くても表示が上限で戻る)"],
+#   "引数": {"items": "(場所, 枝の名前, 進んだ数)の一覧", "budget": "時間上限(秒)", "workers": "並列数"},
+#   "戻り値": ["{項目の番号: 行。表示しないものはNone}。確認できた項目だけ入る"]
+# }
+def _scan_dirty(items: list[tuple[Path, str, str | None]], budget: float, workers: int) -> dict:
+    results: dict[int, tuple[str, str] | None] = {}
+    lock, stop = threading.Lock(), threading.Event()
+    pending = iter(range(len(items)))
+
+    def take() -> int | None:
+        with lock:
+            return next(pending, None)
+
+    def run() -> None:
+        while not stop.is_set():
+            index = take()
+            if index is None:
+                return
+            row = _branch_state(items[index])
+            with lock:
+                results[index] = row
+
+    threads = [threading.Thread(target=run, daemon=True) for _ in range(max(1, workers))]
+    for thread in threads:
+        thread.start()
+    deadline = time.monotonic() + budget
+    for thread in threads:
+        thread.join(max(0.0, deadline - time.monotonic()))
+    stop.set()
+    with lock:
+        return dict(results)
+
+
+# {
+#   "責務": {"_ahead_counts": "各枝がorigin/mainより何件進んでいるかを、gitを1回呼んでまとめて返す"},
+#   "処理": ["for-each-refで全枝の(origin/mainより進んだ数)を1回で読む", "読めなかった枝は含めない(呼び元が枝ごとに数える)"],
+#   "引数": {"root": "プロジェクト"},
+#   "戻り値": ["{枝の名前: 進んだ数の文字列}"]
+# }
+def _ahead_counts(root: Path) -> dict[str, str]:
+    out = _git(
+        root,
+        "for-each-ref",
+        "--format=%(refname:short)%09%(ahead-behind:origin/main)",
+        "refs/heads/",
+    )
+    counts = {}
+    for line in out.splitlines():
+        name, _, pair = line.partition("\t")
+        if name and pair.split():
+            counts[name] = pair.split()[0]
+    return counts
 
 
 # {
@@ -715,10 +865,21 @@ def _claim_line(c: dict, now: dt.datetime) -> str:
 
 # {
 #   "責務": {"brief_section": "knowledge.py brief に出す、宣言中の領域・依頼・直近の記録・未反映の枝"},
+#   "処理": ["要約の1回の中で同じファイルとgitの一覧を何度も読まないよう、覚え書きを有効にして作る"],
 #   "引数": {"root": "プロジェクト", "now": "時刻"},
 #   "戻り値": ["行の一覧"]
 # }
 def brief_section(root: Path, now: dt.datetime) -> list[str]:
+    with _remembered():
+        return _brief_lines(root, now)
+
+
+# {
+#   "責務": {"_brief_lines": "brief_section の本体。宣言中の領域・依頼・直近の記録・未反映の枝の行を作る"},
+#   "引数": {"root": "プロジェクト", "now": "時刻"},
+#   "戻り値": ["行の一覧"]
+# }
+def _brief_lines(root: Path, now: dt.datetime) -> list[str]:
     lines = [
         "",
         "[他の実装者との共有] docs/workflow/worklog.md、担当は docs/workflow/roles.md (python scripts/worklog.py add/claim)",
@@ -738,8 +899,12 @@ def brief_section(root: Path, now: dt.datetime) -> list[str]:
     lines += [f"  読めない宣言: {x} (持ち主が直す)" for x in _unreadable(trees)]
     log = recent(root, 8)
     lines += ["  直近の記録:"] + [f"    {x}" for x in log] if log else ["  直近の記録: なし"]
-    branches = _branches(root, trees)
+    branches, unchecked = _branches(root, trees)
     lines += [f"  未反映: {x}" for _, x in branches]
+    if unchecked:
+        lines.append(
+            f"  未確認 {unchecked}件: 時間上限{_BRANCH_BUDGET_S:.0f}秒内に未コミットを調べられなかった作業コピー(変更なしとは扱わない)"
+        )
     claimed = _claimed_branches(claims, trees)
     lines += [
         f"  宣言のない枝: {name} (持ち主が claim するか、片づける)"
