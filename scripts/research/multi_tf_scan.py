@@ -23,13 +23,15 @@ import numpy as np
 import pandas as pd
 from scipy.stats import random_table
 
+from fx_trader.costs.canonical import STUDY_ROUNDTRIP_BP
+
 FRAMES = {"1m": 1, "5m": 5, "15m": 15, "1h": 60, "4h": 240, "1d": 1440}
 # 日の足は日本時間の日付で区切る(UTCからの+9時間)。ほかはUTCで揃える
 DAY_OFFSET_MIN = 540
 REPS = ("logret", "bin2", "bin3", "bin7")
 MIN_CELL = 30  # 1セルの遷移がこれ未満なら「参考」
 JUDGE_SHARE = 0.8  # 遷移のこの割合以上が30件以上のセルに入る単位だけを判定に使う
-COST_BP = 10.0  # 往復の費用(bp)。段階1の見積りで、実際のスプレッド・手数料ではない
+COST_BP = STUDY_ROUNDTRIP_BP  # 往復の費用(bp)。段階1の見積りで、実際のスプレッド・手数料ではない
 RULE_CAPITAL_YEN = 100000  # 元手(円)。倍率1倍
 SIGMA_WINDOW = 50
 SIGMA_MIN = 30

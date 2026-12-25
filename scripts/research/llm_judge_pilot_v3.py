@@ -14,11 +14,13 @@ from pathlib import Path
 
 import pandas as pd
 
+from fx_trader.costs.canonical import STUDY_ROUNDTRIP_BP
+
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "results" / "discovery" / "llm_judge_pilot_v3.json"
 V2_JSON = ROOT / "results" / "discovery" / "llm_judge_pilot_v2.json"
 CUTS = {"SPY": 0.011885, "1321.T": 0.010038}
-COST_BP = 10
+COST_BP = int(STUDY_ROUNDTRIP_BP)  # 表示は従来どおり整数(10)。プロンプト文の字面を変えないため
 SIGN_WORD = {1: "買い", -1: "売り", 0: "なし"}
 INSTRUCTION = (
     "あなたは取引日の見送りを判断する担当者です。"
