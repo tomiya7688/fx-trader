@@ -37,7 +37,7 @@
 | `events` | 未確認 | - | - | - |
 | `evolve` | 未確認 | - | - | - |
 | `external` | 一部 | 2026-12-26 | 0 | 4モジュールを読み、予想役の鮮度（bar終わり<=予測時刻のみ）、範囲抜けの因果（同日の範囲のみ）、コマンドの境界を原文で確認。tests/external 50件通過。未確認: `evaluate.py` の統計部、`signals.py` の各パターンの式 |
-| `flows` | 未確認 | - | - | - |
+| `flows` | 一部 | 2026-12-26 | 0（潜在1件を直した。既存結果への影響なし） | 潜在1: forced._direction の窓の基準（ref）は、設定 config/forced_flows.toml の monday_JP（月曜のみ）でしか使われない。月曜の結果は従来どおり（回帰テスト test_friday_reference_is_last_friday_for_any_weekday、既存の test_weekend_gap_fade_and_threshold）。火〜木の前の金曜は、直近の金曜を引くように一般化した。否定（読みと必要箇所の確認）: 先読み（forward の信号時点の気配、features の1分前、xlag の合図後の最初の約定、windows の5分前まで）、時差（fx_clock の zoneinfo、calendar.local_ms の夏時間、expiry の UTC 指定）、費用（trend_venue.pnl_table の往復の半分、forward の価格差と滑り）、約定の時点（xlag.fill の遅れ後の最初の約定、forced の入りと出の分の買値・売値）、欠けた足（prices.asof_index の古さ、features の60分未満は欠け）、重複（bars の主キー (source, symbol, timeframe, price_type, start_ms) で同じ分の重複行は入らない）。未確認（再現なし）: rollover.premium、settle_sizing、carry_gates、settlement_null、forward の target_days。 |
 | `freshness（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、tests/test_freshness.py を通過。未確認: 保存時刻が現在より未来の行（経過が負になり、止まりに出ない）の扱いは設計判断のため未修正、再現テストなし |
 | `fxclock（モジュール）` | 未確認 | - | - | - |
 | `groups` | 未確認 | - | - | - |
