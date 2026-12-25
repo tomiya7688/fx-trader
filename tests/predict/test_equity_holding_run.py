@@ -86,6 +86,7 @@ def test_no_overlap_in_same_symbol_and_cash_is_bounded():
         series[name] = {
             "days": days,
             "open": opens,
+            "lot": np.full(len(opens), 1.0),
             "close": closes,
             "prob": prob,
             "magnitude": magnitude,
@@ -116,6 +117,7 @@ def test_entry_day_is_next_day_and_signal_day_is_kept():
         "AAA": {
             "days": days,
             "open": opens,
+            "lot": np.full(len(opens), 1.0),
             "close": closes,
             "prob": np.full(n, 0.9),
             "magnitude": np.full(n, 0.05),
@@ -140,6 +142,7 @@ def test_no_test_days_returns_empty_result():
         "AAA": {
             "days": days,
             "open": opens,
+            "lot": np.full(len(opens), 1.0),
             "close": closes,
             "prob": np.full(n, 0.9),
             "magnitude": np.full(n, 0.05),
@@ -163,6 +166,7 @@ def test_exit_days_stay_inside_series():
         "AAA": {
             "days": days,
             "open": opens,
+            "lot": np.full(len(opens), 1.0),
             "close": closes,
             "prob": np.full(n, 0.9),
             "magnitude": np.full(n, 0.05),
@@ -186,6 +190,7 @@ def test_summary_is_json_serializable():
         "AAA": {
             "days": days,
             "open": opens,
+            "lot": np.full(len(opens), 1.0),
             "close": closes,
             "prob": np.full(n, 0.9),
             "magnitude": np.full(n, 0.05),
