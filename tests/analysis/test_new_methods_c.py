@@ -1,6 +1,7 @@
 # ruff: noqa: E501
 # 第2弾の測定部品のテスト: 合成データで既知の答えと一致することを確かめる
 import numpy as np
+import pytest
 
 from fx_trader.analysis.new_methods_c import (
     cross_events,
@@ -94,3 +95,12 @@ def test_deflated_sharpe_decreases_with_trials():
     assert deflated_sharpe(np.zeros(3), 10, 0.01) != deflated_sharpe(
         np.zeros(3), 10, 0.01
     )  # 標本不足はNaN
+
+
+def test_deflated_sharpe_single_trial_equals_psr_against_zero():
+    # 試行が1つなら選択による割引は無い。基準のシャープは0なので、PSR(0)と一致するはず
+    from fx_trader.analysis.inference_overfit import psr_from_returns
+
+    rng = np.random.default_rng(2)
+    x = rng.normal(0.3, 1.0, 300)
+    assert deflated_sharpe(x, 1, 0.001) == pytest.approx(psr_from_returns(x, 0.0), rel=1e-9)
