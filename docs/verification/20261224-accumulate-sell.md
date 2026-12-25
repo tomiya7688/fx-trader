@@ -6,7 +6,7 @@
 - 状態: 版2で測定済みです（2026-12-25）。版1は、暗号資産の銘柄キーが現物ではなくレバレッジ取引の保存キー（`BTC_JPY` 等）だったため、暗号資産の結果が無効でした。版2で現物の銘柄名（`BTC` 等）に直し、暗号資産だけ測り直しました。日本株・米国株・為替は版1と同じ値です（後述）。
 - 合格は **0版**（4市場×16版のすべて）です。この規則では「積立てて売る方式が両方の比べる相手に勝つ」とは言えません。
 - 最終確認日: 2026-12-25
-- 関連: [設計](../features/accumulate-sell.md)、[検証のポータル](README.md)、事前登録 `config/accumulate.toml`（版2。version と registered の行に理由）、結果 `results/accumulate/v2.json`（版1の旧結果 `results/accumulate/v2.json` は誤った価格のため参照用に残す）、実行口 `scripts/research/accumulate_sell_run.py`、開始日の検証 [20261224-accumulate-start-dates.md](20261224-accumulate-start-dates.md)
+- 関連: [設計](../features/accumulate-sell.md)、[検証のポータル](README.md)、事前登録 `config/accumulate.toml`（版2。version と registered の行に理由）、結果 `results/accumulate/v2.json`（版1の旧結果 `results/accumulate/v1.json` は誤った価格のため参照用に残す）、実行口 `scripts/research/accumulate_sell_run.py`、開始日の検証 [20261224-accumulate-start-dates.md](20261224-accumulate-start-dates.md)
 
 ## 結論
 
@@ -83,7 +83,7 @@
 
 ## 版1の修正前との違い（版1の時点の記録）
 
-初回の測定（d8f5d6aa、HEAD の `results/accumulate/v2.json` の旧版）と、修正後の測定の差です。版の名前と格子は同じで、比べた数値の変化は下のとおりです。
+初回の測定（d8f5d6aa、HEAD の `results/accumulate/v1.json` の旧版）と、修正後の測定の差です。版の名前と格子は同じで、比べた数値の変化は下のとおりです。
 
 - (1) 売った日に積立てて買い戻していた誤り（売った日は買わず、次の回へ持ち越す）: 暗号資産・日本株・為替・米国株の全部に影響しました。
 - (3) 円換算後に空の系列を除外: 実データでは該当がなく、数値の変化はありません（防御として追加）。
@@ -238,7 +238,7 @@
 
 ### 暗号資産
 
-| 銘柄 || 銘柄 | 一括で持つ | 積立てのみ・weekly | 積立てのみ・monthly |
+| 銘柄 | 一括で持つ | 積立てのみ・weekly | 積立てのみ・monthly |
 |---|---:|---:|---:|
 | BTC | 6,815 | 9,562 | 9,436 |
 | ETH | 4,136 | 2,027 | 1,995 |
@@ -289,7 +289,7 @@
 
 ### 暗号資産
 
-| 年 || 年 | 一括で持つ | 積立てのみ・weekly |
+| 年 | 一括で持つ | 積立てのみ・weekly |
 |---|---:|---:|
 | 2021 | −315 | 298 |
 | 2022 | −22,426 | −4,205 |
