@@ -1,7 +1,10 @@
-# 暗号資産の現物の「安い時に買って、上がったら売る（長く持ってよい）」方式の事前登録(版1)。結果を見る前に固定する(2026-12-25)。
+# 暗号資産の現物の「安い時に買って、上がったら売る（長く持ってよい）」方式の事前登録(版2)。結果を見る前に固定する(2026-12-25)。
+# 版2の理由: 版1は GMO のレバレッジの銘柄名（BTC_JPY 等）の1分足（margin の約定）で測っていた。現物の保存キー（BTC 等）に直す。
+# 版1の結果（results/dipbuy_hold/v1.json）は、レバレッジの価格で測った参考値として残す。版2の判定だけを採用する。条件・版の数は版1と同じ。
 # 設計は docs/features/accumulate-sell.md の「押し目買いの版」の節。測るのは scripts/research/dipbuy_hold_run.py だけ。
 # 結果を見た後はこの値を変えない。変える時は version を上げ、変更の理由を検証記録に書く。
-version = 1
+version = 2
+replaces_version = 1
 registered = "2026-12-25"
 # 読むのは end より前の日だけ(2026-08-29以降は読まない)
 end = "2026-08-29"
@@ -53,12 +56,12 @@ win_share_report = true
 
 # 各市場の銘柄。accumulate.toml の markets.crypto から引き写し（同じ値。test で一致を確かめる）
 [markets.crypto]
-# GMOコイン現物。日足は fx_trader.sqlite3 の gmo_crypto の1分足（約定）から作る（高値・安値・寄値・終値）
-symbols = ["BTC_JPY", "ETH_JPY", "XRP_JPY", "SOL_JPY", "BCH_JPY", "LTC_JPY", "DOT_JPY", "ATOM_JPY", "ADA_JPY", "LINK_JPY", "DOGE_JPY", "SUI_JPY"]
-excluded = { MNT_JPY = "2026-08-28より後に保存データが始まる", BNB_JPY = "2026-08-28より後に保存データが始まる" }
-# 片道の費用 = 手数料（成行）5bp + 価格差の半分。BTC・ETHは trend_venue.toml の実測、他は仮定3bp
+# GMOコイン現物（保存キーは BTC 等。_JPY はレバレッジ）。accumulate.toml の crypto（レバレッジの _JPY の値）とは別物。日足は fx_trader.sqlite3 の gmo_crypto の1分足（約定）から作る（高値・安値・寄値・終値）
+symbols = ["BTC", "ETH", "XRP", "SOL", "BCH", "LTC", "DOT", "ATOM", "ADA", "LINK", "DOGE", "SUI"]
+excluded = { MNT = "現物の保存データは2026-10-31から（end より後）", BNB = "現物の保存データは2026-10-31から（end より後）" }
+# 片道の費用 = 手数料（現物の成行）5bp + 価格差の半分。BTC・ETHは trend_venue.toml の [venue.spot] の実測、他は仮定3bp
 fee_per_side_bp = 5.0
-spread_bp = { BTC_JPY = 0.384, ETH_JPY = 3.809 }
+spread_bp = { BTC = 0.384, ETH = 3.809 }
 assumed_spread_bp = 3.0
-# 最小数量: BTC・ETHは trend_venue.toml、他は config/gmo_symbols.toml の値（現物は未確認の仮定）
-min_units = { BTC_JPY = 0.00001, ETH_JPY = 0.001 }
+# 最小数量: BTC・ETHは trend_venue.toml の [venue.spot]、他は config/gmo_symbols.toml の値（未確認の仮定）
+min_units = { BTC = 0.00001, ETH = 0.001 }
