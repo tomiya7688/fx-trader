@@ -52,7 +52,7 @@
 | `macro_context` | 未確認 | - | - | - |
 | `market_hours（モジュール）` | 未確認 | - | - | - |
 | `models（モジュール）` | 未確認 | - | - | - |
-| `modes` | 一部 | 2026-12-24 | 0 | 承認（approve_symbol・approve_global）、確認期間の使用、台帳の読み書き、C1〜C10を確認。詳細は下の節。承認の取り消しは未実装（設計書どおり） |
+| `modes` | 一部 | 2026-12-25 | 0 | 承認（approve_symbol・approve_global）、確認期間の使用、台帳の読み書き、C1〜C10を確認。詳細は下の節。承認の取り消しは未実装（設計書どおり） 2026-12-25に緊急停止後の自動再開の不具合2件を直した（PR155と後続）。詳細は [運用モードの報告](bug-report-2026-12-25-modes.md) |
 | `paper` | 未確認 | - | - | - |
 | `predict` | 一部 | 2026-12-25 | 1件（修正済み: ECEの非有限行、回帰テストあり） | 確認: `decision.py`、`expected_value.py`、`calibration.py`、`eligibility.py`。未確認: 他の約100モジュール（大規模な `compare.py`、`evaluate.py`、`portfolio.py`、`report.py`、`scoreboard.py`、`carry_forward.py`、`cot.py`、`config.py` は今回の範囲外） |
 | `probe（モジュール）` | 未確認 | - | - | - |
@@ -70,7 +70,7 @@
 | `storage（モジュール）` | 未確認 | - | - | - |
 | `strategies` | 未確認 | - | - | - |
 | `streams（モジュール）` | 未確認 | - | - | - |
-| `trading` | 一部 | 2026-12-25 | 0 | 費用を呼ぶ経路（段階Aの取引器と費用の関門、発見期間の往復費用、仮想口座の手数料、判断の費用ゲート）を実行順に確認。既存テスト（tests/trading と tests/costs の265件）通過。未確認: 取引器の全機能、為替の円換算（注意点1）。詳細は [費用経路の報告](bug-report-2026-12-25-trading-cost.md) |
+| `trading` | 一部 | 2026-12-25 | 0 | 費用を呼ぶ経路（段階Aの取引器と費用の関門、発見期間の往復費用、仮想口座の手数料、判断の費用ゲート）を実行順に確認。既存テスト（tests/trading と tests/costs の265件）通過。未確認: 取引器の全機能、為替の円換算（注意点1）。詳細は [費用経路の報告](bug-report-2026-12-25-trading-cost.md)。2026-12-25に建ての注文の記録失敗を直した（[取引の報告](bug-report-2026-12-25-trading.md)）。未確認: 注文の入口 `modes/gate.py` が倍率の上限を通るか（実取引の接続の前に確かめる） |
 
 ## 承認と昇格の確認（2026-12-24）
 
