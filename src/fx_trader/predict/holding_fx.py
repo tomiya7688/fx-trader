@@ -129,3 +129,31 @@ def adverse_excursion(entry: float, highs: np.ndarray) -> float:
 def max_drawdown(yen: np.ndarray) -> float:
     total = np.cumsum(yen)
     return float(np.max(np.maximum.accumulate(np.maximum(total, 0.0)) - total))
+
+
+# {
+#   "責務": {"adverse_window": "窓の全部の分足がそろう時だけ、売りの建玉の逆行を返す"},
+#   "処理": ["買値と売値のそれぞれで、窓の全部の分の足があるか確かめる", "最初の買値の始値と、売値の高値の最大から逆行を出す"],
+#   "引数": {"bid": "(開始ms, 始値, 高値)の列", "ask": "同じ形の売値の列", "start": "窓の始まりのms", "minutes": "分の数"},
+#   "戻り値": "0以下の割合",
+#   "エラー": {"ValueError": "足が欠けて測定不能"}
+# }
+def adverse_window(bid: Sequence, ask: Sequence, start: int, minutes: int) -> float:
+    need = {start + i * 60_000 for i in range(minutes)}
+    for name, rows in (("bid", bid), ("ask", ask)):
+        missing = need - {int(r[0]) for r in rows}
+        if missing:
+            raise ValueError(f"測定不能: {name}の分足が{len(missing)}本欠けています(開始{start})")
+    entry = min(bid, key=lambda r: r[0])[1]
+    return adverse_excursion(entry, np.array([r[2] for r in ask]))
+
+
+# {
+#   "責務": {"require_series": "価格の系列が無い、または期間の両端を覆わない時は停止する"},
+#   "引数": {"name": "系列の名前", "days": "日番号(昇順)", "first": "期間の最初の日", "end": "期間の終わり(含まない)", "slack": "休場を許す日数"},
+#   "戻り値": [],
+#   "エラー": {"ValueError": "系列が欠けている"}
+# }
+def require_series(name: str, days: np.ndarray, first: int, end: int, slack: int = 10) -> None:
+    if len(days) == 0 or days[0] > first + slack or days[-1] < end - 1 - slack:
+        raise ValueError(f"価格の系列が欠けています: {name}({first}〜{end})")

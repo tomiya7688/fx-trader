@@ -11,10 +11,12 @@ import pytest
 
 from fx_trader.predict.holding_fx import (
     adverse_excursion,
+    adverse_window,
     buy_and_hold,
     margin_ratios,
     max_drawdown,
     month_start_indices,
+    require_series,
     shortfall_summary,
 )
 
@@ -23,6 +25,7 @@ sys.path.insert(0, str(ROOT / "scripts" / "research"))
 import holding_fx_account_run as run  # noqa: E402
 
 EPOCH = dt.date(1970, 1, 1)
+FX = tomllib.loads((ROOT / "config/holding_fx_account.toml").read_text(encoding="utf-8"))["fx"]
 
 
 # {"責務": {"day": "ISOの日付を日番号にする"}, "引数": {"text": "日付"}, "戻り値": "日番号"}
@@ -133,7 +136,7 @@ def test_fx_series_ignores_rows_after_end(tmp_path):
     out = []
     for extra in (False, True):
         carry, settle = write_csvs(tmp_path, extra)
-        out.append(run.fx_yen(base, carry, settle, "main", a, b))
+        out.append(run.fx_yen(base, FX, carry, settle, "main", a, b))
     assert out[0] == pytest.approx(out[1])
 
 
@@ -156,3 +159,87 @@ def test_judge_gates():
 def test_measure_unbought():
     out = run.measure(np.zeros(10), {"judge": {"paths": 10, "seed": 1}})
     assert out["合計の円"] == 0.0 and out["年の円÷最大の落ち込み"] is None
+
+
+# {"責務": {"test_window_requires_every_minute": "15分の足が1本でも欠けるか、片側が無ければ測定不能で止まる"}, "引数": {}, "戻り値": []}
+def test_window_requires_every_minute():
+    full = [(i * 60_000, 100.0, 100.5) for i in range(15)]
+    assert adverse_window(full, full, 0, 15) == pytest.approx(-0.005)
+    for bid, ask in ((full[1:], full), (full, full[:7] + full[8:]), (full, [])):
+        with pytest.raises(ValueError, match="測定不能"):
+            adverse_window(bid, ask, 0, 15)
+
+
+# {"責務": {"test_missing_series_stops": "価格の系列が無い・期間を覆わない時は、単元が買えない扱いにせず止まる"}, "引数": {}, "戻り値": []}
+def test_missing_series_stops():
+    require_series("x", np.array([101, 150, 195]), 100, 200)
+    for days in ([], [150, 195], [101, 150]):
+        with pytest.raises(ValueError, match="価格の系列"):
+            require_series("x", np.array(days, dtype=np.int64), 100, 200)
+
+
+# {"責務": {"test_etf_leg_stops_without_prices_but_keeps_unbought": "足が無ければ停止し、買えないだけなら0の損益"}, "引数": {"monkeypatch": "差し替え"}, "戻り値": []}
+def test_etf_leg_stops_without_prices_but_keeps_unbought(monkeypatch):
+    cfg = tomllib.loads((ROOT / "config/holding_fx_account.toml").read_text(encoding="utf-8"))
+    a, b = day("2026-08-01"), day("2026-08-29")
+    dates = [str(EPOCH + dt.timedelta(days=n)) for n in range(a, b)]
+    price = np.full(len(dates), 5000.0)
+    monkeypatch.setattr(run.acc, "load_yahoo_daily", lambda *x: ([], price[:0], price[:0]))
+    with pytest.raises(ValueError, match="価格の系列"):
+        run.etf_leg(cfg, Path("."), "real", 30000, a, a, b, {})
+    monkeypatch.setattr(run.acc, "load_yahoo_daily", lambda *x: (dates, price, price))
+    yen, info = run.etf_leg(cfg, Path("."), "real", 30000, a, a, b, {})
+    assert info["数量"] == 0.0 and not yen.any()
+
+
+# {"責務": {"test_crypto_leg_stops_without_one_symbol": "片方の銘柄の足が無い時は、もう片方だけで測らない"}, "引数": {"monkeypatch": "差し替え"}, "戻り値": []}
+def test_crypto_leg_stops_without_one_symbol(monkeypatch):
+    cfg = tomllib.loads((ROOT / "config/holding_fx_account.toml").read_text(encoding="utf-8"))
+    a, b = day("2026-08-01"), day("2026-08-29")
+    days = np.arange(a, b)
+    price = np.full(len(days), 1000.0)
+
+    def fake(symbol, *x):
+        if symbol == "ETH":
+            return days[:0], price[:0], price[:0]
+        return days, price, price
+
+    monkeypatch.setattr(run.acc, "crypto_daily", fake)
+    with pytest.raises(ValueError, match="価格の系列"):
+        run.crypto_leg(cfg, Path("."), 30000, a, a, b, {})
+
+
+# {"責務": {"test_fx_notional_matches_leverage": "倍率と建玉額が食い違う設定は停止する"}, "引数": {"tmp_path": "作業場所"}, "戻り値": []}
+def test_fx_notional_matches_leverage(tmp_path):
+    cfg = tomllib.loads((ROOT / "config/holding_fx_account.toml").read_text(encoding="utf-8"))
+    base = tomllib.loads((ROOT / "config/stream_money_table.toml").read_text(encoding="utf-8"))
+    a, b = day("2026-08-01"), day("2026-08-29")
+    carry, settle = write_csvs(tmp_path, False)
+    bad = cfg["fx"] | {"settlement_notional_jpy": 500000}
+    with pytest.raises(ValueError, match="建玉"):
+        run.fx_yen(base, bad, carry, settle, "main", a, b)
+
+
+# {"責務": {"test_rows_after_end_are_dropped_before_recovery": "締め切り後の、持ち高を復元できない行があっても止まらない"}, "引数": {"tmp_path": "作業場所"}, "戻り値": []}
+def test_rows_after_end_are_dropped_before_recovery(tmp_path):
+    cfg = tomllib.loads((ROOT / "config/holding_fx_account.toml").read_text(encoding="utf-8"))
+    base = tomllib.loads((ROOT / "config/stream_money_table.toml").read_text(encoding="utf-8"))
+    carry, settle = write_csvs(tmp_path, False)
+    d = pd.read_csv(carry)
+    d.loc[len(d)] = ["2026-08-29", -0.0002, -0.0002]
+    d.to_csv(carry, index=False)
+    a, b = day("2026-08-01"), day("2026-08-29")
+    assert run.fx_yen(base, cfg["fx"], carry, settle, "main", a, b).any()
+
+
+# {"責務": {"test_input_hashes_cover_configs_and_rows": "読んだ設定と行の内容がハッシュに入り、値の修正で変わる"}, "引数": {}, "戻り値": []}
+def test_input_hashes_cover_configs_and_rows():
+    names = {p.name for p in run.CONFIG_INPUTS}
+    assert names == {
+        "accumulate.toml",
+        "scoreboard.toml",
+        "equity_splits.json",
+        "trend_venue.toml",
+        "stream_money_table.toml",
+    }
+    assert run.rows_sha([(1, 2.0)]) != run.rows_sha([(1, 2.5)])

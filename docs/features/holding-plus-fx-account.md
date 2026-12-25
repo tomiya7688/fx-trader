@@ -48,7 +48,7 @@
 | 対象 | 値 | 出典 |
 | --- | --- | --- |
 | ETF | 手数料は片道0.05%、価格差は往復で0.03% | `config/accumulate.toml` の `[markets.jp]` |
-| キャリー・決済日 | 費用の正本。辛い版は決済日に往復2bpの滑り | `config/stream_money_table.toml`、R30 |
+| キャリー・決済日 | 費用の正本。辛い版は決済日に往復2bpの滑り、キャリーは価格差75%点と往復2bpの滑り | `config/stream_money_table.toml`、R30 |
 
 ETFは期末の評価でも売りの費用を引きます。税、配当、金利は入れません。
 

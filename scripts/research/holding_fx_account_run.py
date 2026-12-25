@@ -28,16 +28,40 @@ from fx_trader.predict.accumulate_sell import lower_bound_block  # noqa: E402
 from fx_trader.predict.carry_leverage import prior_sigma  # noqa: E402
 from fx_trader.predict.equity_units import load_split_events, lot_units_by_day  # noqa: E402
 from fx_trader.predict.holding_fx import (  # noqa: E402
-    adverse_excursion,
+    adverse_window,
     buy_and_hold,
     max_drawdown,
     month_start_indices,
+    require_series,
     shortfall_summary,
 )
 
 ROOT = smt.ROOT
 CAPITAL = smt.CAPITAL
 DAY_MS = 86_400_000
+# 読み込むと測定が変わる設定。全部の中身のハッシュを結果に残す
+CONFIG_INPUTS = [
+    ROOT / "config" / name
+    for name in (
+        "accumulate.toml",
+        "scoreboard.toml",
+        "equity_splits.json",
+        "trend_venue.toml",
+        "stream_money_table.toml",
+    )
+]
+# DBから実際に使った行の内容のハッシュ(DB全体の更新では変わらず、使った値の修正で変わる)
+USED_ROWS: dict[str, str] = {}
+
+
+# {"責務": {"rows_sha": "使った行の内容のSHA256"}, "引数": {"rows": "行の列"}, "戻り値": "16進の文字列"}
+def rows_sha(rows: list) -> str:
+    return hashlib.sha256(repr(rows).encode("utf-8")).hexdigest()
+
+
+# {"責務": {"series_rows": "日番号・寄値・引け値を、ハッシュ用の行にする"}, "引数": {"days": "日番号", "opens": "寄値", "closes": "引け値"}, "戻り値": "行の列"}
+def series_rows(days: np.ndarray, opens: np.ndarray, closes: np.ndarray) -> list:
+    return list(zip(days.tolist(), opens.tolist(), closes.tolist(), strict=True))
 
 
 # {"責務": {"day_number": "ISOの日付を日番号にする"}, "引数": {"text": "日付"}, "戻り値": "日番号"}
@@ -48,13 +72,19 @@ def day_number(text: str) -> int:
 # {
 #   "責務": {"fx_yen": "キャリー10万円と決済日100万円の、暦日ごとの費用の後の円"},
 #   "処理": ["R30と同じ関数で2つの流れの割合を作り、建玉の円を掛けて足す"],
-#   "引数": {"base": "R27の固定値", "carry": "キャリーのCSV", "settle": "決済日のCSV", "key": "main か stress", "a": "最初の日番号", "b": "終わりの日番号(含まない)"},
+#   "引数": {"base": "R27の固定値", "fx": "版の固定値の[fx](倍率と建玉額)", "carry": "キャリーのCSV", "settle": "決済日のCSV", "key": "main か stress", "a": "最初の日番号", "b": "終わりの日番号(含まない)"},
 #   "戻り値": "暦日ごとの円"
 # }
-def fx_yen(base: dict, carry: Path, settle: Path, key: str, a: int, b: int) -> np.ndarray:
+def fx_yen(base: dict, fx: dict, carry: Path, settle: Path, key: str, a: int, b: int) -> np.ndarray:
+    lev_c, lev_s = fx["carry_leverage"], fx["settlement_leverage"]
+    # 損益の倍率と、証拠金に使う建玉額が食い違う設定は測らない
+    for lev, name in ((lev_c, "carry_notional_jpy"), (lev_s, "settlement_notional_jpy")):
+        if abs(lev * CAPITAL - fx[name]) > 0.5:
+            raise ValueError(f"建玉の倍率と建玉額が合いません: {name} {fx[name]} 倍率{lev}")
+    end = str(smt.EPOCH + dt.timedelta(days=b))
     return (
-        r30.carry_series(base, carry, 1.0, key, a, b) * 1.0
-        + r30.settlement_series(base, settle, key, a, b) * 10.0
+        r30.carry_series(base, carry, lev_c, key, a, b, end) * lev_c
+        + r30.settlement_series(base, settle, key, a, b) * lev_s
     ) * CAPITAL
 
 
@@ -103,60 +133,67 @@ def exposure(
 # {
 #   "責務": {"settlement_worst": "GMOの1分足で、決済日の15分の逆行の4通貨平均の最大を測る"},
 #   "処理": [
-#     "測れた期間の決済日ごとに、各通貨の9:55の買値の始値と、10:10の直前までの売値の高値を読む",
-#     "通貨の平均を1回の値にして、全回の最小(最も不利)を返す"
+#     "測れた期間の決済日ごとに、各通貨の9:55からの15本の買値と売値の分足を読む",
+#     "4通貨の全部の分がそろう時だけ通貨の平均を1回の値にし、全回の最小(最も不利)を返す"
 #   ],
 #   "引数": {"db": "足の保存先", "cfg": "版の固定値", "days": "決済日の日番号"},
-#   "戻り値": "(最も不利な割合, 測った回数, 欠けた通貨の数)"
+#   "戻り値": "(最も不利な割合, 測った回数)",
+#   "エラー": {"ValueError": "分足が欠けて測定不能、または対象の回が無い"}
 # }
-def settlement_worst(db: Path, cfg: dict, days: np.ndarray) -> tuple[float, int, int]:
+def settlement_worst(db: Path, cfg: dict, days: np.ndarray) -> tuple[float, int]:
     m = cfg["margin"]
     a, b = (day_number(x) for x in m["settlement_measured"])
     hour, minute = map(int, m["settlement_entry_local"].split(":"))
     offset = ((hour - 9) * 60 + minute) * 60_000
-    length = m["settlement_minutes"] * 60_000
+    minutes = m["settlement_minutes"]
     events = sorted({int(x) for x in days if a <= x < b})
+    if not events:
+        raise ValueError("測定不能: 測れた期間に決済日がありません")
     values: list[list[float]] = [[] for _ in events]
-    missing = 0
+    used: list = []
+    query = (
+        "SELECT start_ms, CAST(open AS REAL), CAST(high AS REAL) FROM bars WHERE source='gmo_fx' "
+        "AND symbol=? AND timeframe='1m' AND price_type=? AND start_ms>=? AND start_ms<? "
+        "ORDER BY start_ms"
+    )
     with closing(sqlite3.connect(f"file:{db.resolve().as_posix()}?mode=ro", uri=True)) as link:
         for pair in m["settlement_pairs"]:
             for i, day in enumerate(events):
                 start = day * DAY_MS + offset
-                query = (
-                    "SELECT CAST(open AS REAL), CAST(high AS REAL) FROM bars WHERE source='gmo_fx' "
-                    "AND symbol=? AND timeframe='1m' AND price_type=? AND start_ms>=? AND start_ms<? "
-                    "ORDER BY start_ms"
-                )
-                bid = link.execute(query, (pair, "bid", start, start + length)).fetchall()
-                ask = link.execute(query, (pair, "ask", start, start + length)).fetchall()
-                if not bid or not ask:
-                    missing += 1
-                    continue
-                values[i].append(adverse_excursion(bid[0][0], np.array([r[1] for r in ask])))
-    means = [float(np.mean(v)) for v in values if v]
-    if not means:
-        raise ValueError("決済日の逆行を測れる足がありません")
-    return min(means), len(means), missing
+                span = (start, start + minutes * 60_000)
+                bid = link.execute(query, (pair, "bid", *span)).fetchall()
+                ask = link.execute(query, (pair, "ask", *span)).fetchall()
+                used.append((pair, bid, ask))
+                values[i].append(adverse_window(bid, ask, start, minutes))
+    USED_ROWS["fx_trader.sqlite3:決済日の15分足"] = rows_sha(used)
+    return min(float(np.mean(v)) for v in values), len(events)
 
 
 # {
 #   "責務": {"etf_leg": "指数かETFの、期間の持つ分の日の円と買えた量を返す"},
-#   "処理": ["end より前の日足を読み、開始日以後の最初の寄りで買う。ETFは分割の調整後の単元で切り捨てる"],
-#   "引数": {"cfg": "版の固定値", "data": "データのフォルダ", "kind": "long か real", "budget": "予算の円", "start": "開始の日番号", "a": "暦日の列の最初", "b": "終わり(含まない)"},
-#   "戻り値": "(暦日ごとの円, 買った量などの辞書)"
+#   "処理": ["end より前の日足を読み、系列が欠けていれば停止する", "開始日以後の最初の寄りで買う。ETFは分割の調整後の単元で切り捨てる"],
+#   "引数": {"cfg": "版の固定値", "data": "データのフォルダ", "kind": "long か real", "budget": "予算の円", "start": "開始の日番号", "a": "暦日の列の最初", "b": "終わり(含まない)", "cache": "読んだ日足の控え"},
+#   "戻り値": "(暦日ごとの円, 買った量などの辞書)",
+#   "エラー": {"ValueError": "価格の系列が欠けている"}
 # }
 def etf_leg(
-    cfg: dict, data: Path, kind: str, budget: float, start: int, a: int, b: int
+    cfg: dict, data: Path, kind: str, budget: float, start: int, a: int, b: int, cache: dict
 ) -> tuple[np.ndarray, dict]:
     etf = cfg["etf"]
     symbol = etf[f"{kind}_symbol"]
-    first = str(smt.EPOCH + dt.timedelta(days=start))
-    days, opens, closes = acc.load_yahoo_daily(
-        data / "yahoo_aux.sqlite3", symbol, first, cfg["end"]
-    )
-    if not days:
+    key = (symbol, a)
+    if key not in cache:
+        first = str(smt.EPOCH + dt.timedelta(days=a))
+        dates, o, c = acc.load_yahoo_daily(data / "yahoo_aux.sqlite3", symbol, first, cfg["end"])
+        loaded = np.array([day_number(x) for x in dates], dtype=np.int64)
+        require_series(symbol, loaded, a, b)
+        cache[key] = (loaded, o, c)
+        USED_ROWS[f"yahoo_aux.sqlite3:{symbol}:{first}"] = rows_sha(series_rows(loaded, o, c))
+    loaded, o, c = cache[key]
+    keep = loaded >= start
+    if not keep.any():
         return np.zeros(b - a), {"数量": 0.0, "代金の円": 0.0, "費用の前の円": 0.0}
-    number = np.array([day_number(x) for x in days], dtype=np.int64)
+    number, opens, closes = loaded[keep], o[keep], c[keep]
     jp = tomllib.loads((ROOT / "config/accumulate.toml").read_text(encoding="utf-8"))["markets"][
         "jp"
     ]
@@ -173,7 +210,7 @@ def etf_leg(
         "単元(調整後)": step,
         "代金の円": held.spent,
         "費用の前の円": held.gross,
-        "買った日": days[0],
+        "買った日": str(smt.EPOCH + dt.timedelta(days=int(number[0]))),
     }
     return smt.calendar_series(number, held.pnl, a, b), info
 
@@ -209,6 +246,11 @@ def crypto_leg(
                 symbol, cfg["end"], c["day_shift_hours"] * 3_600_000, data
             )
         days, opens, closes = cache[symbol]
+        inside = days >= a
+        require_series(symbol, days[inside], a, b)
+        USED_ROWS[f"fx_trader.sqlite3:{symbol}日足:{a}"] = rows_sha(
+            series_rows(days[inside], opens[inside], closes[inside])
+        )
         keep = days >= start
         if not keep.any():
             continue
@@ -293,16 +335,15 @@ def evaluate(
     def leg(start: int) -> tuple[np.ndarray, dict]:
         if kind == "crypto":
             return crypto_leg(cfg, args.data, budget, start, a, b, cache)
-        return etf_leg(
-            cfg, args.data, "long" if period == "etf_long" else "real", budget, start, a, b
-        )
+        kind_name = "long" if period == "etf_long" else "real"
+        return etf_leg(cfg, args.data, kind_name, budget, start, a, b, cache)
 
     held, info = leg(a)
     required, adverse = exposure(base, cfg, args.carry, args.settlement, tail, worst, a, b)
     out: dict = {"期間": cfg["periods"][period], "持つ分": info, "版": {}}
     a_capital = cfg["versions"]["A"][1]
     for key in ("main", "stress"):
-        fx = fx_yen(base, args.carry, args.settlement, key, a, b)
+        fx = fx_yen(base, cfg["fx"], args.carry, args.settlement, key, a, b)
         total = fx + held
         out["版"][key] = {
             "A": measure(fx, cfg),
@@ -355,7 +396,7 @@ def main() -> None:
 
     a, b = day_number(cfg["reproduce_after"]), day_number(cfg["end"])
     again = smt.money_row(
-        fx_yen(base, args.carry, args.settlement, "main", a, b) / CAPITAL,
+        fx_yen(base, cfg["fx"], args.carry, args.settlement, "main", a, b) / CAPITAL,
         1.0,
         365.0,
         cfg["judge"]["paths"],
@@ -370,7 +411,7 @@ def main() -> None:
     ][cfg["margin"]["carry_tail_quantile"]]
     events = pd.read_csv(args.settlement)["day"].to_numpy()
     events = events[events < b]
-    worst, count, missing = settlement_worst(args.data / "fx_trader.sqlite3", cfg, events)
+    worst, count = settlement_worst(args.data / "fx_trader.sqlite3", cfg, events)
 
     cache: dict = {}
     out: dict = {
@@ -378,14 +419,14 @@ def main() -> None:
         "固定値のSHA256": hashlib.sha256(cfg_path.read_bytes()).hexdigest(),
         "入力のSHA256": {
             p.name: hashlib.sha256(p.read_bytes()).hexdigest()
-            for p in (args.carry, args.settlement, tail_file)
+            for p in (args.carry, args.settlement, tail_file, *CONFIG_INPUTS)
         },
         "R30の再現の年の円": again,
         "逆行": {
             "キャリーの分位の値": tail,
             "決済日の最も不利な割合": worst,
             "決済日の測った回数": count,
-            "決済日の欠けた通貨の数": missing,
+            "決済日の欠けた分足の数": 0,
         },
         "版": {},
     }
@@ -402,6 +443,7 @@ def main() -> None:
             "合否に使う": name in cfg["versions"]["judged"],
             "通過": all(passed.values()),
         }
+    out["入力のSHA256"] |= USED_ROWS
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     print(json.dumps(out["逆行"], ensure_ascii=False))

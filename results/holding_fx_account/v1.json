@@ -104,14 +104,24 @@
  "入力のSHA256": {
   "daily.csv": "d34a9724eab8b2859695441328f888429f84c4eae0da1f982f196950c5c9fb5e",
   "flow_settlement.csv": "6dd99872ab8841c8799d71172d1d3a120f064232d5533f7e771c562dd2783c3e",
-  "r29_carry_leverage.json": "e8a5e3f2a89c75b86f9d8fcb5e0f18997fc9a681233cd135373cae18f3702b59"
+  "r29_carry_leverage.json": "e8a5e3f2a89c75b86f9d8fcb5e0f18997fc9a681233cd135373cae18f3702b59",
+  "accumulate.toml": "381b06ea8b022000854ac8d3d218b75909513c22d466c910b45e8b5f2f9e140a",
+  "scoreboard.toml": "500b095d739e1b0f40c009289b03072055a271ef605af04b2b65c4fdd32e440e",
+  "equity_splits.json": "3000e51b0b379aed79f1742ce71d08e1ddf873e29294ad4779dc124a6c832fcc",
+  "trend_venue.toml": "dd9f91836d0320d9e327bb62fa719acd9523b0deede21a13b04b9a1584a07e56",
+  "stream_money_table.toml": "4d76dafcb66e61fe9879fdb0ba9ce90884358e0cd98a0412efdcc626038d45c0",
+  "fx_trader.sqlite3:決済日の15分足": "003f648d43017bfc42e7811e3b20f1f595404e09088217c9d446f04c3216f7ed",
+  "yahoo_aux.sqlite3:^N225:2012-01-04": "55847af5c22ec0d8e9281c8c642c227d9a39c460c04878a6335b49c84ff83cc1",
+  "yahoo_aux.sqlite3:1306.T:2021-12-07": "9a66b0696c62908e4b24e4c927171738a4b618151e35e09c6c6aad534fdf3107",
+  "fx_trader.sqlite3:BTC日足:18809": "719500e4412e3b3559c1f1d6f50a6c2bf6561f1f9ad8ef5ee5bbbca286aa9039",
+  "fx_trader.sqlite3:ETH日足:18809": "6e91d06b7fb9ad39abdf265046ac5ad8c62df7153e0ef0a0721fa20397336320"
  },
  "R30の再現の年の円": 23428.54418146718,
  "逆行": {
   "キャリーの分位の値": 1.3451314726860848,
   "決済日の最も不利な割合": -0.003367897538140041,
   "決済日の測った回数": 212,
-  "決済日の欠けた通貨の数": 0
+  "決済日の欠けた分足の数": 0
  },
  "版": {
   "B": {
