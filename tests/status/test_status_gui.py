@@ -18,7 +18,7 @@ from fx_trader.ledger.journal import save  # noqa: E402
 from fx_trader.ledger.records import ModeChange  # noqa: E402
 from fx_trader.modes.state import make_reason  # noqa: E402
 from fx_trader.status.fmt import signed_yen  # noqa: E402
-from fx_trader.status.gui import StatusWindow, overall_lines, view_tables  # noqa: E402
+from fx_trader.status.gui import StatusWindow, overall_lines, result_lines, view_tables  # noqa: E402
 from fx_trader.status.operations import NOTICES, OPERATIONS  # noqa: E402
 from fx_trader.status.reasons import reason_text  # noqa: E402
 from fx_trader.status.snapshot import AccountDetail, PositionView  # noqa: E402
@@ -856,3 +856,144 @@ def test_symbol_mode_matches_approval(tmp_path):
     mode, approval = rows["USD_JPY"]
     assert approval == "未承認"
     assert mode != "実践"
+
+
+# {
+#   "責務": {"result_window": "結果の欄を読む検査用に、時計を渡せる窓を作る"},
+#   "処理": ["窓と同じ作りで、時計の関数だけを差し替える"],
+#   "引数": {"tmp_path": "一時フォルダ", "clock": "現在の時刻を返す関数"},
+#   "戻り値": {"window": "(窓, 状態のファイル)"}
+# }
+def result_window(tmp_path, clock, **extra):
+    win, _, status_path = window(tmp_path, **extra)
+    win.now_ms = clock
+    return win, status_path
+
+
+# {
+#   "責務": {"test_approve_result_shows_on_the_same_screen": "承認の結果が同じ窓に出る検査"},
+#   "処理": [
+#     "2銘柄を承認し、結果の欄に両方が処理中と出ることを見る",
+#     "取引の処理が1件を通し、1件を理由つきで拒否したあと、欄が対象ごとに変わることを見る"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_approve_result_shows_on_the_same_screen(tmp_path):
+    win, status_path = result_window(
+        tmp_path,
+        lambda: NOW,
+        pick_scopes=lambda scopes: ["EUR_JPY", "USD_JPY"],
+        confirm_approve=lambda items, down, account_id: True,
+    )
+    win.run_operation("approve")
+    panel = win.findChild(QLabel, "op-result")
+    assert "処理中" in panel.text()
+    assert "EUR_JPY" in panel.text() and "USD_JPY" in panel.text()
+    assert panel.accessibleName().startswith("依頼の結果:")
+    with StatusStore(status_path) as status:
+        first, second = [r.id for r in status.requests() if r.kind == "approve"]
+        assert len(status.claim(NOW)) == 2
+        assert status.finish(first, True, "承認しました", NOW)
+        assert status.finish(second, False, "判定の条件を満たしません", NOW)
+    win.refresh()
+    assert "処理中" not in panel.text()
+    assert "通りました: 承認しました" in panel.text()
+    assert "拒否されました: 判定の条件を満たしません" in panel.text()
+    assert panel.accessibleName() == f"依頼の結果: {panel.text()}"
+
+
+# {
+#   "責務": {"test_batch_result_covers_more_than_recent_requests": "7件すべての結果が出る検査"},
+#   "処理": ["7対象を承認し、全部を通して、欄に7件の結果が出ることを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_batch_result_covers_more_than_recent_requests(tmp_path):
+    scopes = ["EUR_JPY", "USD_JPY", "GBP_JPY", "AUD_JPY", "CAD_JPY", "CHF_JPY", "all"]
+    win, status_path = result_window(
+        tmp_path,
+        lambda: NOW,
+        pick_scopes=lambda _: list(scopes),
+        confirm_approve=lambda items, down, account_id: True,
+    )
+    win.run_operation("approve")
+    with StatusStore(status_path) as status:
+        ids = [r.id for r in status.requests() if r.kind == "approve"]
+        status.claim(NOW)
+        for request_id in ids:
+            assert status.finish(request_id, True, "承認しました", NOW)
+    win.refresh()
+    text = win.findChild(QLabel, "op-result").text()
+    assert text.count("通りました: 承認しました") == len(scopes)
+
+
+# {
+#   "責務": {"test_result_lines_name_each_state": "依頼の状態ごとの文が、日本語で正しく出る検査"},
+#   "戻り値": []
+# }
+def test_result_lines_name_each_state():
+    from fx_trader.status.store import Request
+
+    def req(request_id, status, result="", created=NOW - 100):
+        return Request(request_id, "approve", {}, created, status, result, None)
+
+    found = {
+        1: req(1, "pending"),
+        2: req(2, "claimed"),
+        3: req(3, "done", "承認しました"),
+        4: req(4, "failed", "判定の条件を満たしません"),
+        5: req(5, "pending", created=NOW - 61_000),
+    }
+    tracked = [(1, "EUR_JPY"), (2, "USD_JPY"), (3, "GBP_JPY"), (4, "AUD_JPY"), (5, "CAD_JPY")]
+    assert result_lines(tracked, found, NOW) == [
+        "EUR_JPY: 処理中(取引の処理が受け取るのを待っています)",
+        "USD_JPY: 処理中(取引の処理が実行しています)",
+        "GBP_JPY: 通りました: 承認しました",
+        "AUD_JPY: 拒否されました: 判定の条件を満たしません",
+        "CAD_JPY: 期限切れのため実行しませんでした",
+    ]
+    assert result_lines([(9, "NZD_JPY")], found, NOW) == ["NZD_JPY: 依頼の記録が見つかりません"]
+
+
+# {
+#   "責務": {"test_expired_approval_is_not_shown_as_processing": "期限切れを処理中と出さない検査"},
+#   "処理": ["承認を1件作り、時計を61秒進めて更新し、期限切れと出ることを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_expired_approval_is_not_shown_as_processing(tmp_path):
+    clock = {"now": NOW}
+    win, _ = result_window(
+        tmp_path,
+        lambda: clock["now"],
+        pick_scopes=lambda scopes: ["EUR_JPY"],
+        confirm_approve=lambda items, down, account_id: True,
+    )
+    win.run_operation("approve")
+    assert "処理中" in win.findChild(QLabel, "op-result").text()
+    clock["now"] = NOW + 61_000
+    win.refresh()
+    text = win.findChild(QLabel, "op-result").text()
+    assert "期限切れ" in text and "処理中" not in text
+
+
+# {
+#   "責務": {"test_cancel_clears_the_result_panel": "取りやめた時に、前の結果の欄を消す検査"},
+#   "処理": ["承認を1件作ってから、次の承認を取りやめ、欄が空になることを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_cancel_clears_the_result_panel(tmp_path):
+    picks = {"scopes": ["EUR_JPY"]}
+    win, _ = result_window(
+        tmp_path,
+        lambda: NOW,
+        pick_scopes=lambda scopes: list(picks["scopes"]),
+        confirm_approve=lambda items, down, account_id: True,
+    )
+    win.run_operation("approve")
+    assert "EUR_JPY" in win.findChild(QLabel, "op-result").text()
+    picks["scopes"] = []
+    assert win.run_operation("approve") is None
+    assert win.findChild(QLabel, "op-result").text() == ""

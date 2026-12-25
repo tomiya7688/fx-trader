@@ -53,11 +53,12 @@ from fx_trader.status.operations import (
 )
 from fx_trader.status.reasons import reason_text, request_state_text
 from fx_trader.status.snapshot import PositionView, StatusDataError
-from fx_trader.status.store import StatusStore
+from fx_trader.status.store import CLAIMED, DONE, EXPIRED, FAILED, PENDING, Request, StatusStore
 from fx_trader.status.view import (
     StatusView,
     approval_states,
     display_account,
+    effective_request,
     judgement_lines,
     load_view,
 )
@@ -187,7 +188,48 @@ def approve_summary(results: list[tuple[str, OperationResult]], label: str = "�
     failed = [f"{scope_label(s)}({r.message})" for s, r in results if not r.accepted]
     if failed:
         text += "作れなかった対象: " + " / ".join(failed)
-    return text + " 結果は「依頼の結果」に表示します。"
+    return text + " 結果は下の「依頼の結果」の欄に出します。"
+
+
+# {
+#   "責務": {"result_lines": "押した依頼ごとの今の状態を、利用者の文の一覧にする"},
+#   "処理": [
+#     "依頼の番号ごとに、記録の状態を読む。60秒を過ぎた待機中の依頼は期限切れとして扱う",
+#     "待機中と実行中は『処理中』、完了は『通りました』、失敗は『拒否されました』と文を付ける",
+#     "記録に無い番号は『依頼の記録が見つかりません』とする"
+#   ],
+#   "引数": {
+#     "tracked": "(依頼の番号, 画面に出す名前)の一覧",
+#     "found": "依頼の番号から依頼への辞書", "now_ms": "現在の時刻"
+#   },
+#   "戻り値": {"lines": "名前ごとの1行の文の一覧"},
+#   "副作用": [],
+#   "補足": ["5件までの表示に頼らず、受け付けた全件を照合するために依頼の番号で引く"]
+# }
+def result_lines(
+    tracked: list[tuple[int, str]], found: dict[int, Request], now_ms: int
+) -> list[str]:
+    lines: list[str] = []
+    for request_id, name in tracked:
+        request = found.get(request_id)
+        if request is None:
+            lines.append(f"{name}: 依頼の記録が見つかりません")
+            continue
+        request = effective_request(request, now_ms)
+        if request.status == PENDING:
+            state = "処理中(取引の処理が受け取るのを待っています)"
+        elif request.status == CLAIMED:
+            state = "処理中(取引の処理が実行しています)"
+        elif request.status == DONE:
+            state = f"通りました: {request.result}"
+        elif request.status == FAILED:
+            state = f"拒否されました: {request.result}"
+        elif request.status == EXPIRED:
+            state = "期限切れのため実行しませんでした"
+        else:
+            state = f"状態が分かりません({request.status})"
+        lines.append(f"{name}: {state}")
+    return lines
 
 
 # {
@@ -397,6 +439,10 @@ class StatusWindow(QMainWindow):
         self._line_titles: dict[str, str] = {}
         self._tables: dict[str, QTableWidget] = {}
         self._empty_notes: dict[str, QLabel] = {}
+        # 押した操作の依頼の番号と名前。結果の欄に、毎秒の更新で今の状態を出す
+        self._tracked: list[tuple[int, str]] = []
+        # 承認と取り消しの途中で受け付けた依頼を、操作が終わるまで集める
+        self._pending_tracked: list[tuple[int, str]] = []
         self.setWindowTitle("状態の画面")
         self.setObjectName("status-window")
         self.setAccessibleName("状態の画面")
@@ -515,6 +561,13 @@ class StatusWindow(QMainWindow):
         index = buttons.count()
         buttons.addWidget(keys, index // _BUTTON_COLUMNS, index % _BUTTON_COLUMNS)
         layout.addLayout(buttons)
+        # 押した操作の結果は、ボタンの直下に出す(処理中、通った、拒否と理由)
+        self._result = QLabel("")
+        self._result.setObjectName("op-result")
+        self._result.setAccessibleName("依頼の結果: ")
+        self._result.setWordWrap(True)
+        self._result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByKeyboard)
+        layout.addWidget(self._result)
         help_label = QLabel("\n".join(help_lines))
         help_label.setObjectName("op-help")
         help_label.setAccessibleName("操作の説明: " + "\n".join(help_lines))
@@ -547,6 +600,7 @@ class StatusWindow(QMainWindow):
     #   "処理": [
     #     "読めない時は、最後の表示を残さず、読めないことだけを表示する",
     #     "読めた時は、全体の文と5つの表を更新する",
+    #     "押した操作の依頼があれば、結果の欄を今の状態に更新する",
     #     "行が無い表は、表の上に空の説明を出す。読めない時は『読めないため表示できません』と出す"
     #   ],
     #   "引数": {},
@@ -565,7 +619,10 @@ class StatusWindow(QMainWindow):
                 self._empty_notes[name].setAccessibleName("読めないため表示できません")
                 self._empty_notes[name].setVisible(True)
             self._set_line("status-trader", f"読めません: {error}")
+            if self._tracked:
+                self._set_result_text("依頼の結果は読めないため表示できません")
             return
+        self._render_results()
         for name, text in overall_lines(view).items():
             self._set_line(name, text)
         self._scopes = ["all", *[row.symbol for row in view.symbols]]
@@ -589,7 +646,7 @@ class StatusWindow(QMainWindow):
     #   "処理": [
     #     "承認は、対象を選び、判定の内容を確認の画面に出す",
     #     "確認が必要な操作は、実行するを選ばれた時だけ依頼を作る",
-    #     "結果の文をお知らせに出す"
+    #     "結果の文をお知らせに出し、受け付けた依頼を結果の欄に出す"
     #   ],
     #   "引数": {"kind": "操作の名前"},
     #   "戻り値": {"message": "結果の文。取りやめたらNone"},
@@ -608,7 +665,7 @@ class StatusWindow(QMainWindow):
                 if kind == "close_all":
                     preview = close_all_preview(status, self.now_ms())
                     if preview.state == "empty":
-                        self._show_banner(NOTICES["close_all_empty"])
+                        self._show_result(NOTICES["close_all_empty"])
                         self.refresh()
                         return NOTICES["close_all_empty"]
                     lines = list(preview.lines)
@@ -616,9 +673,11 @@ class StatusWindow(QMainWindow):
                     return self._cancelled()
                 result = submit_operation(ledger, status, kind, self.now_ms())
             message = result.message
+            tracked = [(result.request_id, op.label)] if result.request_id is not None else []
         except Exception as error:  # 画面は落とさず、読めないことを表示する
             message = f"データベースを読めないため、依頼を作りませんでした({error})"
-        self._show_banner(message)
+            tracked = []
+        self._show_result(message, tracked)
         self.refresh()
         return message
 
@@ -633,13 +692,65 @@ class StatusWindow(QMainWindow):
         self._banner.setAccessibleName(f"お知らせ: {message}")
 
     # {
+    #   "責務": {"_show_result": "お知らせを出し、押した操作の依頼を結果の欄の対象に入れ替える"},
+    #   "処理": [
+    #     "お知らせを出す",
+    #     "前の結果の対象を捨て、今回の依頼の対象に入れ替える",
+    #     "結果の欄を描き直す"
+    #   ],
+    #   "引数": {
+    #     "message": "お知らせの文",
+    #     "tracked": "(依頼の番号, 画面に出す名前)の一覧。依頼を作らなければ空"
+    #   },
+    #   "戻り値": [],
+    #   "副作用": ["結果の欄の表示を変える"]
+    # }
+    def _show_result(self, message: str, tracked: list[tuple[int, str]] | None = None) -> None:
+        self._show_banner(message)
+        self._tracked = list(tracked or [])
+        self._render_results()
+
+    # {
+    #   "責務": {"_render_results": "対象の依頼の今の状態を読み、結果の欄に出す"},
+    #   "処理": [
+    #     "対象が無ければ欄を空にする",
+    #     "依頼の記録を読んで、対象ごとの状態の文にする。読めなければ読めないことを出す"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "副作用": ["結果の欄の文を変える"],
+    #   "エラー": {"StatusDataError": "読めない時は例外にせず、読めないことを出す"}
+    # }
+    def _render_results(self) -> None:
+        if not self._tracked:
+            self._set_result_text("")
+            return
+        try:
+            with StatusStore(self.status_path) as status:
+                found = {request.id: request for request in status.requests()}
+            text = "\n".join(result_lines(self._tracked, found, self.now_ms()))
+        except Exception as error:  # 画面は落とさず、読めないことを表示する
+            text = f"依頼の結果を読めないため表示できません({error})"
+        self._set_result_text(text)
+
+    # {
+    #   "責務": {"_set_result_text": "結果の欄の文と、UIAの名前(依頼の結果: 文)を同時に更新する"},
+    #   "処理": ["文字を表示に出す", "Nameに文の中身を含める。文が読めるようにするため"],
+    #   "引数": {"text": "結果の欄の文。空なら何も出さない"},
+    #   "戻り値": []
+    # }
+    def _set_result_text(self, text: str) -> None:
+        self._result.setText(text)
+        self._result.setAccessibleName(f"依頼の結果: {text}")
+
+    # {
     #   "責務": {"_cancelled": "取りやめた時に、前の結果を消して取りやめたことを出す"},
     #   "処理": ["依頼は作っていないことを文で出す。前の『受け付けました』を残さない"],
     #   "引数": {},
     #   "戻り値": {"message": "取りやめたのでNone"}
     # }
     def _cancelled(self) -> None:
-        self._show_banner("取りやめました。依頼は作っていません。")
+        self._show_result("取りやめました。依頼は作っていません。")
         return None
 
     # {
@@ -684,6 +795,7 @@ class StatusWindow(QMainWindow):
     #   "副作用": ["対象ごとに依頼を書く"]
     # }
     def _run_approve(self) -> str | None:
+        self._pending_tracked = []
         try:
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
                 if not trader_alive(status, self.now_ms()):
@@ -697,7 +809,7 @@ class StatusWindow(QMainWindow):
             message = f"データベースを読めないため、依頼を作りませんでした({error})"
         if message is None:
             return self._cancelled()
-        self._show_banner(message)
+        self._show_result(message, self._pending_tracked)
         self.refresh()
         return message
 
@@ -711,7 +823,7 @@ class StatusWindow(QMainWindow):
     #   ],
     #   "引数": {"ledger": "記録の保存先", "status": "状態の保存先"},
     #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
-    #   "副作用": ["承認の依頼を対象ごとに書く"]
+    #   "副作用": ["承認の依頼を対象ごとに書く", "受け付けた依頼を結果の欄の対象に集める"]
     # }
     def _approve_targets(self, ledger: Store, status: StatusStore) -> str | None:
         # 画面の表示と同じ口座を使う(mainが無い時も、表示と判定と依頼の口座を一致させる)
@@ -733,7 +845,20 @@ class StatusWindow(QMainWindow):
             )
             for scope in ordered
         ]
+        self._collect_tracked(results)
         return approve_summary(results)
+
+    # {
+    #   "責務": {"_collect_tracked": "受け付けた依頼の番号と対象の名前を、結果の欄の対象に集める"},
+    #   "処理": ["依頼の番号があるものだけを、対象の名前と一緒に今回の一覧へ足す"],
+    #   "引数": {"results": "(対象, 操作の結果)の一覧"},
+    #   "戻り値": [],
+    #   "副作用": ["今回の依頼の一覧を書き足す"]
+    # }
+    def _collect_tracked(self, results: list[tuple[str, OperationResult]]) -> None:
+        for scope, result in results:
+            if result.request_id is not None:
+                self._pending_tracked.append((result.request_id, scope_label(scope)))
 
     # {
     #   "責務": {"_run_revoke": "取り消しか取消失敗の確認を、選ぶ、確認する、依頼する順に行う"},
@@ -747,13 +872,14 @@ class StatusWindow(QMainWindow):
     #   "副作用": ["対象ごとに依頼を書く"]
     # }
     def _run_revoke(self, kind: str) -> str | None:
+        self._pending_tracked = []
         try:
             message = self._revoke_targets(kind)
         except Exception as error:  # 画面は落とさず、読めないことを表示する
             message = f"データベースを読めないため、依頼を作りませんでした({error})"
         if message is None:
             return self._cancelled()
-        self._show_banner(message)
+        self._show_result(message, self._pending_tracked)
         self.refresh()
         return message
 
@@ -766,7 +892,7 @@ class StatusWindow(QMainWindow):
     #   ],
     #   "引数": {"kind": "revoke_approvalかconfirm_revoked"},
     #   "戻り値": {"message": "お知らせの文。取りやめたらNone"},
-    #   "副作用": ["対象ごとに依頼を書く"]
+    #   "副作用": ["対象ごとに依頼を書く", "受け付けた依頼を結果の欄の対象に集める"]
     # }
     def _revoke_targets(self, kind: str) -> str | None:
         op = OPERATIONS[kind]
@@ -813,11 +939,13 @@ class StatusWindow(QMainWindow):
                     )
                 except Exception as error:  # 受け付け済みの依頼は残るので、分けて知らせる
                     missing = "、".join(scope_label(s) for s in chosen[index:])
+                    self._collect_tracked(results)
                     return (
                         f"{approve_summary(results, op.label)} 保存に失敗したため({error})、"
                         f"依頼を作っていない対象: {missing}"
                     )
                 results.append((scope, result))
+        self._collect_tracked(results)
         return approve_summary(results, op.label)
 
     # {
