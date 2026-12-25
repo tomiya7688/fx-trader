@@ -39,6 +39,22 @@ class SilentFeed(OSError):
 
 
 # {
+#   "責務": {"StreamFault": "受信の側が、接続をやり直すと決めたことを表す"},
+#   "フィールド": {"delay_s": "接続し直すまでの待ちの下限(秒)。受信で1秒に戻った待ちより優先する"}
+# }
+class StreamFault(OSError):
+    # {
+    #   "責務": {"__init__": "理由と待ちの下限を持つ"},
+    #   "処理": ["理由を例外に渡し、待ちの下限を残す"],
+    #   "引数": {"reason": "理由", "delay_s": "待ちの下限(秒)"},
+    #   "戻り値": []
+    # }
+    def __init__(self, reason: str, delay_s: float) -> None:
+        super().__init__(reason)
+        self.delay_s = delay_s
+
+
+# {
 #   "責務": {"QuoteSink": "気配を間引いて保存し、1分足を作って保存する"},
 #   "フィールド": {
 #     "received": "(取得元, 銘柄)ごとの最後に受け取った単調時刻",
@@ -228,6 +244,9 @@ async def receive_stream(
                     await asyncio.gather(sender, return_exceptions=True)
         except (OSError, WebSocketException) as error:
             # 時間切れと無言(SilentFeed)はOSErrorに含まれる。上限の待ちでは間隔を空けて記録する
+            if isinstance(error, StreamFault):
+                # 失敗の応答で決めた待ちの下限は、無言の判定で短くしない
+                delay = max(delay, error.delay_s)
             if delay < _MAX_DELAY_S:
                 log.warning("%sの接続が切れました: %r", label, error)
             elif time.monotonic() >= next_cut_log:
