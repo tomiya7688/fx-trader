@@ -572,3 +572,56 @@ def summarize(records: Sequence[dict]) -> dict:
         "brier_model": brier_model,
         "brier_base": brier_base,
     }
+
+
+# 版9の列の名前。順番は学習の列の順番と同じ(向きと速さの積、経過、残りの長さの中央値、ペースの継続)
+TREND_COLUMNS = ("dir_speed", "age", "rem_median", "p_hold")
+
+
+# {
+#   "責務": {"_ffill": "欠けを、より前の値で埋める(後の値は使わない)"},
+#   "処理": ["NaNの位置を、直前の有限の値で置き換える。先頭のNaNは残す"],
+#   "引数": {"x": "1銘柄の価格の列"},
+#   "戻り値": {"filled": "同じ長さの列。先頭の欠けはNaNのまま"}
+# }
+def _ffill(x: np.ndarray) -> np.ndarray:
+    idx = np.where(np.isfinite(x), np.arange(len(x)), 0)
+    filled = x[np.maximum.accumulate(idx)].astype(float)
+    filled[~np.isfinite(x) & (np.maximum.accumulate(np.isfinite(x)) == 0)] = np.nan
+    return filled
+
+
+# {
+#   "責務": {"trend_columns": "判断時点ごと・銘柄ごとに、版9の流れの列（TREND_COLUMNS）を作る"},
+#   "処理": [
+#     "全銘柄の価格がそろう最初の足からだけ使い、それより前の判断時点は欠けにする",
+#     "欠けは直前の価格で埋める。判断時点tの見積もりは、tまでの価格だけで作る",
+#     "判断時点tの銘柄の価格が欠けなら、その銘柄の列は欠けにする",
+#     "判断時点は0,step,2×step,…の足にする（計算量の上限のため間引く）"
+#   ],
+#   "引数": {
+#     "close": "時刻×銘柄の終値（欠けはNaN）",
+#     "cfg": "流れの見方の固定値（1時間足の登録値）",
+#     "step": "判断時点の間隔（本数）"
+#   },
+#   "戻り値": {"values": "判断時点×銘柄×列（TREND_COLUMNSの順）。見積もりが足りない時はNaN"}
+# }
+def trend_columns(close, cfg: TrendConfig, step: int) -> np.ndarray:
+    close = np.asarray(close, dtype=float)
+    n, n_sym = close.shape
+    decisions = list(range(0, n, step))
+    out = np.full((len(decisions), n_sym, len(TREND_COLUMNS)), np.nan)
+    ready = np.all(np.isfinite(close), axis=1)
+    if not ready.any():
+        return out
+    first = int(np.argmax(ready))
+    filled = [_ffill(close[first:, s]) for s in range(n_sym)]
+    for d, t in enumerate(decisions):
+        if t < first:
+            continue
+        for s in range(n_sym):
+            if not np.isfinite(close[t, s]):
+                continue
+            est = estimate(filled, s, t - first, cfg)
+            out[d, s] = (est.direction * est.speed, est.age, est.rem_median, est.p_hold)
+    return out

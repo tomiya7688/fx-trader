@@ -107,11 +107,10 @@ def test_cot_variant_requires_the_column():
         )  # fmt: skip
 
 
-def test_registered_version_8_variants():
+def test_registered_cot_settings_are_kept():
+    # 版9で版の一覧はv12_trendに替わった。版9の検査は test_scoreboard_trend.py にある。
+    # ここでは版8の建玉の設定が残っていることだけを確かめる
     config = runner.tomllib.loads(runner.DEFAULT_CONFIG.read_text(encoding="utf-8"))
-    variants = [sb.variant_from_spec(spec) for spec in config["variants"]]
 
-    assert config["version"] == 8
     assert config["end"] == "2026-08-29"
-    assert [(v.name, v.cot) for v in variants] == [("v3_pooled", False), ("v11_cot", True)]
     assert config["cot"]["max_age_days"] == 21

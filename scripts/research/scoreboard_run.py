@@ -21,6 +21,7 @@ from fx_trader.macro import macro_store, parse_macro
 from fx_trader.predict import context, cot, ensemble
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.macro import LEAD_MS, load_macro, macro_matrix
+from fx_trader.predict.trend_duration import TrendConfig, trend_columns
 from fx_trader.predict.series import (
     Series,
     load_equity_series,
@@ -38,7 +39,7 @@ BEGIN, END = "<!-- scoreboard:begin -->", "<!-- scoreboard:end -->"
 _ARRAYS = [
     f.name
     for f in fields(sb.Rows)
-    if f.name not in ("horizon_min", "step_min", "cross", "regime", "macro", "btc", "cot")
+    if f.name not in ("horizon_min", "step_min", "cross", "regime", "macro", "btc", "cot", "trend")
 ]
 
 
@@ -195,6 +196,47 @@ def add_cot(config: dict, path: Path, parts: list) -> list:
         )
         out.append(replace(part, cot=values[:, None].astype(np.float32)))
     return out
+
+
+# {
+#   "責務": {"attach_trend": "判断時点ごとの流れの列を、予測の時刻以前の最後の判断時点の値として各銘柄の行へ付ける"},
+#   "処理": [
+#     "設定の固定値（trendの表）で、判断時点×銘柄×列を作る（trend_columns）",
+#     "行の時刻以前の最後の格子の足を求め、その足を含む判断時点（格子の番号を間隔で割った値）の値を使う",
+#     "格子より前の行は欠けにし、行は落とさない。銘柄の番号は parts の位置と同じ"
+#   ],
+#   "引数": {
+#     "config": "条件(trendの表を含む)", "grid_ms": "格子の時刻", "close": "格子×銘柄の終値(欠けはNaN)",
+#     "parts": "銘柄ごとの行(位置が銘柄の番号)"
+#   },
+#   "戻り値": {"parts": "trendの列を付けた行"}
+# }
+def attach_trend(config: dict, grid_ms: np.ndarray, close: np.ndarray, parts: list) -> list:
+    spec = config["trend"]
+    step = spec["step"]
+    cfg = TrendConfig(**{k: v for k, v in spec.items() if k != "step"})
+    values = trend_columns(close, cfg, step)
+    out = []
+    for i, part in enumerate(parts):
+        at = np.searchsorted(grid_ms, part.ts_ms, side="right") - 1
+        # 判断時点は格子の番号の間隔の倍数の足。その時点の値は、行の時刻までに分かっている
+        taken = values[np.maximum(at, 0) // step, i].astype(np.float32).copy()
+        taken[at < 0] = np.nan
+        out.append(replace(part, trend=taken))
+    return out
+
+
+# {
+#   "責務": {"add_trend": "版9の流れの列を、為替の行に付ける（為替の組の1時間足から作る）"},
+#   "処理": ["為替の組の足を、設定の登録期間（終わりの前）で読み、1時間の格子の終値を作って attach_trend に渡す"],
+#   "引数": {"config": "条件", "db": "保存データ", "parts": "為替の銘柄ごとの行"},
+#   "戻り値": {"parts": "trendの列を付けた行"}
+# }
+def add_trend(config: dict, db: Path, parts: list) -> list:
+    symbols = config["markets"]["fx"]["symbols"]
+    fx = [read_series(config, "fx", i, db) for i in range(len(symbols))]
+    grid, close = context.hourly_closes(fx)
+    return attach_trend(config, grid, close, parts)
 
 
 # {
@@ -443,6 +485,9 @@ def main() -> None:
     if any(spec.get("cot") for spec in config["variants"]) and not args.coverage:
         if names != ["fx"] or args.cot is None:
             raise SystemExit("cotの版は --markets fx と --cot(建玉のCSV)で実行します")
+    if any(spec.get("trend") for spec in config["variants"]) and not args.coverage:
+        if names != ["fx"]:
+            raise SystemExit("trendの版は --markets fx で実行します")
     learner = sb.Learner(device=args.device)
     # 版4: 学習の道具を固定し、登録した種の予想を平均する(設計書の版4)
     seeds = config.get("seeds", [])
@@ -490,6 +535,10 @@ def main() -> None:
             print(f"{name}: BTCの列 ({time.time() - started:.0f}秒)", flush=True)
         if any(spec.get("cot") for spec in config["variants"]):
             parts = add_cot(config, args.cot, parts)
+        if any(spec.get("trend") for spec in config["variants"]):
+            started = time.time()
+            parts = add_trend(config, args.db, parts)
+            print(f"{name}: 流れの列 ({time.time() - started:.0f}秒)", flush=True)
         if any(spec.get("macro") for spec in config["variants"]):
             # 外部の日足は市場によらないので、版に要る時だけ日足の保存先を必須にする
             if args.macro_db is None:
