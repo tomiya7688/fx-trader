@@ -80,18 +80,20 @@ OPERATIONS: dict[str, Operation] = {
         ),
         Operation(
             "confirm_revoked",
-            "取消失敗の確認",
+            "取消失敗を取消済みにする",
             True,
             "業者の画面で注文を確認した後に、取消失敗の対象を取消済みにします。",
         ),
         Operation("export_review", "調査用の資料の出力", False, "調査用の資料を出力します。"),
         Operation(
             "evaluation_stop",
-            "評価の停止",
+            "仮想口座の評価を止める",
             True,
             "仮想口座の評価を止めます。昇格と再開の判定も止まります。",
         ),
-        Operation("evaluation_start", "評価の再開", False, "仮想口座の評価を再開します。"),
+        Operation(
+            "evaluation_start", "仮想口座の評価を再開する", False, "仮想口座の評価を再開します。"
+        ),
     )
 }
 
