@@ -838,3 +838,21 @@ def test_stopping_evaluation_asks_and_cancel_creates_nothing(tmp_path, monkeypat
     assert "仮想口座の評価を止めます" in shown[0][1]
     with StatusStore(status_path) as status:
         assert not any(r.kind == "evaluation_stop" for r in status.requests())
+
+
+# {
+#   "責務": {"test_symbol_mode_matches_approval": "承認の無い銘柄を実践と表示しないことを確かめる"},
+#   "処理": ["見本の記録のUSD_JPYは実践の変更を持つが承認は無い", "銘柄の表でモードと承認を読む"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_symbol_mode_matches_approval(tmp_path):
+    win, _, _ = window(tmp_path)
+    table = win.findChild(QTableWidget, "table-symbols")
+    rows = {
+        table.item(r, 0).text(): (table.item(r, 1).text(), table.item(r, 2).text())
+        for r in range(table.rowCount())
+    }
+    mode, approval = rows["USD_JPY"]
+    assert approval == "未承認"
+    assert mode != "実践"
