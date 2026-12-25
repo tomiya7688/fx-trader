@@ -33,7 +33,9 @@ class BrokerFill:
 #   "責務": {"Difference": "照合で見つかった差を1件表す"},
 #   "フィールド": {
 #     "kind": "missing_at_broker(記録だけにある)、missing_in_ledger(業者だけにある)、"
-#     "mismatch(両方にあるが内容が違う)、missing_broker_id(実口座の約定に業者の番号がない)",
+#     "mismatch(両方にあるが内容が違う)、missing_broker_id(実口座の約定に業者の番号がない)、"
+#     "duplicate_in_ledger(実口座の約定で同じ業者の番号が2件以上ある)、"
+#     "duplicate_at_broker(業者の一覧で同じ番号が2件以上ある)",
 #     "broker_fill_id": "業者の約定番号。ない場合は空", "detail": "内容"
 #   }
 # }
@@ -48,6 +50,7 @@ class Difference:
 #   "責務": {"compare_fills": "実口座の約定の記録と業者の一覧を照合する"},
 #   "処理": [
 #     "業者の番号がない実口座の約定を差にする",
+#     "同じ業者の番号が2件以上の約定と一覧は、最初の1件で比べ、重複を差にする(隠さない)",
 #     "業者の番号で組にし、片方にしかない約定と、銘柄、売買、数量、価格が違う約定を差にする"
 #   ],
 #   "引数": {"fills": "記録した約定", "broker_fills": "業者の約定の一覧"},
@@ -62,9 +65,27 @@ def compare_fills(fills: Iterable[Fill], broker_fills: Iterable[BrokerFill]) -> 
             continue
         if fill.broker_fill_id is None:
             found.append(Difference("missing_broker_id", "", f"約定{fill.fill_id}"))
+        elif fill.broker_fill_id in ledger:
+            # 同じ業者の約定を2回記録すると、後の行で前の行を上書きして隠れるため、差にする
+            found.append(
+                Difference(
+                    "duplicate_in_ledger",
+                    fill.broker_fill_id,
+                    f"約定{ledger[fill.broker_fill_id].fill_id}と{fill.fill_id}",
+                )
+            )
         else:
             ledger[fill.broker_fill_id] = fill
-    at_broker = {item.broker_fill_id: item for item in broker_fills}
+    at_broker: dict[str, BrokerFill] = {}
+    for item in broker_fills:
+        if item.broker_fill_id in at_broker:
+            found.append(
+                Difference(
+                    "duplicate_at_broker", item.broker_fill_id, "業者の一覧に同じ番号が2件あります"
+                )
+            )
+        else:
+            at_broker[item.broker_fill_id] = item
     for broker_id in sorted(ledger.keys() | at_broker.keys()):
         mine, theirs = ledger.get(broker_id), at_broker.get(broker_id)
         if theirs is None:

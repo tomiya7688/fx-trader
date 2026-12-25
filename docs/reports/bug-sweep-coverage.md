@@ -44,7 +44,7 @@
 | `http（モジュール）` | 未確認 | - | - | - |
 | `integration` | 未確認 | - | - | - |
 | `leadlag` | 未確認 | - | - | - |
-| `ledger` | 未確認 | - | - | - |
+| `ledger` | 一部 | 2026-12-26 | 1件（修正済み: 同じ業者の約定が記録に2回ある、または業者の一覧に同じ番号が2回ある時、照合で隠れていた。`duplicate_in_ledger`・`duplicate_at_broker` を追加し、回帰テストあり `tests/ledger/test_ledger_operations.py`） | `ledger/` の6モジュール（records・journal・reconcile・analytics・report・backup）を全行読み、既存テスト71件は通過。未確認: 仮想と実際の口座が同じ口座の識別子を持つ時、取引と約定の鍵（`_scoped`）が重ならないか（ID生成の元を未確認）。損益の集計は手計算の再現をしていない。 |
 | `live_bars（モジュール）` | 未確認 | - | - | - |
 | `live_check（モジュール）` | 未確認 | - | - | - |
 | `locks（モジュール）` | 未確認 | - | - | - |
@@ -57,7 +57,7 @@
 | `predict` | 一部 | 2026-12-25 | 1件（修正済み: ECEの非有限行、回帰テストあり） | 確認: `decision.py`、`expected_value.py`、`calibration.py`、`eligibility.py`。未確認: 他の約100モジュール（大規模な `compare.py`、`evaluate.py`、`portfolio.py`、`report.py`、`scoreboard.py`、`carry_forward.py`、`cot.py`、`config.py` は今回の範囲外） |
 | `probe（モジュール）` | 未確認 | - | - | - |
 | `quality（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、呼出元（reports・predict/evaluate）の入力を確認。未確認: 休場・時間外の境界、`known_first_ms`。既存テスト test_quality は通過。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
-| `reconcile（モジュール）` | 未確認 | - | - | - |
+| `reconcile（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、既存テストと呼出元（cli・paper/runner）を確認。未確認: 足の取り直しが期限切れの銘柄の印の書き方。足の取り直しを飛ばした（ロック取得失敗）時も印を書く動作は読みのみで、印の読み手（paper/runner）への影響は未確認。 |
 | `recorder（モジュール）` | 未確認 | - | - | - |
 | `relative` | 未確認 | - | - | - |
 | `reports（モジュール）` | 未確認 | - | - | - |
