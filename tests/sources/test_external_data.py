@@ -193,3 +193,113 @@ def test_fred_success_saves_rows_without_stale_note(tmp_path, monkeypatch):
     assert ed.ingest_fred(conn, ["IR3TIB01MXM156N"], log=logs.append) == []
     assert logs == ["fred IR3TIB01MXM156N: 1行"]
     conn.close()
+
+
+# {
+#   "責務": {"_FakeBody": "偽の応答。読む時に指定の例外か本文を返し、通信をしない"},
+#   "フィールド": {"error": "read()で出す例外(Noneなら本文を返す)", "text": "成功時の本文"}
+# }
+class _FakeBody:
+    # {
+    #   "責務": {"__init__": "読む時に出す例外か本文を保持する"},
+    #   "処理": ["例外と本文を保持する"],
+    #   "引数": {"error": "read()で出す例外(Noneなら本文を返す)", "text": "成功時の本文"},
+    #   "戻り値": []
+    # }
+    def __init__(self, error=None, text=b""):
+        self.error = error
+        self.text = text
+
+    # {
+    #   "責務": {"__enter__": "with文で自分を返す"},
+    #   "処理": ["自分を返す"],
+    #   "引数": {},
+    #   "戻り値": {"self": "自分"}
+    # }
+    def __enter__(self):
+        return self
+
+    # {
+    #   "責務": {"__exit__": "with文の終わりで何もしない"},
+    #   "処理": ["例外を握りつぶさず False を返す"],
+    #   "引数": {"exc": "例外", "tb": "追跡情報"},
+    #   "戻り値": {"suppress": "常にFalse"}
+    # }
+    def __exit__(self, *exc):
+        return False
+
+    # {
+    #   "責務": {"read": "保持した例外を出すか、本文を返す"},
+    #   "処理": ["例外があれば送出し、無ければ本文を返す"],
+    #   "引数": {},
+    #   "戻り値": {"body": "本文のバイト列"}
+    # }
+    def read(self):
+        if self.error is not None:
+            raise self.error
+        return self.text
+
+
+# {
+#   "責務": {"test_fetch_text_read_failure_becomes_runtime_error": "本文の読取中の途中切れと壊れた文字を、再試行の上で RuntimeError にすることを確かめる(通信は偽物)"},
+#   "処理": ["読取で途中切れを起こす偽の応答を返す", "待ちを記録して差し替える", "RuntimeErrorと再試行の回数を検査する"],
+#   "引数": {"monkeypatch": "差し替え用"},
+#   "戻り値": []
+# }
+def test_fetch_text_read_failure_becomes_runtime_error(monkeypatch):
+    import http.client
+
+    calls = []
+
+    def fake_urlopen(request, timeout):
+        calls.append(timeout)
+        return _FakeBody(http.client.IncompleteRead(b"2026-"))
+
+    monkeypatch.setattr(ed.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ed.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="取得できません"):
+        ed.fetch_text("https://example.invalid/x", {"id": "T"})
+    assert len(calls) == ed._RETRIES
+
+
+# {
+#   "責務": {"test_fetch_text_bad_bytes_becomes_runtime_error": "本文が UTF-8 として読めない時も RuntimeError にすることを確かめる(通信は偽物)"},
+#   "処理": ["UTF-8として壊れた本文を返す偽の応答を返す", "待ちを差し替える", "RuntimeErrorを検査する"],
+#   "引数": {"monkeypatch": "差し替え用"},
+#   "戻り値": []
+# }
+def test_fetch_text_bad_bytes_becomes_runtime_error(monkeypatch):
+    def fake_urlopen(request, timeout):
+        return _FakeBody(text=b"\xff\xfeobs")  # UTF-8として読めないバイト列
+
+    monkeypatch.setattr(ed.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ed.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="取得できません"):
+        ed.fetch_text("https://example.invalid/x", {"id": "T"})
+
+
+# {
+#   "責務": {"test_fred_read_failure_keeps_other_series": "1つの系列の本文の読取が途中で失敗しても、失敗として記録し他の系列を続けて取り込むことを確かめる(通信は偽物)"},
+#   "処理": ["1つ目の系列だけ途中切れを起こす偽の応答にする", "2つ目の系列の行が保存されることと失敗の一覧を検査する"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え用"},
+#   "戻り値": []
+# }
+def test_fred_read_failure_keeps_other_series(tmp_path, monkeypatch):
+    import http.client
+
+    conn = ed.open_db(tmp_path / "external.sqlite3")
+
+    def fake_urlopen(request, timeout):
+        if "id=IR3TIB01JPM156N" in request.full_url:
+            return _FakeBody(http.client.IncompleteRead(b"obs"))
+        return _FakeBody(text=b"observation_date,V\n2026-10-01,0.25\n")
+
+    monkeypatch.setattr(ed.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ed.time, "sleep", lambda s: None)
+    monkeypatch.setattr(ed, "MIN_INTERVAL_S", 0.0)
+    logs = []
+    failed = ed.ingest_fred(conn, ["IR3TIB01JPM156N", "IR3TIB01MXM156N"], log=logs.append)
+    assert failed == ["IR3TIB01JPM156N"]
+    row = conn.execute("SELECT value FROM series WHERE series_id='IR3TIB01MXM156N'").fetchone()
+    assert row == (0.25,)
+    conn.close()
