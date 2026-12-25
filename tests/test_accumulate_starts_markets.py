@@ -169,3 +169,24 @@ def test_start_days_count() -> None:
     days = asm.start_days("2021-05-01", "2025-08-01", 1)
     assert len(days) == 52
     assert str(_EPOCH + dt.timedelta(days=int(days[-1]))) == "2025-08-01"
+
+
+# {
+#   "責務": {"test_first_start_after_data_start": "最初の開始日が銘柄の開始日より後か"},
+#   "処理": [
+#     "v2.json の日本株の銘柄の始めの日付の最大を取る",
+#     "設定の最初の開始日（jp）が、その日より後の月初めであることを比べる"
+#   ],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_first_start_after_data_start() -> None:
+    sc = tomllib.loads(
+        (REPO / "config" / "accumulate_starts_markets.toml").read_text(encoding="utf-8")
+    )
+    v2 = json.loads((REPO / "results" / "accumulate" / "v2.json").read_text(encoding="utf-8"))
+    latest = max(v["始め"] for v in v2["markets"]["jp"]["銘柄"].values())
+    first = sc["starts"]["first_by_market"]["jp"]
+    assert first > latest
+    assert first.endswith("-01")
+    assert dt.date.fromisoformat(first) - dt.date.fromisoformat(latest) < dt.timedelta(days=31)

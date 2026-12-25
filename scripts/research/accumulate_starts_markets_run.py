@@ -152,21 +152,22 @@ def main(argv: list[str] | None = None) -> int:
     to_end = (dt.date.fromisoformat(sc["end"]) - _EPOCH).days
     built = build_markets(cfg, args.data)
     st = sc["starts"]
-    starts = start_days(st["first"], _last_start(to_end, st["window_days"]), st["step_months"])
     report: dict = {
         "version": sc["version"],
         "registered": sc["registered"],
         "end": sc["end"],
         "元手（円）": float(sc["capital_jpy"]),
-        "開始日の件数": int(len(starts)),
         "方式": f"開始日から{st['window_days']}日の窓（end で切る）。合否はこの方式で判定",
         "市場": {},
     }
     for mk in sc["markets"]["names"]:
         series = built[mk]["series"]
+        first = st.get("first_by_market", {}).get(mk, st["first"])
+        starts = start_days(first, _last_start(to_end, st["window_days"]), st["step_months"])
         res = measure_market(
             series, starts, to_end, sc, float(sc["capital_jpy"]), sc["fixed_version"][mk]
         )
+        res["開始日の範囲"] = [first, str(_EPOCH + dt.timedelta(days=int(starts[-1])))]
         res["固定の版"] = sc["fixed_version"][mk]
         res["銘柄"] = sorted(series)
         res["除外"] = built[mk]["excluded"]
