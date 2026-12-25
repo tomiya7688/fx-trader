@@ -100,19 +100,20 @@ def _mid_at(quotes: Quotes, days: list[dt.date], clock: str, tz: str) -> np.ndar
     bid, ask = lookup(quotes, local_ms(days, clock, tz))
     return (bid + ask) / 2
 
-    # {
-    #   "責務": {"_direction": "決まりの向きを、日ごとに決める(建てる時刻までに分かる値だけ)"},
-    #   "処理": [
-    #     "固定の向きなら、その値",
-    #     "直前の動きの逆: signal_from から signal_to の中値の動きの符号の逆",
-    #     "窓の逆: 直近の金曜(NY)の中値から入りの分の中値までの動きが min_gap_bp 以上なら、その逆",
-    "直近の金曜は各日より前で、月曜は3日前、火曜は4日前、木曜は6日前"
 
-
+# {
+#   "責務": {"_direction": "決まりの向きを、日ごとに決める(建てる時刻までに分かる値だけ)"},
+#   "処理": [
+#     "固定の向きなら、その値",
+#     "直前の動きの逆: signal_from から signal_to の中値の動きの符号の逆",
+#     "窓の逆: 直近の金曜(NY 16:55)の中値から入りまでの動きが min_gap_bp 以上なら逆"
 #   ],
 #   "引数": {"quotes": "Quotes", "spec": "Spec", "days": "日付"},
 #   "戻り値": {"side": "向きの列。建てない日は0"},
-#   "補足": ["窓の大きさは入りの分の始値で測り、同じ始値で建てます。入りの後の値は使いません"]
+#   "補足": [
+#     "窓の大きさは入りの分の始値で測り、同じ始値で建てます。入りの後の値は使いません",
+#     "直近の金曜は各日より前で、月曜は3日前、火曜は4日前、木曜は6日前"
+#   ]
 # }
 def _direction(quotes: Quotes, spec: Spec, days: list[dt.date]) -> np.ndarray:
     if spec.side != 0:
