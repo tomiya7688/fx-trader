@@ -131,3 +131,9 @@ def test_registered_version_10_variants():
         ("v13_regime_parts", True),
     ]
     assert not any(v.regime or v.trend or v.cross for v in variants)
+
+
+def test_symbol_without_rows_gives_empty_matrix():
+    empty = np.array([], dtype=np.int64)
+    values = rp.regime_part_columns(_series(days=30), empty, _daily(days=100), CFG)
+    assert values.shape == (0, len(rp.COLUMN_NAMES))

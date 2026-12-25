@@ -117,6 +117,9 @@ def _asof_flag(daily: DailySeries, flag: np.ndarray, warmup: int, ts_ms: np.ndar
 # }
 def regime_part_columns(series: Series, ts_ms: np.ndarray, daily: dict, cfg: dict) -> np.ndarray:
     ts_ms = np.asarray(ts_ms, dtype=np.int64)
+    # 足の抜けで行が1つも作れない銘柄(SOLなど)は、空の表を返す
+    if not len(ts_ms):
+        return np.empty((0, len(COLUMN_NAMES)), dtype=np.float32)
     vix, spx = daily["^VIX"], daily["^GSPC"]
     jump = jump_top(vix.close, cfg["vix_change"], cfg["vix_window"], cfg["vix_quantile"], 0)
     below = below_mean(spx.close, cfg["spx_window"], 0)

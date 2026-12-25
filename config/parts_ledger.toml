@@ -6462,3 +6462,9 @@ path = "src/fx_trader/predict/dipbuy_hold.py"
 kind = "特徴"
 state = "未接続"
 basis = "研究用の部品。下がった時に買って持つ模擬。取引器からは import されない"
+
+[[part]]
+path = "scripts/research/regime_parts_breakdown.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "版10の控えた予想を日の局面ごとに分ける分析の実行口。物差し・取引器からは import されない"
