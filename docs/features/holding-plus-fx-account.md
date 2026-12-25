@@ -3,7 +3,7 @@
 ## 要約
 
 - 目的: 元手10万円を、持ち続ける分（指数ETFまたは暗号資産の現物）と、外国為替FXの口座（キャリーと決済日の売り）の分に分けます。全部を外国為替FXに置くより、費用の後の円が、同じ危なさ当たりで多く残るかを測ります。
-- 状態: 事前登録（版1の設計）。未実装・未測定です。結果は見ていません。
+- 状態: 版1を測定済み。主の2版はどちらも不合格です（BはG1、BcはG3とG4）。前向きの候補にしません。[検証記録](../verification/20261226-holding-plus-fx.md)
 - 最終確認日: 2026-12-26
 - 親ページ: [設計書の目次](../README.md)
 - 関連: [R63 次に測る組み合わせ](../reports/r63-earnings-design-1226.md)、[R30 1口座](../reports/r30-one-account.md)、[R48 稼ぎの元](../reports/r48-account-earnings.md)、[核と衛星](core-satellite.md)
@@ -16,7 +16,7 @@
 
 ## 版と規則（結果を見る前に固定）
 
-設定は `config/holding_fx_account.toml`（未作成。次の担当が、下の値で版1を作ります）。
+設定は `config/holding_fx_account.toml`（版1。結果を見る前に固定しました）。
 
 | 版 | ETFの分 | 外国為替FXの口座 | 使い道 |
 | --- | ---: | ---: | --- |
@@ -48,7 +48,7 @@
 | 対象 | 値 | 出典 |
 | --- | --- | --- |
 | ETF | 手数料は片道0.05%、価格差は往復で0.03% | `config/accumulate.toml` の `[markets.jp]` |
-| キャリー・決済日 | 費用の正本。辛い版は決済日に往復2bpの滑り | `config/stream_money_table.toml`、R30 |
+| キャリー・決済日 | 費用の正本。辛い版は決済日に往復2bpの滑り、キャリーは価格差75%点と往復2bpの滑り | `config/stream_money_table.toml`、R30 |
 
 ETFは期末の評価でも売りの費用を引きます。税、配当、金利は入れません。
 
@@ -92,7 +92,7 @@ Bcを版に加える理由は、利用者が暗号資産の現物の長期保有
 - 費用と分布: `scripts/research/stream_money_table.py` の `recover_held`・`carry_pnl`・`calendar_series`・`money_row`（R30と同じ）。
 - 単元: `src/fx_trader/predict/equity_units.py`。
 - 日足: `scripts/research/equity_daily_run.py` の `load_daily`。
-- 新しい台本: `scripts/research/holding_fx_account_run.py`。出力は `results/holding_fx_account/v1.json` です。
+- 台本: `scripts/research/holding_fx_account_run.py`。計算は `src/fx_trader/predict/holding_fx.py`、テストは `tests/predict/test_holding_fx.py`、出力は `results/holding_fx_account/v1.json` です。
 
 ## テスト
 
@@ -104,5 +104,5 @@ Bcを版に加える理由は、利用者が暗号資産の現物の長期保有
 ## 未決事項
 
 - 1306の今の売買単位と、証券会社の手数料は未確認です。
-- 決済日の日の途中の逆行を測れるデータがあるかは未確認です。無ければ、その旨を結果に書きます。
+- 決済日の日の途中の逆行は、2023-10以後のGMOの1分足で測れます（212回）。それより前は測っていません。
 - 外国為替FXの今の必要証拠金率とロスカットの条件は、業者の資料で測定の前に確かめます。

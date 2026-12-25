@@ -1,0 +1,80 @@
+# 持つ分と為替の口座を分けて同時に使う(版1)の事前登録。結果を見る前に固定する(2026-12-26)。
+# 設計: docs/features/holding-plus-fx-account.md(版の表・合否はそのまま)。測る台本: scripts/research/holding_fx_account_run.py
+# 「実装時の固定」の印がある値は、設計書が決めていない点を、B・Bcの数値を見る前に決めたもの。
+version = 1
+registered = "2026-12-26"
+capital_jpy = 100000
+# この日以降は読まない(flow_settlement.csv には後の日の行がある)
+end = "2026-08-29"
+# R30の再現の検査。ETF 0円の版がこの期間で年の円を再現しなければ止める
+reproduce_after = "2023-10-28"
+reproduce_year_jpy = 23429
+reproduce_tolerance_jpy = 1
+
+[fx]
+# R30の主の組(config/r30_one_account.toml の pairs の先頭)。全部の版で同じ固定の円
+carry_leverage = 1.0
+settlement_leverage = 10.0
+carry_notional_jpy = 100000
+settlement_notional_jpy = 1000000
+
+[periods]
+etf_long = ["2012-01-04", "2026-08-29"]
+etf_real = ["2021-12-07", "2026-08-29"]
+crypto = ["2021-07-01", "2026-08-29"]
+
+[etf]
+# 長い期間は指数。実装時の固定: 指数は単元が無いので、初日の寄りで持つ分の円を端数のまま買う(残す現金なし)
+long_symbol = "^N225"
+# 実物の期間は1306.T。単元は config/scoreboard.toml の lot_overrides(10口)と equity_units の分割の調整を使う
+real_symbol = "1306.T"
+# 費用は config/accumulate.toml の [markets.jp](片道の手数料と、往復の価格差の半分を片道に使う)
+cost_from = "accumulate.markets.jp"
+
+[crypto]
+# GMOの現物(保存キーは BTC と ETH。_JPY は使わない)。半分ずつ。費用と最小数量は config/trend_venue.toml の venue.spot
+symbols = ["BTC", "ETH"]
+day_shift_hours = 2
+
+[versions]
+# 版の名前 = [持つ分の円, FXの口座の円, 持つ分の種類]
+A = [0, 100000, "none"]
+B = [30000, 70000, "etf"]
+Bc = [30000, 70000, "crypto"]
+S20 = [20000, 80000, "etf"]
+S40 = [40000, 60000, "etf"]
+judged = ["B", "Bc"]
+
+[margin]
+# config/r29_carry_leverage.toml の [loss_cut] と同じ。業者の資料での今の条件の確認は結果に書く
+margin_rate = 0.04
+# 実装時の固定: 必要証拠金は、その日に実際に持つ建玉(キャリー10万円×持つ日 + 決済日100万円×決済日)の4%。
+# 維持率 = (FX口座の元手 + 開始日から前の日までの損益 + 当日の日の中の逆行) ÷ 必要証拠金。建玉の無い日は判定しない。
+# 開始日は、期間の初日と、以後の各月の1日。足りない回数は、初日開始の道筋の日数と、1日でも足りない開始日の数。
+# キャリーの逆行: R29の tail。min(当日の日の割合,0) − 0.95分位×前20日の標準偏差(results/analysis/r29_carry_leverage.json の値を読む)
+vol_days = 20
+carry_tail_file = "results/analysis/r29_carry_leverage.json"
+carry_tail_quantile = "0.95"
+# 決済日の逆行: GMOの1分足で、東京9:55の買値の始値から10:10の直前までの売値の高値の上げを4通貨で平均し、
+# 測れた期間(2023-10-28〜2026-08-28)の全決済日の最大を、全部の決済日に当てる(実装時の固定)
+settlement_pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "AUD_JPY"]
+settlement_measured = ["2023-10-28", "2026-08-29"]
+settlement_entry_local = "09:55"
+settlement_minutes = 15
+
+[judge]
+# G1: 主の版と辛い版の両方で、全部の開始日の維持率の最小が1以上。
+#     実装時の固定: Bの「両方の期間」はETFの長い期間と実物の期間。Bcは暗号資産の期間
+# G2: 両方の期間で、Bの費用の後の円がAより多い(主の版と辛い版の両方)
+# G3: 長い期間(Bcは暗号資産の期間)で、主の版の「年の円÷最大の落ち込み」がA以上
+# G4: 両方の期間で、主の版の「途中で半分を割る確率」が0.01未満(R30と同じ year_distribution)
+max_half_prob = 0.01
+paths = 10000
+seed = 1
+
+[interval]
+# B−Aの日の損益の平均の区間(記述だけ。合否に使わない)。20日のブロックの再標本の95%区間
+block_days = 20
+bootstrap_n = 2000
+bootstrap_seed = 20261226
+alpha = 0.05
