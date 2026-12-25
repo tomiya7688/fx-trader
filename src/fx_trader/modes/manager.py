@@ -429,7 +429,8 @@ class ModeManager:
     #   "責務": {"_resumable": "評価の対象が、自動の再開の条件を満たすかを判定する"},
     #   "処理": [
     #     "銘柄は、自分の成績を、評価に入った理由の期間と件数で判定する",
-    #     "全体は、承認済みで止まっていない銘柄が1つでも、全体の理由の期間と件数を満たせば真にする"
+    #     "全体は、承認済みで止まっていない銘柄が1つでも、全体の理由の期間と件数を満たせば真にする",
+    #     "全体の判定では、実践中の銘柄は全体から継承した緊急停止とモデルの固定で除かない(自分の理由では除く)"
     #   ],
     #   "引数": {"scope": "allか銘柄", "now_ms": "時刻", "data": "成績の元", "config": "設定"},
     #   "戻り値": {"ok": "条件を満たすならTrue"}
@@ -443,7 +444,9 @@ class ModeManager:
             ).eligible
         for symbol in self.symbols:
             own = self.state.scope(symbol)
-            if not own.approved or self.state.blocked(symbol):
+            # 実践中の銘柄は、全体の停止を理由に全体の再開を妨げない。評価中の銘柄は今までどおり除く
+            inherited = own.mode != "practice"
+            if not own.approved or self.state.blocked(symbol, inherited=inherited):
                 continue
             since = [
                 t for t in (item.since_ms, own.since_ms if own.mode != "practice" else None) if t
