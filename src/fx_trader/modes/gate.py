@@ -90,6 +90,7 @@ def close_real(trader: Trader, changes: Sequence[ModeChange], ts_ms: int) -> lis
 #   "処理": [
 #     "取消失敗の対象は、利用者の操作を待つので何もしない(即時決済の指定だけは進める)",
 #     "業者の一覧を取れない間は、記録せずに取消要求のままにする",
+#     "本番の口座で即時決済を選び、業者がない(trader が None)間は、決済を始められないので進めない",
 #     "受付済みの新規建ての注文だけを取り消す。逆指値と決済の注文は触らない",
 #     "取消が失敗か応答なしなら再試行を記録し、上限の回数で取消失敗にする",
 #     "送信中と不明の注文(手元と記録)が残る間は、取消済みにしない",
@@ -114,6 +115,9 @@ def advance_revocations(
     out: list[ModeChange] = []
     for scope in manager.pending_revocations():
         item = manager.state.scope(scope)
+        # 即時決済を選んだ本番の取消は、業者に接続できない間は決済を始められないので進めない
+        if item.revoke_close_now and trader is None and manager.account_id == ACCOUNT_MAIN:
+            continue
         close_now = trader is not None and item.revoke_close_now
         waited = now_ms - (item.revoke_ms or 0)
         early = item.revoke == "retry" and waited < manager.config.revoke_retry_s * 1000
@@ -167,6 +171,7 @@ def advance_revocations(
 # {
 #   "責務": {"confirm_revoked": "取消失敗の利用者の確認を、即時決済を失わない形で受け付ける"},
 #   "処理": [
+#     "本番の口座で即時決済を選んだ取消失敗は、業者がなければ確認を断る(建玉を確かめられない)",
 #     "取消失敗で即時決済を選んでいれば、まだ始めていない決済を先に始める",
 #     "建玉の一覧を取れなければ、確認を断って取消失敗のままにする",
 #     "それ以外は運用モードの確認に渡す"
@@ -186,6 +191,14 @@ def confirm_revoked(
 ) -> list[ModeChange]:
     item = manager.state.scope(scope)
     out: list[ModeChange] = []
+    # 本番の即時決済は、業者に接続できないと建玉を確かめられないので、確認を断って取消失敗のままにする
+    if (
+        trader is None
+        and item.revoke == "failed"
+        and item.revoke_close_now
+        and manager.account_id == ACCOUNT_MAIN
+    ):
+        raise ModeError(f"{scope}は業者に接続できず、建玉を確かめられないため取消済みにできません")
     if trader is not None and item.revoke == "failed" and item.revoke_close_now:
         out, remaining = _close_positions(manager, trader, scope, now_ms)
         if remaining is None:
