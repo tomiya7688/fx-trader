@@ -1,12 +1,12 @@
 # 積立てて売る方式の「始めた時期の偶然」を、暗号資産の保存データで測る(版1の開始日チェック)。
 # 売る版(月次・目標10%・損切り−30%)を、毎月1日を開始日にして、窓ごとに
 # 「積立てのみ・monthly」と「一括で持つ」と比べる。事前登録は config/accumulate_starts.toml。
-# 版の規則・銘柄・費用は config/accumulate.toml の版1をそのまま使う（build_markets の暗号資産の部分）。
-# 入力: F:/fx_trader/data の fx_trader.sqlite3（読み取り専用）、external.sqlite3（DEXJPUS。読み取り専用）、
+# 版の規則・銘柄・費用は config/accumulate.toml の版2をそのまま使う（build_markets の暗号資産の部分）。
+# 入力: --data で指定したデータの框の fx_trader.sqlite3（読み取り専用）、external.sqlite3（DEXJPUS。読み取り専用）、
 #       yahoo_aux.sqlite3（yahoo_1d。読み取り専用）、config/accumulate.toml、
 #       config/accumulate_starts.toml、config/gmo_symbols.toml、config/spread_profile_gmo_fx.toml
-# 出力: results/accumulate/starts_v1.json（開始日ごとの差、勝ち割合、中央値、最悪値、合否）
-# 使い方: python scripts/research/accumulate_starts_run.py [--out 出力先]
+# 出力: results/accumulate/starts_v2.json（開始日ごとの差、勝ち割合、中央値、最悪値、合否）
+# 使い方: python scripts/research/accumulate_starts_run.py --data <データの框> [--out 出力先]
 from __future__ import annotations
 
 import argparse
@@ -29,7 +29,7 @@ from fx_trader.predict.accumulate_sell import (  # noqa: E402
 )
 
 STARTS_CONFIG = REPO / "config" / "accumulate_starts.toml"
-OUT = REPO / "results" / "accumulate" / "starts_v1.json"
+OUT = REPO / "results" / "accumulate" / "starts_v2.json"
 _EPOCH = dt.date(1970, 1, 1)
 
 
@@ -172,20 +172,21 @@ def load_starts_config() -> dict:
 #     "相手ごとに差を取り、判定（勝ち割合・中央値・最悪値・合否）を付ける。合否は方式Aだけで決める",
 #     "開始日ごとの値と判定をJSONにする"
 #   ],
-#   "引数": {"argv": "コマンドライン引数（--out で出力先）"},
+#   "引数": {"argv": "コマンドライン引数（--data データの框、--out 出力先）"},
 #   "戻り値": {"code": "0 は正常終了"},
 #   "エラー": ["設定の end と版1の end が違う時は ValueError"]
 # }
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--data", type=Path, required=True, help="fx_trader.sqlite3 などの框")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
     cfg = load_config()
     sc = load_starts_config()
     if sc["end"] != cfg["acc"]["end"]:
-        raise ValueError("accumulate_starts.toml の end が accumulate.toml の版1と違います")
+        raise ValueError("accumulate_starts.toml の end が accumulate.toml の end と違います")
     to_end = (dt.date.fromisoformat(sc["end"]) - _EPOCH).days
-    series = build_markets(cfg)["crypto"]["series"]
+    series = build_markets(cfg, args.data)["crypto"]["series"]
     fx = sc["fixed_version"]
     capital = float(sc["capital_jpy"])
     st = sc["starts"]

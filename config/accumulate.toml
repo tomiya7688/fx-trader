@@ -1,8 +1,11 @@
 # 時間で定額を積み立てて、上がった時に売る方式の事前登録(版1)。結果を見る前に固定する(2026-12-24)。
 # 設計は docs/features/accumulate-sell.md。測るのは scripts/research/accumulate_sell_run.py だけ。
 # 結果を見た後はこの値を変えない。変える時は version を上げ、変更の理由を記録に書く。
-version = 1
-registered = "2026-12-24"
+# 版2(2026-12-25): 暗号資産の銘柄キーを、レバレッジ取引の保存キー(BTC_JPY等)から現物の銘柄名(BTC等)へ直した。
+#   版1は現物の積立てをレバレッジの価格で測っていた。条件（頻度・目標・損切り・費用の式・合否・窓）は変えない。
+#   理由と旧値・新値の差は docs/verification/20261224-accumulate-sell.md。
+version = 2
+registered = "2026-12-25"
 # 読むのは end より前の日だけ(2026-08-29以降は読まない)
 end = "2026-08-29"
 # 市場ごとの元手の合計(超えない)。市場の中の銘柄は、保存データのある全部に等分する(選ばない)
@@ -35,15 +38,16 @@ alpha = 0.05
 
 # 各市場の銘柄。除外した銘柄は理由を記録に書く
 [markets.crypto]
-# GMOコイン現物。日足は fx_trader.sqlite3 の gmo_crypto の1分足(約定)から作る
-symbols = ["BTC_JPY", "ETH_JPY", "XRP_JPY", "SOL_JPY", "BCH_JPY", "LTC_JPY", "DOT_JPY", "ATOM_JPY", "ADA_JPY", "LINK_JPY", "DOGE_JPY", "SUI_JPY"]
-excluded = { MNT_JPY = "2026-08-28より後に保存データが始まる", BNB_JPY = "2026-08-28より後に保存データが始まる" }
+# GMOコイン現物。日足は fx_trader.sqlite3 の gmo_crypto の1分足(約定)から作る。銘柄名は現物の名前（BTC等）。
+# _JPY で終わる名前（BTC_JPY等）はレバレッジ取引の保存キーで、現物の価格ではないので使わない（src/fx_trader/sources/gmo.py の parse_crypto_symbols）。
+symbols = ["BTC", "ETH", "XRP", "SOL", "BCH", "LTC", "DOT", "ATOM", "ADA", "LINK", "DOGE", "SUI"]
+excluded = { MNT = "2026-08-28より後に保存データが始まる", BNB = "2026-08-28より後に保存データが始まる" }
 # 片道の費用 = 手数料(成行) + 価格差の半分。BTC・ETHは trend_venue.toml の現物の実測、他は仮定
 fee_per_side_bp = 5.0
-spread_bp = { BTC_JPY = 0.384, ETH_JPY = 3.809 }
+spread_bp = { BTC = 0.384, ETH = 3.809 }
 assumed_spread_bp = 3.0
 # 最小数量: BTC・ETHは trend_venue.toml の現物、他は config/gmo_symbols.toml の値(現物は未確認の仮定)
-min_units = { BTC_JPY = 0.00001, ETH_JPY = 0.001 }
+min_units = { BTC = 0.00001, ETH = 0.001 }
 
 [markets.jp]
 # 日本株・ETF。yahoo_1d の日足(yahoo_aux.sqlite3)。調整済みかは分割の検査で確かめて記録する

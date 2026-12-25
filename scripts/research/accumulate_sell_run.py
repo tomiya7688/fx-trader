@@ -1,11 +1,11 @@
 # 時間で定額を積み立てて、上がった時に売る方式を、保存データで測る。
 # config/accumulate.toml の事前登録どおりに合否を付ける(版1)。
-# 入力: F:/fx_trader/data の fx_trader.sqlite3（gmo_crypto の1分足。読み取り専用）、
+# 入力: --data で指定したデータの框の fx_trader.sqlite3（gmo_crypto の1分足。読み取り専用）、
 #       yahoo_aux.sqlite3（yahoo_1d の日足）、
 #       external.sqlite3（FRED の為替。読み取り専用）、config/gmo_symbols.toml、
 #       config/accumulate.toml、config/spread_profile_gmo_fx.toml
-# 出力: results/accumulate/v1.json（市場ごとの全版の表、比べる相手との差の区間、合否、分割の検査）
-# 使い方: python scripts/research/accumulate_sell_run.py [--out 出力先]
+# 出力: results/accumulate/v2.json（市場ごとの全版の表、比べる相手との差の区間、合否、分割の検査）
+# 使い方: python scripts/research/accumulate_sell_run.py --data <データの框> [--out 出力先]
 from __future__ import annotations
 
 import argparse
@@ -37,9 +37,8 @@ from fx_trader.predict.accumulate_sell import (  # noqa: E402
     variant_label,
 )
 
-DATA = Path("F:/fx_trader/data")
 CONFIG = REPO / "config" / "accumulate.toml"
-OUT = REPO / "results" / "accumulate" / "v1.json"
+OUT = REPO / "results" / "accumulate" / "v2.json"
 _EPOCH = dt.date(1970, 1, 1)
 _DAY_MS = 86_400_000
 
@@ -58,12 +57,15 @@ def to_day_number(text: str) -> int:
 #   "処理": ["gmo_crypto の trade の1分足を end の前まで読む",
 #     "(時刻+2時間)を1日の長さで割って日の番号にし、始値・高値・安値・終値を取る"],
 #   "引数": {"symbol": "GMOの銘柄（例 BTC_JPY）", "end": "読む最後の日の次の日（YYYY-MM-DD）",
-#     "shift_ms": "日の境をずらす量（ミリ秒、設定の crypto_day_shift_hours）"},
+#     "shift_ms": "日の境をずらす量（ミリ秒、設定の crypto_day_shift_hours）",
+#     "data": "データの框（--data で指定）"},
 #   "戻り値": {"days": "日の番号", "opens": "寄値", "closes": "終値"}
 # }
-def crypto_daily(symbol: str, end: str, shift_ms: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def crypto_daily(
+    symbol: str, end: str, shift_ms: int, data: Path
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     cut = to_day_number(end) * _DAY_MS - shift_ms
-    con = sqlite3.connect(f"file:{DATA / 'fx_trader.sqlite3'}?mode=ro", uri=True, timeout=60)
+    con = sqlite3.connect(f"file:{data / 'fx_trader.sqlite3'}?mode=ro", uri=True, timeout=60)
     try:
         df = pd.read_sql(
             "select start_ms t, cast(open as real) o, cast(close as real) c from bars "
@@ -84,11 +86,11 @@ def crypto_daily(symbol: str, end: str, shift_ms: int) -> tuple[np.ndarray, np.n
 # {
 #   "責務": {"fred_series": "FREDの系列を、日付の文字列と値の対応で返す"},
 #   "処理": ["external.sqlite3 の fred の系列を end より前だけ読む"],
-#   "引数": {"series_id": "系列名（例 DEXJPUS）", "end": "読む最後の日の次の日"},
+#   "引数": {"series_id": "系列名（例 DEXJPUS）", "end": "読む最後の日の次の日", "data": "データの框（--data）"},
 #   "戻り値": {"days": "日の番号（昇順）", "values": "値（欠損は除く）"}
 # }
-def fred_series(series_id: str, end: str) -> tuple[np.ndarray, np.ndarray]:
-    con = sqlite3.connect(f"file:{DATA / 'external.sqlite3'}?mode=ro", uri=True, timeout=60)
+def fred_series(series_id: str, end: str, data: Path) -> tuple[np.ndarray, np.ndarray]:
+    con = sqlite3.connect(f"file:{data / 'external.sqlite3'}?mode=ro", uri=True, timeout=60)
     try:
         rows = con.execute(
             "select date, value from series where source='fred' and series_id=? "
@@ -104,11 +106,11 @@ def fred_series(series_id: str, end: str) -> tuple[np.ndarray, np.ndarray]:
 # {
 #   "責務": {"yahoo_daily": "yahoo_1d の日足（始値・終値）を日の番号の配列で返す"},
 #   "処理": ["equity_daily_run.load_daily で end より前を読み、日付を日の番号にする"],
-#   "引数": {"symbol": "銘柄", "end": "読む最後の日の次の日"},
+#   "引数": {"symbol": "銘柄", "end": "読む最後の日の次の日", "data": "データの框（--data）"},
 #   "戻り値": {"days": "日の番号", "opens": "寄値", "closes": "終値"}
 # }
-def yahoo_daily(symbol: str, end: str) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    days, opens, closes = load_yahoo_daily(DATA / "yahoo_aux.sqlite3", symbol, "1990-01-01", end)
+def yahoo_daily(symbol: str, end: str, data: Path) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    days, opens, closes = load_yahoo_daily(data / "yahoo_aux.sqlite3", symbol, "1990-01-01", end)
     return (
         np.array([to_day_number(d) for d in days], dtype=np.int64),
         np.asarray(opens, float),
@@ -166,11 +168,11 @@ def load_config() -> dict:
 #     片道の費用（手数料＋平均の価格差の半分）",
 #     "市場ごとの銘柄の一覧と、除外の理由を記録する"
 #   ],
-#   "引数": {"cfg": "load_config の結果"},
+#   "引数": {"cfg": "load_config の結果", "data": "データの框（--data。crypto_daily・fred_series・yahoo_daily に渡す）"},
 #   "戻り値": {"markets":
 #     "市場名 → {series: 銘柄 → {days, opens, closes, cost, unit, unit_by_day, splits_used, unit_unresolved}, excluded, split}"}
 # }
-def build_markets(cfg: dict) -> dict:
+def build_markets(cfg: dict, data: Path) -> dict:
     acc = cfg["acc"]
     end = acc["end"]
     shift_ms = int(round(acc["crypto_day_shift_hours"] * 3_600_000))
@@ -183,7 +185,7 @@ def build_markets(cfg: dict) -> dict:
     asm = cr["assumed_spread_bp"]
     series, excl = {}, dict(cr["excluded"])
     for sym in cr["symbols"]:
-        days, o, c = crypto_daily(sym, end, shift_ms)
+        days, o, c = crypto_daily(sym, end, shift_ms, data)
         if len(days) == 0:
             excl[sym] = "2026-08-28までの保存データが無い"
             continue
@@ -199,7 +201,7 @@ def build_markets(cfg: dict) -> dict:
         }
     markets["crypto"] = {"series": series, "excluded": excl}
     # 株・ETF（日本）と米国（ドル建てを円に直す）
-    usd_d, usd_v = fred_series("DEXJPUS", end)
+    usd_d, usd_v = fred_series("DEXJPUS", end, data)
     # 分割の表(取得の日に保存)。end より前の分割だけを読む。保留期間に分割がある銘柄は未確認になる
     split_events, split_unresolved = load_split_events(
         REPO / "config" / "equity_splits.json", end, to_day_number
@@ -208,7 +210,7 @@ def build_markets(cfg: dict) -> dict:
         mk = acc["markets"][key]
         series, excl = {}, dict(mk["excluded"])
         for sym in mk["symbols"]:
-            days, o, c = yahoo_daily(sym, end)
+            days, o, c = yahoo_daily(sym, end, data)
             if len(days) == 0:
                 excl[sym] = "2026-08-28までの保存データが無い"
                 continue
@@ -235,8 +237,8 @@ def build_markets(cfg: dict) -> dict:
         markets[key] = {"series": series, "excluded": excl}
     # 為替（円建て）: USD_JPY、EUR_JPY、GBP_JPY
     fx = acc["markets"]["fx"]
-    eu_d, eu_v = fred_series("DEXUSEU", end)
-    gb_d, gb_v = fred_series("DEXUSUK", end)
+    eu_d, eu_v = fred_series("DEXUSEU", end, data)
+    gb_d, gb_v = fred_series("DEXUSUK", end, data)
     spread_tab = cfg["fx_spread"]
     series, excl = {}, dict(fx["excluded"])
     pairs = {
@@ -426,12 +428,13 @@ def judge_market(res: dict, measure: dict) -> dict:
 #     "市場ごとに元手を入れて全版を走らせ、合否を付け、JSONにする（日の損益の配列は除く）",
 #     "価格の範囲（配当を含まない）と、株・ETFの1株単位の確認状態を記録する"
 #   ],
-#   "引数": {"argv": "コマンドライン引数（--out で出力先）"},
+#   "引数": {"argv": "コマンドライン引数（--data データの框、--out 出力先）"},
 #   "戻り値": {"code": "0 は正常終了"},
 #   "エラー": ["格子の件数が sell_versions と違う時は ValueError"]
 # }
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
+    ap.add_argument("--data", type=Path, required=True, help="fx_trader.sqlite3 などの框")
     ap.add_argument("--out", type=Path, default=OUT)
     args = ap.parse_args(argv)
     cfg = load_config()
@@ -442,7 +445,7 @@ def main(argv: list[str] | None = None) -> int:
         raise ValueError(
             f"sell_versions({acc['measure']['sell_versions']}) が設定の格子({n_versions})と違います"
         )
-    markets = build_markets(cfg)
+    markets = build_markets(cfg, args.data)
     report: dict = {
         "version": acc["version"],
         "registered": acc["registered"],
