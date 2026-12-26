@@ -3,6 +3,7 @@
 import importlib.util
 import json
 from pathlib import Path
+from urllib.error import URLError
 
 import pytest
 
@@ -134,6 +135,8 @@ def test_maintenance(code, http):
         ({"status": 0, "data": {}}, 500),
         ([1], 200),
         (b"<html>", 200),
+        # 深く入れ子のJSONは解析の再帰の上限を超えるが、BrokerErrorにする
+        (b"[" * 100_000, 200),
     ],
 )
 def test_bad_responses(body, http):
@@ -153,7 +156,12 @@ def test_bad_responses(body, http):
 # }
 @pytest.mark.parametrize(
     ("error", "expected"),
-    [(TimeoutError(SECRET), BrokerTimeout), (ConnectionError(SECRET), BrokerError)],
+    [
+        (TimeoutError(SECRET), BrokerTimeout),
+        # urllibはタイムアウトをURLErrorで包むので、時間切れとして扱う
+        (URLError(TimeoutError(SECRET)), BrokerTimeout),
+        (ConnectionError(SECRET), BrokerError),
+    ],
 )
 def test_transport_failures(error, expected):
     with pytest.raises(expected) as raised:
