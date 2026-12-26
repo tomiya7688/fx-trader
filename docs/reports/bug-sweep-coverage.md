@@ -32,39 +32,39 @@
 | `costs` | 一部 | 2026-12-25 | 0 | `costs/canonical.py` の往復費用（手数料・価格差・滑り・持ち越し・仮定の印）を、既存テスト29件（通過）と模型の境界値の確認で見た。取引側の経路は `trading` の行と bug-report-2026-12-25-trading-cost.md で確認済み。未確認: 遅れの分（delay_bp）の実際の入力。詳細は bug-report-2026-12-25.md |
 | `dbcheck（モジュール）` | 未確認 | - | - | - |
 | `discovery` | 未確認 | - | - | - |
-| `engine` | 未確認 | - | - | - |
+| `engine` | 一部 | 2026-12-26 | 0 | `engine/retests.py` の `run_trades`（約定の遅延1分、先読みなし、損切りと利確の添字）を読み、既存テスト（tests/engine）で確認。未確認: `catalog.py`・`features.py`・`registry.py`・`screen.py`・`validate.py` などの他モジュール。 |
 | `equities（モジュール）` | 未確認 | - | - | - |
 | `events` | 未確認 | - | - | - |
 | `evolve` | 未確認 | - | - | - |
-| `external` | 未確認 | - | - | - |
-| `flows` | 未確認 | - | - | - |
-| `freshness（モジュール）` | 未確認 | - | - | - |
+| `external` | 一部 | 2026-12-26 | 0 | 4モジュールを読み、予想役の鮮度（bar終わり<=予測時刻のみ）、範囲抜けの因果（同日の範囲のみ）、コマンドの境界を原文で確認。tests/external 50件通過。未確認: `evaluate.py` の統計部、`signals.py` の各パターンの式 |
+| `flows` | 一部 | 2026-12-26 | 0（潜在1件を直した。既存結果への影響なし） | 潜在1: forced._direction の窓の基準（ref）は、設定 config/forced_flows.toml の monday_JP（月曜のみ）でしか使われない。月曜の結果は従来どおり（回帰テスト test_friday_reference_is_last_friday_for_any_weekday、既存の test_weekend_gap_fade_and_threshold）。火〜木の前の金曜は、直近の金曜を引くように一般化した。否定（読みと必要箇所の確認）: 先読み（forward の信号時点の気配、features の1分前、xlag の合図後の最初の約定、windows の5分前まで）、時差（fx_clock の zoneinfo、calendar.local_ms の夏時間、expiry の UTC 指定）、費用（trend_venue.pnl_table の往復の半分、forward の価格差と滑り）、約定の時点（xlag.fill の遅れ後の最初の約定、forced の入りと出の分の買値・売値）、欠けた足（prices.asof_index の古さ、features の60分未満は欠け）、重複（bars の主キー (source, symbol, timeframe, price_type, start_ms) で同じ分の重複行は入らない）。未確認（再現なし）: rollover.premium、settle_sizing、carry_gates、settlement_null、forward の target_days。 |
+| `freshness（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、tests/test_freshness.py を通過。未確認: 保存時刻が現在より未来の行（経過が負になり、止まりに出ない）の扱いは設計判断のため未修正、再現テストなし |
 | `fxclock（モジュール）` | 未確認 | - | - | - |
 | `groups` | 未確認 | - | - | - |
-| `http（モジュール）` | 未確認 | - | - | - |
+| `http（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、再試行（2・4・8秒、429、5xx、通信・本文の途中切れ）と時間切れを確認。tests/test_http.py 通過。未確認: 新規の再現テストは未作成 |
 | `integration` | 未確認 | - | - | - |
 | `leadlag` | 未確認 | - | - | - |
 | `ledger` | 一部 | 2026-12-26 | 1件（修正済み: 同じ業者の約定が記録に2回ある、または業者の一覧に同じ番号が2回ある時、照合で隠れていた。`duplicate_in_ledger`・`duplicate_at_broker` を追加し、回帰テストあり `tests/ledger/test_ledger_operations.py`） | `ledger/` の6モジュール（records・journal・reconcile・analytics・report・backup）を全行読み、既存テスト71件は通過。未確認: 仮想と実際の口座が同じ口座の識別子を持つ時、取引と約定の鍵（`_scoped`）が重ならないか（ID生成の元を未確認）。損益の集計は手計算の再現をしていない。 |
 | `live_bars（モジュール）` | 未確認 | - | - | - |
 | `live_check（モジュール）` | 未確認 | - | - | - |
 | `locks（モジュール）` | 未確認 | - | - | - |
-| `macro（モジュール）` | 未確認 | - | - | - |
-| `macro_context` | 未確認 | - | - | - |
+| `macro（モジュール）` | 一部 | 2026-12-26 | 0 | `macro.py` の全行と `predict/macro.py` を読み、夏時間の切替日（2026-03-08・11-01前後）と日本の確定時刻を実測で確認（手計算と一致）。未確認: `load_macro` の1系列欠けで全体が止まる設計（仕様として記述）、保存済みの日足の確定前の値（データの版は未検証）|
+| `macro_context` | 一部 | 2026-12-26 | 1件（修正済み: `features._aligned_level` が、記号Bの観測が始まる前の日に先頭の未来の値を使う。回帰テスト `tests/macro_context/test_aligned_level.py`） | `timing`・`_aligned` を読み、同じ日付の規則を確認。未確認: `features.py` の残りの式、`walkforward`・`country`・`breadth`・`universe` の各規則。関連の設計上の注意: `fx_factors.monthly_usable` は月次金利を翌月1日から使うが、公表の遅れ（1〜3か月）との差は未確認 |
 | `market_hours（モジュール）` | 未確認 | - | - | - |
 | `models（モジュール）` | 未確認 | - | - | - |
 | `modes` | 一部 | 2026-12-26 | 1件（修正済み: 本番の即時決済を選んだ取消が業者なしで取消済みになる。回帰テストあり `tests/modes/test_modes_bughunt.py`） | 2026-12-26: 承認の取り消しはコードにある（`gate.py`・`state.py`）ので、取消の段階・業者なしの経路を読み、再現テストで確認。 承認（approve_symbol・approve_global）、確認期間の使用、台帳の読み書き、C1〜C10を確認。詳細は下の節。承認の取り消しは未実装（設計書どおり） 2026-12-25に緊急停止後の自動再開の不具合2件を直した（PR155と後続）。詳細は [運用モードの報告](bug-report-2026-12-25-modes.md) |
-| `paper` | 未確認 | - | - | - |
+| `paper` | 一部 | 2026-12-26 | 0 | `account.py` の損益（手数料・持ち越し・評価の行とdayごとの按分）、数量（予算・リスク・口座の上限、ロット丸め）、約定と決済の経路、再起動後の復元（`__init__`・`_restored`・`store.open_state`）を読み、保存側の集計と突き合わせた。`account.py` の一部（口座の初期化・日の締め・`_costs`・`_fill`系の細部）は未読。(版, 予測時刻)の一意性はDBの UNIQUE で担保されると読んだ（再現テストなし）。2026-12-26の追加: `store.py` の復元（`open_state`・`_add_signals`・`open_accounts`）、日の損益（`day_pnls`・`day_parts`・`trade_groups`・`mark_groups`）、取引日の状態（`runner._day_status`・`_end_day`・`_close_all`・`_close_stale`・`_cancel_missing`）、`signals._refresh`、`modes._trade`（`ledger.records.Trade` の引数順と一致）、`analysis._expected_yen`（`(|ev|−cost)×数量×rate` は価格差単位の損益式と一致し、analysis の仕様表記どおり）、`analysis._period` の損失上限（符号は正）を読んだ。除外した仮説: 予想の利益の符号・単位、日次損失の符号、8日の復元窓（保有は最長1440分で強制決済）。いずれも再現テストは書かず、不具合は見つからなかった（件数0）。未確認: `runner.py` の大部分、`signals.py` の大部分（`judge_portfolio` ほか）、`analysis.py` の大部分、`modes.py` の残り、`account.py` の残り。reconcile の印は `_check_reconcile` で価格の保持を作り直すだけで、誤った数字は出ないと読んだ（再現テストなし）。 |
 | `predict` | 一部 | 2026-12-25 | 1件（修正済み: ECEの非有限行、回帰テストあり） | 確認: `decision.py`、`expected_value.py`、`calibration.py`、`eligibility.py`。未確認: 他の約100モジュール（大規模な `compare.py`、`evaluate.py`、`portfolio.py`、`report.py`、`scoreboard.py`、`carry_forward.py`、`cot.py`、`config.py` は今回の範囲外） |
 | `probe（モジュール）` | 未確認 | - | - | - |
 | `quality（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、呼出元（reports・predict/evaluate）の入力を確認。未確認: 休場・時間外の境界、`known_first_ms`。既存テスト test_quality は通過。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
-| `reconcile（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、既存テストと呼出元（cli・paper/runner）を確認。未確認: 足の取り直しが期限切れの銘柄の印の書き方。足の取り直しを飛ばした（ロック取得失敗）時も印を書く動作は読みのみで、印の読み手（paper/runner）への影響は未確認。 |
+| `reconcile（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、既存テストと呼出元（cli・paper/runner）を確認。足の取り直しをロックで飛ばしても印を書く件は、読み手の `paper/runner._check_reconcile` が価格の保持を作り直すだけで、誤った数字は出ないと読んだ（再現テストなし）。未確認: 足の取り直しが期限切れの銘柄の印の書き方。 |
 | `recorder（モジュール）` | 未確認 | - | - | - |
 | `relative` | 未確認 | - | - | - |
 | `reports（モジュール）` | 未確認 | - | - | - |
 | `respawn（モジュール）` | 未確認 | - | - | - |
 | `runtime` | 一部 | 2026-12-24 | 0 | 承認の依頼の処理（_approve）と台帳の読み込み（_promotion_data）のみ。他の経路は未確認 |
 | `services` | 未確認 | - | - | - |
-| `sources` | 未確認 | - | - | - |
+| `sources` | 一部 | 2026-12-26 | 1件（`sources/external_data.py` の `fetch_text`: 本文の途中切れ・UTF-8として読めない本文で取り込み全体が止まる。修正済み、回帰テスト3件） | 外部データ取り込みの `fetch_text` のみ確認。他の取得元（`dukascopy`・`gmo_trades` など）は未確認 |
 | `stats（モジュール）` | 未確認 | - | - | - |
 | `status` | 一部 | 2026-12-26 | 1 | 一括承認の対象選び・判定の文・依頼の作成・期限切れ（60秒）を確認。Web版の承認は未確認。2026-12-26に、承認していない銘柄が実践と表示される欠陥を1件直した（[記録](../verification/20261226-gui-check.md)） |
 | `storage（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、未確認: 保存の重複、ホールドアウトの境目、約定の保存（読みのみ）。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
