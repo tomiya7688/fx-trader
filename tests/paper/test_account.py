@@ -22,6 +22,7 @@ from paper_data import (
 
 from fx_trader.models import MINUTE_MS
 from fx_trader.paper.account import (
+    ENTRY_RATE_MAX_AGE_MS,
     AccountSpec,
     PaperAccount,
     account_specs,
@@ -587,7 +588,7 @@ def test_decision_time_is_taken_after_the_rates_are_read():
         #   "引数": {"currency": "通貨", "ts_ms": "時刻", "venue": "取引先"},
         #   "戻り値": {"value": "1"}
         # }
-        def at(self, currency, ts_ms, venue):
+        def at(self, currency, ts_ms, venue, *, max_age_ms=None):
             clock[0] += 30_000
             return 1.0
 
@@ -598,6 +599,39 @@ def test_decision_time_is_taken_after_the_rates_are_read():
     account = make_account()
     rows = account.on_signals(batch, SlowRates(), lambda: clock[0])
     assert events(rows) == [("pending", None), ("rejected", "late")]
+
+
+# {
+#   "責務": {"test_new_entries_ask_the_rate_with_the_age_limit": "新規は上限つきで読む"},
+#   "処理": ["合図を1件渡し、円の値を読む時の引数を記録する"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_new_entries_ask_the_rate_with_the_age_limit():
+    now = at(0, 10)
+    asked = []
+
+    # {
+    #   "責務": {"RecordingRates": "読んだ古さの上限を記録し、円は1を返す"},
+    #   "フィールド": {}
+    # }
+    class RecordingRates:
+        # {
+        #   "責務": {"at": "古さの上限を記録して、円は1を返す"},
+        #   "処理": ["上限を一覧に足す"],
+        #   "引数": {
+        #     "currency": "通貨", "ts_ms": "時刻", "venue": "取引先", "max_age_ms": "古さの上限"
+        #   },
+        #   "戻り値": {"value": "1"}
+        # }
+        def at(self, currency, ts_ms, venue, *, max_age_ms=None):
+            asked.append(max_age_ms)
+            return 1.0
+
+    account = make_account()
+    account.on_signals([(signal(now, ev=2.0), MARKET)], RecordingRates(), lambda: now + 1000)
+    assert asked
+    assert set(asked) == {ENTRY_RATE_MAX_AGE_MS}
     assert account.open_keys() == {KEY}
 
 
