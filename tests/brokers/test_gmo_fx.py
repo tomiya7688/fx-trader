@@ -321,3 +321,80 @@ def test_guard_unknown_is_not_resent():
         guard.submit(_order(), send)
     assert guard.submit(_order(), send).state == OrderState.UNKNOWN
     assert sent == [1]
+
+
+# {
+#   "責務": {
+#     "test_guard_compares_original_request_after_response": "応答が違っても、元の依頼で比べる"
+#   },
+#   "処理": ["数量や銘柄が違う応答を返させ、元の依頼で2回目を送る"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_guard_compares_original_request_after_response():
+    sent: list[int] = []
+
+    def send():
+        sent.append(1)
+        return Order("c1", "EUR_JPY", -1, 9.0, "entry", "market", OrderState.ACCEPTED, 0, 1)
+
+    guard = SubmissionGuard()
+    first = guard.submit(_order(), send)
+    assert first.symbol == "EUR_JPY"
+    assert guard.submit(_order(), send) == first
+    with pytest.raises(ValueError):
+        guard.submit(_order(2.0), send)
+    assert sent == [1]
+
+
+# {
+#   "責務": {
+#     "test_message_code_is_shown_only_when_short_form": "短い形の番号だけを例外文に入れる"
+#   },
+#   "処理": ["短い番号、秘密らしい文字列、長い文字列の応答を順に試す"],
+#   "引数": {"code": "業者の番号", "shown": "文に入る値。入らない時はNone"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("code", "shown"),
+    [("ERR-0000", "ERR-0000"), ("<b>" + KEY, None), ("X" * 200, None), ("ERR-00000000", None)],
+)
+def test_message_code_is_shown_only_when_short_form(code, shown):
+    body = {"status": 1, "messages": [{"message_code": code}]}
+    with pytest.raises(BrokerError) as raised:
+        _client(FakeTransport(body)).get(URL, PATH)
+    text = str(raised.value)
+    assert KEY not in text
+    if shown is not None:
+        assert shown in text
+    else:
+        assert code not in text and "省略" in text
+
+
+# {
+#   "責務": {"test_wait_is_last_before_send": "制限の待ちの後に時刻を取り、その時刻で署名して送る"},
+#   "処理": ["待ち、時刻、送信の呼び出し順と、ヘッダーの時刻が待ち後の時刻であることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_wait_is_last_before_send():
+    events: list[str] = []
+
+    class RecordingLimiter:
+        def wait(self):
+            events.append("wait")
+
+    def clock():
+        events.append("clock")
+        return 1700000000000
+
+    def transport(method, url, headers):
+        events.append("send")
+        assert headers["API-TIMESTAMP"] == "1700000000000"
+        return 200, json.dumps({"status": 0, "data": {}}).encode()
+
+    client = GmoFxClient(
+        VenueSecret(KEY), VenueSecret(SECRET), transport, RecordingLimiter(), clock
+    )
+    client.get(URL, PATH)
+    assert events == ["wait", "clock", "send"]

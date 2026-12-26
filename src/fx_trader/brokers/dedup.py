@@ -20,7 +20,11 @@ def _content(order: Order) -> tuple[str, int, float, str, str | None]:
 
 # {
 #   "責務": {"SubmissionGuard": "送った注文を番号で覚え、2回目の送信を止める"},
-#   "フィールド": {"_orders": "番号ごとの注文", "_lock": "複数スレッドの排他"},
+#   "フィールド": {
+#     "_orders": "番号ごとの注文(送信後は業者の応答)",
+#     "_requests": "番号ごとの送る前の依頼の内容。比較はこちらを使う",
+#     "_lock": "複数スレッドの排他"
+#   },
 #   "補足": ["記録はメモリだけです。再起動をまたぐ記録と照合はTraderの役割です"]
 # }
 class SubmissionGuard:
@@ -32,6 +36,8 @@ class SubmissionGuard:
     # }
     def __init__(self) -> None:
         self._orders: dict[str, Order] = {}
+        # 業者の応答で _orders を置き換えても、比較は送る前の依頼のままにする
+        self._requests: dict[str, tuple[str, int, float, str, str | None]] = {}
         self._lock = threading.Lock()
 
     # {
@@ -49,9 +55,10 @@ class SubmissionGuard:
         with self._lock:
             known = self._orders.get(order.client_id)
             if known is not None:
-                if _content(known) != _content(order):
+                if self._requests[order.client_id] != _content(order):
                     raise ValueError(f"同じ注文の番号で内容が違います: {order.client_id}")
                 return known
+            self._requests[order.client_id] = _content(order)
             self._orders[order.client_id] = replace(order, state=OrderState.UNKNOWN)
         result = send()
         with self._lock:

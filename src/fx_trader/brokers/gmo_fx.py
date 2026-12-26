@@ -8,6 +8,7 @@
 import hashlib
 import hmac
 import json
+import re
 import time
 from collections.abc import Callable, Mapping
 from decimal import Decimal
@@ -37,6 +38,8 @@ CREDENTIAL_VENUE = "gmo"
 GET_MIN_INTERVAL_S = 1 / 6
 POST_MIN_INTERVAL_S = 1.0
 _MAINTENANCE_CODES = frozenset({"ERR-5201", "ERR-5202"})
+# 例外の文に入れてよい業者の番号の形(英字2〜6字、任意の-、数字1〜6桁)。合わない番号は文に入れない
+_SHOWN_CODE_FORM = re.compile(r"[A-Za-z]{2,6}-?\d{1,6}")
 # 制限はアカウント単位なので、同じプロセスの接続は1つの制限器を共有する
 _ACCOUNT_GET_LIMITER = RateLimiter(GET_MIN_INTERVAL_S)
 
@@ -60,6 +63,17 @@ def sign(secret: VenueSecret, timestamp: str, method: str, path: str, body: str)
 
 
 # {
+#   "責務": {"_shown_codes": "例外の文に入れてよい番号だけを並べる"},
+#   "処理": ["短い形に合う番号はそのまま、合わない番号は「省略」にする"],
+#   "引数": {"codes": "応答の番号の一覧"},
+#   "戻り値": {"text": "文に入れる番号。番号がなければ「なし」"}
+# }
+def _shown_codes(codes: list[str]) -> str:
+    shown = [code if _SHOWN_CODE_FORM.fullmatch(code) else "省略" for code in codes]
+    return ", ".join(shown) if shown else "なし"
+
+
+# {
 #   "責務": {"parse_response": "応答の外枠を調べて、dataを返す"},
 #   "処理": [
 #     "JSONとして読み、小数はDecimalにする",
@@ -70,7 +84,7 @@ def sign(secret: VenueSecret, timestamp: str, method: str, path: str, body: str)
 #   "戻り値": {"data": "dataの値"},
 #   "エラー": {
 #     "BrokerMaintenance": "メンテナンス中",
-#     "BrokerError": "失敗の応答か壊れた応答。文には状態と番号だけを入れる"
+#     "BrokerError": "失敗の応答か壊れた応答。文には状態と、短い形の番号だけを入れる"
 #   }
 # }
 def parse_response(http_status: int, body: bytes) -> object:
@@ -91,7 +105,7 @@ def parse_response(http_status: int, body: bytes) -> object:
     status = payload.get("status")
     # FalseはPythonでは0と等しいので、型も調べる
     if http_status != 200 or type(status) is not int or status != 0 or "data" not in payload:
-        raise BrokerError(f"失敗の応答です(HTTP {http_status}、番号 {codes})")
+        raise BrokerError(f"失敗の応答です(HTTP {http_status}、番号 {_shown_codes(codes)})")
     return payload["data"]
 
 
