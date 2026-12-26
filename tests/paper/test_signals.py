@@ -1025,3 +1025,44 @@ def test_incomplete_live_row_marks_quote_tail(tmp_path):
         assert used == InputBars(True, times[59], True)
         # そろっていない分より前の時刻の入力は、確かめた入力
         assert cache.load(*BITFLYER, times[90], TABLE)[1] == InputBars(True, times[59], False)
+
+
+# {
+#   "責務": {"test_planned_checks_each_key": "版の検査が行の銘柄ごとに行われることを確認する"},
+#   "処理": [
+#     "対象外の銘柄の行を先に調べ、同じ版の対象の銘柄の行が使えることを確認する",
+#     "手数料の設定がない取引先の行は、先に使えた版でも除外されることを確認する",
+#     "除外の理由は、その行の銘柄にだけ付くことを確認する"
+#   ],
+#   "引数": {"trained": "学習済みの模型", "root": "模型の保存先"},
+#   "戻り値": {"value": "なし"}
+# }
+def test_planned_checks_each_key_and_keeps_reasons(trained, root):
+    version = save_version(root, trained)
+    options = Options("market", 0.0)
+    known = {USD, ("bitflyer", "BTC_JPY")}
+    fees = {"gmo_fx": CONFIG.fee_rates["gmo_fx"]}
+    checked: dict = {}
+
+    def planned(key):
+        return signals._planned_version(
+            version,
+            key,
+            HORIZON_MIN,
+            options,
+            known=known,
+            fee_rates=fees,
+            root=root,
+            checked=checked,
+        )
+
+    # 対象外の銘柄の行を先に調べても、同じ版の対象の銘柄の行は使える
+    item, reason = planned(("gmo_fx", "GBP_JPY"))
+    assert item is None and reason is not None
+    item, reason = planned(USD)
+    assert reason is None and item is not None and item.symbol == "USD_JPY"
+    # 手数料の設定がない取引先の行は、先に使えた版でも除外する。理由は行の銘柄にだけ付く
+    item, reason = planned(("bitflyer", "BTC_JPY"))
+    assert item is None and "手数料" in reason
+    item, reason = planned(USD)
+    assert reason is None and item is not None
