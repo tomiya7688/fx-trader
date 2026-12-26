@@ -1,7 +1,10 @@
 # 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
 # 設計は docs/features/prediction-scoreboard.md。
-version = 9
-registered = "2026-12-25"
+version = 10
+registered = "2026-12-26"
+# v10: 物差しに未接続だった局面の部品(日の局面、直前の変動の段階、祝日と季節と夏時間、VIXの急な上げ、S&P500の下げ局面)を、列 regime_parts としてまとめて足す。
+# 版5の regime の列と版9の trend の列は足さない(測定済み)。版10の一覧は基準のv3_pooledと版13_regime_partsだけにする。版12の結果は版9の記録に残し、版10では測らない。
+# 為替と暗号資産の両方を測る。固定値は [regime_parts](既存の事前登録 regime_gate・session_vol_gate・r42_carry_regime の値をそのまま使う)。終わりは2026-08-29。結果を見る前に登録した(設計書の版10)。
 # v9: 為替の行に、流れの長さとペース(部品 predict/trend_duration.py の trend_columns、版12の列 trend)を足す。
 # 列は4つ（向きと速さの積、経過の本数、残りの長さの中央値、今のペースが続く確率）。判断時点は1時間足の48本ごと、直近の判断時点の値を使う。
 # 固定値は [trend]（1時間足の登録値）。暗号資産の行は変わらないので、判定は為替だけ(--markets fx)。版9の一覧は基準のv3_pooledと版12_trendだけにする。版11の結果は版8の記録に残し、版9では測らない。
@@ -68,6 +71,19 @@ band = 0.25
 min_ref = 30
 cap = 2000
 step = 48
+
+# 版10の局面の部品の固定値。label は config/regime_gate.toml、vol は config/session_vol_gate.toml、vix と spx は config/r42_carry_regime.toml の値
+[regime_parts]
+label_history = 365
+label_min_days = 60
+vol_window = 24
+vol_min_valid = 20
+vol_history_days = 365
+vol_hist_min = 1440
+vix_change = 5
+vix_window = 252
+vix_quantile = 0.8
+spx_window = 200
 
 # 版8の建玉の列。建玉のCSV(fetch-cot)は --cot で渡し、終わり以後の報告日の行は読まない。
 # 公表の遅れは報告日の7日後(閉鎖の期間は下の表の遅い方)、21日より古い値は欠け。config/predict.toml と同じ値。
@@ -143,11 +159,11 @@ pooled = true
 targets = []
 
 [[variants]]
-name = "v12_trend"
+name = "v13_regime_parts"
 scale = true
 vol_features = true
 pooled = true
-trend = true
+regime_parts = true
 against = "v3_pooled"
 targets = ["size_err", "pinball", "brier"]
 

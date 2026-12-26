@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.macro import macro_store, parse_macro
-from fx_trader.predict import context, cot, ensemble
+from fx_trader.predict import context, cot, ensemble, regime_parts
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.macro import LEAD_MS, load_macro, macro_matrix
 from fx_trader.predict.trend_duration import TrendConfig, trend_columns
@@ -35,11 +35,22 @@ ROOT = Path(__file__).resolve().parents[2]
 DOC = ROOT / "docs" / "features" / "prediction-scoreboard.md"
 DEFAULT_CONFIG = ROOT / "config" / "scoreboard.toml"
 BEGIN, END = "<!-- scoreboard:begin -->", "<!-- scoreboard:end -->"
-# 控えに入れる配列。関係・局面・外部の日足・BTC・建玉の列は市場や取得元から毎回作るので、控えない
+# 控えに入れる配列。関係・局面・局面の部品・外部の日足・BTC・建玉の列は市場や取得元から毎回作るので、控えない
 _ARRAYS = [
     f.name
     for f in fields(sb.Rows)
-    if f.name not in ("horizon_min", "step_min", "cross", "regime", "macro", "btc", "cot", "trend")
+    if f.name
+    not in (
+        "horizon_min",
+        "step_min",
+        "cross",
+        "regime",
+        "macro",
+        "btc",
+        "cot",
+        "trend",
+        "regime_parts",
+    )
 ]
 
 
@@ -237,6 +248,33 @@ def add_trend(config: dict, db: Path, parts: list) -> list:
     fx = [read_series(config, "fx", i, db) for i in range(len(symbols))]
     grid, close = context.hourly_closes(fx)
     return attach_trend(config, grid, close, parts)
+
+
+# {
+#   "責務": {"add_regime_parts": "版10の局面の部品の列を、行に付ける"},
+#   "処理": [
+#     "^VIXと^GSPCの日足を、終わりより前だけ日足の保存先から読む",
+#     "銘柄ごとの1分足を登録の期間で読み、regime_parts.regime_part_columnsで列を作る"
+#   ],
+#   "引数": {
+#     "config": "条件(regime_partsとmacroの表を含む)", "name": "市場の名前", "db": "保存データ",
+#     "macro_db": "日足の保存先(yahoo_aux)", "parts": "銘柄ごとの行"
+#   },
+#   "戻り値": {"parts": "regime_partsの列を付けた行"},
+#   "エラー": {"ValueError": "日足の保存先がない"}
+# }
+def add_regime_parts(config: dict, name: str, db: Path, macro_db: Path, parts: list) -> list:
+    wanted = {symbol: config["macro"][symbol] for symbol in ("^VIX", "^GSPC")}
+    with macro_store(macro_db) as store:
+        if store is None:
+            raise ValueError(f"外部市場の日足の保存先がありません: {macro_db}")
+        daily = load_macro(store, parse_macro(wanted).values(), 0, _ms(config["end"]))
+    out = []
+    for number, part in enumerate(parts):
+        series = read_series(config, name, number, db)
+        values = regime_parts.regime_part_columns(series, part.ts_ms, daily, config["regime_parts"])
+        out.append(replace(part, regime_parts=values))
+    return out
 
 
 # {
@@ -539,6 +577,12 @@ def main() -> None:
             started = time.time()
             parts = add_trend(config, args.db, parts)
             print(f"{name}: 流れの列 ({time.time() - started:.0f}秒)", flush=True)
+        if any(spec.get("regime_parts") for spec in config["variants"]):
+            if args.macro_db is None:
+                raise SystemExit("regime_partsの版には --macro-db(yahoo_aux)が要ります")
+            started = time.time()
+            parts = add_regime_parts(config, name, args.db, args.macro_db, parts)
+            print(f"{name}: 局面の部品の列 ({time.time() - started:.0f}秒)", flush=True)
         if any(spec.get("macro") for spec in config["variants"]):
             # 外部の日足は市場によらないので、版に要る時だけ日足の保存先を必須にする
             if args.macro_db is None:
