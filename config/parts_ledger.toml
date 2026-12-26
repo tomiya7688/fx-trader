@@ -436,7 +436,7 @@ basis = "物差し・取引器から未到達。種類が収集の土台(デー�
 path = "src/fx_trader/evolve/regime.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: 時間帯と曜日は予想の基本の列 hour_sin・dow_sin と重なる"
 
 [[part]]
 path = "src/fx_trader/evolve/units.py"
@@ -490,7 +490,7 @@ basis = "scripts/research/scoreboard_run.py から import をたどって到達"
 path = "src/fx_trader/flows/carry_gates.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない"
 
 [[part]]
 path = "src/fx_trader/flows/conditional.py"
@@ -646,7 +646,7 @@ basis = "物差し・取引器から未到達。種類が道具の土台(デー�
 path = "src/fx_trader/groups/seasonality.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない"
 
 [[part]]
 path = "src/fx_trader/groups/taxonomy.py"
@@ -724,7 +724,7 @@ basis = "物差し・取引器から未到達。種類が道具の土台(デー�
 path = "src/fx_trader/integration/gate_factory.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: 流れの損益にゲートをかけて検定する部品で、予想の入力を作らない"
 
 [[part]]
 path = "src/fx_trader/integration/gating.py"
@@ -784,25 +784,25 @@ basis = "物差し・取引器のどちらからも import をたどって到達
 path = "src/fx_trader/integration/regime.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 物差し・取引器のどちらからも import をたどって到達しない。版1の局面の検証では研究の実行口 scripts/research/trend_regime_gate_run.py から daily_features と causal_labels を使う（事前登録 config/regime_gate.toml、検証 docs/verification/20261224-regime-gate.md）"
 
 [[part]]
 path = "src/fx_trader/integration/regime_alloc.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: 流れの損益を配分する部品で、予想の入力を作らない"
 
 [[part]]
 path = "src/fx_trader/integration/regime_attrib.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: 配分の損益を分解する部品で、予想の入力を作らない"
 
 [[part]]
 path = "src/fx_trader/integration/regime_forward.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: 配分の候補を確かめる部品で、予想の入力を作らない"
 
 [[part]]
 path = "src/fx_trader/integration/reliability_axes.py"
@@ -970,7 +970,7 @@ basis = "scripts/research/scoreboard_run.py から import をたどって到達(
 path = "src/fx_trader/macro_context/breadth.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: yahoo_aux の米大型株は3銘柄で、最低の6銘柄に届かない"
 
 [[part]]
 path = "src/fx_trader/macro_context/country.py"
@@ -1048,7 +1048,7 @@ basis = "物差し・取引器から未到達。種類が道具の土台(デー�
 path = "src/fx_trader/modes/gate.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: 運用モードの注文の門で、局面の特徴を作らない"
 
 [[part]]
 path = "src/fx_trader/modes/manager.py"
@@ -1942,7 +1942,7 @@ basis = "scripts/research/scoreboard_run.py から import をたどって到達(
 path = "src/fx_trader/strategies/discovered_crowd.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: 暗号資産専用で、Binanceの指標が2026-01からしかなく学習730日を覆わない"
 
 [[part]]
 path = "src/fx_trader/strategies/experts.py"
@@ -2110,7 +2110,7 @@ basis = "物差し・取引器のどちらからも import をたどって到達
 path = "src/fx_trader/trading/stage_a_aggregate.py"
 kind = "局面"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。版10の列に足さない理由: 予想器の集約の部品で、局面の特徴を作らない"
 
 [[part]]
 path = "src/fx_trader/trading/stage_a_discovery.py"
@@ -6377,13 +6377,13 @@ basis = "研究用の部品。株・ETFの分割の表（config/equity_splits.js
 path = "src/fx_trader/predict/regime_parts.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない"
 
 [[part]]
 path = "src/fx_trader/predict/regime_gate.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 研究用の局面の振り分け（前半で選び後半で確かめる）・帰無。物差し・取引器からは import されない。試験（tests/predict/test_regime_gate.py）と事前登録の測定（版1）で使用"
 
 [[part]]
 path = "scripts/research/trend_regime_gate_run.py"
@@ -6395,7 +6395,7 @@ basis = "研究スクリプト。版2の費用の門の取引を局面で絞り�
 path = "src/fx_trader/predict/session_vol_gate.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 研究用の時間帯（UTC）と直前の変動の段階による区画の振り分け（前半で選び後半で確かめる）。物差し・取引器からは import されない。試験（tests/predict/test_session_vol_gate.py）と事前登録の測定（版2）で使用"
 
 [[part]]
 path = "scripts/research/session_vol_gate_run.py"
@@ -6474,9 +6474,10 @@ path = "config/ideas/scoreboard.toml#SB14"
 kind = "特徴"
 state = "測って不採用"
 basis = "案の登録表(版10の記録あり)。局面の部品の列を足して、版10の物差しで測った"
-reasons = ["効果が小さい"]
-evidence = "値幅の誤差の改善は為替で0.030bp(区間は0をまたぐ)。範囲の損失とブライアは悪化。全期間の円は為替-554,645円(基準-419,141円)"
-verdict = "判定済み"
+reasons = []
+measure_needed = "暦の15列を外した版(日の局面・変動の段階・VIXとS&P500の印)を測り、悪化の原因の列を分ける"
+evidence = "為替の値幅の誤差の改善は0.030bp(区間は0をまたぐ)。範囲の損失とブライアは区間が0をまたがず悪化。全期間の円は-554,645円(基準-419,141円)"
+verdict = "分からない"
 n_samples = "為替の検証160,473行(1,954日)、暗号資産1,645行(177日)"
 period = "為替2016-07-22から2026-05-01、暗号資産2024-02-28から2026-08-28(検証)"
 symbols_bars = "為替5組と暗号資産(ほぼBTC_JPY)、1分足から240分先"
