@@ -172,7 +172,7 @@ def simulate(
 
 # {
 #   "責務": {"summarize": "口座の列から、円と落ち込みの指標を出す"},
-#   "処理": ["元手を始点にして日の円を作り、山(元手以上)からの下げの最大を取る", "年の円は暦の年数で割る"],
+#   "処理": ["元手を始点にして日の円を作り、山(元手以上)からの下げの最大を取る", "年の円は暦の年数で割る", "年率シャープは日の騰落の平均÷標準偏差×√(1年の行数)。金利は0"],
 #   "引数": {"days": "日番号", "equity": "日の口座の円", "capital": "元手"},
 #   "戻り値": "指標の辞書"
 # }
@@ -183,6 +183,11 @@ def summarize(days: np.ndarray, equity: np.ndarray, capital: float) -> dict:
     drop = peak - path
     years = (int(days[-1]) - int(days[0]) + 1) / 365.25
     total = float(equity[-1] - capital)
+    returns = pnl / path[:-1]
+    spread = float(returns.std(ddof=1)) if len(returns) > 1 else 0.0
+    sharpe = (
+        float(returns.mean()) / spread * math.sqrt(len(returns) / years) if spread > 0 else None
+    )
     fall = float(drop.max())
     return {
         "合計の円": total,
@@ -193,7 +198,46 @@ def summarize(days: np.ndarray, equity: np.ndarray, capital: float) -> dict:
         "最大の落ち込みの割合": float((drop / peak).max()),
         "年の円÷最大の落ち込み": total / years / fall if fall > 0 else None,
         "最悪の日の円": float(pnl.min()),
+        "年率シャープ": sharpe,
     }
+
+
+# {
+#   "責務": {"cash_episodes": "現金で待った区間ごとに、待った間の原資産の対数騰落を返す"},
+#   "処理": ["降りた日の寄りから、戻る日の寄りまでを測る。戻らなければ最後の引けまで"],
+#   "引数": {"opens": "寄値", "closes": "終値", "target": "日ごとの建玉(CASHが現金)"},
+#   "戻り値": "区間ごとの対数騰落の一覧(負は避けた下げ、正は逃した上げ)"
+# }
+def cash_episodes(opens: np.ndarray, closes: np.ndarray, target: np.ndarray) -> list[float]:
+    out: list[float] = []
+    left: float | None = None
+    for i, want in enumerate(target):
+        if want < 0 and left is None:
+            left = float(opens[i])
+        elif want >= 0 and left is not None:
+            out.append(math.log(float(opens[i]) / left))
+            left = None
+    if left is not None:
+        out.append(math.log(float(closes[-1]) / left))
+    return out
+
+
+# {
+#   "責務": {"held_log_returns": "乗り換えで持った資産ごとの、価格の対数騰落の合計を返す"},
+#   "処理": ["前の引けから当日の寄りまでは前の建玉に、寄りから引けまでは当日の建玉に数える。費用は含まない"],
+#   "引数": {"opens": "行×資産の寄値", "closes": "行×資産の終値", "target": "日ごとの建玉"},
+#   "戻り値": "資産ごとの対数騰落の合計の配列"
+# }
+def held_log_returns(opens: np.ndarray, closes: np.ndarray, target: np.ndarray) -> np.ndarray:
+    out = np.zeros(opens.shape[1])
+    previous = CASH
+    for i, want in enumerate(target):
+        if previous >= 0:
+            out[previous] += math.log(opens[i, previous] / closes[i - 1, previous])
+        if want >= 0:
+            out[want] += math.log(closes[i, want] / opens[i, want])
+        previous = int(want)
+    return out
 
 
 # {

@@ -108,6 +108,26 @@ def test_summary_drawdown_from_capital() -> None:
     assert out["最大の落ち込みの円"] == pytest.approx(100.0)
     assert out["最悪の日の円"] == pytest.approx(-100.0)
     assert out["年の円"] == pytest.approx(100.0, rel=0.01)
+    r = np.array([-0.1, 1 / 3, -1 / 12])
+    years = 366 / 365.25
+    assert out["年率シャープ"] == pytest.approx(r.mean() / r.std(ddof=1) * np.sqrt(3 / years))
+
+
+# {"責務": "現金の区間と持った資産の騰落の分解を手計算と比べる", "処理": "降りて戻る1区間と期末まで待つ1区間、2資産の乗り換えを確かめる", "引数": [], "戻り値": []}
+def test_decomposition() -> None:
+    opens = np.array([100.0, 90.0, 80.0, 120.0])
+    closes = np.array([95.0, 85.0, 100.0, 132.0])
+    target = np.array([0, mr.CASH, 0, mr.CASH])
+    assert mr.cash_episodes(opens, closes, target) == pytest.approx(
+        [np.log(80 / 90), np.log(132 / 120)]
+    )
+    two_opens = np.column_stack((opens, opens))
+    two_closes = np.column_stack((closes, closes))
+    got = mr.held_log_returns(two_opens, two_closes, np.array([0, 1, 1, mr.CASH]))
+    assert got[0] == pytest.approx(np.log(95 / 100) + np.log(90 / 95))
+    assert got[1] == pytest.approx(
+        np.log(85 / 90) + np.log(80 / 85) + np.log(100 / 80) + np.log(120 / 100)
+    )
 
 
 # {"責務": "半分を割る確率の端の値を確かめる", "処理": "上がるだけと大きく下がるだけの列で0と1になる", "引数": [], "戻り値": []}

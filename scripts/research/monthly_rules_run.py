@@ -258,6 +258,27 @@ def candidate2(cfg: dict, data: Path) -> dict:
 
             results[f"{months}か月"] = compare(make, start, cfg["capital_jpy"], judge)
             if months == c["months"]:
+                first = hfx.day_number(start)
+                names = c["crypto_symbols"] if len(legs) > 1 else [name]
+                parts = {}
+                for label, (d, o, x, target_all, _, _) in zip(names, legs, strict=True):
+                    keep = d >= first
+                    moves = mr.cash_episodes(o[keep, 0], x[keep, 0], target_all[keep])
+                    parts[label] = {
+                        "現金の区間": len(moves),
+                        "避けた下げの対数騰落の合計": float(sum(m for m in moves if m < 0)),
+                        "逃した上げの対数騰落の合計": float(sum(m for m in moves if m > 0)),
+                    }
+                free = account(
+                    [(d, o, x, t, np.zeros(1), s) for d, o, x, t, _, s in legs],
+                    first,
+                    cfg["capital_jpy"],
+                )[1][-1]
+                main_total = results[f"{months}か月"]["規則_主"]["合計の円"]
+                results["分解"] = {
+                    "区間": parts,
+                    "費用の円(費用0との差)": float(free - cfg["capital_jpy"] - main_total),
+                }
                 small = cfg["small_capital_jpy"]
                 results["3万円"] = compare(make, start, small, judge)
         out[name] = results
@@ -309,6 +330,24 @@ def candidate3(cfg: dict, data: Path) -> dict:
             name: float(np.mean(chosen == i))
             for i, name in [*enumerate(c["assets"]), (mr.CASH, "現金")]
         }
+        if lookback == c["lookback"]:
+            keep = days >= start
+            logs = mr.held_log_returns(opens[keep], closes[keep], chosen)
+            free = account(
+                [(days, opens, closes, target, np.zeros(len(c["assets"])), None)],
+                start,
+                cfg["capital_jpy"],
+            )[1][-1]
+            result["分解"] = {
+                "持った間の対数騰落": dict(zip(c["assets"], logs.tolist(), strict=True)),
+                "費用の円(費用0との差)": float(
+                    free - cfg["capital_jpy"] - result["規則_主"]["合計の円"]
+                ),
+                "各資産を持ち通した対数騰落": {
+                    a: float(np.log(closes[keep][-1, i] / opens[keep][0, i]))
+                    for i, a in enumerate(c["assets"])
+                },
+            }
         out[f"{lookback}か月"] = result
     singles: dict = {}
     for i, name in enumerate(c["assets"]):
@@ -340,6 +379,9 @@ def main() -> None:
     groups.append(("候補3", {k: v for k, v in out["候補3"].items() if k != "各資産の持ち続け"}))
     for title, results in groups:
         for label, r in results.items():
+            if label == "分解":
+                print(f"[{title} 分解] {r}")
+                continue
             print(f"[{title} {label}] {r['期間']} 判定{r['判定']}")
             for key in ("規則_主", "持ち続け_主", "規則_辛い", "持ち続け_辛い"):
                 x = r[key]
@@ -349,7 +391,10 @@ def main() -> None:
                     f"効率{x['年の円÷最大の落ち込み'] or 0:.3f} 最悪日{x['最悪の日の円']:,.0f} "
                     f"半分{x['途中で半分を割る確率']:.4f} 回{x['売買の回数']} 建{x['建玉のある日の割合']:.2f}"
                 )
-            print(f"  差 {r['差の日の円の区間']} {r.get('持った日の割合', '')}")
+            sharpes = {k: round(r[f"{k}_主"]["年率シャープ"], 3) for k in ("規則", "持ち続け")}
+            print(f"  差 {r['差の日の円の区間']} {r.get('持った日の割合', '')} シャープ{sharpes}")
+            if "分解" in r:
+                print(f"  分解 {r['分解']}")
     for name, x in out["候補3"]["各資産の持ち続け"].items():
         print(
             f"単独 {name}: 合計{x['合計の円']:+,.0f} 年{x['年の円']:+,.0f} 落込{x['最大の落ち込みの円']:,.0f}"
