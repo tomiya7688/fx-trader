@@ -5,7 +5,7 @@
 #     "要因ごとと組み合わせの日の損益を作り、期間ごとの成績と相関を出す",
 #     "事前の合否を当て、results/fx_factors/summary.json に書く"
 #   ],
-#   "引数": {"--fred-dir": "FREDのCSV(系列名.csv)のフォルダ"},
+#   "引数": {"--fred-dir": "FREDのCSV(系列名.csv)のフォルダ", "--lag-months": "公表の遅れ(月)の上書き"},
 #   "補足": ["設計: docs/features/fx-factors.md"]
 # }
 import argparse
@@ -17,7 +17,13 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.flows.analyze import bonferroni_t
-from fx_trader.predict.fx_factors import backtest, build_panel, read_fred_csv, stats
+from fx_trader.predict.fx_factors import (
+    backtest,
+    build_panel,
+    publication_lags,
+    read_fred_csv,
+    stats,
+)
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -30,6 +36,8 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--fred-dir", type=Path, required=True)
     parser.add_argument("--out", type=Path, default=ROOT / "results" / "fx_factors")
+    # 感度の確認。指定すると設定の代わりに全系列へ同じ遅れ(月)を当てる
+    parser.add_argument("--lag-months", type=int, default=None)
     args = parser.parse_args()
     config = tomllib.loads((ROOT / "config" / "fx_factors.toml").read_text(encoding="utf-8"))
     periods = {
@@ -46,7 +54,12 @@ def main() -> None:
     usd = read_fred_csv(args.fred_dir / f"{config['usd']['rate']}.csv")
     # バリューの5.5年前の範囲を含めるため、発見の期間より前から読む
     first = periods["discovery"][0] - dt.timedelta(days=int(6 * 365.25))
-    panel = build_panel(fx, rates, usd, first, periods["recent"][1])
+    series = {name: spec["rate"] for name, spec in currencies.items()}
+    series["USD"] = config["usd"]["rate"]
+    lags = publication_lags(ROOT / "config" / "fred_publication_lag.toml", series)
+    if args.lag_months is not None:
+        lags = dict.fromkeys(series, args.lag_months)
+    panel = build_panel(fx, rates, usd, first, periods["recent"][1], lags)
     spec = config["portfolio"]
     cost = np.array([currencies[name]["cost_bp"] for name in panel.names], dtype=np.float64)
     result = backtest(

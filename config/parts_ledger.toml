@@ -6558,6 +6558,12 @@ state = "未接続"
 basis = "実口座接続の部品。取引器から import されない。仕様が未確認で実注文は送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py"
 
 [[part]]
+path = "scripts/research/publication_lag_mxn.py"
+kind = "特徴"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
 path = "src/fx_trader/predict/monthly_rules.py"
 kind = "取引"
 state = "未接続"

@@ -1,0 +1,87 @@
+{
+  "説明": "遅れ0(公表の遅れを入れない従来の測定)の基準。publication_lag_mxn.py の照合に使う。summary_v2.json が上書きされても変わらない。2026-12-27に固定",
+  "元": "results/fx_em_carry/summary_v2.json（2026-12-02の測定、MXN:always の日の損益から再現）",
+  "markup": 0.012963715019602529,
+  "results": {
+    "MXN:always": {
+      "periods": {
+        "discovery": {
+          "annual_return": -0.0020891024068213273
+        },
+        "confirm": {
+          "annual_return": 0.11342086135368447
+        },
+        "recent": {
+          "annual_return": 0.18252601344267932
+        },
+        "confirm+recent": {
+          "annual_return": 0.1464931284976339
+        }
+      }
+    },
+    "MXN:filtered": {
+      "periods": {
+        "discovery": {
+          "annual_return": 0.03655571718518338
+        },
+        "confirm": {
+          "annual_return": 0.12172053992453855
+        },
+        "recent": {
+          "annual_return": 0.1747164434351332
+        },
+        "confirm+recent": {
+          "annual_return": 0.14741452905691976
+        }
+      }
+    },
+    "MXN:vol": {
+      "periods": {
+        "discovery": {
+          "annual_return": 0.024995092220590497
+        },
+        "confirm": {
+          "annual_return": 0.06142268812217584
+        },
+        "recent": {
+          "annual_return": 0.1586172396548274
+        },
+        "confirm+recent": {
+          "annual_return": 0.10810074848447186
+        }
+      }
+    },
+    "MXN:cut": {
+      "periods": {
+        "discovery": {
+          "annual_return": 0.028765262735365563
+        },
+        "confirm": {
+          "annual_return": 0.09173169503578185
+        },
+        "recent": {
+          "annual_return": 0.20958899665560393
+        },
+        "confirm+recent": {
+          "annual_return": 0.1426913468037832
+        }
+      }
+    },
+    "MXN:vol+cut": {
+      "periods": {
+        "discovery": {
+          "annual_return": 0.014741786918186962
+        },
+        "confirm": {
+          "annual_return": 0.03958829100507173
+        },
+        "recent": {
+          "annual_return": 0.1912048978056862
+        },
+        "confirm+recent": {
+          "annual_return": 0.1020375940184883
+        }
+      }
+    }
+  }
+}

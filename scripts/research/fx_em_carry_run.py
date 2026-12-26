@@ -5,7 +5,7 @@
 #     "FREDの為替と金利から、円に対する日の損益を作る",
 #     "VIXと金利差の見送りを当て、期間ごとの成績と合否を出す"
 #   ],
-#   "引数": {"--fred-dir": "FREDのCSVのフォルダ", "--aux-db": "VIXの日足の保存先"},
+#   "引数": {"--fred-dir": "FREDのCSVのフォルダ", "--aux-db": "VIXの日足の保存先", "--lag-months": "公表の遅れ(月)の上書き"},
 #   "補足": ["設計: docs/features/fx-swaps.md"]
 # }
 import argparse
@@ -19,7 +19,12 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.flows.analyze import bonferroni_t
-from fx_trader.predict.fx_factors import monthly_usable, read_fred_csv, stats
+from fx_trader.predict.fx_factors import (
+    monthly_usable,
+    publication_lags,
+    read_fred_csv,
+    stats,
+)
 from fx_trader.sources.gmo_swaps import load_rows
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -68,6 +73,9 @@ def main() -> None:
     parser.add_argument("--suffix", default="")
     # v2の見送りの改善(config/fx_em_carry_v2.toml)。指定すると、vol・cut・vol+cutの流れも足す
     parser.add_argument("--v2", type=Path, default=None)
+    # 感度の確認。指定すると設定の代わりに全系列へ同じ遅れ(月)を当てる
+    parser.add_argument("--lag-months", type=int, default=None)
+    parser.add_argument("--out-dir", type=Path, default=ROOT / "results" / "fx_em_carry")
     args = parser.parse_args()
     config = tomllib.loads((ROOT / "config" / "fx_em_carry.toml").read_text(encoding="utf-8"))
     v2 = tomllib.loads(args.v2.read_text(encoding="utf-8")) if args.v2 else None
@@ -83,6 +91,13 @@ def main() -> None:
     days = [d for d in jpy_dates if start <= d < end]
     jpy_per_usd = _series_on(jpy_dates, jpy_values, days)
     i_jpy = monthly_usable(*jpy_rate, days)
+    # 見送りの判断には、公表の遅れの後に知れた金利だけを使う(持ち越しの積み上げは上の値)
+    series = {name: spec["rate"] for name, spec in config["currencies"].items()}
+    series["JPY"] = config["jpy"]["rate"]
+    lags = publication_lags(ROOT / "config" / "fred_publication_lag.toml", series)
+    if args.lag_months is not None:
+        lags = dict.fromkeys(series, args.lag_months)
+    known_jpy = monthly_usable(*jpy_rate, days, lags["JPY"])
     # VIXは前の日までに確定した終値(当日の日付より前)
     vix_prev = _series_on(vix_dates, vix_values, [d - dt.timedelta(days=1) for d in days])
     window, q = int(config["filter"]["vix_window"]), float(config["filter"]["vix_quantile"])
@@ -98,7 +113,9 @@ def main() -> None:
     markups = {}
     for name, spec in config["currencies"].items():
         fx_dates, fx_values = read_fred_csv(args.fred_dir / f"{spec['fx']}.csv")
-        rate = monthly_usable(*read_fred_csv(args.fred_dir / f"{spec['rate']}.csv"), days)
+        raw_rate = read_fred_csv(args.fred_dir / f"{spec['rate']}.csv")
+        rate = monthly_usable(*raw_rate, days)
+        known = monthly_usable(*raw_rate, days, lags[name])
         value = jpy_per_usd / _series_on(fx_dates, fx_values, days)
         # 取り分: GMOの実績の日の、金利差 − 買いのスワップの年率
         by_day = {d: v for d, v in zip(days, value, strict=True) if np.isfinite(v)}
@@ -126,7 +143,7 @@ def main() -> None:
         carry = np.zeros(len(days))
         carry[1:] = (rate[:-1] - i_jpy[:-1] - markup) * gap[1:] / 365
         daily = np.nan_to_num(move + carry)
-        enough = np.nan_to_num(rate - i_jpy) >= float(config["filter"]["min_rate_diff"])
+        enough = np.nan_to_num(known - known_jpy) >= float(config["filter"]["min_rate_diff"])
         half = float(spec["round_trip_bp"]) * args.cost_scale / 2 / 1e4
         kinds = [("always", np.ones(len(days), dtype=bool)), ("filtered", calm & enough)]
         if v2 is not None:
@@ -143,7 +160,7 @@ def main() -> None:
                 hist = hist[np.isfinite(hist)]
                 if hist.size > w // 2 and np.isfinite(vol[t]):
                     quiet[t] = vol[t] < np.quantile(hist, float(spec2["vol_quantile"]))
-            diff_now = np.nan_to_num(rate - i_jpy)
+            diff_now = np.nan_to_num(known - known_jpy)
             lag = int(spec2["rate_drop_days"])
             no_cut = np.ones(len(days), dtype=bool)
             no_cut[lag:] = diff_now[lag:] > diff_now[:-lag] - float(spec2["rate_drop"])
@@ -191,7 +208,7 @@ def main() -> None:
                 for year in range(start.year, end.year + 1)
             },
         }
-    target = ROOT / "results" / "fx_em_carry"
+    target = args.out_dir
     target.mkdir(parents=True, exist_ok=True)
     # 日の損益(割合)を流れごとに書く。円の再投資の計算に使う
     keys = list(legs)

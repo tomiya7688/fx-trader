@@ -8,6 +8,7 @@
 # }
 import csv
 import datetime as dt
+import tomllib
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -37,10 +38,33 @@ def read_fred_csv(path: Path) -> tuple[list[dt.date], np.ndarray]:
 
 
 # {
+#   "責務": {"publication_lags": "金利の系列ごとの、公表の追加の遅れ(月)を設定から読む"},
+#   "処理": ["[series]に無い系列は default_months を使う"],
+#   "引数": {"path": "config/fred_publication_lag.toml", "series": "呼び名→FREDの系列ID"},
+#   "戻り値": {"lags": "呼び名→月の数"},
+#   "エラー": {"ValueError": "default_months または系列の遅れが0より小さい時"}
+# }
+def publication_lags(path: Path, series: dict[str, str]) -> dict[str, int]:
+    config = tomllib.loads(Path(path).read_text(encoding="utf-8"))
+    table = config.get("series", {})
+    default = int(config["default_months"])
+    if default < 0:
+        raise ValueError(f"default_months は0以上にしてください: {default}")
+    lags = {name: int(table.get(sid, default)) for name, sid in series.items()}
+    for name, lag in lags.items():
+        if lag < 0:
+            raise ValueError(f"公表の遅れは0以上にしてください: {name}={lag}")
+    return lags
+
+
+# {
 #   "責務": {"Panel": "共通の営業日の、通貨ごとの為替と金利の表を保持する"},
 #   "フィールド": {
 #     "days": "営業日", "names": "通貨の名前", "spot": "1単位が何ドルか(日×通貨)",
-#     "rate": "通貨の金利(年率の割合、日×通貨)。前の月の値", "usd_rate": "米ドルの金利(日)"
+#     "rate": "持ち越しに使う通貨の金利(年率の割合、日×通貨)。前の月の値",
+#     "usd_rate": "持ち越しに使う米ドルの金利(日)",
+#     "known_rate": "判断に使う金利。公表の遅れの後に知れた値(日×通貨)",
+#     "known_usd_rate": "判断に使う米ドルの金利(日)"
 #   }
 # }
 @dataclass(frozen=True, eq=False)
@@ -50,6 +74,8 @@ class Panel:
     spot: np.ndarray
     rate: np.ndarray
     usd_rate: np.ndarray
+    known_rate: np.ndarray
+    known_usd_rate: np.ndarray
 
 
 # {
@@ -71,15 +97,26 @@ def _on_days(dates: Sequence[dt.date], values: np.ndarray, days: Sequence[dt.dat
 
 
 # {
-#   "責務": {"monthly_usable": "月の値を、その次の月の初めから使える値として営業日に当てる"},
-#   "処理": ["月の値は、その月の翌月の1日から使う(同じ月の日には使わない)"],
-#   "引数": {"dates": "月の始めの日付", "values": "月の値(%)", "days": "営業日"},
-#   "戻り値": {"values": "営業日ごとの年率の割合。まだ無い日はnan"}
+#   "責務": {"monthly_usable": "月の値を、遅れの後の月の初めから使える値として当てる"},
+#   "処理": [
+#     "月mの値は、月m+1+lag_monthsの1日から使う(同じ月の日には使わない)",
+#     "判断に使う時は公表の遅れを lag_months に渡す。持ち越しの積み上げは0"
+#   ],
+#   "引数": {
+#     "dates": "月の始めの日付", "values": "月の値(%)", "days": "営業日",
+#     "lag_months": "追加の遅れ(月)"
+#   },
+#   "戻り値": {"values": "営業日ごとの年率の割合。まだ無い日はnan"},
+#   "エラー": {"ValueError": "lag_months が0より小さい時(未来の値を使う遅れになるため)"}
 # }
 def monthly_usable(
-    dates: Sequence[dt.date], values: np.ndarray, days: Sequence[dt.date]
+    dates: Sequence[dt.date], values: np.ndarray, days: Sequence[dt.date], lag_months: int = 0
 ) -> np.ndarray:
-    usable = [dt.date(d.year + d.month // 12, d.month % 12 + 1, 1) for d in dates]
+    if lag_months < 0:
+        raise ValueError(f"lag_months は0以上にしてください: {lag_months}")
+    # 0始まりの月の通し番号に、翌月の1と追加の遅れを足す
+    serial = [d.year * 12 + d.month - 1 + 1 + lag_months for d in dates]
+    usable = [dt.date(n // 12, n % 12 + 1, 1) for n in serial]
     source = np.array([d.toordinal() for d in usable], dtype=np.int64)
     target = np.array([d.toordinal() for d in days], dtype=np.int64)
     at = np.searchsorted(source, target, side="right") - 1
@@ -93,11 +130,12 @@ def monthly_usable(
 #   "処理": [
 #     "米ドルの金利と全部の為替の日付の和を営業日の候補にする",
 #     "1単位が何ドルかにそろえる(ドルが先の系列は逆数)",
-#     "全部の通貨の為替と金利がそろう日だけを残す"
+#     "全部の通貨の為替と金利(持ち越し用と判断用)がそろう日だけを残す"
 #   ],
 #   "引数": {
 #     "fx": "通貨→(日付, 値, usd_per_unit)", "rates": "通貨→(月の日付, 値%)",
-#     "usd_rate": "米ドルの(月の日付, 値%)", "start": "最初の日", "end": "最後の日(含まない)"
+#     "usd_rate": "米ドルの(月の日付, 値%)", "start": "最初の日", "end": "最後の日(含まない)",
+#     "lags": "通貨と USD→判断用の金利の追加の遅れ(月)"
 #   },
 #   "戻り値": {"panel": "Panel"}
 # }
@@ -107,6 +145,7 @@ def build_panel(
     usd_rate: tuple[Sequence[dt.date], np.ndarray],
     start: dt.date,
     end: dt.date,
+    lags: dict[str, int],
 ) -> Panel:
     names = tuple(fx)
     candidates = sorted({d for dates, _, _ in fx.values() for d in dates if start <= d < end})
@@ -119,22 +158,36 @@ def build_panel(
     )
     rate = np.column_stack([monthly_usable(*rates[name], days) for name in names])
     usd = monthly_usable(*usd_rate, days)
+    known = np.column_stack([monthly_usable(*rates[n], days, lags[n]) for n in names])
+    known_usd = monthly_usable(*usd_rate, days, lags["USD"])
     keep = np.isfinite(spot).all(axis=1) & np.isfinite(rate).all(axis=1) & np.isfinite(usd)
+    keep &= np.isfinite(known).all(axis=1) & np.isfinite(known_usd)
     return Panel(
-        [d for d, k in zip(days, keep, strict=True) if k], names, spot[keep], rate[keep], usd[keep]
+        [d for d, k in zip(days, keep, strict=True) if k],
+        names,
+        spot[keep],
+        rate[keep],
+        usd[keep],
+        known[keep],
+        known_usd[keep],
     )
 
 
 # {
 #   "責務": {"excess_returns": "通貨を1日持つ、米ドルに対する超過収益を求める"},
-#   "処理": ["為替の変化率に、前の日の金利差×日数÷365を足す。最初の日は0"],
-#   "引数": {"panel": "Panel"},
+#   "処理": [
+#     "為替の変化率に、前の日の金利差×日数÷365を足す。最初の日は0",
+#     "known=True は判断用の金利(known_rate/known_usd_rate)で作る。順位づけに使う",
+#     "損益の計算は実際の金利(rate/usd_rate)で行う"
+#   ],
+#   "引数": {"panel": "Panel", "known": "Trueなら公表の遅れの後の金利で作る(既定はFalse)"},
 #   "戻り値": {"returns": "日×通貨の割合"}
 # }
-def excess_returns(panel: Panel) -> np.ndarray:
+def excess_returns(panel: Panel, known: bool = False) -> np.ndarray:
     out = np.zeros_like(panel.spot)
     gap = np.diff(np.array([d.toordinal() for d in panel.days], dtype=np.float64))
-    carry = (panel.rate[:-1] - panel.usd_rate[:-1, None]) * gap[:, None] / 365.0
+    rate, usd = (panel.known_rate, panel.known_usd_rate) if known else (panel.rate, panel.usd_rate)
+    carry = (rate[:-1] - usd[:-1, None]) * gap[:, None] / 365.0
     out[1:] = panel.spot[1:] / panel.spot[:-1] - 1 + carry
     return out
 
@@ -152,7 +205,7 @@ def rebalance_rows(days: Sequence[dt.date]) -> np.ndarray:
 # {
 #   "責務": {"signals": "組み替えの行の、前の日までの値で要因の値を求める"},
 #   "処理": [
-#     "キャリー: 前の日の金利差",
+#     "キャリー: 前の日に公表済みの金利差",
 #     "モメンタム: 前の日までのmomentum_days日の超過収益の合計",
 #     "バリュー: 前の日の水準の、value_years年前の範囲の平均に対する対数の変化の逆"
 #   ],
@@ -171,7 +224,7 @@ def signals(
 ) -> dict[str, np.ndarray]:
     last = row - 1
     n = len(panel.names)
-    carry = panel.rate[last] - panel.usd_rate[last]
+    carry = panel.known_rate[last] - panel.known_usd_rate[last]
     momentum = (
         returns[last - momentum_days + 1 : last + 1].sum(axis=0)
         if last - momentum_days + 1 >= 1
@@ -223,6 +276,7 @@ class Backtest:
 #   "責務": {"backtest": "要因ごとと組み合わせの、毎月組み替える建玉の日の損益を作る"},
 #   "処理": [
 #     "組み替えの行で、前の日までの値から建玉を決め、その行の超過収益から当てる",
+#     "順位づけの超過収益は公表の遅れの後の金利で作り(known=True)、損益は実際の金利で当てる",
 #     "組み合わせは、3つの要因の建玉の平均",
 #     "組み替えの売買の量×片道の費用と、建玉の総額×取り分×日数÷365を引く"
 #   ],
@@ -242,6 +296,8 @@ def backtest(
     markup: float,
 ) -> Backtest:
     returns = excess_returns(panel)
+    # 順位づけのモメンタムは公表の遅れの後の金利で作る(実際の金利は未来の情報を含むため使わない)
+    ranking = excess_returns(panel, known=True)
     rows = rebalance_rows(panel.days)
     count, n = returns.shape
     names = (*FACTORS, "combo")
@@ -251,7 +307,7 @@ def backtest(
     starts = set(rows.tolist())
     for t in range(count):
         if t in starts:
-            found = signals(panel, returns, t, momentum_days, value_years)
+            found = signals(panel, ranking, t, momentum_days, value_years)
             new = {name: rank_weights(found[name], k) for name in FACTORS}
             new["combo"] = sum(new[name] for name in FACTORS) / len(FACTORS)
             for name in names:
