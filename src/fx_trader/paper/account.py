@@ -89,6 +89,9 @@ _DECISION_MARGIN_MS = 2_000
 # 決済の時刻をこれだけ過ぎても足が届かない1日後の建玉は、最後の足で決済する。
 # 週末と休日の閉じた時間より長くする
 _STALE_MS = 4 * _DAY_MS
+# 新しく建てる判断に使う円の値の古さの上限。週末と年末年始の休場を超える長さにする。
+# 気配の取得が止まった時に、何日も前の値で建てないための上限。決済と評価には使わない
+ENTRY_RATE_MAX_AGE_MS = 5 * _DAY_MS
 
 
 # {
@@ -116,10 +119,15 @@ class Rates(Protocol):
     # {
     #   "責務": {"at": "指定の時刻以前に終わった足の、円の値を返す"},
     #   "処理": ["実装ごとに値を探す"],
-    #   "引数": {"currency": "通貨", "ts_ms": "時刻", "venue": "取引先"},
+    #   "引数": {
+    #     "currency": "通貨", "ts_ms": "時刻", "venue": "取引先",
+    #     "max_age_ms": "使う足の古さの上限。Noneなら上限なし"
+    #   },
     #   "戻り値": {"rate": "円の値。分からなければNone"}
     # }
-    def at(self, currency: str, ts_ms: int, venue: str) -> float | None: ...
+    def at(
+        self, currency: str, ts_ms: int, venue: str, *, max_age_ms: int | None = None
+    ) -> float | None: ...
 
 
 # {
@@ -602,7 +610,10 @@ class PaperAccount:
             elif day_loss >= budget * _money(settings.daily_loss_share) * (1 - _TOLERANCE):
                 reason = "daily_loss"
             else:
-                rate_value = rates.at(currency, now, signal.source)
+                # 新しく建てる判断だけ、古い気配を使わない上限をつける
+                rate_value = rates.at(
+                    currency, now, signal.source, max_age_ms=ENTRY_RATE_MAX_AGE_MS
+                )
                 reason = None if rate_value is not None and rate_value > 0 else "no_rate"
             if reason is None:
                 rate = _money(rate_value)

@@ -28,7 +28,13 @@ import numpy as np
 
 from fx_trader.live_bars import LiveBarStore
 from fx_trader.models import MINUTE_MS
-from fx_trader.paper.account import CANDIDATE, JUDGE, RESEARCH, symbol_account
+from fx_trader.paper.account import (
+    CANDIDATE,
+    ENTRY_RATE_MAX_AGE_MS,
+    JUDGE,
+    RESEARCH,
+    symbol_account,
+)
 from fx_trader.predict.config import POSITION_MODES, PredictConfig
 from fx_trader.predict.execution import Plan
 from fx_trader.predict.features import HISTORY_MS
@@ -1279,16 +1285,35 @@ class LiveRates:
     #     "円は1",
     #     "他の通貨は、取引先で決まる通貨と円の組の足の中値の終値を読む"
     #   ],
-    #   "引数": {"currency": "通貨", "ts_ms": "時刻", "venue": "取引先"},
-    #   "戻り値": {"rate": "円の値。足がないか読めなければNone"},
-    #   "補足": ["組の決め方は口座の模擬と同じです。FXはgmo_fx、暗号資産は同じ取引先です"]
+    #   "引数": {
+    #     "currency": "通貨", "ts_ms": "時刻", "venue": "取引先",
+    #     "max_age_ms": "使う足の古さの上限。Noneなら上限なし(古い足は警告だけ出す)"
+    #   },
+    #   "戻り値": {"rate": "円の値。足がないか読めなければNone。上限指定で足がなければNone"},
+    #   "補足": [
+    #     "組の決め方は口座の模擬と同じです。FXはgmo_fx、暗号資産は同じ取引先です",
+    #     "新しく建てる判断は上限を指定し、決済と評価は上限なしで今まで通り読みます",
+    #     "上限なしで、ENTRY_RATE_MAX_AGE_MSより古い足を使う時は警告を出します"
+    #   ]
     # }
-    def at(self, currency: str, ts_ms: int, venue: str) -> float | None:
+    def at(
+        self, currency: str, ts_ms: int, venue: str, *, max_age_ms: int | None = None
+    ) -> float | None:
         if currency == "JPY":
             return 1.0
         source, symbol = _rate_pair(venue, currency)
+        # 上限つきの時は、上限より古い足を検索の時点で除く
+        first = None if max_age_ms is None else ts_ms - max_age_ms
         try:
-            return self._store.latest_quote_close(source, symbol, ts_ms - MINUTE_MS)
+            found = self._store.latest_quote(source, symbol, ts_ms - MINUTE_MS, first)
         except sqlite3.Error as error:
             _logger.warning("円に直す値を読めません: %s %s: %s", source, symbol, error)
             return None
+        if found is None:
+            return None
+        start, close = found
+        if max_age_ms is None and ts_ms - start > ENTRY_RATE_MAX_AGE_MS:
+            _logger.warning(
+                "古い気配で円に直します: %s %s 足の始まり=%d 時刻=%d", source, symbol, start, ts_ms
+            )
+        return close
