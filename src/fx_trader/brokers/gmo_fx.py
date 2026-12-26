@@ -14,6 +14,7 @@ from collections.abc import Callable, Mapping
 from decimal import Decimal
 from http.client import HTTPException
 from typing import NoReturn
+from urllib.error import URLError
 from urllib.parse import urlsplit
 
 from fx_trader.brokers.errors import BrokerMaintenance, SpecUnconfirmed
@@ -90,7 +91,8 @@ def _shown_codes(codes: list[str]) -> str:
 def parse_response(http_status: int, body: bytes) -> object:
     try:
         payload = json.loads(body, parse_float=Decimal)
-    except ValueError:
+    except ValueError, RecursionError:
+        # 深すぎる入れ子は再帰の上限で止まるので、壊れた応答と同じに扱う
         raise BrokerError(f"応答がJSONではありません(HTTP {http_status})") from None
     if not isinstance(payload, dict):
         raise BrokerError(f"応答の形が違います(HTTP {http_status})")
@@ -173,6 +175,11 @@ class GmoFxClient:
             http_status, body = self._transport("GET", url, headers)
         except TimeoutError:
             raise BrokerTimeout("GMOコインの応答がありません") from None
+        except URLError as error:
+            # urllibはタイムアウトをURLErrorの理由に包むので、時間切れとして扱う
+            if isinstance(error.reason, TimeoutError):
+                raise BrokerTimeout("GMOコインの応答がありません") from None
+            raise BrokerError(f"通信に失敗しました: {type(error).__name__}") from None
         except (OSError, HTTPException) as error:
             raise BrokerError(f"通信に失敗しました: {type(error).__name__}") from None
         return parse_response(http_status, body)
