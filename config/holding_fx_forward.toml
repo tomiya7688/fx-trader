@@ -1,0 +1,29 @@
+# 持つ分と為替の口座(版B・1306.T)の前向きの記録の固定値。2026-12-27に記録を始める前に固定する。
+# 設計: docs/features/holding-plus-fx-account.md(前向きの記録の節)。台本: scripts/ops/holding_fx_forward.py
+# 規則の由来: config/holding_fx_account.toml の版B（ETF 30,000円）。その設定ファイルのSHA256が下の値と一致しなければ台本は止まる。
+version = "B"
+registered = "2026-12-27"
+# この日より前の足は読まず、数えない(2026-08-29から開始前の保留データを分析に使わない)
+start = "2026-12-28"
+source_config = "config/holding_fx_account.toml"
+source_sha256 = "dcc2726ec2338e92d75f2a0b6b66060f293cdf8a8ae53ed37c683d057d8d6a68"
+
+[etf]
+# 実際に買う銘柄。版1の実物の期間と同じ(指数の代わりではない)
+symbol = "1306.T"
+# 予算は版1のB(持つ分の円)と同じ。結果を見て変えない
+budget_jpy = 30000
+# 単元の既定値と上書きは版1と同じ元の設定を使う(config/scoreboard.toml の lot_overrides、config/equity_splits.json の分割)
+default_lot = 100
+splits_file = "config/equity_splits.json"
+scoreboard_file = "config/scoreboard.toml"
+
+[cost]
+# 版1と同じ(config/accumulate.toml の [markets.jp])。片道の手数料と、往復の価格差の半分
+fee_per_side = 0.0005
+spread_rate = 0.0003
+
+[paths]
+# 取り込み済みの日足(yahoo_aux.sqlite3の yahoo_1d)。台本は backfill-yahoo で1306.Tだけ取り込み直す
+db = "data/yahoo_aux.sqlite3"
+out = "results/holding_fx_forward/v1.jsonl"

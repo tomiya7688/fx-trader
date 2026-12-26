@@ -184,6 +184,8 @@ def graph(metrics: Path, today: dt.date) -> list[dag.Node]:
             out.as_posix(),
         )
         nodes.append(dag.Node(f"先行遅行 {r}", (BARS,), cmd, 6))
+    # 持つ分(版B・1306.T)の前向きの記録。依存なしで自分で取り込むため、他の手順の失敗に影響されない
+    nodes.append(dag.Node("持つ分の前向きの記録", (), (PY, "scripts/ops/holding_fx_forward.py"), 5))
     return nodes
 
 

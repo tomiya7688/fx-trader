@@ -37,3 +37,6 @@ results/discovery/disc3_trades*.csv
 
 # 段階Aの予想の保存(大きくなり得る)。取引器の入力で、再生成できる
 results/prediction_accuracy/preds/
+
+# 持つ分（版B・1306.T）の前向きの記録。日ごとに追記する生成物
+results/holding_fx_forward/
