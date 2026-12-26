@@ -28,12 +28,19 @@ CAPITAL = smt.CAPITAL
 
 # {
 #   "責務": {"carry_series": "キャリーの日の割合(建玉=元手、費用の正本の後)を暦日の列にする"},
-#   "処理": ["R27と同じく持つ日の印を戻す", "倍率の建玉で費用表を作り、建て替えの費用を引く", "暦日へ並べる"],
-#   "引数": {"cfg": "R27の固定値", "path": "キャリーの日のCSV", "lev": "キャリーの倍率", "key": "main か stress", "a": "最初の暦日の番号", "b": "終わりの暦日の番号(含まない)", "end": "この日付以後の行は持ち高を戻す前に除く。Noneは全部の行"},
+#   "処理": ["R27と同じく持つ日の印を戻す", "倍率の建玉で費用表を作り、建て替えの費用を引く", "close_at_end が真で末日に持ち高が残るなら、末日に決済の片道費用を引く", "暦日へ並べる"],
+#   "引数": {"cfg": "R27の固定値", "path": "キャリーの日のCSV", "lev": "キャリーの倍率", "key": "main か stress", "a": "最初の暦日の番号", "b": "終わりの暦日の番号(含まない)", "end": "この日付以後の行は持ち高を戻す前に除く。Noneは全部の行", "close_at_end": "真なら末日の持ち高を決済する費用を引く（既定は偽で、既存の呼出しは変わらない）"},
 #   "戻り値": {"result": "暦日ごとの割合の配列"}
 # }
 def carry_series(
-    cfg: dict, path: Path, lev: float, key: str, a: int, b: int, end: str | None = None
+    cfg: dict,
+    path: Path,
+    lev: float,
+    key: str,
+    a: int,
+    b: int,
+    end: str | None = None,
+    close_at_end: bool = False,
 ) -> np.ndarray:
     c = cfg["carry"]
     d = pd.read_csv(path)
@@ -52,8 +59,24 @@ def carry_series(
     table = model.table(
         [c["symbol"]] * len(d), ts, 0, lev * CAPITAL, venue="gmo_fx", quantile=c[f"{key}_quantile"]
     )
-    net = smt.carry_pnl(daily, held, table["total_bp"].to_numpy() / 2 / 1e4)
+    cost = table["total_bp"].to_numpy() / 2 / 1e4
+    net = smt.carry_pnl(daily, held, cost)
+    if close_at_end:
+        net = charge_exit_at_end(net, held, cost)
     return smt.calendar_series(number, net, a, b)
+
+
+# {
+#   "責務": {"charge_exit_at_end": "末日に持ち高が残る時、その日の損益から決済の片道費用を引く（持ち続けの末日の費用と揃える）"},
+#   "処理": ["末日の持ち高が0なら何もしない", "末日の持ち高 × 末日の片道費用を、末日の損益から引く"],
+#   "引数": {"net": "費用の後の日の損益の割合", "held": "持ち高（0か1）", "cost": "片道の費用の割合（日ごと）"},
+#   "戻り値": {"result": "末日だけ決済費用を引いた損益の配列（新しい配列）"}
+# }
+def charge_exit_at_end(net: np.ndarray, held: np.ndarray, cost: np.ndarray) -> np.ndarray:
+    out = np.array(net, dtype=np.float64)
+    if len(out) and held[-1] != 0:
+        out[-1] -= held[-1] * cost[-1]
+    return out
 
 
 # {

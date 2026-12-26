@@ -1,0 +1,89 @@
+# 同じ期間で、持ち続けと積立てて売る方式を並べる事前登録(版1)。結果を見る前に固定する(2026-12-27)。
+# 目的: R64の「次に試す3案」の1と3。日本株6銘柄の偏りを外し、同じ期間・同じ元手・同じ費用で、円・最大の下げ・持ち続けとの差を比べる。
+# 測るのは scripts/research/same_window_compare_run.py。新しい売買規則は作らない。
+# 既存の部品: holding_fx_account_run.etf_leg / crypto_leg（持ち続け）、r30_one_account.carry_series（キャリー）、
+#   accumulate_sell_run.build_markets と predict/accumulate_sell.simulate_symbol（積立てて売る）、predict/holding_fx.max_drawdown。
+# 結果を見た後はこの値を変えない。変える時は version を上げ、理由を検証記録に書く。
+version = 1
+registered = "2026-12-27"
+
+# 期間: start の日の寄りから、end より前の最後の日の引けまで（end は含まない）。
+# 2026-08-29 以降の行は読まない。読み込みの終わりを end で切り、テストで確かめる。
+start = "2021-12-06"
+end = "2026-08-29"
+# 暦日の数（end − start）。年あたりの円の換算（÷ 365.25）と、再現の年率の計算に使う
+years_days = 365.25
+
+# 元手: 版ごとに10万円を単独で使う（版どうしで分け合わない）。円で報告する
+capital_jpy = 100000
+
+# データの框（読み取り専用）。作業コピーには data/ が無いので、実行時に --data で指定する。
+data_dir_note = "作業コピーには data/ が無いので、収集データの框を --data で指定する（値は変えず、説明の文だけを commit 2 で直した）"
+
+# 版の一覧（比べる対象）
+# A: 1306.T の持ち続け（実物。単元は scoreboard の lot_overrides（10口）と分割の調整。費用は accumulate.toml の markets.jp）
+# B: ^N225 の持ち続け（参考。指数は買えない。端数のまま買う扱い。合否に使わない）
+# C: BTC・ETH の持ち続け（GMO現物。半分ずつ。費用と最小数量は trend_venue.toml の venue.spot）
+# D: キャリー口座（キャリーだけ。建玉10万円、1倍。決済日の部分は 2023-10-28 からしか測れないので入れない。参考。合否に使わない）
+# E1: 日本株6銘柄の積立てて売る（weekly・目標10%・損切りなし。accumulate_starts_markets.toml の固定の版 jp）
+# E2: 暗号資産の積立てて売る（monthly・目標10%・損切り−30%。accumulate_starts.toml の固定の版）
+[versions]
+names = ["A", "B", "C", "D", "E1", "E2"]
+
+[hold]
+# 1306.T は 2021-12-06 の寄りで買う（データは同日から有る。確認済み）
+real_symbol = "1306.T"
+long_symbol = "^N225"
+crypto_symbols = ["BTC", "ETH"]
+day_shift_hours = 2
+
+[carry]
+# キャリーの損益の倍率（1倍）。r30 の carry_series を使う。設定の元は config/stream_money_table.toml
+lev = 1.0
+
+[e_jp]
+freq = "weekly"
+target = 0.10
+stop = 0.0
+# 日本株は6銘柄（build_markets の市場の銘柄）を元手で等分する。最小数量は1株（accumulate.toml の仮定と同じ）
+symbols = ["1306.T", "1321.T", "6758.T", "7203.T", "8306.T", "9984.T"]
+
+[e_crypto]
+freq = "monthly"
+target = 0.10
+stop = -0.30
+# 暗号資産は窓の開始日に保存データが始まっている銘柄だけ使う（accumulate_starts.toml の規則）。除外の理由は結果に書く
+
+# 比べる相手（合否の対象）: E1 は A と、E2 は C と比べる。B と D は記述のみ（合否に使わない）
+[pairs]
+E1 = "A"
+E2 = "C"
+
+# 合否の規則（結果を見る前に固定）
+# 日の損益の差（版 − 相手、円）を20日のブロックで再標本し、両側の区間の下限が0より大きい時だけ合格
+# 多重性: 比べる組は2つ。Bonferroni で 0.05 ÷ 2 = 0.025 を両側の区間の α とする
+[judge]
+block_days = 20
+bootstrap_n = 2000
+bootstrap_seed = 20261227
+alpha = 0.05
+comparisons = 2
+
+# 再現の検査: 1306.T の年率（終値の初日から終値の最後の日、暦日の数で年に直す）が R64 の 17.39% と合うこと
+# 許す差は 0.01 ポイント（小数第2位まで一致）。外れたら本測定を止めて理由を書く
+[reproduce]
+symbol = "1306.T"
+expected_cagr_pct = 17.39
+tolerance_pct = 0.01
+# ^N225 の年率は R64 の 17.4% と比べて記録する（停止条件には使わない）。測った値が違えば差を記録する
+index_note = "^N225 は R64 の 17.4% と比べて差を記録する。停止条件には使わない"
+
+[notes]
+# 揃えられなかった点（結果に必ず書く）
+not_aligned = [
+  "キャリーの決済日の部分は 2023-10-28 からしか測れないため、D はキャリーだけ",
+  "^N225 は買えない指数。B は参考",
+  "日本株の単元は1株（100株単位なら買えない件数が増える）",
+  "暗号資産は窓の開始日に保存データが無い銘柄を除く（開始日の後から始まる銘柄は使わない）",
+  "銘柄は測定時点で選ばれている（消えた銘柄は含まない）。生存者バイアスがある",
+]
