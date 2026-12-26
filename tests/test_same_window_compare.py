@@ -148,3 +148,12 @@ def test_pair_judge_passes_only_when_the_lower_bound_is_above_zero() -> None:
     flat = rng.normal(0, 50, n)
     assert run.pair_judge(up, judge)["合格"] is True
     assert run.pair_judge(flat, judge)["合格"] is False
+
+
+def test_start_override_must_be_before_the_registered_end() -> None:
+    run.check_start_override("2021-12-07", "2026-08-29")
+    try:
+        run.check_start_override("2026-08-29", "2026-08-29")
+    except ValueError:
+        return
+    raise AssertionError("終わり以後の開始日が通った")

@@ -215,6 +215,44 @@ def file_sha256(path: Path) -> str:
 
 
 # {
+#   "責務": {"index_check": "^N225 の終値から年率を出し、補足の値（20.11%）と合うかを記録する（補足だけで使う）"},
+#   "処理": [
+#     "^N225 の日足を開始日から終わりの前まで読む（終わりは 2026-08-29 で切る）",
+#     "初日と最後の日の終値から、暦日数で年に直した年率を出す",
+#     "補足の値 20.11% と 0.01 ポイント以内なら一致とする（停止条件ではない）"
+#   ],
+#   "引数": {"data": "データの框", "cfg": "事前登録の設定", "start": "主の開始日", "end": "終わり（含まない）", "years_days": "1年の日数"},
+#   "戻り値": {"年率（%）": "float", "初日の終値の日付": "str", "最後の終値の日付": "str", "暦日数": "int", "期待の値（%）": "float", "一致": "bool"}
+# }
+def index_check(data: Path, cfg: dict, start: str, end: str, years_days: float) -> dict:
+    symbol = "^N225"
+    expected, tolerance = 20.11, 0.01
+    dates, _, closes = acc.load_yahoo_daily(data / "yahoo_aux.sqlite3", symbol, start, end)
+    span = day_number(dates[-1]) - day_number(dates[0])
+    value = cagr_pct(np.asarray(closes, dtype=float), span, years_days)
+    return {
+        "銘柄": symbol,
+        "年率（%）": value,
+        "初日の終値の日付": dates[0],
+        "最後の終値の日付": dates[-1],
+        "暦日数": span,
+        "期待の値（%）": expected,
+        "一致": bool(abs(value - expected) <= tolerance),
+    }
+
+
+# {
+#   "責務": {"check_start_override": "補足の開始日が、事前登録の終わりより前かを確かめる"},
+#   "引数": {"start": "補足の開始日（YYYY-MM-DD）", "end": "終わり（YYYY-MM-DD）"},
+#   "戻り値": [],
+#   "エラー": {"ValueError": "開始日が終わり以後"}
+# }
+def check_start_override(start: str, end: str) -> None:
+    if not start < end:
+        raise ValueError("開始日は終わりより前である必要があります（2026-08-29 以降は読まない）")
+
+
+# {
 #   "責務": {"main": "事前登録の設定で版を測り、結果のJSONを書く"},
 #   "処理": [
 #     "設定を読み、前提を確かめる（end・組・版の名前）",
@@ -232,12 +270,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--data", type=Path, required=True, help="fx_trader.sqlite3 などの框")
     ap.add_argument("--carry", type=Path, default=REPO / "results" / "fx_em_carry" / "daily.csv")
     ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument(
+        "--start",
+        default=None,
+        help="補足の測定だけに使う開始日（結果を見た後の補足。合否には使わない。省略時は事前登録の開始日）",
+    )
     args = ap.parse_args(argv)
     sys.stdout.reconfigure(encoding="utf-8")
 
     cfg = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
     check_config(cfg)
-    start, end = cfg["start"], cfg["end"]
+    main_start, end = cfg["start"], cfg["end"]
+    start = args.start or main_start
+    check_start_override(start, end)
+    supplement = start != main_start
     a, b = day_number(start), day_number(end)
     capital = float(cfg["capital_jpy"])
     years_days = float(cfg["years_days"])
@@ -298,8 +344,9 @@ def main(argv: list[str] | None = None) -> int:
     versions["E2"]["使った銘柄の数"] = e2_used
 
     # 再現の検査: 1306.T の終値の初日から最後の日までの年率（R64 の 17.39%）
+    # 補足の測定でも、再現の検査は事前登録の開始日で行う（補足の開始日で変えない）
     dates, _, closes = acc.load_yahoo_daily(
-        args.data / "yahoo_aux.sqlite3", cfg["reproduce"]["symbol"], start, end
+        args.data / "yahoo_aux.sqlite3", cfg["reproduce"]["symbol"], main_start, end
     )
     span = day_number(dates[-1]) - day_number(dates[0])
     cagr = cagr_pct(np.asarray(closes, dtype=float), span, years_days)
@@ -331,6 +378,16 @@ def main(argv: list[str] | None = None) -> int:
         "合格": bool(reproduced and all(p["合格"] for p in pairs.values())),
         "揃えられなかった点": cfg["notes"]["not_aligned"],
     }
+    if supplement:
+        # 結果を見た後の補足。主の結果（事前登録の開始日）とは別ファイルに書き、合否には使わない
+        report["補足"] = {
+            "注意": "結果を見た後の補足。事前登録の主の結果は変えない。合否には使わない",
+            "開始日": start,
+            "主の開始日": main_start,
+            "組の合否": "使わない（参考）",
+        }
+        report.pop("合格")
+        report["^N225 照合"] = index_check(args.data, cfg, main_start, end, years_days)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(
         json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
