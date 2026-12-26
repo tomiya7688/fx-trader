@@ -6500,3 +6500,27 @@ cost_stage = "費用の後（辛い版は決済日に往復2bpの滑り、キャ
 ci_upper = "B−Aの日の平均の95%区間の上限: 長い期間+66.4円、実物+24.4円、Bc+96.6円"
 remeasured = "記録なし"
 record = "docs/verification/20261226-holding-plus-fx.md、results/holding_fx_account/v1.json"
+
+[[part]]
+path = "src/fx_trader/brokers/errors.py"
+kind = "取引"
+state = "未接続"
+basis = "実口座接続の部品。取引器から import されない。仕様が未確認で実注文は送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py"
+
+[[part]]
+path = "src/fx_trader/brokers/dedup.py"
+kind = "取引"
+state = "未接続"
+basis = "実口座接続の部品。取引器から import されない。仕様が未確認で実注文は送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py"
+
+[[part]]
+path = "src/fx_trader/brokers/gmo_fx.py"
+kind = "取引"
+state = "未接続"
+basis = "実口座接続の部品。取引器から import されない。仕様が未確認で実注文は送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py"
+
+[[part]]
+path = "docs/features/gmo-fx-adapter.md"
+kind = "取引"
+state = "未接続"
+basis = "実口座接続の部品。取引器から import されない。仕様が未確認で実注文は送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py"
