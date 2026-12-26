@@ -127,10 +127,10 @@ class Run:
 #   "責務": {"simulate": "日ごとの建玉に従い、寄りで売買する複利の口座を作る"},
 #   "処理": [
 #     "建玉が変わる日の寄りで、持っている物を売り、次の資産を現金の全部で買う(片道の費用を引く)",
-#     "単元に届かず買えない時は現金のままにし、次の月の最初の行でもう一度試す",
+#     "刻みで切り捨てた数量が最小数量に届かない時は買わず、現金のままにし、次の月の最初の行でもう一度試す",
 #     "最終日の引けの値から、売る費用を引く"
 #   ],
-#   "引数": {"opens": "行×資産の寄値", "closes": "行×資産の終値", "target": "日ごとの建玉", "capital": "元手の円", "cost": "資産ごとの片道の費用の割合", "step": "行×資産の数量の刻み(Noneは端数可)", "days": "日番号(刻みがある時の月の区切りに使う)"},
+#   "引数": {"opens": "行×資産の寄値", "closes": "行×資産の終値", "target": "日ごとの建玉", "capital": "元手の円", "cost": "資産ごとの片道の費用の割合", "step": "行×資産の数量の刻み(Noneは端数可)", "days": "日番号(刻みがある時の月の区切りに使う)", "minimum": "行×資産の最小数量(Noneは下限なし)"},
 #   "戻り値": "Run"
 # }
 def simulate(
@@ -141,6 +141,7 @@ def simulate(
     cost: np.ndarray,
     step: np.ndarray | None = None,
     days: np.ndarray | None = None,
+    minimum: np.ndarray | None = None,
 ) -> Run:
     n = len(target)
     months = month_ids(days) if days is not None else np.zeros(n, dtype=np.int64)
@@ -160,6 +161,9 @@ def simulate(
                 if step is not None:
                     size = step[i, asset]
                     amount = math.floor(amount / size + 1e-9) * size
+                # 最小数量に届かない買付は行わない(現金のまま次の月に試す)
+                if minimum is not None and amount < minimum[i, asset]:
+                    amount = 0.0
                 if amount > 0:
                     units, trades = amount, trades + 1
                     cash -= amount * unit_price
@@ -168,6 +172,16 @@ def simulate(
     if units > 0:
         equity[-1] -= units * closes[-1, asset] * cost[asset]
     return Run(equity, trades, int((held > 0).sum()), held)
+
+
+# {
+#   "責務": {"common_last_day": "比べる全部の口座の中で最も早く終わる日番号を返す。評価をこの日で揃え、期末の売る費用を全口座に同じく入れるため"},
+#   "処理": ["各系列の最後の日番号の最小を取る"],
+#   "引数": {"days_list": "口座ごとの日番号の配列(昇順)"},
+#   "戻り値": "共通の最終日の日番号"
+# }
+def common_last_day(days_list: list[np.ndarray]) -> int:
+    return min(int(d[-1]) for d in days_list)
 
 
 # {

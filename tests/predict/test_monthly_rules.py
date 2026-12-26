@@ -100,6 +100,31 @@ def test_simulate_lot_retries_next_month() -> None:
     assert run.units_by_day.tolist() == [0.0, 0.0, 2.0]
 
 
+# {"責務": "最小数量未満の買付を行わないことを確かめる", "処理": "最小数量を上回る時だけ買い、下回る時は現金のままにする", "引数": [], "戻り値": []}
+def test_simulate_minimum_blocks_small_buy() -> None:
+    opens = np.array([[100.0], [100.0]])
+    closes = np.array([[100.0], [100.0]])
+    target = np.array([0, 0])
+    small = mr.simulate(
+        opens, closes, target, 1000.0, np.array([0.0]), None, None, np.array([[15.0], [15.0]])
+    )
+    assert small.trades == 0
+    assert small.equity.tolist() == [1000.0, 1000.0]
+    assert small.invested_days == 0
+    enough = mr.simulate(
+        opens, closes, target, 1000.0, np.array([0.0]), None, None, np.array([[5.0], [5.0]])
+    )
+    assert enough.units_by_day.tolist() == [10.0, 10.0]
+    assert enough.trades == 1
+
+
+# {"責務": "共通の評価最終日が口座ごとの最後の日の最小になることを確かめる", "処理": "3本の日の列の最後の日を比べる", "引数": [], "戻り値": []}
+def test_common_last_day_is_minimum() -> None:
+    a = _days("2026-08-26", "2026-08-27", "2026-08-28")
+    b = _days("2026-08-27", "2026-08-28")
+    assert mr.common_last_day([a, b, a]) == int(_days("2026-08-28")[0])
+
+
 # {"責務": "落ち込みと年の円を確かめる", "処理": "元手からの下げを含む手計算と比べる", "引数": [], "戻り値": []}
 def test_summary_drawdown_from_capital() -> None:
     days = _days("2025-01-01", "2025-07-01", "2026-01-01")

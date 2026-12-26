@@ -2,7 +2,7 @@
 # 月次の売買2案(R63の候補2: 10か月線の出し入れ、候補3: 月次の乗り換え)を、版1の固定値で測る。
 # 設定: config/monthly_rules.toml(結果を見る前に固定)。純粋な計算: src/fx_trader/predict/monthly_rules.py
 # 入力: --data のフォルダの yahoo_aux.sqlite3、external.sqlite3、fx_trader.sqlite3(読み取り専用)
-# 出力: results/monthly_rules/v1.json。注文は送らない。投資の助言ではない。
+# 出力: --out(既定は results/monthly_rules/v1.json。既存のファイルは上書きせず失敗する)。注文は送らない。投資の助言ではない。
 from __future__ import annotations
 
 import argparse
@@ -132,15 +132,16 @@ def verdict(rule: dict, hold: dict, interval: dict, stress_rule: dict, stress_ho
 
 # {
 #   "責務": {"account": "1つ以上の口座(元手を等分)を同じ日にそろえて動かし、合計する"},
-#   "処理": ["各口座を開始日以後の行だけで動かし、全部にある日で足す"],
-#   "引数": {"legs": "口座ごとの(日番号, 寄値の行列, 終値の行列, 建玉, 費用, 刻み)", "start": "開始の日番号", "capital": "合計の元手"},
+#   "処理": ["各口座を開始日から共通の最終日までの行だけで動かし、最終日の売る費用を全口座に入れる", "全部にある日で足す"],
+#   "引数": {"legs": "口座ごとの(日番号, 寄値の行列, 終値の行列, 建玉, 費用, 刻み, 最小数量)", "start": "開始の日番号", "last": "共通の最終日の日番号(mr.common_last_day)", "capital": "合計の元手"},
 #   "戻り値": "(日番号, 口座の円, 売買の回数, 建玉のある日の割合)"
 # }
-def account(legs: list[tuple], start: int, capital: float) -> tuple:
+def account(legs: list[tuple], start: int, last: int, capital: float) -> tuple:
     share = capital / len(legs)
     runs = []
-    for days, opens, closes, target, cost, step in legs:
-        keep = days >= start
+    for days, opens, closes, target, cost, step, minimum in legs:
+        # 共通の最終日より後の行を入れないことで、期末の売る費用が途中で捨てられないようにする
+        keep = (days >= start) & (days <= last)
         run = mr.simulate(
             opens[keep],
             closes[keep],
@@ -149,6 +150,7 @@ def account(legs: list[tuple], start: int, capital: float) -> tuple:
             cost,
             None if step is None else step[keep],
             days[keep],
+            None if minimum is None else minimum[keep],
         )
         runs.append((days[keep], run))
     days = runs[0][0]
@@ -169,9 +171,18 @@ def compare(make, start: str, capital: float, judge: dict) -> dict:
     first = hfx.day_number(start)
     out: dict = {}
     curves: dict = {}
+    # 規則と持ち続け、主と辛いの全部の口座で同じ最終日を使う(4口座の入力を先に集める)
+    variants = {
+        (cost_name, is_rule): make(cost_name, is_rule)
+        for cost_name in ("主", "辛い")
+        for is_rule in (True, False)
+    }
+    last = mr.common_last_day([leg[0] for legs in variants.values() for leg in legs])
     for cost_name in ("主", "辛い"):
         for name, is_rule in (("規則", True), ("持ち続け", False)):
-            days, equity, trades, invested = account(make(cost_name, is_rule), first, capital)
+            days, equity, trades, invested = account(
+                variants[cost_name, is_rule], first, last, capital
+            )
             out[f"{name}_{cost_name}"] = describe(days, equity, capital, judge, trades, invested)
             curves[name, cost_name] = (days, equity)
     days, rule = curves["規則", "主"]
@@ -217,12 +228,24 @@ def candidate2(cfg: dict, data: Path) -> dict:
     crypto_cost = [
         (spot["taker_fee_bp"] + spot["spread_bp"][s] / 2) / 1e4 for s in c["crypto_symbols"]
     ]
+    # 暗号資産の刻みと最小数量は trend_venue.toml の現物の値を、行ごとに同じ値で並べる
+    crypto_step = [
+        np.full((len(s[0]), 1), spot["step_units"][sym])
+        for s, sym in zip(crypto, c["crypto_symbols"], strict=True)
+    ]
+    crypto_min = [
+        np.full((len(s[0]), 1), spot["min_units"][sym])
+        for s, sym in zip(crypto, c["crypto_symbols"], strict=True)
+    ]
     targets = {
-        "指数": (c["index_start"], [(index, jp_cost, None)]),
-        "実物1306.T": (c["real_start"], [(real, jp_cost, steps[:, None])]),
+        "指数": (c["index_start"], [(index, jp_cost, None, None)]),
+        "実物1306.T": (c["real_start"], [(real, jp_cost, steps[:, None], None)]),
         "暗号現物BTC・ETH": (
             c["crypto_start"],
-            [(s, k, None) for s, k in zip(crypto, crypto_cost, strict=True)],
+            [
+                (s, k, st, mn)
+                for s, k, st, mn in zip(crypto, crypto_cost, crypto_step, crypto_min, strict=True)
+            ],
         ),
     }
     out: dict = {}
@@ -230,7 +253,7 @@ def candidate2(cfg: dict, data: Path) -> dict:
         results: dict = {}
         for months in (c["months"], *c["neighbor_months"]):
             legs = []
-            for (days, opens, closes), cost, step in assets:
+            for (days, opens, closes), cost, step, minimum in assets:
                 # {"責務": "この月数の信号を作る", "引数": {"d": "日番号", "x": "終値"}, "戻り値": "建玉"}
                 def build(d, x, months=months):
                     return mr.ma_target(d, x, months)
@@ -239,7 +262,7 @@ def candidate2(cfg: dict, data: Path) -> dict:
                 target = build(days, closes)
                 if np.any(target[days >= hfx.day_number(start)] == mr.UNKNOWN):
                     raise AssertionError(f"開始日に信号がありません: {name} {months}")
-                legs.append((days, opens[:, None], closes[:, None], target, cost, step))
+                legs.append((days, opens[:, None], closes[:, None], target, cost, step, minimum))
 
             # {"責務": "費用の版と規則の有無から口座の一覧を作る", "引数": {"cost_name": "主か辛い", "is_rule": "規則か持ち続け"}, "戻り値": "口座の一覧"}
             def make(cost_name, is_rule, legs=legs):
@@ -252,8 +275,9 @@ def candidate2(cfg: dict, data: Path) -> dict:
                         t if is_rule else np.zeros(len(d), dtype=np.int64),
                         np.array([k * scale]),
                         s,
+                        m,
                     )
-                    for d, o, x, t, k, s in legs
+                    for d, o, x, t, k, s, m in legs
                 ]
 
             results[f"{months}か月"] = compare(make, start, cfg["capital_jpy"], judge)
@@ -261,7 +285,7 @@ def candidate2(cfg: dict, data: Path) -> dict:
                 first = hfx.day_number(start)
                 names = c["crypto_symbols"] if len(legs) > 1 else [name]
                 parts = {}
-                for label, (d, o, x, target_all, _, _) in zip(names, legs, strict=True):
+                for label, (d, o, x, target_all, _, _, _) in zip(names, legs, strict=True):
                     keep = d >= first
                     moves = mr.cash_episodes(o[keep, 0], x[keep, 0], target_all[keep])
                     parts[label] = {
@@ -270,8 +294,9 @@ def candidate2(cfg: dict, data: Path) -> dict:
                         "逃した上げの対数騰落の合計": float(sum(m for m in moves if m > 0)),
                     }
                 free = account(
-                    [(d, o, x, t, np.zeros(1), s) for d, o, x, t, _, s in legs],
+                    [(d, o, x, t, np.zeros(1), s, m) for d, o, x, t, _, s, m in legs],
                     first,
+                    mr.common_last_day([leg[0] for leg in legs]),
                     cfg["capital_jpy"],
                 )[1][-1]
                 main_total = results[f"{months}か月"]["規則_主"]["合計の円"]
@@ -303,6 +328,8 @@ def candidate3(cfg: dict, data: Path) -> dict:
     }
     days, opens, closes = align([yahoo(data, a, end, a in c["usd_assets"]) for a in c["assets"]])
     start = hfx.day_number(c["start"])
+    # 3資産は align で同じ日にそろっているので、共通の最終日は全資産の最後の日
+    last = mr.common_last_day([days])
     out: dict = {}
     for lookback in (c["lookback"], *c["neighbor_lookbacks"]):
         # {"責務": "この月数の信号を作る", "引数": {"d": "日番号", "x": "終値の行列"}, "戻り値": "建玉"}
@@ -318,9 +345,9 @@ def candidate3(cfg: dict, data: Path) -> dict:
         def make(cost_name, is_rule, target=target):
             cost = np.array(costs[cost_name])
             if is_rule:
-                return [(days, opens, closes, target, cost, None)]
+                return [(days, opens, closes, target, cost, None, None)]
             return [
-                (days, opens, closes, np.full(len(days), i), cost, None)
+                (days, opens, closes, np.full(len(days), i), cost, None, None)
                 for i in range(len(c["assets"]))
             ]
 
@@ -334,8 +361,9 @@ def candidate3(cfg: dict, data: Path) -> dict:
             keep = days >= start
             logs = mr.held_log_returns(opens[keep], closes[keep], chosen)
             free = account(
-                [(days, opens, closes, target, np.zeros(len(c["assets"])), None)],
+                [(days, opens, closes, target, np.zeros(len(c["assets"])), None, None)],
                 start,
+                last,
                 cfg["capital_jpy"],
             )[1][-1]
             result["分解"] = {
@@ -351,30 +379,56 @@ def candidate3(cfg: dict, data: Path) -> dict:
         out[f"{lookback}か月"] = result
     singles: dict = {}
     for i, name in enumerate(c["assets"]):
-        leg = (days, opens, closes, np.full(len(days), i), np.array(costs["主"]), None)
-        d, equity, trades, invested = account([leg], start, cfg["capital_jpy"])
+        leg = (days, opens, closes, np.full(len(days), i), np.array(costs["主"]), None, None)
+        d, equity, trades, invested = account([leg], start, last, cfg["capital_jpy"])
         singles[name] = describe(d, equity, cfg["capital_jpy"], judge, trades, invested)
     out["各資産の持ち続け"] = singles
     return out
 
 
-# {"責務": {"main": "2案を測り、結果を書いて要約を表示する"}, "引数": [], "戻り値": [], "副作用": {"ファイル": "--out を書く"}}
+# {
+#   "責務": {"file_sha": "設定ファイルの中身のSHA256を返す"},
+#   "引数": {"path": "ファイルのパス"},
+#   "戻り値": "16進数のSHA256"
+# }
+def file_sha(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+# {
+#   "責務": {"main": "2案を測り、結果を書いて要約を表示する"},
+#   "処理": [
+#     "既存の --out があれば、計算の前に失敗する(既存の結果を上書きしない)",
+#     "読んだ設定ファイルのSHA256を入力のハッシュに入れる",
+#     "書く時も新規作成のみにし、既存ファイルがあれば失敗する"
+#   ],
+#   "引数": [],
+#   "戻り値": [],
+#   "副作用": {"ファイル": "--out を新規に書く"},
+#   "エラー": {"SystemExit": "--out が既に存在する"}
+# }
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, default=ROOT / "data")
     ap.add_argument("--out", type=Path, default=ROOT / "results/monthly_rules/v1.json")
     args = ap.parse_args()
+    if args.out.exists():
+        ap.error(f"既存の結果を上書きしません。別の --out を指定してください: {args.out}")
     sys.stdout.reconfigure(encoding="utf-8")
     cfg = tomllib.loads(CONFIG.read_text(encoding="utf-8"))
+    # 計算に使った設定ファイルの中身も、入力のハッシュとして残す
+    for name in ("accumulate.toml", "trend_venue.toml", "scoreboard.toml", "equity_splits.json"):
+        USED_ROWS[f"config/{name}"] = file_sha(ROOT / "config" / name)
     out = {
         "固定値": cfg,
-        "固定値のSHA256": hashlib.sha256(CONFIG.read_bytes()).hexdigest(),
+        "固定値のSHA256": file_sha(CONFIG),
         "候補2": candidate2(cfg, args.data),
         "候補3": candidate3(cfg, args.data),
     }
     out["入力のSHA256"] = USED_ROWS
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    with args.out.open("x", encoding="utf-8") as f:
+        f.write(json.dumps(out, ensure_ascii=False, indent=1))
     groups = [(f"候補2 {n}", r) for n, r in out["候補2"].items()]
     groups.append(("候補3", {k: v for k, v in out["候補3"].items() if k != "各資産の持ち続け"}))
     for title, results in groups:
