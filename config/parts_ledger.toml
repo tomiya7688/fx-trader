@@ -490,7 +490,7 @@ basis = "scripts/research/scoreboard_run.py から import をたどって到達"
 path = "src/fx_trader/flows/carry_gates.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10・版11(案SB14)で測定し不採用で、本番の模型には入れない"
 
 [[part]]
 path = "src/fx_trader/flows/conditional.py"
@@ -646,7 +646,7 @@ basis = "物差し・取引器から未到達。種類が道具の土台(デー�
 path = "src/fx_trader/groups/seasonality.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10・版11(案SB14)で測定し不採用で、本番の模型には入れない"
 
 [[part]]
 path = "src/fx_trader/groups/taxonomy.py"
@@ -784,7 +784,7 @@ basis = "物差し・取引器のどちらからも import をたどって到達
 path = "src/fx_trader/integration/regime.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 物差し・取引器のどちらからも import をたどって到達しない。版1の局面の検証では研究の実行口 scripts/research/trend_regime_gate_run.py から daily_features と causal_labels を使う（事前登録 config/regime_gate.toml、検証 docs/verification/20261224-regime-gate.md）"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10・版11(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 物差し・取引器のどちらからも import をたどって到達しない。版1の局面の検証では研究の実行口 scripts/research/trend_regime_gate_run.py から daily_features と causal_labels を使う（事前登録 config/regime_gate.toml、検証 docs/verification/20261224-regime-gate.md）"
 
 [[part]]
 path = "src/fx_trader/integration/regime_alloc.py"
@@ -6377,13 +6377,13 @@ basis = "研究用の部品。株・ETFの分割の表（config/equity_splits.js
 path = "src/fx_trader/predict/regime_parts.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10・版11(案SB14)で測定し不採用で、本番の模型には入れない"
 
 [[part]]
 path = "src/fx_trader/predict/regime_gate.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 研究用の局面の振り分け（前半で選び後半で確かめる）・帰無。物差し・取引器からは import されない。試験（tests/predict/test_regime_gate.py）と事前登録の測定（版1）で使用"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10・版11(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 研究用の局面の振り分け（前半で選び後半で確かめる）・帰無。物差し・取引器からは import されない。試験（tests/predict/test_regime_gate.py）と事前登録の測定（版1）で使用"
 
 [[part]]
 path = "scripts/research/trend_regime_gate_run.py"
@@ -6395,7 +6395,7 @@ basis = "研究スクリプト。版2の費用の門の取引を局面で絞り�
 path = "src/fx_trader/predict/session_vol_gate.py"
 kind = "局面"
 state = "予想に接続"
-basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 研究用の時間帯（UTC）と直前の変動の段階による区画の振り分け（前半で選び後半で確かめる）。物差し・取引器からは import されない。試験（tests/predict/test_session_vol_gate.py）と事前登録の測定（版2）で使用"
+basis = "scripts/research/scoreboard_run.py の add_regime_parts から predict/regime_parts.py を通して import で到達(物差しの版10の列 regime_parts)。版10・版11(案SB14)で測定し不採用で、本番の模型には入れない。接続前の記録: 研究用の時間帯（UTC）と直前の変動の段階による区画の振り分け（前半で選び後半で確かめる）。物差し・取引器からは import されない。試験（tests/predict/test_session_vol_gate.py）と事前登録の測定（版2）で使用"
 
 [[part]]
 path = "scripts/research/session_vol_gate_run.py"
