@@ -31,7 +31,7 @@ from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS
 from fx_trader.predict import meta
 from fx_trader.predict.backtest import Costs, InstrumentCarry, Trade, simulate
-from fx_trader.predict.config import ADOPT_UNITS, POSITION_MODES, PredictConfig
+from fx_trader.predict.config import ADOPT_UNITS, POSITION_MODES, PredictConfig, rate_of
 from fx_trader.predict.cot import CotRow, load_cot
 from fx_trader.predict.decision import beyond_cost, entry_cost
 from fx_trader.predict.evaluate import (
@@ -2011,7 +2011,11 @@ def _compare_pair(
     baseline: _Baseline | None = None,
 ) -> dict[str, Any]:
     meta = new.meta
-    costs = Costs(config.fee_rates[meta["input"]["source"]], config.slippage_spreads)
+    # 費用は最終確認と同じ式(手数料に為替費用を足す)で求め、比較だけ安くならないようにする
+    venue = meta["input"]["source"]
+    costs = Costs(
+        rate_of(config.fee_rates, config.fx_conversion_rates, venue), config.slippage_spreads
+    )
     baseline = baseline or _Baseline()
     inputs = meta["input"]
     carry = None
