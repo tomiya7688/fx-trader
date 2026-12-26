@@ -157,3 +157,49 @@ def test_start_override_must_be_before_the_registered_end() -> None:
     except ValueError:
         return
     raise AssertionError("終わり以後の開始日が通った")
+
+
+# --- 審査の指摘に対する試験（版1の値は変えない） --------------------------
+
+
+def test_supplement_start_requires_an_explicit_out() -> None:
+    try:
+        run.output_path(True, None, run.OUT)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("補足の開始日で --out が無いのに通った")
+
+
+def test_supplement_start_refuses_the_main_output_path() -> None:
+    for out in (
+        run.OUT,
+        Path(str(run.OUT).replace("\\", "/")),
+        run.OUT.parent / "." / run.OUT.name,
+    ):
+        try:
+            run.output_path(True, out, run.OUT)
+        except ValueError:
+            continue
+        raise AssertionError(f"補足が主の結果と同じ出力先を通した: {out}")
+
+
+def test_supplement_start_accepts_another_out_and_main_run_keeps_default() -> None:
+    other = run.OUT.parent / "v1_supp_test.json"
+    assert run.output_path(True, other, run.OUT) == other
+    assert run.output_path(False, None, run.OUT) == run.OUT
+
+
+def test_reproduction_gate_stops_outside_the_tolerance() -> None:
+    assert run.reproduction_passed(17.391, 17.39, 0.01) is True
+    assert run.reproduction_passed(17.50, 17.39, 0.01) is False
+
+
+def test_exit_cost_is_charged_when_carry_is_held_at_the_end() -> None:
+    net = np.array([1.0, 2.0, 3.0])
+    held = np.array([0.0, 1.0, 1.0])
+    cost = np.array([0.001, 0.001, 0.002])
+    out = run.r30.charge_exit_at_end(net, held, cost)
+    assert np.allclose(out, [1.0, 2.0, 3.0 - 0.002])
+    flat = run.r30.charge_exit_at_end(net, np.zeros(3), cost)
+    assert np.array_equal(flat, net)

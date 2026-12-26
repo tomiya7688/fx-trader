@@ -242,6 +242,37 @@ def index_check(data: Path, cfg: dict, start: str, end: str, years_days: float) 
 
 
 # {
+#   "責務": {"output_path": "結果の出力先を決める。補足の開始日なら --out を必須にし、主の結果と同じ出力先は拒否する"},
+#   "処理": [
+#     "補足でない時は主の出力先を使う",
+#     "補足の時は --out が無ければ止め、主の出力先と同じ（絶対パスで比べる）なら止める",
+#     "それ以外は --out を使う"
+#   ],
+#   "引数": {"supplement": "補足の開始日か", "out": "--out の値（無しは None）", "main_out": "主の結果の出力先"},
+#   "戻り値": {"path": "書き込む出力先（Path）"},
+#   "エラー": {"ValueError": "補足で --out が無い、または主の出力先と同じ"}
+# }
+def output_path(supplement: bool, out: Path | None, main_out: Path) -> Path:
+    if not supplement:
+        return main_out
+    if out is None:
+        raise ValueError("補足の開始日では --out を指定してください（主の結果は上書きしません）")
+    if Path(out).resolve() == Path(main_out).resolve():
+        raise ValueError("補足の出力先が主の結果と同じです。別の --out を指定してください")
+    return Path(out)
+
+
+# {
+#   "責務": {"reproduction_passed": "1306.T の年率が事前登録の値と許容差の中で合うかを返す"},
+#   "処理": ["実測の年率と期待の値の差の絶対値が許容差以下なら合格"],
+#   "引数": {"cagr": "実測の年率（%）", "expected": "期待の値（%）", "tolerance": "許容差（ポイント）"},
+#   "戻り値": {"result": "合格なら True"}
+# }
+def reproduction_passed(cagr: float, expected: float, tolerance: float) -> bool:
+    return bool(abs(cagr - expected) <= tolerance)
+
+
+# {
 #   "責務": {"check_start_override": "補足の開始日が、事前登録の終わりより前かを確かめる"},
 #   "引数": {"start": "補足の開始日（YYYY-MM-DD）", "end": "終わり（YYYY-MM-DD）"},
 #   "戻り値": [],
@@ -269,7 +300,12 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--data", type=Path, required=True, help="fx_trader.sqlite3 などの框")
     ap.add_argument("--carry", type=Path, default=REPO / "results" / "fx_em_carry" / "daily.csv")
-    ap.add_argument("--out", type=Path, default=OUT)
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help="結果の出力先。補足の開始日では必須（主の結果 v1.json とは別のファイル）",
+    )
     ap.add_argument(
         "--start",
         default=None,
@@ -284,6 +320,7 @@ def main(argv: list[str] | None = None) -> int:
     start = args.start or main_start
     check_start_override(start, end)
     supplement = start != main_start
+    out_path = output_path(supplement, args.out, OUT)
     a, b = day_number(start), day_number(end)
     capital = float(cfg["capital_jpy"])
     years_days = float(cfg["years_days"])
@@ -315,7 +352,12 @@ def main(argv: list[str] | None = None) -> int:
 
     base = tomllib.loads((REPO / "config" / "stream_money_table.toml").read_text(encoding="utf-8"))
     lev = float(cfg["carry"]["lev"])
-    d_pnl = r30.carry_series(base, args.carry, lev, "main", a, b, end) * lev * capital
+    # 末日に持ち高が残る時は決済の片道費用を末日に引く（A・Cの持ち続けの末日の費用と揃える）
+    d_pnl = (
+        r30.carry_series(base, args.carry, lev, "main", a, b, end, close_at_end=True)
+        * lev
+        * capital
+    )
 
     jp_series = {
         s: built["jp"]["series"][s] for s in cfg["e_jp"]["symbols"] if s in built["jp"]["series"]
@@ -350,9 +392,14 @@ def main(argv: list[str] | None = None) -> int:
     )
     span = day_number(dates[-1]) - day_number(dates[0])
     cagr = cagr_pct(np.asarray(closes, dtype=float), span, years_days)
-    reproduced = (
-        abs(cagr - cfg["reproduce"]["expected_cagr_pct"]) <= cfg["reproduce"]["tolerance_pct"]
+    reproduced = reproduction_passed(
+        cagr, cfg["reproduce"]["expected_cagr_pct"], cfg["reproduce"]["tolerance_pct"]
     )
+
+    if not reproduced:
+        # 再現が外れたら、組の判定も結果の書込みもせず止める（既定の v1.json を上書きしない）
+        print(f"再現の検査が外れたため止めます: 1306.T 年率 {cagr:.3f}%")
+        return 1
 
     judge = cfg["judge"]
     pairs = {}
@@ -388,8 +435,8 @@ def main(argv: list[str] | None = None) -> int:
         }
         report.pop("合格")
         report["^N225 照合"] = index_check(args.data, cfg, main_start, end, years_days)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(
         json.dumps(report, ensure_ascii=False, indent=2, default=str), encoding="utf-8"
     )
     for name, v in versions.items():
