@@ -20,11 +20,15 @@ _CALENDARS = ("jp", "us", "uk", "eu", "au")
 # 直前の変動の段階は、判断の足がこの時間より古ければ欠けにする
 _STALE_MS = 3 * _HOUR_MS
 
+_HOLIDAY_NAMES = tuple(f"hol_{c}_{k}" for c in _CALENDARS for k in ("in", "to_next", "since"))
+# 暦の列(祝日の窓・年の中の位置・夏時間)。版11はこの列を外す
+_CALENDAR_NAMES = (*_HOLIDAY_NAMES, "doy_sin", "doy_cos", "dst_us", "dst_eu")
+
 COLUMN_NAMES = (
     "day_level",
     "day_trend",
     "vol_tier",
-    *(f"hol_{c}_{k}" for c in _CALENDARS for k in ("in", "to_next", "since")),
+    *_HOLIDAY_NAMES,
     "doy_sin",
     "doy_cos",
     "dst_us",
@@ -32,6 +36,19 @@ COLUMN_NAMES = (
     "vix_jump",
     "spx_below",
 )
+# 暦の列を外した後の列(版11)。COLUMN_NAMESの順のまま
+NO_CALENDAR_NAMES = tuple(name for name in COLUMN_NAMES if name not in _CALENDAR_NAMES)
+
+
+# {
+#   "責務": {"without_calendar": "局面の部品の表から暦の列を外し、版11の5列だけを残す"},
+#   "処理": ["NO_CALENDAR_NAMESの列番号を、COLUMN_NAMESの順で取る", "その列番号で列を選ぶ"],
+#   "引数": {"matrix": "時刻×COLUMN_NAMESの順の局面の部品の表"},
+#   "戻り値": {"matrix": "時刻×NO_CALENDAR_NAMESの順の表(暦の列を除く)"}
+# }
+def without_calendar(matrix: np.ndarray) -> np.ndarray:
+    index = [COLUMN_NAMES.index(name) for name in NO_CALENDAR_NAMES]
+    return matrix[:, index]
 
 
 # {

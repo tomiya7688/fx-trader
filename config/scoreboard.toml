@@ -1,7 +1,9 @@
 # 予想の物差し(版1)の固定する条件と、版の事前登録。結果を見た後は変えない。変える時は version を上げる。
 # 設計は docs/features/prediction-scoreboard.md。
-version = 10
+version = 11
 registered = "2026-12-26"
+# v11: 版10の局面の部品から暦の列(祝日の窓・年の中の位置・夏時間の19列)を外し、日の局面2・直前の変動の段階1・VIXの急な上げ1・S&P500の下げ局面1の5列だけを足す(版の記述 regime_parts_calendar = false)。
+# 固定値は [regime_parts] と同じ。版11の一覧は基準のv3_pooledと版11_regime_no_calendarだけにする。版10の結果は版10の記録に残し、版11では測らない。終わりは2026-08-29のまま。結果を見る前に登録した(設計書の版11)。
 # v10: 物差しに未接続だった局面の部品(日の局面、直前の変動の段階、祝日と季節と夏時間、VIXの急な上げ、S&P500の下げ局面)を、列 regime_parts としてまとめて足す。
 # 版5の regime の列と版9の trend の列は足さない(測定済み)。版10の一覧は基準のv3_pooledと版13_regime_partsだけにする。版12の結果は版9の記録に残し、版10では測らない。
 # 為替と暗号資産の両方を測る。固定値は [regime_parts](既存の事前登録 regime_gate・session_vol_gate・r42_carry_regime の値をそのまま使う)。終わりは2026-08-29。結果を見る前に登録した(設計書の版10)。
@@ -159,11 +161,12 @@ pooled = true
 targets = []
 
 [[variants]]
-name = "v13_regime_parts"
+name = "v11_regime_no_calendar"
 scale = true
 vol_features = true
 pooled = true
 regime_parts = true
+regime_parts_calendar = false
 against = "v3_pooled"
 targets = ["size_err", "pinball", "brier"]
 
