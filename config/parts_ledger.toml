@@ -6588,3 +6588,34 @@ cost_stage = "費用の後(辛い版あり)"
 ci_upper = "規則−持ち続けの日の差(元手10万円の円)の95%区間の上限: 指数+8.9円、暗号資産+33.8円、乗り換え+18.3円、1306.T −8.9円"
 remeasured = "記録なし"
 record = "docs/verification/20261226-monthly-rules.md、results/monthly_rules/v2.json"
+
+[[part]]
+path = "scripts/research/same_window_compare_run.py"
+kind = "取引"
+state = "測って不採用"
+basis = "同じ期間で、持ち続けと積立てて売る方式を同じ元手・費用で並べる研究の実行口。版1で合格は0組（docs/verification/20261227-same-window-compare.md）"
+reasons = ["効果が小さい"]
+evidence = "E1−A: 差の区間の下限−48.68円・上限19.32円（不合格）。E2−C: 下限−115.41円・上限119.25円（不合格）。どちらも区間が0をまたぐ"
+verdict = "判定済み"
+n_samples = "窓の開始日は1日（2021-12-06）。日の差の件数は窓の日数に従う。重なる比べで独立ではない"
+period = "2021-12-06〜2026-08-28"
+symbols_bars = "E1は1306.T・1321.Tの日足の2銘柄、E2は暗号資産の5銘柄の日足（開始日に保存データがある銘柄だけ）"
+configs = "版1の組（A・B・C・D・E1・E2）。合否に使うのは E1 対 A、E2 対 C"
+regimes_split = "期間1つ。局面による分割はしていない"
+control = "E1は持ち続けの A、E2は持ち続けの C。同じ元手・費用"
+cost_stage = "費用の後（config/accumulate.toml の費用）"
+ci_upper = "E1−Aの差の上限+19.32円、E2−Cの差の上限+119.25円"
+remeasured = "記録なし"
+record = "docs/verification/20261227-same-window-compare.md、config/same_window_compare.toml"
+
+[[part]]
+path = "src/fx_trader/predict/holding_fx_forward.py"
+kind = "取引"
+state = "未接続"
+basis = "持つ分（1306.T 3万円）の前向きの記録の計算。取引器・予想の物差しからは import されない。台本 scripts/ops/holding_fx_forward.py から使い、試験は tests/predict/test_holding_fx_forward.py"
+
+[[part]]
+path = "scripts/ops/holding_fx_forward.py"
+kind = "取引"
+state = "未接続"
+basis = "持つ分（版B・1306.T）の前向きの記録の1回分の台本。daily_forward.py の依存なしの節から毎日起動する。売買はしない。固定の設定は config/holding_fx_forward.toml"

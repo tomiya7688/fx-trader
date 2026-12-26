@@ -3,8 +3,8 @@
 ## 要約
 
 - 目的: 元手10万円を、持ち続ける分（指数ETFまたは暗号資産の現物）と、外国為替FXの口座（キャリーと決済日の売り）の分に分けます。全部を外国為替FXに置くより、費用の後の円が、同じ危なさ当たりで多く残るかを測ります。
-- 状態: 版1を測定済み。主の2版はどちらも不合格です（BはG1、BcはG3とG4）。前向きの候補にしません。[検証記録](../verification/20261226-holding-plus-fx.md)
-- 最終確認日: 2026-12-26
+- 状態: 版1を測定済み。主の2版はどちらも不合格です（BはG1、BcはG3とG4）。合否による採用はしません。版Bの持つ分（1306.T 3万円）は、2026-12-28から前向きに記録して見込みと実測を照らします（判定は未決。下の「前向きの記録」）。[検証記録](../verification/20261226-holding-plus-fx.md)
+- 最終確認日: 2026-12-27
 - 親ページ: [設計書の目次](../README.md)
 - 関連: [R63 次に測る組み合わせ](../reports/r63-earnings-design-1226.md)、[R30 1口座](../reports/r30-one-account.md)、[R48 稼ぎの元](../reports/r48-account-earnings.md)、[核と衛星](core-satellite.md)
 
@@ -93,6 +93,39 @@ Bcを版に加える理由は、利用者が暗号資産の現物の長期保有
 - 単元: `src/fx_trader/predict/equity_units.py`。
 - 日足: `scripts/research/equity_daily_run.py` の `load_daily`。
 - 台本: `scripts/research/holding_fx_account_run.py`。計算は `src/fx_trader/predict/holding_fx.py`、テストは `tests/predict/test_holding_fx.py`、出力は `results/holding_fx_account/v1.json` です。
+
+## 前向きの記録（版B・1306.T）
+
+### 目的と範囲
+
+- 目的: 版Bの持つ分の見込みと実測を、新しい日で照らします。見込みは版1の実物の期間の持つ分（合計+22,754円、期間4.73年、約4,800円/年。[検証記録](../verification/20261226-holding-plus-fx.md)）を基準にします。新しい調整はしません。
+- 範囲: 持つ分（1306.T）だけを記録します。為替の口座は全版で同じ建玉なので、B−Aの円は持つ分と一致します。為替の維持率（G1）は前向きに記録しません（未接続）。
+- 判定: 今は合否を付けません。記録は件数・終値で売った場合の円・最高からの下げを日ごとに出すだけです。判定の基準と判定日は、判定の日の前に別の設計で固定します（未決事項）。
+
+### 規則（固定値）
+
+| 項目 | 値 | 出典 |
+| --- | --- | --- |
+| 開始日 | 2026-12-28（UTC）。この日より前の足は読まず、数えません | 利用者の指示 |
+| 買付 | 開始日以後の最初の日の寄値で、予算3万円の範囲を単元で切り捨てて買う | 版1の版B |
+| 単元 | 1306.Tの10口（分割の調整込み。2026-08-28時点で10口・約430円、3万円で買える） | `config/scoreboard.toml`、`config/equity_splits.json` |
+| 費用 | 片道0.05%＋往復価格差0.03%の半分 | `config/accumulate.toml` の `[markets.jp]` |
+| 行 | 各日の終値で売った場合の円（費用の後）。日の円は前の行からの差 | 版1の売りの費用の式 |
+| 固定の由来 | `config/holding_fx_account.toml` のSHA256が変われば停止 | `config/holding_fx_forward.toml` |
+
+設定: `config/holding_fx_forward.toml`。台本: `scripts/ops/holding_fx_forward.py`。計算: `src/fx_trader/predict/holding_fx_forward.py`。出力: `results/holding_fx_forward/v1.jsonl`（追跡しない）。
+
+### 1回分の動き
+
+1. `backfill-yahoo --interval 1d --symbol 1306.T` で日足を取り込み直します。失敗なら何も書かず終了コード1です。
+2. 保存済みの行の買付日の寄値と、各日の終値を取り込み直した足と照合します。食い違えば停止します（分割や訂正で過去の値が変わった時に、黙って書き換えないため）。
+3. 今日（UTC）より前で、保存済みの最後の日より後の日だけを追記します。今日の足は確定前のため使いません。
+
+買付は最初の行に凍結します。後の日の行を足しても、前の行の値は変わりません（テストで確かめます）。
+
+### 登録
+
+`scripts/ops/daily_forward.py` に依存のない1節（「持つ分の前向きの記録」）を足します。他の節の失敗には影響されません。定期実行の設定は変えていません。
 
 ## テスト
 
