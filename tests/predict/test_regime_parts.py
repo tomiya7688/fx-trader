@@ -121,16 +121,35 @@ def test_variant_uses_the_new_columns_and_requires_them():
         )
 
 
-def test_registered_version_10_variants():
+def test_registered_version_11_variants():
     config = tomllib.loads(runner.DEFAULT_CONFIG.read_text(encoding="utf-8"))
     variants = [sb.variant_from_spec(spec) for spec in config["variants"]]
-    assert config["version"] == 10
+    assert config["version"] == 11
     assert config["end"] == "2026-08-29"
-    assert [(v.name, v.regime_parts) for v in variants] == [
-        ("v3_pooled", False),
-        ("v13_regime_parts", True),
+    assert [(v.name, v.regime_parts, v.regime_parts_calendar) for v in variants] == [
+        ("v3_pooled", False, True),
+        ("v11_regime_no_calendar", True, False),
     ]
     assert not any(v.regime or v.trend or v.cross for v in variants)
+
+
+def test_calendar_names_are_split_from_the_five_day_columns():
+    assert rp.NO_CALENDAR_NAMES == ("day_level", "day_trend", "vol_tier", "vix_jump", "spx_below")
+    assert len(rp.COLUMN_NAMES) == 24
+
+
+def test_without_calendar_keeps_only_the_five_columns_in_order():
+    matrix = np.arange(4 * len(rp.COLUMN_NAMES), dtype=float).reshape(4, -1)
+    out = rp.without_calendar(matrix)
+    assert out.shape == (4, 5)
+    for k, name in enumerate(rp.NO_CALENDAR_NAMES):
+        assert np.array_equal(out[:, k], matrix[:, rp.COLUMN_NAMES.index(name)]), name
+
+
+def test_calendar_flag_defaults_to_true_and_can_be_turned_off():
+    assert sb.variant_from_spec({"name": "a", "regime_parts": True}).regime_parts_calendar
+    off = sb.variant_from_spec({"name": "b", "regime_parts": True, "regime_parts_calendar": False})
+    assert off.regime_parts and not off.regime_parts_calendar
 
 
 def test_symbol_without_rows_gives_empty_matrix():

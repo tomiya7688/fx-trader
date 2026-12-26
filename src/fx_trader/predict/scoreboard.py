@@ -9,6 +9,7 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.models import MINUTE_MS
+from fx_trader.predict import regime_parts
 from fx_trader.predict.calibration import Calibrator
 from fx_trader.predict.features import build_features
 from fx_trader.predict.labels import make_labels
@@ -38,7 +39,8 @@ PRIMARY = ("size_err", "pinball", "brier", "money")
 #     "btc": "為替の行にBTCの動きの列を足す",
 #     "cot": "為替の行にCFTCの建玉の偏りの列を足す",
 #     "trend": "為替の行に流れの列（残りの長さ・ペースの継続など4列）を足す",
-#     "regime_parts": "局面の部品の列(日の局面、直前の変動の段階、暦と季節、VIXとS&P500の印)を足す"
+#     "regime_parts": "局面の部品の列(日の局面、直前の変動の段階、暦と季節、VIXとS&P500の印)を足す",
+#     "regime_parts_calendar": "局面の部品から暦の列を足すか(版11は外す。falseなら5列だけ)"
 #   }
 # }
 @dataclass(frozen=True)
@@ -55,6 +57,7 @@ class Variant:
     cot: bool = False
     trend: bool = False
     regime_parts: bool = False
+    regime_parts_calendar: bool = True
 
 
 # {
@@ -496,6 +499,9 @@ def run_market(
     data = {key: np.concatenate([getattr(part, key) for part in parts]) for key in keys}
     order = np.lexsort((data["symbol"], data["ts_ms"]))
     data = {key: value[order] for key, value in data.items()}
+    # 版11は暦の列を外し、局面の部品の表を5列に絞る(他の版の列は変えない)
+    if variant.regime_parts and not variant.regime_parts_calendar:
+        data["regime_parts"] = regime_parts.without_calendar(data["regime_parts"])
     columns = [data["x"]]
     if variant.vol_features:
         columns.append(data["vol"])
