@@ -10,6 +10,7 @@ from fx_trader.predict.fx_factors import (
     build_panel,
     excess_returns,
     monthly_usable,
+    publication_lags,
     rank_weights,
     rebalance_rows,
     signals,
@@ -107,3 +108,31 @@ def test_forward_record_adds_no_extra_lag():
     # 前向きの記録はDBにある公表済みの値だけを読むので、遅れを重ねない
     rates = {c: ([dt.date(2024, 1, 1)], np.array([v])) for c, v in (("MXN", 9.0), ("JPY", 1.0))}
     assert rate_diff_on(rates, dt.date(2024, 2, 1)) == pytest.approx(0.08)
+
+
+def test_ranking_ignores_the_actual_rate_that_is_not_yet_public():
+    # 順位は公表の遅れの後の金利(known_rate)だけで作る
+    # 実際の金利(rate)が未来に動いても順位は変わらない
+    p = _panel()
+    row = int(rebalance_rows(p.days)[4])
+    later = p.rate.copy()
+    later[row - 2, 0] = 5.0  # 順位の日に使われる1日前の、通貨C0の実際の金利だけを大きく動かす
+    shifted = Panel(p.days, p.names, p.spot, later, p.usd_rate, p.known_rate, p.known_usd_rate)
+    cost = np.full(len(p.names), 1.0)
+    base = backtest(p, 2, 63, (0.5, 0.8), cost, 0.005)
+    moved = backtest(shifted, 2, 63, (0.5, 0.8), cost, 0.005)
+    for name in base.weights:
+        assert np.array_equal(base.weights[name], moved.weights[name]), name
+
+
+def test_negative_publication_lag_is_rejected(tmp_path):
+    days = [dt.date(2024, 1, 31), dt.date(2024, 2, 1)]
+    with pytest.raises(ValueError):
+        monthly_usable([dt.date(2024, 1, 1)], np.array([1.0]), days, lag_months=-1)
+    cfg = tmp_path / "lag.toml"
+    cfg.write_text("default_months = -1\n[series]\nA = 1\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        publication_lags(cfg, {"X": "B"})
+    cfg.write_text("default_months = 1\n[series]\nA = -2\n", encoding="utf-8")
+    with pytest.raises(ValueError):
+        publication_lags(cfg, {"A": "A"})

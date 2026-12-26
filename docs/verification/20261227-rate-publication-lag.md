@@ -1,7 +1,7 @@
 # 月次の金利の公表の遅れ（先読み）の訂正
 
 - 目的: 月次の金利を公表の前に判断へ使っていないかを確かめ、直した影響を測ります。
-- 状態: ペソ円キャリーは測り直しました。FX6と南アフリカランドは未測定です。
+- 状態: ペソ円キャリーは測り直しました。FX6（順位の先読みも直しました）と南アフリカランドは、公表の遅れを入れた再測定が未実施です。
 - 最終確認日: 2026-12-27
 - 関連: [スワップとキャリー](../features/fx-swaps.md)、[通貨の要因](../features/fx-factors.md)
 
@@ -25,13 +25,15 @@
 - 判断（要因の順位、見送り）には、遅らせた金利を使います。
 - 受け取る持ち越し（損益の積み上げ）には、遅れを掛けません。業者のスワップは公表と関係なく付くためです。
 - 前向きの記録（`carry_forward`）は、DBにある公表済みの値だけを読むので変えていません。
+- 順位づけのモメンタムは、公表の前の金利で超過収益を作っていたため、`known_rate` で作るように直しました（2026-12-27）。損益は従来どおり実際の金利で当てます。
+- 負の公表の遅れ（`monthly_usable` と設定の `publication_lags`）は `ValueError` で拒否します。
 - 版の改定による先読みは、この直しでは消えません。
 
 ## 測り方
 
 - 期間: 2007-01-02〜2026-08-28。2026-08-29以降は読みません。
 - `scripts/research/publication_lag_mxn.py` は、保存済みの `daily.csv` の `MXN:always` から日の損益を戻します。金利とVIXは手元のDBです。
-- 遅れ0の5本は、保存済みの `summary_v2.json` と年の収益が一致しました（差は0.001%未満）。
+- 遅れ0の5本は、固定の基準 `results/fx_em_carry/publication_lag_mxn_baseline.json`（2026-12-27に `summary_v2.json` から固定）と年の収益が一致しました（許容差1e-5）。`summary_v2.json` は測り直しで上書きされるため、照合には使いません。
 - 結果: `results/fx_em_carry/publication_lag_mxn.json`
 
 ## 前後の数字
@@ -52,11 +54,13 @@
 
 ## 残り
 
-- FX6（`results/fx_factors/`）のキャリーと組み合わせは、先読みを含むままです。全通貨の為替と金利が手元に無く、測り直せていません。
-- 南アフリカランドと2通貨の束（`results/fx_em_carry/summary*.json`）の見送りありも、同じ理由で未訂正です。
-- FREDに届く時に、次の2つで測り直します。`--fred-dir` は `<系列ID>.csv` のフォルダです。
+- 公表の遅れを入れた再測定は未実施です。FREDのCSVの取得（`https://fred.stlouisfed.org/graph/fredgraph.csv?id=<系列ID>`）が、2026-12-27に信頼リスト外のため拒否されました。`fred.stlouisfed.org` を信頼リストに入れる許可が出るまで、保存済みの結果（`results/fx_factors/`、`results/fx_em_carry/summary*.json`）は直す前の値のままです。
+- 取り直す時は、系列を `data/fred_csv/<系列ID>.csv` に保存します（`data/` は Git の対象外）。2026-08-29以降の行は分析に使いません。
+- 再現手順（`--fred-dir` は `<系列ID>.csv` のフォルダ）:
 
 ```powershell
-python scripts/research/fx_factors_run.py --fred-dir <フォルダ>
-python scripts/research/fx_em_carry_run.py --fred-dir <フォルダ> --aux-db data/yahoo_aux.sqlite3 --v2 config/fx_em_carry_v2.toml --suffix _v2
+python scripts/research/fx_factors_run.py --fred-dir data/fred_csv
+python scripts/research/fx_em_carry_run.py --fred-dir data/fred_csv --aux-db data/yahoo_aux.sqlite3
+python scripts/research/fx_em_carry_run.py --fred-dir data/fred_csv --aux-db data/yahoo_aux.sqlite3 --v2 config/fx_em_carry_v2.toml --suffix _v2
+python scripts/research/publication_lag_mxn.py --db data/external.sqlite3 --aux-db data/yahoo_aux.sqlite3
 ```

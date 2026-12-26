@@ -41,12 +41,20 @@ def read_fred_csv(path: Path) -> tuple[list[dt.date], np.ndarray]:
 #   "責務": {"publication_lags": "金利の系列ごとの、公表の追加の遅れ(月)を設定から読む"},
 #   "処理": ["[series]に無い系列は default_months を使う"],
 #   "引数": {"path": "config/fred_publication_lag.toml", "series": "呼び名→FREDの系列ID"},
-#   "戻り値": {"lags": "呼び名→月の数"}
+#   "戻り値": {"lags": "呼び名→月の数"},
+#   "エラー": {"ValueError": "default_months または系列の遅れが0より小さい時"}
 # }
 def publication_lags(path: Path, series: dict[str, str]) -> dict[str, int]:
     config = tomllib.loads(Path(path).read_text(encoding="utf-8"))
     table = config.get("series", {})
-    return {name: int(table.get(sid, config["default_months"])) for name, sid in series.items()}
+    default = int(config["default_months"])
+    if default < 0:
+        raise ValueError(f"default_months は0以上にしてください: {default}")
+    lags = {name: int(table.get(sid, default)) for name, sid in series.items()}
+    for name, lag in lags.items():
+        if lag < 0:
+            raise ValueError(f"公表の遅れは0以上にしてください: {name}={lag}")
+    return lags
 
 
 # {
@@ -98,11 +106,14 @@ def _on_days(dates: Sequence[dt.date], values: np.ndarray, days: Sequence[dt.dat
 #     "dates": "月の始めの日付", "values": "月の値(%)", "days": "営業日",
 #     "lag_months": "追加の遅れ(月)"
 #   },
-#   "戻り値": {"values": "営業日ごとの年率の割合。まだ無い日はnan"}
+#   "戻り値": {"values": "営業日ごとの年率の割合。まだ無い日はnan"},
+#   "エラー": {"ValueError": "lag_months が0より小さい時(未来の値を使う遅れになるため)"}
 # }
 def monthly_usable(
     dates: Sequence[dt.date], values: np.ndarray, days: Sequence[dt.date], lag_months: int = 0
 ) -> np.ndarray:
+    if lag_months < 0:
+        raise ValueError(f"lag_months は0以上にしてください: {lag_months}")
     # 0始まりの月の通し番号に、翌月の1と追加の遅れを足す
     serial = [d.year * 12 + d.month - 1 + 1 + lag_months for d in dates]
     usable = [dt.date(n // 12, n % 12 + 1, 1) for n in serial]
@@ -164,14 +175,19 @@ def build_panel(
 
 # {
 #   "責務": {"excess_returns": "通貨を1日持つ、米ドルに対する超過収益を求める"},
-#   "処理": ["為替の変化率に、前の日の金利差×日数÷365を足す。最初の日は0"],
-#   "引数": {"panel": "Panel"},
+#   "処理": [
+#     "為替の変化率に、前の日の金利差×日数÷365を足す。最初の日は0",
+#     "known=True は判断用の金利(known_rate/known_usd_rate)で作る。順位づけに使う",
+#     "損益の計算は実際の金利(rate/usd_rate)で行う"
+#   ],
+#   "引数": {"panel": "Panel", "known": "Trueなら公表の遅れの後の金利で作る(既定はFalse)"},
 #   "戻り値": {"returns": "日×通貨の割合"}
 # }
-def excess_returns(panel: Panel) -> np.ndarray:
+def excess_returns(panel: Panel, known: bool = False) -> np.ndarray:
     out = np.zeros_like(panel.spot)
     gap = np.diff(np.array([d.toordinal() for d in panel.days], dtype=np.float64))
-    carry = (panel.rate[:-1] - panel.usd_rate[:-1, None]) * gap[:, None] / 365.0
+    rate, usd = (panel.known_rate, panel.known_usd_rate) if known else (panel.rate, panel.usd_rate)
+    carry = (rate[:-1] - usd[:-1, None]) * gap[:, None] / 365.0
     out[1:] = panel.spot[1:] / panel.spot[:-1] - 1 + carry
     return out
 
@@ -260,6 +276,7 @@ class Backtest:
 #   "責務": {"backtest": "要因ごとと組み合わせの、毎月組み替える建玉の日の損益を作る"},
 #   "処理": [
 #     "組み替えの行で、前の日までの値から建玉を決め、その行の超過収益から当てる",
+#     "順位づけの超過収益は公表の遅れの後の金利で作り(known=True)、損益は実際の金利で当てる",
 #     "組み合わせは、3つの要因の建玉の平均",
 #     "組み替えの売買の量×片道の費用と、建玉の総額×取り分×日数÷365を引く"
 #   ],
@@ -279,6 +296,8 @@ def backtest(
     markup: float,
 ) -> Backtest:
     returns = excess_returns(panel)
+    # 順位づけのモメンタムは公表の遅れの後の金利で作る(実際の金利は未来の情報を含むため使わない)
+    ranking = excess_returns(panel, known=True)
     rows = rebalance_rows(panel.days)
     count, n = returns.shape
     names = (*FACTORS, "combo")
@@ -288,7 +307,7 @@ def backtest(
     starts = set(rows.tolist())
     for t in range(count):
         if t in starts:
-            found = signals(panel, returns, t, momentum_days, value_years)
+            found = signals(panel, ranking, t, momentum_days, value_years)
             new = {name: rank_weights(found[name], k) for name in FACTORS}
             new["combo"] = sum(new[name] for name in FACTORS) / len(FACTORS)
             for name in names:

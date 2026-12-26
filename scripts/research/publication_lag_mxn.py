@@ -3,11 +3,14 @@
 #   "処理": [
 #     "results/fx_em_carry/daily.csv の MXN:always から、元の測定と同じ日の損益を戻す",
 #     "external.sqlite3 の金利とVIXの日足で、遅れ0〜3か月の見送りを作り直す",
-#     "遅れ0が保存済みの summary_v2.json と合うことを確かめる"
+#     "遅れ0が固定の基準ファイル publication_lag_mxn_baseline.json と合うことを確かめる(summary_v2.json は測り直しで上書きされるため使わない)"
 #   ],
 #   "引数": {"--db": "FREDの保存先", "--aux-db": "VIXの日足の保存先", "--out": "結果のJSON"},
 #   "戻り値": [],
-#   "補足": ["為替の系列(DEXMXUS)が手元に無くても測れるように、日の損益の列を使います"]
+#   "補足": [
+#     "為替の系列(DEXMXUS)が手元に無くても測れるように、日の損益の列を使います",
+#     "照合の基準は results/fx_em_carry/publication_lag_mxn_baseline.json(2026-12-27に固定)。許容差は1e-5のまま"
+#   ]
 # }
 import argparse
 import csv
@@ -66,8 +69,9 @@ def main() -> None:
     config = tomllib.loads((ROOT / "config" / "fx_em_carry.toml").read_text(encoding="utf-8"))
     v2 = tomllib.loads((ROOT / "config" / "fx_em_carry_v2.toml").read_text(encoding="utf-8"))
     folder = ROOT / "results" / "fx_em_carry"
-    saved = json.loads((folder / "summary_v2.json").read_text(encoding="utf-8"))
-    markup = saved["markups"]["MXN"]["markup"]
+    # 照合の基準は測り直しで上書きされない固定ファイルから読む
+    saved = json.loads((folder / "publication_lag_mxn_baseline.json").read_text(encoding="utf-8"))
+    markup = saved["markup"]
     with (folder / "daily.csv").open(encoding="utf-8") as handle:
         rows = list(csv.DictReader(handle))
     days = [dt.date.fromisoformat(r["day"]) for r in rows]
