@@ -6468,3 +6468,23 @@ path = "scripts/research/regime_parts_breakdown.py"
 kind = "道具"
 state = "土台で接続不要"
 basis = "版10の控えた予想を日の局面ごとに分ける分析の実行口。物差し・取引器からは import されない"
+
+[[part]]
+path = "config/ideas/scoreboard.toml#SB14"
+kind = "特徴"
+state = "測って不採用"
+basis = "案の登録表(版10の記録あり)。局面の部品の列を足して、版10の物差しで測った"
+reasons = ["効果が小さい"]
+evidence = "値幅の誤差の改善は為替で0.030bp(区間は0をまたぐ)。範囲の損失とブライアは悪化。全期間の円は為替-554,645円(基準-419,141円)"
+verdict = "判定済み"
+n_samples = "為替の検証160,473行(1,954日)、暗号資産1,645行(177日)"
+period = "為替2016-07-22から2026-05-01、暗号資産2024-02-28から2026-08-28(検証)"
+symbols_bars = "為替5組と暗号資産(ほぼBTC_JPY)、1分足から240分先"
+configs = "2版(基準のv3_pooledとv13_regime_parts)"
+regimes_split = "為替を日の局面6通りに分けた事後の分解(区間なし)"
+control = "基準のv3_pooled(同じ行・同じ日・同じ種と学習の道具)"
+cost_stage = "費用の前は為替+0.194から-0.003bp/取引、費用は約0.9bp"
+ci_upper = "為替の値幅の誤差の改善の95%区間の上限は+0.060bp、日の損益の差の上限は+0.16bp"
+remeasured = "版10で1回測った(測り直しなし)"
+record = "docs/verification/20261226-scoreboard-v10-regime-parts.md"
+
