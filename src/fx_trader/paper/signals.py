@@ -242,38 +242,32 @@ def day_plan(
     start_ms = day * _DAY_MS - TRADING_DAY_SHIFT_MS
     trials = [trial for trial in store.trials() if _logged_ms(trial) < start_ms]
     excluded: dict[str, str] = {}
-    checked: dict[str, dict | None] = {}
+    checked: dict[str, tuple[dict | None, str | None]] = {}
     known = set(symbols)
 
     # {
-    #   "責務": {"planned": "版を調べて、使える場合は条件を付ける"},
-    #   "処理": [
-    #     "版を1回だけ調べる",
-    #     "対象の銘柄か、取引先の手数料の設定があるかを調べる",
-    #     "使えない版は理由を残す"
-    #   ],
+    #   "責務": {"planned": "版を調べて、使える場合は条件を付ける。除外の理由も返す"},
     #   "引数": {
     #     "version": "版", "key": "(取得元, 銘柄)", "horizon_min": "時間幅", "options": "条件"
     #   },
-    #   "戻り値": {"item": "使う版。使えなければNone"}
+    #   "戻り値": {"item": "使う版。使えなければNone", "reason": "除外の理由。使えればNone"}
     # }
     def planned(
         version: str, key: tuple[str, str], horizon_min: int, options: Options
-    ) -> PlannedVersion | None:
-        if version not in checked:
-            checked[version] = None
-            try:
-                if key not in known:
-                    raise ValueError(f"対象の銘柄ではありません: {key[0]} {key[1]}")
-                if key[0] not in config.fee_rates:
-                    raise ValueError(f"手数料の設定がありません: {key[0]}")
-                checked[version] = check_version(root, version)
-            except Exception as error:
-                excluded[version] = f"{type(error).__name__}: {error}"
-        meta = checked[version]
-        if meta is None:
-            return None
-        return PlannedVersion(version, *key, horizon_min, int(meta["step_min"]), options)
+    ) -> tuple[PlannedVersion | None, str | None]:
+        item, reason = _planned_version(
+            version,
+            key,
+            horizon_min,
+            options,
+            known=known,
+            fee_rates=config.fee_rates,
+            root=root,
+            checked=checked,
+        )
+        if reason is not None:
+            excluded.setdefault(version, reason)
+        return item, reason
 
     accounts: dict[str, tuple[PlannedVersion, ...]] = {}
     problems: dict[str, tuple[str, str]] = {}
@@ -284,12 +278,12 @@ def day_plan(
     #   "引数": {"account": "口座", "wanted": "版の名前と、使える場合の版"},
     #   "戻り値": []
     # }
-    def assign(account: str, wanted: list[tuple[str, PlannedVersion | None]]) -> None:
+    def assign(account: str, wanted: list[tuple[str, PlannedVersion | None, str | None]]) -> None:
         # 同じ版が2回あると、注文の行が重なって記録できないので、1回にする
-        found = {item.version: item for _, item in wanted if item is not None}
+        found = {item.version: item for _, item, _ in wanted if item is not None}
         accounts[account] = tuple(found.values())
         if not accounts[account]:
-            reasons = [f"{version}: {excluded[version]}" for version, _ in wanted]
+            reasons = [f"{version}: {reason}" for version, item, reason in wanted if item is None]
             problems[account] = ("no_model", " / ".join(reasons) or "版がありません")
 
     # {
@@ -298,12 +292,12 @@ def day_plan(
     #   "引数": {"trial": "組み合わせの試行"},
     #   "戻り値": {"wanted": "版の名前と、使える場合の版の一覧"}
     # }
-    def wanted_of(trial: Mapping) -> list[tuple[str, PlannedVersion | None]]:
+    def wanted_of(trial: Mapping) -> list[tuple[str, PlannedVersion | None, str | None]]:
         wanted = []
         for row in trial.get("chosen") or []:
             key = (str(row["venue"]), str(row["venue_symbol"]))
-            item = planned(row["version"], key, int(row["horizon_min"]), _options(row))
-            wanted.append((row["version"], item))
+            item, reason = planned(row["version"], key, int(row["horizon_min"]), _options(row))
+            wanted.append((row["version"], item, reason))
         return wanted
 
     modes: dict[str, str] = {}
@@ -342,12 +336,53 @@ def day_plan(
     fixed = Options("market", 0.0, (), config.portfolio.trade_risk_share)
     for key in symbols:
         wanted = [
-            (trial["version"], planned(trial["version"], key, horizon, fixed))
+            (trial["version"], *planned(trial["version"], key, horizon, fixed))
             for horizon, trial in sorted(latest.get(key, {}).items())
         ]
         assign(symbol_account(*key), wanted)
         modes[symbol_account(*key)] = config.portfolio.position_mode
     return DayPlan(day, accounts, problems, excluded, modes)
+
+
+# {
+#   "責務": {"_planned_version": "版を、銘柄の検査と版の検査を通して使える形にする"},
+#   "処理": [
+#     "対象の銘柄と手数料の設定を、行の(取得元, 銘柄)ごとに毎回調べる",
+#     "版の情報は、最初に読んだ結果を版の名前で覚えて使い回す",
+#     "使えなければ、理由を返す"
+#   ],
+#   "引数": {
+#     "version": "版", "key": "(取得元, 銘柄)", "horizon_min": "時間幅", "options": "条件",
+#     "known": "対象の銘柄の集合", "fee_rates": "手数料の設定", "root": "模型の保存先",
+#     "checked": "版の名前ごとの、版の情報と除外の理由の保持"
+#   },
+#   "戻り値": {"item": "使う版。使えなければNone", "reason": "除外の理由。使えればNone"}
+# }
+def _planned_version(
+    version: str,
+    key: tuple[str, str],
+    horizon_min: int,
+    options: Options,
+    *,
+    known,
+    fee_rates,
+    root: Path,
+    checked: dict,
+) -> tuple[PlannedVersion | None, str | None]:
+    # 銘柄と手数料は行ごとに調べる。版の名前で覚えるのは、版の情報だけにする
+    if key not in known:
+        return None, f"ValueError: 対象の銘柄ではありません: {key[0]} {key[1]}"
+    if key[0] not in fee_rates:
+        return None, f"ValueError: 手数料の設定がありません: {key[0]}"
+    if version not in checked:
+        try:
+            checked[version] = (check_version(root, version), None)
+        except Exception as error:
+            checked[version] = (None, f"{type(error).__name__}: {error}")
+    meta, reason = checked[version]
+    if meta is None:
+        return None, reason
+    return PlannedVersion(version, *key, horizon_min, int(meta["step_min"]), options), None
 
 
 # {
