@@ -3,9 +3,11 @@ import datetime as dt
 import numpy as np
 import pytest
 
+from fx_trader.predict.carry_forward import rate_diff_on
 from fx_trader.predict.fx_factors import (
     Panel,
     backtest,
+    build_panel,
     excess_returns,
     monthly_usable,
     rank_weights,
@@ -22,7 +24,8 @@ def _panel(days=400, n=6, seed=0):
     bdays = [d for d in all_days if d.weekday() < 5][:days]
     spot = np.exp(np.cumsum(rng.normal(0, 0.005, (days, n)), axis=0))
     rate = np.tile(np.linspace(0.0, 0.05, n), (days, 1))
-    return Panel(bdays, tuple(f"C{i}" for i in range(n)), spot, rate, np.full(days, 0.01))
+    usd = np.full(days, 0.01)
+    return Panel(bdays, tuple(f"C{i}" for i in range(n)), spot, rate, usd, rate, usd)
 
 
 def test_monthly_value_is_used_from_next_month():
@@ -58,7 +61,7 @@ def test_signals_do_not_use_the_rebalance_day_or_later():
     before = signals(p, r, row, 63, (0.5, 0.8))
     spot = p.spot.copy()
     spot[row:] *= 3.0
-    changed = Panel(p.days, p.names, spot, p.rate, p.usd_rate)
+    changed = Panel(p.days, p.names, spot, p.rate, p.usd_rate, p.known_rate, p.known_usd_rate)
     after = signals(changed, excess_returns(changed), row, 63, (0.5, 0.8))
     for name in before:
         assert np.allclose(before[name], after[name], equal_nan=True)
@@ -74,3 +77,33 @@ def test_backtest_costs_and_stats():
     assert set(out.pnl) == {"carry", "momentum", "value", "combo"}
     s = stats(out.pnl["carry"], out.cost["carry"])
     assert s["days"] > 100 and s["annual_cost"] > 0
+
+
+def test_publication_lag_delays_by_months_across_year_end():
+    days = [dt.date(2024, 2, 29), dt.date(2024, 3, 1), dt.date(2024, 4, 1)]
+    dates = [dt.date(2023, 11, 1), dt.date(2023, 12, 1)]
+    out = monthly_usable(dates, np.array([1.0, 2.0]), days, lag_months=3)
+    assert np.isnan(out[0])  # 2023年11月の値は、翌月+3か月の2024年3月から
+    assert out[1] == pytest.approx(0.01) and out[2] == pytest.approx(0.02)
+
+
+def test_panel_delays_only_the_decision_rate():
+    days = [dt.date(2024, 1, 1) + dt.timedelta(days=i) for i in range(200)]
+    spot = (days, np.ones(len(days)), True)
+    months = [dt.date(2023, m, 1) for m in range(8, 13)] + [
+        dt.date(2024, m, 1) for m in range(1, 7)
+    ]
+    series = (months, np.arange(1.0, len(months) + 1))
+    p = build_panel({"A": spot}, {"A": series}, series, days[0], days[-1], {"A": 2, "USD": 1})
+    i = p.days.index(dt.date(2024, 3, 1))
+    assert p.rate[i, 0] == pytest.approx(0.07)  # 2024年2月の値(持ち越しは遅らせない)
+    assert p.known_rate[i, 0] == pytest.approx(0.05)  # 2023年12月の値
+    assert p.known_usd_rate[i] == pytest.approx(0.06)
+    found = signals(p, excess_returns(p), i + 1, 5, (0.1, 0.2))
+    assert found["carry"][0] == pytest.approx(0.05 - 0.06)
+
+
+def test_forward_record_adds_no_extra_lag():
+    # 前向きの記録はDBにある公表済みの値だけを読むので、遅れを重ねない
+    rates = {c: ([dt.date(2024, 1, 1)], np.array([v])) for c, v in (("MXN", 9.0), ("JPY", 1.0))}
+    assert rate_diff_on(rates, dt.date(2024, 2, 1)) == pytest.approx(0.08)
