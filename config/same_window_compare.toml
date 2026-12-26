@@ -18,7 +18,7 @@ years_days = 365.25
 capital_jpy = 100000
 
 # データの框（読み取り専用）。作業コピーには data/ が無いので、実行時に --data で指定する。
-data_dir_note = "E:/projects/fx_trader の data（F:/fx_trader/data へのジャンクション）を --data で指定する"
+data_dir_note = "作業コピーには data/ が無いので、収集データの框を --data で指定する（値は変えず、説明の文だけを commit 2 で直した）"
 
 # 版の一覧（比べる対象）
 # A: 1306.T の持ち続け（実物。単元は scoreboard の lot_overrides（10口）と分割の調整。費用は accumulate.toml の markets.jp）
