@@ -16,7 +16,7 @@ from fx_trader.locks import single_instance
 #   "戻り値": {"args": "引数"}
 # }
 def _args(db):
-    return argparse.Namespace(db=db, pairs=None, hours=None, bucket_ms=100)
+    return argparse.Namespace(db=db, pairs=None, hours=None, bucket_ms=100, silence_s=120.0)
 
 
 # {

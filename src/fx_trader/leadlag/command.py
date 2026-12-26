@@ -72,6 +72,12 @@ def add_parser(commands: Any) -> None:
     record.add_argument("--pairs", default=None, help="GMOの銘柄=Binanceの銘柄,...(既定は4組)")
     record.add_argument("--hours", type=float, default=None, help="記録する時間。既定は止めるまで")
     record.add_argument("--bucket-ms", type=int, default=100, help="Binanceの約定を束ねる区切り")
+    record.add_argument(
+        "--silence-s",
+        type=float,
+        default=120.0,
+        help="実データがこの秒数届かない接続は切ってつなぎ直す(既定120)",
+    )
     record.set_defaults(run=_record)
 
     sim = commands.add_parser(
@@ -151,6 +157,7 @@ def _record(context: Any, args: argparse.Namespace) -> int:
                         duration_s=duration,
                         bucket_ms=args.bucket_ms,
                         progress=log.info,
+                        silence_s=args.silence_s,
                     )
                 )
     except AlreadyRunning:
