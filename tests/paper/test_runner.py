@@ -914,9 +914,9 @@ def test_slow_account_decision_is_recorded_as_late(env, monkeypatch):
     #   "引数": {"args": "元の引数"},
     #   "戻り値": {"value": "円の値"}
     # }
-    def slow(*args):
+    def slow(*args, **kwargs):
         clock.now_ms += 60_000
-        return original(*args)
+        return original(*args, **kwargs)
 
     monkeypatch.setattr(runner.LiveRates, "at", slow)
     run(env, START, START + 20 * MINUTE_MS, clock)

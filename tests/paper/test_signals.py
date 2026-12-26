@@ -1,3 +1,4 @@
+import logging
 import sqlite3
 from dataclasses import asdict, astuple, replace
 from decimal import Decimal
@@ -19,6 +20,7 @@ from paper_models import (
 from fx_trader.live_bars import LiveBarStore, LiveMinute
 from fx_trader.models import MINUTE_MS, Bar
 from fx_trader.paper import signals
+from fx_trader.paper.account import ENTRY_RATE_MAX_AGE_MS
 from fx_trader.paper.signals import (
     InputBars,
     LiveRates,
@@ -456,6 +458,38 @@ def test_rates_use_the_last_finished_quote_bar(store):
     assert rates.at("USD", START + 301 * MINUTE_MS, "gmo_fx") == series.close[299]
     assert rates.at("USD", START, "gmo_fx") is None
     assert rates.at("EUR", END, "gmo_fx") is None
+
+
+# {
+#   "責務": {"test_entry_rate_refuses_a_quote_older_than_the_limit": "新規は古い気配を使わない"},
+#   "処理": ["最後の気配の後の、上限の内と外の時刻で読む"],
+#   "引数": {"store": "価格の保存先"},
+#   "戻り値": []
+# }
+def test_entry_rate_refuses_a_quote_older_than_the_limit(store):
+    rates = LiveRates(store)
+    series = load_series(store, *USD, 0, END, prefer_quotes=True)
+    last = int(series.ts_ms[-1])
+    limit = ENTRY_RATE_MAX_AGE_MS
+    assert rates.at("USD", last + limit - DAY_MS, "gmo_fx", max_age_ms=limit) == series.close[-1]
+    assert rates.at("USD", last + limit + DAY_MS, "gmo_fx", max_age_ms=limit) is None
+    # 円は古さに関係なく1
+    assert rates.at("JPY", last + limit + DAY_MS, "gmo_fx", max_age_ms=limit) == 1.0
+
+
+# {
+#   "責務": {"test_settlement_rate_keeps_an_old_quote_and_warns": "決済は古くても使い警告"},
+#   "処理": ["上限を指定せずに、上限より古い時刻で読み、値と警告を調べる"],
+#   "引数": {"store": "価格の保存先", "caplog": "ログの記録"},
+#   "戻り値": []
+# }
+def test_settlement_rate_keeps_an_old_quote_and_warns(store, caplog):
+    rates = LiveRates(store)
+    series = load_series(store, *USD, 0, END, prefer_quotes=True)
+    last = int(series.ts_ms[-1])
+    with caplog.at_level(logging.WARNING, logger="fx_trader.paper"):
+        assert rates.at("USD", last + ENTRY_RATE_MAX_AGE_MS + DAY_MS, "gmo_fx") == series.close[-1]
+    assert "古い" in caplog.text
 
 
 # {

@@ -251,23 +251,39 @@ class Store:
                 )
 
     # {
-    #   "責務": {"latest_quote_close": "指定の時刻以前に始まる、最新の気配の足の中値の終値を返す"},
-    #   "処理": ["買値と売値の足がそろう最新の1分を、新しい順に1件だけ読む"],
-    #   "引数": {"source": "取得元", "symbol": "銘柄", "last_start_ms": "足の開始の上限(含む)"},
-    #   "戻り値": {"close": "中値の終値。そろう足がなければNone"}
+    #   "責務": {"latest_quote": "指定の範囲で最新の気配の足の始まりと、中値の終値を返す"},
+    #   "処理": [
+    #     "買値と売値の足がそろう最新の1分を、新しい順に1件だけ読む",
+    #     "下限が指定されていれば、その時刻以降に始まる足だけを読む(下限なしは0以上)"
+    #   ],
+    #   "引数": {
+    #     "source": "取得元", "symbol": "銘柄",
+    #     "last_start_ms": "足の開始の上限(含む)",
+    #     "first_start_ms": "足の開始の下限(含む)。Noneは下限なし"
+    #   },
+    #   "戻り値": {"quote": "(足の開始のミリ秒, 中値の終値)。そろう足がなければNone"}
     # }
-    def latest_quote_close(self, source: str, symbol: str, last_start_ms: int) -> float | None:
+    def latest_quote(
+        self,
+        source: str,
+        symbol: str,
+        last_start_ms: int,
+        first_start_ms: int | None = None,
+    ) -> tuple[int, float] | None:
+        # 足の開始は正の時刻なので、下限なしは0にする
+        first = 0 if first_start_ms is None else first_start_ms
         rows = self._db.execute(
-            "SELECT b.close, a.close FROM bars AS b JOIN bars AS a ON a.source=b.source"
+            "SELECT b.start_ms, b.close, a.close FROM bars AS b JOIN bars AS a ON a.source=b.source"
             " AND a.symbol=b.symbol AND a.timeframe=b.timeframe AND a.price_type='ask'"
             " AND a.start_ms=b.start_ms WHERE b.source=? AND b.symbol=? AND b.timeframe=?"
-            " AND b.price_type='bid' AND b.start_ms<=? ORDER BY b.start_ms DESC LIMIT 1",
-            (source, symbol, _TIMEFRAME, last_start_ms),
+            " AND b.price_type='bid' AND b.start_ms<=? AND b.start_ms>=?"
+            " ORDER BY b.start_ms DESC LIMIT 1",
+            (source, symbol, _TIMEFRAME, last_start_ms, first),
         ).fetchall()
         if not rows:
             return None
-        bid, ask = rows[0]
-        return float(Decimal(bid) + Decimal(ask)) / 2
+        start, bid, ask = rows[0]
+        return int(start), float(Decimal(bid) + Decimal(ask)) / 2
 
     # {
     #   "責務": {"bars": "期間内の足を一覧で返す"},

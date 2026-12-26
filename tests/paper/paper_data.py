@@ -144,10 +144,13 @@ class FixedRates:
     # {
     #   "責務": {"at": "通貨の円の値を返す"},
     #   "処理": ["円は1、他は対応の値"],
-    #   "引数": {"currency": "通貨", "ts_ms": "時刻", "venue": "取引先"},
+    #   "引数": {
+    #     "currency": "通貨", "ts_ms": "時刻", "venue": "取引先",
+    #     "max_age_ms": "使う気配の古さの上限。未指定なら無制限"
+    #   },
     #   "戻り値": {"value": "円の値かNone"}
     # }
-    def at(self, currency, ts_ms, venue):
+    def at(self, currency, ts_ms, venue, *, max_age_ms=None):
         return 1.0 if currency == "JPY" else self.rates.get(currency)
 
 
