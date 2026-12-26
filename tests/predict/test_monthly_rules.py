@@ -2,11 +2,17 @@
 """月次の売買2案(10か月線の出し入れ・12か月の乗り換え)の純粋な計算の試験。"""
 
 import datetime as dt
+import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
 
 from fx_trader.predict import monthly_rules as mr
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts" / "research"))
+import monthly_rules_run as run  # noqa: E402
 
 
 # {"責務": "ISOの日付の列を日番号の配列にする", "処理": "1970-01-01からの日数にする", "引数": {"texts": "日付"}, "戻り値": "日番号の配列"}
@@ -118,11 +124,25 @@ def test_simulate_minimum_blocks_small_buy() -> None:
     assert enough.trades == 1
 
 
-# {"責務": "共通の評価最終日が口座ごとの最後の日の最小になることを確かめる", "処理": "3本の日の列の最後の日を比べる", "引数": [], "戻り値": []}
+# {"責務": "共通の評価最終日が口座ごとの最後の日の最小になることを確かめる", "処理": "最後の日が1日違う2本の日の列で、小さい方を取ることを比べる", "引数": [], "戻り値": []}
 def test_common_last_day_is_minimum() -> None:
-    a = _days("2026-08-26", "2026-08-27", "2026-08-28")
+    a = _days("2026-08-26", "2026-08-27")
     b = _days("2026-08-27", "2026-08-28")
-    assert mr.common_last_day([a, b, a]) == int(_days("2026-08-28")[0])
+    assert mr.common_last_day([a, b, a]) == int(_days("2026-08-27")[0])
+
+
+# {"責務": "現金の区間の集計が共通の最終日より後の行を使わないことを確かめる", "処理": "最終日の後で価格が大きく下がる列を渡し、最終日までの手計算と比べる", "引数": [], "戻り値": []}
+def test_cash_parts_stops_at_common_last_day() -> None:
+    days = _days("2026-08-24", "2026-08-25", "2026-08-26", "2026-08-27", "2026-08-28")
+    opens = np.array([[100.0], [90.0], [80.0], [50.0], [40.0]])
+    closes = np.array([[100.0], [90.0], [80.0], [50.0], [40.0]])
+    target = np.array([0, mr.CASH, mr.CASH, mr.CASH, mr.CASH])
+    legs = [(days, opens, closes, target, None, None, None)]
+    last = int(_days("2026-08-26")[0])
+    parts = run.cash_parts(legs, ["指数"], int(days[0]), last)
+    assert parts["指数"]["現金の区間"] == 1
+    assert parts["指数"]["避けた下げの対数騰落の合計"] == pytest.approx(np.log(80 / 90))
+    assert parts["指数"]["逃した上げの対数騰落の合計"] == 0.0
 
 
 # {"責務": "落ち込みと年の円を確かめる", "処理": "元手からの下げを含む手計算と比べる", "引数": [], "戻り値": []}

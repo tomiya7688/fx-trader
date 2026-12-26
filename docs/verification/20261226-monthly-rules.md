@@ -31,7 +31,7 @@
 
 ## 方法
 
-- 実行: `python scripts/research/monthly_rules_run.py --data <データのフォルダ> --out results/monthly_rules/v2.json`（既存の `--out` は上書きせず失敗します）
+- 実行: `python scripts/research/monthly_rules_run.py --data <データのフォルダ> --out results/monthly_rules/v2_repro.json`（既存の `--out` は上書きせず失敗します。再現は未作成の名前で測り、`v2.json` と照合します。再現手順の節を参照）
 - 信号は月末の引けまでの値で作り、翌月の最初の日の寄りで売買します。2026年8月は後の月の行が無いため、月末にしません。
 - 先読みの検査: 全部の月で、月初の行より後を切り、その行の終値を壊しても建玉が変わらないことを実行時に確かめます。試験は`tests/predict/test_monthly_rules.py`です。
 - 口座は複利です。買う時は現金の全部を使います。持ち続けは同じ初日に買います。
@@ -129,12 +129,13 @@
 
 ## 再現手順
 
-1. 作業コピーで`python scripts/research/monthly_rules_run.py --data <データのフォルダ> --out results/monthly_rules/v2.json`を実行します。
-2. `results/monthly_rules/v2.json`の`固定値のSHA256`と`入力のSHA256`を照合します。`入力のSHA256`には、DBの行に加えて`config/accumulate.toml`、`config/trend_venue.toml`、`config/scoreboard.toml`、`config/equity_splits.json`の中身のSHA256も入ります。
+1. 作業コピーで`python scripts/research/monthly_rules_run.py --data <データのフォルダ> --out results/monthly_rules/v2_repro.json`を実行します。`v2_repro.json`は未作成のファイル名で、既存の`v2.json`は上書きしません。
+2. `results/monthly_rules/v2_repro.json`と`results/monthly_rules/v2.json`の`固定値のSHA256`と`入力のSHA256`を照合します。両方が一致すれば、同じ入力と同じ固定値で再現できたことになります。`入力のSHA256`には、DBの行に加えて`config/accumulate.toml`、`config/trend_venue.toml`、`config/scoreboard.toml`、`config/equity_splits.json`の中身のSHA256も入ります。
 
 ## 版の変更（v1からv2）
 
 - 理由: レビュー指摘4件の修正（期末の売る費用が、期間の短い口座で捨てられる問題、暗号資産に最小数量と刻みを入れていない問題、入力のハッシュに設定ファイルが無い問題、既存の結果を上書きできる問題）。
 - 値の変化: 指数と`1306.T`と乗り換えは変わりません。暗号資産の10か月線は、規則の合計が+159,665円から+159,569円（−96円）、持ち続けが+182,362円から+182,288円（−74円）になりました。判定は変わりません。
 - v1の結果ファイルは削除しました。v1は最小数量と設定ハッシュを入れる前の計算で、同じ版として再現できないためです（版の数字は変えていません。固定値は`version`を上げずに、計算の仕様だけを直しました）。
-- 修正した箇所: `simulate`の最小数量（`minimum`）、`account`の共通の最終日（`mr.common_last_day`）、入力のハッシュの追加、`--out`の既存ファイルの確認。
+- 修正した箇所: `simulate`の最小数量（`minimum`）、`account`の共通の最終日（`mr.common_last_day`）、現金の区間の集計（`cash_parts`、開始日と共通の最終日の両方で切る）、入力のハッシュの追加、`--out`の既存ファイルの確認。
+- 追加の再測定（2026-12-27）: 現金の区間の集計を直して測り直した結果（未作成の名前で出力）は、保存済みの`v2.json`と全項目が一致しました。値の変化はないため`v2.json`は変えていません。

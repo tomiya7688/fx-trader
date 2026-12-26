@@ -203,6 +203,26 @@ def compare(make, start: str, capital: float, judge: dict) -> dict:
 
 
 # {
+#   "責務": {"cash_parts": "口座ごとの現金の区間を、開始日から共通の最終日までの行だけで集計する"},
+#   "処理": ["開始日以上かつ共通の最終日以下の行だけで現金の区間を数える", "避けた下げと逃した上げを対数騰落の合計で分ける"],
+#   "引数": {"legs": "口座ごとの(日番号, 寄値の行列, 終値の行列, 建玉, 費用, 刻み, 最小数量)", "names": "口座の名前", "first": "開始の日番号", "last": "共通の最終日の日番号"},
+#   "戻り値": "口座名ごとの現金の区間の辞書"
+# }
+def cash_parts(legs: list[tuple], names: list[str], first: int, last: int) -> dict:
+    parts = {}
+    for label, (d, o, x, target_all, _, _, _) in zip(names, legs, strict=True):
+        # 開始日以上かつ共通の最終日以下の行だけを使い、account() と同じ範囲で切る
+        keep = (d >= first) & (d <= last)
+        moves = mr.cash_episodes(o[keep, 0], x[keep, 0], target_all[keep])
+        parts[label] = {
+            "現金の区間": len(moves),
+            "避けた下げの対数騰落の合計": float(sum(m for m in moves if m < 0)),
+            "逃した上げの対数騰落の合計": float(sum(m for m in moves if m > 0)),
+        }
+    return parts
+
+
+# {
 #   "責務": {"candidate2": "10か月線の出し入れを、指数・1306.T・暗号資産の現物で測る"},
 #   "処理": ["対象ごとに信号を作り、先読みの検査をしてから、主と隣の月数を測る"],
 #   "引数": {"cfg": "固定値", "data": "データのフォルダ"},
@@ -284,15 +304,7 @@ def candidate2(cfg: dict, data: Path) -> dict:
             if months == c["months"]:
                 first = hfx.day_number(start)
                 names = c["crypto_symbols"] if len(legs) > 1 else [name]
-                parts = {}
-                for label, (d, o, x, target_all, _, _, _) in zip(names, legs, strict=True):
-                    keep = d >= first
-                    moves = mr.cash_episodes(o[keep, 0], x[keep, 0], target_all[keep])
-                    parts[label] = {
-                        "現金の区間": len(moves),
-                        "避けた下げの対数騰落の合計": float(sum(m for m in moves if m < 0)),
-                        "逃した上げの対数騰落の合計": float(sum(m for m in moves if m > 0)),
-                    }
+                parts = cash_parts(legs, names, first, mr.common_last_day([leg[0] for leg in legs]))
                 free = account(
                     [(d, o, x, t, np.zeros(1), s, m) for d, o, x, t, _, s, m in legs],
                     first,
