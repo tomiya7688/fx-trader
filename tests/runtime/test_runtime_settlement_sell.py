@@ -116,7 +116,10 @@ def store(tmp_path):
 
 
 # {
-#   "責務": {"test_settings_come_from_the_frozen_allocator_values": "固定値が前向き記録の値と同じことを確かめる"},
+#   "責務": {
+#     "test_settings_come_from_the_frozen_allocator_values":
+#       "固定値が前向き記録の値と同じことを確かめる"
+#   },
 #   "処理": ["読んだ値を比べる"],
 #   "引数": {},
 #   "戻り値": []
@@ -161,7 +164,10 @@ def test_settlement_day_sells_and_buys_back_and_records_to_the_ledger(store):
 
 
 # {
-#   "責務": {"test_other_days_and_fx_holidays_place_nothing": "対象外の日と休場日に注文が無いことを確かめる"},
+#   "責務": {
+#     "test_other_days_and_fx_holidays_place_nothing":
+#       "対象外の日と休場日に注文が無いことを確かめる"
+#   },
 #   "処理": ["1日を進めて注文を調べる"],
 #   "引数": {"store": "pytestが渡す値", "day": "pytestが渡す値"},
 #   "戻り値": []
@@ -175,7 +181,10 @@ def test_other_days_and_fx_holidays_place_nothing(store, day):
 
 
 # {
-#   "責務": {"test_a_late_start_or_a_stale_pair_skips_the_day": "古い気配と遅い開始では建てないことを確かめる"},
+#   "責務": {
+#     "test_a_late_start_or_a_stale_pair_skips_the_day":
+#       "古い気配と遅い開始では建てないことを確かめる"
+#   },
 #   "処理": ["1組を古くし、期限の後に気配を足す"],
 #   "引数": {"store": "pytestが渡す値"},
 #   "戻り値": []
@@ -193,7 +202,10 @@ def test_a_late_start_or_a_stale_pair_skips_the_day(store):
 
 
 # {
-#   "責務": {"test_the_size_ignores_quotes_after_the_decision": "大きさが未来の気配に依らないことを確かめる"},
+#   "責務": {
+#     "test_the_size_ignores_quotes_after_the_decision":
+#       "大きさが未来の気配に依らないことを確かめる"
+#   },
 #   "処理": ["判断より後に高い気配を置いて数量を調べる"],
 #   "引数": {"store": "pytestが渡す値", "tmp_path": "pytestが渡す値"},
 #   "戻り値": []
@@ -209,7 +221,10 @@ def test_the_size_ignores_quotes_after_the_decision(store, tmp_path):
 
 
 # {
-#   "責務": {"test_an_unfilled_entry_is_canceled_and_not_filled_late": "期限を過ぎた注文が約定しないことを確かめる"},
+#   "責務": {
+#     "test_an_unfilled_entry_is_canceled_and_not_filled_late":
+#       "期限を過ぎた注文が約定しないことを確かめる"
+#   },
 #   "処理": ["遅い気配を足し、停止まで進める"],
 #   "引数": {"store": "pytestが渡す値"},
 #   "戻り値": []
@@ -229,7 +244,10 @@ def test_an_unfilled_entry_is_canceled_and_not_filled_late(store):
 
 
 # {
-#   "責務": {"test_a_restart_inside_the_window_does_not_enter_twice": "再起動で二重に建てないことを確かめる"},
+#   "責務": {
+#     "test_a_restart_inside_the_window_does_not_enter_twice":
+#       "再起動で二重に建てないことを確かめる"
+#   },
 #   "処理": ["同じ記録で脚を2回作る"],
 #   "引数": {"store": "pytestが渡す値"},
 #   "戻り値": []
@@ -244,7 +262,10 @@ def test_a_restart_inside_the_window_does_not_enter_twice(store):
 
 
 # {
-#   "責務": {"test_a_blocked_leg_does_not_enter": "止められた脚が建てないことを確かめる"},
+#   "責務": {
+#     "test_a_blocked_leg_does_not_enter":
+#       "止められた脚が建てないことを確かめる"
+#   },
 #   "処理": ["止める関数を真にして1日を進める"],
 #   "引数": {"store": "pytestが渡す値"},
 #   "戻り値": []
@@ -257,7 +278,10 @@ def test_a_blocked_leg_does_not_enter(store):
 
 
 # {
-#   "責務": {"test_the_stop_loses_about_the_day_budget_and_halts_the_next_event": "逆指値の損と停止の床を確かめる"},
+#   "責務": {
+#     "test_the_stop_loses_about_the_day_budget_and_halts_the_next_event":
+#       "逆指値の損と停止の床を確かめる"
+#   },
 #   "処理": ["価格を2%上げ、次の決済日も進める"],
 #   "引数": {"store": "pytestが渡す値"},
 #   "戻り値": []
@@ -282,7 +306,10 @@ def test_the_stop_loses_about_the_day_budget_and_halts_the_next_event(store):
 
 
 # {
-#   "責務": {"test_bad_settings_are_rejected": "範囲外の設定を拒むことを確かめる"},
+#   "責務": {
+#     "test_bad_settings_are_rejected":
+#       "範囲外の設定を拒むことを確かめる"
+#   },
 #   "処理": ["1行を書き換えて読み込む"],
 #   "引数": {"tmp_path": "pytestが渡す値", "line": "pytestが渡す値"},
 #   "戻り値": []
@@ -301,7 +328,10 @@ def test_bad_settings_are_rejected(tmp_path, line):
 
 
 # {
-#   "責務": {"test_run_virtual_does_not_enable_the_leg_by_default": "指定しなければ脚が動かないことを確かめる"},
+#   "責務": {
+#     "test_run_virtual_does_not_enable_the_leg_by_default":
+#       "指定しなければ脚が動かないことを確かめる"
+#   },
 #   "処理": ["引数の既定と常駐の一覧を調べる"],
 #   "引数": {},
 #   "戻り値": []
@@ -313,7 +343,10 @@ def test_run_virtual_does_not_enable_the_leg_by_default():
 
 
 # {
-#   "責務": {"test_run_virtual_trades_the_leg": "run_virtual の運転で脚が建てて返し、記録に残る"},
+#   "責務": {
+#     "test_run_virtual_trades_the_leg":
+#       "run_virtual の運転で脚が建てて返し、記録に残る"
+#   },
 #   "処理": [
 #     "版の無い運転に脚を付け、偽の時計で仲値の前から返しの後まで進める",
 #     "停止の操作で終える"
