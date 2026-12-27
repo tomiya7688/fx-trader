@@ -199,7 +199,8 @@ def approve_summary(results: list[tuple[str, OperationResult]], label: str = "�
     failed = [f"{scope_label(s)}({r.message})" for s, r in results if not r.accepted]
     if failed:
         text += "作れなかった対象: " + " / ".join(failed)
-    return text + " 結果は下の「依頼の結果」の欄に出します。"
+    # 「依頼の結果」は上のタブにも同じ名前があるため、見える結果の欄は位置で指す
+    return text + " 結果は画面の下の欄に出します。"
 
 
 # {
@@ -273,11 +274,13 @@ EMPTY_NOTES: dict[str, str] = {
 #     "緊急停止なら、その理由だけを返す",
 #     "それ以外は、取引の処理が待っている基準の文を全部返す"
 #   ],
-#   "引数": {"row": "銘柄の状態"},
+#   "引数": {"row": "銘柄の状態", "overall_mode": "全体のモード(行の理由が空の時に使う)"},
 #   "戻り値": {"reasons": "理由の文の一覧(省かない)"}
 # }
-def symbol_reasons(row) -> list[str]:
-    return waiting_reasons(row.mode, () if row.resume is None else row.resume.unmet)
+def symbol_reasons(row, overall_mode: str = "") -> list[str]:
+    reasons = waiting_reasons(row.mode, () if row.resume is None else row.resume.unmet)
+    # 行の理由が無い時(評価中の銘柄など)は、全体の評価中・緊急停止の理由を出す
+    return reasons or overall_reasons(overall_mode)
 
 
 # {
@@ -379,7 +382,9 @@ def view_tables(view: StatusView) -> dict[str, Table]:
             else f"取引日 {row.resume.days_done}/{row.resume.days_needed}、"
             f"件数 {row.resume.trades_done}/{row.resume.trades_needed}"
         )
-        approval = symbol_approval_short(row.approval, row.mode == "practice", symbol_reasons(row))
+        approval = symbol_approval_short(
+            row.approval, row.mode == "practice", symbol_reasons(row, view.overall_mode)
+        )
         mode = _MODES.get(row.mode, row.mode)
         symbols.append([row.symbol, mode, approval, price, fresh, predicted, resume])
     alerts = [
@@ -744,7 +749,7 @@ class StatusWindow(QMainWindow):
         self._scopes = ["all", *[row.symbol for row in view.symbols]]
         self._symbol_details = {
             row.symbol: symbol_approval_detail(
-                row.approval, row.mode == "practice", symbol_reasons(row)
+                row.approval, row.mode == "practice", symbol_reasons(row, view.overall_mode)
             )
             for row in view.symbols
         }

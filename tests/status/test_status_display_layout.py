@@ -26,7 +26,12 @@ from fx_trader.ledger.journal import save  # noqa: E402
 from fx_trader.ledger.records import ModeChange  # noqa: E402
 from fx_trader.modes.state import make_reason  # noqa: E402
 from fx_trader.modes.status import CHECK_TEXT, ORDER_NOTE  # noqa: E402
-from fx_trader.status.gui import StatusWindow, symbol_approval_short, view_tables  # noqa: E402
+from fx_trader.status.gui import (  # noqa: E402
+    StatusWindow,
+    approve_summary,
+    symbol_approval_short,
+    view_tables,
+)
 from fx_trader.status.snapshot import ResumeProgress, SymbolSnapshot  # noqa: E402
 from fx_trader.status.store import StatusStore  # noqa: E402
 from fx_trader.status.view import load_view  # noqa: E402
@@ -351,3 +356,63 @@ def test_selection_survives_refresh(tmp_path):
         assert detail_label(win).text() == before
     finally:
         win.close()
+
+
+# {
+#   "責務": {
+#     "test_row_gives_overall_reason": "評価中の銘柄の表の短い文が基準待ちで出ることを確かめる"
+#   },
+#   "処理": ["全体を評価中にし、理由の無い銘柄の表の承認欄が基準待ちの文で始まることを確かめる"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_row_gives_overall_reason(tmp_path):
+    rows = [
+        ModeChange(
+            NOW - 86_400_000, "USD_JPY", "evaluation", make_reason("permit", (), "利用者の承認")
+        )
+    ]
+    symbols = (SymbolSnapshot("USD_JPY", 150.25, NOW - 2000, ResumeProgress(3, 10, 40, 100)),)
+    win = make_window(tmp_path, rows, symbols)
+    try:
+        _, rows_by_symbol = view_tables(load_view(win.ledger_path, win.status_path, NOW))["symbols"]
+        by_symbol = {row[0]: row for row in rows_by_symbol}
+        # 表の短い文は「基準待ち」の件数で示し、全体の理由の全文は行を選んだ時の欄に出す
+        assert by_symbol["USD_JPY"][2].startswith("承認済み・基準待ち")
+    finally:
+        win.close()
+
+
+# {
+#   "責務": {
+#     "test_selected_evaluation_row_shows_overall_reason": "評価中の行の全文に全体の理由を出す"
+#   },
+#   "処理": ["USD_JPYを評価中にして行を選び、承認の全文の欄に全体が評価中の文が入ることを確かめる"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_selected_evaluation_row_shows_overall_reason_in_full(tmp_path):
+    rows = [
+        ModeChange(
+            NOW - 86_400_000, "USD_JPY", "evaluation", make_reason("permit", (), "利用者の承認")
+        )
+    ]
+    symbols = (SymbolSnapshot("USD_JPY", 150.25, NOW - 2000, ResumeProgress(3, 10, 40, 100)),)
+    win = make_window(tmp_path, rows, symbols)
+    try:
+        select_symbol(win, "USD_JPY")
+        assert "全体が評価中です" in detail_label(win).text()
+    finally:
+        win.close()
+
+
+# {
+#   "責務": {"test_bulk_result_names_the_visible_panel": "一括の結果の文は見える欄を指す"},
+#   "処理": ["件数の文を作り、同じ名前のタブを指す言い方が無いことを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_bulk_result_names_the_visible_panel():
+    text = approve_summary([])
+    assert "「依頼の結果」の欄" not in text
+    assert "結果は画面の下の欄に出します" in text
