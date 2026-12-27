@@ -273,3 +273,20 @@ def test_past_adverse_with_zero_min_rows_leaves_first_row_nan_and_does_not_fail(
     out = bg.past_adverse(np.array([0.1, -0.2, 0.3]), 0.99, 0, 0.0)
     assert np.isnan(out[0])
     assert np.isfinite(out[1:]).all()
+
+
+# {
+#   "責務": {"test_missing_or_zero_adverse_is_skipped_and_budget_still_binds":
+#     "不利な動きが非有限(NaN)か0の取引は建てず、有限の取引は日の予算÷不利な動きを超えない"},
+#   "処理": ["NaNと0を含む3件を配分し、NaNと0の件は0、有限の件は予算の上限以下を確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_missing_or_zero_adverse_is_skipped_and_budget_still_binds():
+    t = make(3)
+    t.adverse[:] = [np.nan, 0.2, 0.0]
+    result = bg.run(t, LIMITS)
+    assert result.notional[0] == 0.0
+    assert result.notional[2] == 0.0
+    assert 0.0 < result.notional[1] <= LIMITS.day_budget_jpy / 0.2
+    assert result.reasons["日の予算"] == 2
