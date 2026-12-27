@@ -1699,6 +1699,12 @@ state = "未接続"
 basis = "物差し・取引器のどちらからも import をたどって到達しない"
 
 [[part]]
+path = "src/fx_trader/runtime/live_wire.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "実口座の組み立て(設定が有効な時だけ鍵と接続を作る)。cli.py の仮想運転の起動から使う。物差し・取引器の roots からは未到達。試験は tests/runtime"
+
+[[part]]
 path = "src/fx_trader/runtime/mm_paper.py"
 kind = "取引"
 state = "未接続"
