@@ -14,10 +14,12 @@ import fx_trader.runtime.resident as resident
 from fx_trader.cli import build_parser, main
 from fx_trader.ledger.journal import load
 from fx_trader.ledger.records import Fill, ModeChange, Trade
+from fx_trader.runtime.runtime import Providers, Runtime
 from fx_trader.services.registry import load_registry
 from fx_trader.status.operations import submit_operation, trader_alive
 from fx_trader.status.store import StatusStore
 from fx_trader.storage import Store
+from fx_trader.trading.virtual import jpy_only
 
 ROOT = Path(__file__).parent.parent.parent
 NOW = 1_700_000_000_000
@@ -246,3 +248,69 @@ def test_a_request_is_claimed_by_only_one_connection(tmp_path):
         first.add_request("approve", {"scope": "USD_JPY"}, NOW)
         claimed = first.claim(NOW) + second.claim(NOW)
     assert len(claimed) == 1
+
+
+# {
+#   "責務": {"test_the_switch_is_clean": "版の取り込みの作り直しが、緊急停止や不一致を作らない"},
+#   "処理": ["版が無い間は何も操作せず、版を返して、作り直した運転と記録を調べる"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替え", "caplog": "ログ"},
+#   "戻り値": []
+# }
+def test_the_switch_to_adopted_versions_is_clean(tmp_path, monkeypatch, caplog):
+    seen = {}
+    now = [START]
+    answers = [["a"]]
+    real_loop = app.run_loop
+
+    def loop(runtime, *args, **kwargs):
+        if not runtime.targets:
+            return real_loop(runtime, *args, **kwargs)
+        seen["runtime"] = runtime
+        return 0
+
+    def sleep(seconds):
+        now[0] += 5_000
+        time.sleep(0.001)
+        assert now[0] < START + 3_600_000, "版が取り込まれません"
+
+    monkeypatch.setattr(app, "targets_from_versions", lambda root, versions: [target()])
+    monkeypatch.setattr(app, "ledger_ids_from_versions", lambda root, versions: {})
+    monkeypatch.setattr(app, "run_loop", loop)
+    cfg = config()
+    app.run_virtual(
+        db_path=tmp_path / "fx.sqlite3",
+        status_path=tmp_path / "status.sqlite3",
+        models_root=tmp_path / "models",
+        versions=[],
+        clock=lambda: now[0],
+        sleep=sleep,
+        predict_config=cfg.predict,
+        modes_config=cfg.modes,
+        fx_holidays=cfg.fx_holidays,
+        idle_symbols=((SOURCE, SYMBOL),),
+        find_versions=lambda: answers.pop(0),
+    )
+    assert not seen["runtime"].trader.emergency
+    assert "起動時の照合で不一致" not in caplog.text
+    with Store(tmp_path / "fx.sqlite3") as ledger:
+        assert not [item for item in load(ledger, ModeChange) if item.mode == "emergency"]
+
+
+# {
+#   "責務": {"test_an_idle_runtime_writes_no_judgments": "版が無い間は判定を書かない"},
+#   "処理": ["暗号資産の銘柄も対象にして、日の境目を越える2回の tick の前後の記録を比べる"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_an_idle_runtime_writes_no_mode_judgments(tmp_path):
+    cfg = config()
+    with Store(tmp_path / "fx.sqlite3") as ledger, StatusStore(tmp_path / "s.sqlite3") as status:
+        providers = Providers(None, None, None, None, jpy_only)
+        runtime = Runtime(
+            ledger, status, cfg, [], providers, source=SOURCE, listed_symbols=[SYMBOL, "BTC_JPY"]
+        )
+        runtime.start(START)
+        before = load(ledger, ModeChange)
+        for days in (0, 1, 2, 8, 40):
+            runtime.tick(START + days * 86_400_000 + 1)
+        assert load(ledger, ModeChange) == before
