@@ -2224,11 +2224,29 @@ def _allocation(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_live_inner": "保存した鍵から実口座の業者の接続を作る。呼ばれた時だけ部品に触れる"},
+#   "処理": [
+#     "設定が有効な時だけ wire_live から呼ばれる。それ以前は鍵の保存先と通信の関数に触れない",
+#     "鍵が揃えば GMO コインFX の接続を作り、揃わなければ None を返す"
+#   ],
+#   "戻り値": {"broker": "業者の接続。鍵が無ければNone"},
+#   "補足": ["有効・無効は設定ファイル(config/live.toml)だけで決まる。コマンドの引数では決めない"]
+# }
+def _live_inner():
+    from fx_trader.brokers.gmo_https import https_get
+    from fx_trader.runtime.live_wire import gmo_fx_inner
+    from fx_trader.status.credentials import WindowsCredentialStore
+
+    # 鍵の保存先は、ここで初めて作る(呼ばれるまで Windows の部品に触れない)
+    return gmo_fx_inner(WindowsCredentialStore(), https_get)()
+
+
+# {
 #   "責務": {"_run_virtual": "採用した版で、仮想口座の運用を停止の操作まで続ける"},
 #   "処理": [
 #     "二重起動を防ぐロックを取り、ログと処理番号のファイルを用意する",
 #     "版の指定が無ければ(常駐)、固定した版を調べる。無くても運転へ進み、後で調べ直す",
-#     "設定を読み、仮想運用の常駐を実行する"
+#     "設定を読み、実口座の設定(設定と同じ場所の live.toml)を渡して仮想運用の常駐を実行する"
 #   ],
 #   "引数": {
 #     "context": "実行の情報",
@@ -2243,7 +2261,14 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.predict.config import load_predict_config
     from fx_trader.runtime import app
     from fx_trader.runtime.accounts import load_accounts_config
+    from fx_trader.runtime.live_wire import LiveSettings
 
+    # 実口座の設定は設定と同じ場所の live.toml。有効かは運転の組み立てがこのファイルを読んで決める
+    live = LiveSettings(
+        path=context.config_path.parent / "live.toml",
+        inner=_live_inner,
+        clock=context.now_ms,
+    )
     # 口座の設定は、指定がなければ既定のファイルがある時だけ読む。なければmainの1口座
     accounts_path = args.accounts or _DEFAULT_ACCOUNTS
     accounts = (
@@ -2277,6 +2302,7 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
             paper_db_path=context.config.paper_db_path,
             idle_symbols=runner.configured_symbols(context.config),
             find_versions=find_versions,
+            live=live,
         )
 
 
