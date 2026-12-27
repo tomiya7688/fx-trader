@@ -111,4 +111,4 @@
 ## 未決事項
 
 - 利用者が自分の鍵で `check-key` を実行し、表示を取引所の画面と見比べること。特に、0件の時の応答の形、FXと暗号資産のキーの共通性です。
-- `scripts/ops/gmo_order_latency.py` は `/private/v1/...` で署名しており、公式のサンプルと違います。実行前に直す必要があります。
+- `scripts/ops/gmo_order_latency.py` は署名を `gmo_fx.sign` に任せ、署名のパスを `/v1/...`（送信先は `/private` + そのパス）に直しました（テスト `tests/ops/test_gmo_order_latency.py`）。POSTは接続部品に持たせず、道具の中に残しています。
