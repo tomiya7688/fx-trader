@@ -687,6 +687,12 @@ def test_an_inconsistent_or_broken_ledger_blocks_new_entries(store, case):
 def test_an_unreadable_ledger_blocks_new_entries(store, monkeypatch):
     real = store.ledger_rows
 
+    # {
+    #   "責務": {"fail": "約定の読み込みだけを失敗させる"},
+    #   "処理": ["約定なら例外を出し、他は本物を呼ぶ"],
+    #   "引数": {"kind": "記録の種類"},
+    #   "戻り値": {"rows": "記録の行"}
+    # }
     def fail(kind: str):
         if kind == "fill":
             raise sqlite3.OperationalError("disk I/O error")
