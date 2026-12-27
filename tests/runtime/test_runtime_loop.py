@@ -440,7 +440,12 @@ def test_start_fixes_the_adopted_version_once_per_symbol(ledger, status):
     assert len(again) == 2 and restore(again).model_of(SYMBOL)[1] == long.version
 
 
-def test_revocation_request_stops_real_orders_and_completes_without_a_connection(ledger, status):
+# {
+#   "責務": {"テスト": "取消要求は実の注文を止め、業者がない間は取消を完了にしないことを確かめる"},
+#   "引数": {"ledger": "記録(フィクスチャ)", "status": "状態の保存(フィクスチャ)"},
+#   "戻り値": []
+# }
+def test_revocation_request_stops_real_orders_and_waits_for_a_connection(ledger, status):
     runtime = make(ledger, status)
     runtime.start(START)
     run(runtime, START, START + MINUTE_MS)
@@ -452,10 +457,16 @@ def test_revocation_request_stops_real_orders_and_completes_without_a_connection
     status.add_request("revoke_approval", {"scope": SYMBOL, "close_now": "1"}, at)
     run(runtime, at + MINUTE_MS, at + MINUTE_MS)
     result = status.requests()[0]
-    assert result.status == "done" and "取消済み" in result.result
-    assert "実の建玉はありません" in result.result
+    # 業者に接続できない間は決済を始められないので、取消は進めず取消中のままにする(取消済みにしない)
+    assert result.status == "done" and "承認の取消中" in result.result
+    assert "取消済み" not in result.result
+    # 接続がない時は建玉の有無を確かめられないので、「ない」とは書かず業者の画面で確認を案内する
+    assert "実の建玉を確認も決済もできません" in result.result
+    assert "業者の画面で確認" in result.result
+    assert "実の建玉はありません" not in result.result
     state = restore(load(ledger, ModeChange))
-    assert state.mode(SYMBOL) == "evaluation" and state.scope(SYMBOL).approved is False
+    # 取消中は承認の記録が残り、実の新規注文は止まっている(取消済みではないので評価へ戻さない)
+    assert state.scope(SYMBOL).revoke == "requested" and state.mode(SYMBOL) == "practice"
     assert runtime.manager.can_trade_real(SYMBOL) is False
 
 

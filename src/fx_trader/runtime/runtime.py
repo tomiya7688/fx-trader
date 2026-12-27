@@ -1409,7 +1409,10 @@ class Runtime:
         stage = slot.manager.state.scope(scope).revoke or "requested"
         message = f"{scope}の新規の注文を止めました({REVOKE_TEXT[stage]})"
         if close_now and self.real_trader is None:
-            message += "。実の業者の接続がないため、決済する実の建玉はありません"
+            message += (
+                "。実の業者の接続がないため、実の建玉を確認も決済もできません。"
+                "業者の画面で確認してください"
+            )
         return True, message
 
     # {
