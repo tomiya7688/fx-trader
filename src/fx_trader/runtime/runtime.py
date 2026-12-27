@@ -551,6 +551,32 @@ class Runtime:
         self._publish(now_ms)
 
     # {
+    #   "責務": {"give_up": "失敗の上限で運転を終える時、理由を通知に残し状態を公開する"},
+    #   "処理": [
+    #     "critical の通知 runtime_fault_exit を、例外の型と連続回数つきで足す",
+    #     "状態の公開を試す。失敗は元の例外を隠さないようログに残すだけにする"
+    #   ],
+    #   "引数": {
+    #     "now_ms": "現在の時刻", "error": "最後に起きた例外", "faults": "続けて失敗した回数"
+    #   },
+    #   "戻り値": [],
+    #   "副作用": ["通知を足す", "状態の保存先へ公開する"],
+    #   "補足": ["建玉は決済しません。終わった後は tick が無いため、仮想の建玉は監視されません"]
+    # }
+    def give_up(self, now_ms: int, error: Exception, faults: int) -> None:
+        self._note(
+            now_ms,
+            "critical",
+            "runtime_fault_exit",
+            f"続けて{faults}回失敗したため運転を終えます({type(error).__name__})。"
+            "仮想の建玉は監視されません。再起動すると照合します",
+        )
+        try:
+            self._publish(now_ms)
+        except Exception:  # noqa: BLE001  公開の失敗で元の例外を隠さない
+            _logger.exception("終了の理由の公開に失敗しました")
+
+    # {
     #   "責務": {"close": "止まる時の最後の処理。止まったことを通知して、状態を公開する"},
     #   "引数": {"now_ms": "現在の時刻"},
     #   "戻り値": []
@@ -1673,6 +1699,7 @@ def run_loop(
             faults += 1
             runtime.fault(now, error)
             if faults >= max_faults:
+                runtime.give_up(now, error, faults)
                 raise
         ticks += 1
         if runtime.stopping and (runtime.finished or now - stop_ms >= drain_s * 1000):

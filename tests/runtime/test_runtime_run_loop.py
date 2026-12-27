@@ -106,3 +106,21 @@ def test_a_failing_tick_followed_by_a_good_one_resets_the_count(ledger, status):
 
     runtime.tick = flaky
     assert run_loop(runtime, Clock(), lambda seconds: None, max_faults=2, max_ticks=10) == 10
+
+
+def test_giving_up_after_the_limit_leaves_an_exit_note_on_the_status(ledger, status):
+    # 上限に達して止まる時、終了の理由を通知として状態に残すことを確かめる
+    runtime = make(ledger, status)
+    runtime.start(START)
+
+    def broken(now_ms):
+        raise RuntimeError("想定外")
+
+    runtime.tick = broken
+    with pytest.raises(RuntimeError):
+        run_loop(runtime, Clock(), lambda seconds: None, max_faults=2)
+    _, snapshot = status.snapshot()
+    exits = [item for item in snapshot.alerts if item.code == "runtime_fault_exit"]
+    assert exits and exits[0].level == "critical"
+    assert "RuntimeError" in exits[0].message
+    assert "監視されません" in exits[0].message
