@@ -85,6 +85,7 @@
 ## バグ探索の報告
 
 - [網羅表（どこまで探したか）](bug-sweep-coverage.md)
+- [2026-12-28 sources・ledger・storage](bug-report-2026-12-28-sources.md)
 - [2026-12-25 modes](bug-report-2026-12-25-modes.md)
 - [2026-12-25 trading](bug-report-2026-12-25-trading.md)
 - [2026-12-25 trading-cost](bug-report-2026-12-25-trading-cost.md)

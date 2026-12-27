@@ -4,7 +4,7 @@
 
 - 目的: アプリ全体のパッケージごとに、バグ探索をどこまで確認したかを記録します。
 - 状態: 有効（承認と昇格の経路を2026-12-24に確認。見つかった件数は0）
-- 最終確認日: 2026-12-27
+- 最終確認日: 2026-12-28
 - 親ページ: [バグハンターの作業手順](../workflow/bug-hunt.md)
 - 関連: [バグ報告の一覧](README.md)
 
@@ -64,10 +64,10 @@
 | `respawn（モジュール）` | 未確認 | - | - | - |
 | `runtime` | 一部 | 2026-12-24 | 0 | 承認の依頼の処理（_approve）と台帳の読み込み（_promotion_data）のみ。他の経路は未確認 |
 | `services` | 未確認 | - | - | - |
-| `sources` | 一部 | 2026-12-26 | 1件（`sources/external_data.py` の `fetch_text`: 本文の途中切れ・UTF-8として読めない本文で取り込み全体が止まる。修正済み、回帰テスト3件） | 外部データ取り込みの `fetch_text` のみ確認。他の取得元（`dukascopy`・`gmo_trades` など）は未確認 |
+| `sources` | 一部 | 2026-12-28 | 2件（修正済み1件: `sources/__init__.py` の `decimal_value` が NaN と無限大を通していた、Issue [#245](https://github.com/tomiya7688/fx-trader/issues/245)、回帰テスト `tests/sources/test_decimal_value.py`。未修正の再現1件（`gmo_trades.parse_trades`・`gmo_swaps.parse_calendar` が `nan` を通す。次の候補）。2026-12-26の修正1件: `sources/external_data.py` の `fetch_text`、回帰テスト3件） | 2026-12-26は `fetch_text` のみ。2026-12-28は `decimal_value` の呼出元と `gmo_trades`・`gmo_swaps`・`bitflyer`・`gmo` の変換を読み、再現。未確認: `dukascopy`・`binance_stream`・`binance_vision` の大半・`yahoo`・`yahoo_daily`・`fxcm`・`histdata`。詳細は [バグ報告 2026-12-28（sources・ledger・storage）](bug-report-2026-12-28-sources.md) |
 | `stats（モジュール）` | 未確認 | - | - | - |
 | `status` | 一部 | 2026-12-26 | 1 | 一括承認の対象選び・判定の文・依頼の作成・期限切れ（60秒）を確認。Web版の承認は未確認。2026-12-26に、承認していない銘柄が実践と表示される欠陥を1件直した（[記録](../verification/20261226-gui-check.md)） |
-| `storage（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、未確認: 保存の重複、ホールドアウトの境目、約定の保存（読みのみ）。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
+| `storage（モジュール）` | 一部 | 2026-12-28 | 0 | 2026-12-26に全行を読んだ。2026-12-28は気配・足・約定・状態の読み書き（150〜400行）を読み、誤りなし。未確認: 保存の重複、ホールドアウトの境目（`claim_holdout`・`advance_holdout_boundary` の `BEGIN IMMEDIATE`）、約定の保存（読みのみ）。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md)、[バグ報告 2026-12-28（sources・ledger・storage）](bug-report-2026-12-28-sources.md) |
 | `strategies` | 未確認 | - | - | - |
 | `streams（モジュール）` | 未確認 | - | - | - |
 | `trading` | 一部 | 2026-12-25 | 0 | 費用を呼ぶ経路（段階Aの取引器と費用の関門、発見期間の往復費用、仮想口座の手数料、判断の費用ゲート）を実行順に確認。既存テスト（tests/trading と tests/costs の265件）通過。未確認: 取引器の全機能、為替の円換算（注意点1）。詳細は [費用経路の報告](bug-report-2026-12-25-trading-cost.md)。2026-12-25に建ての注文の記録失敗を直した（[取引の報告](bug-report-2026-12-25-trading.md)）。未確認: 注文の入口 `modes/gate.py` が倍率の上限を通るか（実取引の接続の前に確かめる） |

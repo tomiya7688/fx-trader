@@ -34,17 +34,24 @@ class SourceMaintenance(SourceError):
 
 # {
 #   "責務": {"decimal_value": "応答の数値をDecimalにする"},
-#   "処理": ["文字列、整数、Decimalだけを受け付けて変換する"],
+#   "処理": [
+#     "文字列、整数、Decimalだけを受け付けて変換する",
+#     "NaNや無限大(文字列のNaNも含む)は数値ではないので弾く"
+#   ],
 #   "引数": {"value": "応答の値"},
-#   "戻り値": {"number": "Decimalの値"},
-#   "エラー": {"SourceError": "floatや数値でない値"}
+#   "戻り値": {"number": "有限のDecimalの値"},
+#   "エラー": {"SourceError": "floatや数値でない値、NaNや無限大"}
 # }
 def decimal_value(value: object) -> Decimal:
     if isinstance(value, (str, Decimal)) or type(value) is int:
         try:
-            return Decimal(value)
+            number = Decimal(value)
         except InvalidOperation as error:
             raise SourceError(f"数値ではありません: {value!r}") from error
+        # Decimal("NaN") や "Infinity" は変換できてしまうため、有限かを別に調べる
+        if not number.is_finite():
+            raise SourceError(f"数値ではありません（有限ではありません）: {value!r}")
+        return number
     raise SourceError(f"数値ではありません: {value!r}")
 
 
