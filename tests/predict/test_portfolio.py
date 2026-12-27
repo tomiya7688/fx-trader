@@ -3162,3 +3162,38 @@ def test_venue_order_returns_one_row_directly():
     ordered = portfolio._venue_order(batch, [], [])
     assert ordered == batch and ordered is not batch
     assert portfolio._venue_order([], [], []) == []
+
+
+def test_the_same_combination_cannot_reuse_its_confirm_period(tmp_path):
+    folder = tmp_path / "work"
+    folder.mkdir()
+    root = folder / "models"
+    config = make_config(confirm_min_days=1)
+    with Store(folder / "db.sqlite3") as store:
+        two_versions(store, root)
+        first = portfolio.run_portfolio(store, root, config, "gmo_fx", T0 + 10 * DAY_MS)
+        second = portfolio.run_portfolio(store, root, config, "gmo_fx", T0 + 10 * DAY_MS)
+    assert first["status"] == "ok"
+    assert "confirm" in first
+    # 2回目は確かめる期間を使えないので、成績を計算せず失敗にする
+    assert second["status"] == "failed"
+    assert "使用済み" in second["reason"]
+    assert "confirm" not in second and "research" not in second
+    assert second["chosen"] == first["chosen"]
+
+
+def test_a_failed_confirm_still_uses_the_period(tmp_path, monkeypatch):
+    folder = tmp_path / "work"
+    folder.mkdir()
+    root = folder / "models"
+    config = make_config(confirm_min_days=1)
+    with Store(folder / "db.sqlite3") as store:
+        two_versions(store, root)
+        break_stage(monkeypatch, "confirm")
+        failed = portfolio.run_portfolio(store, root, config, "gmo_fx", T0 + 10 * DAY_MS)
+        monkeypatch.undo()
+        # 成績を表示・保存する前に記録するので、失敗した模擬でも期間は使用済み
+        again = portfolio.run_portfolio(store, root, config, "gmo_fx", T0 + 10 * DAY_MS)
+    assert failed["status"] == "failed"
+    assert again["status"] == "failed"
+    assert "使用済み" in again["reason"]

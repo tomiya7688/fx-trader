@@ -66,6 +66,11 @@ def _holdout_key(market: str, horizon_min: int) -> str:
     return f"holdout_start:{market}:{horizon_min}"
 
 
+# 組み合わせの確かめる期間の使用の記録は、市場の名前と衝突しない名前と時間幅0で保存する
+_SELECTION_SYMBOL = "portfolio"
+_SELECTION_HORIZON_MIN = 0
+
+
 # {
 #   "責務": {"Store": "SQLiteの1ファイルへの読み書きをまとめる"},
 #   "フィールド": {"_db": "SQLiteの接続。作ったスレッドだけで使う"},
@@ -526,6 +531,46 @@ class Store:
                     market,
                     horizon_min,
                     period_start_ms,
+                ),
+            )
+        return cursor.rowcount == 1
+
+    # {
+    #   "責務": {"claim_selection_period": "確かめる期間の使用を、鍵と期間ごとに1回だけ記録する"},
+    #   "処理": [
+    #     "書き込みを予約して、調べてから追加するまで別の処理が変えないようにする",
+    #     "鍵と期間を合わせた名前を作り、同じ名前の記録が既にあれば何も追加しない",
+    #     "なければ、市場の名前の代わりに組み合わせの名前で追加する"
+    #   ],
+    #   "引数": {
+    #     "key": "組み合わせの鍵(portfolio:で始まり、版の名前と衝突しない)",
+    #     "period_start_ms": "確かめる期間の開始(含む)",
+    #     "period_end_ms": "確かめる期間の終了(含まない)"
+    #   },
+    #   "戻り値": {"claimed": "記録できたらTrue。同じ鍵と期間の記録が既にあればFalse"},
+    #   "副作用": {"データベース": "使った鍵と期間を追加する"},
+    #   "補足": [
+    #     "symbolには組み合わせの名前を入れるため、市場と時間幅の境目の計算には入りません",
+    #     "期間の重なりは調べません。同じ鍵でも期間が違えば別の記録です"
+    #   ]
+    # }
+    def claim_selection_period(self, key: str, period_start_ms: int, period_end_ms: int) -> bool:
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        # 鍵と期間の組を1つの名前にして、版の記録と同じ表で一意にする
+        name = f"{key}@{int(period_start_ms)}-{int(period_end_ms)}"
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            cursor = self._db.execute(
+                "INSERT INTO holdout_uses SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS ("
+                "SELECT 1 FROM holdout_uses WHERE version=?)",
+                (
+                    name,
+                    _SELECTION_SYMBOL,
+                    _SELECTION_HORIZON_MIN,
+                    int(period_start_ms),
+                    int(period_end_ms),
+                    now,
+                    name,
                 ),
             )
         return cursor.rowcount == 1
