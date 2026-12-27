@@ -12,6 +12,7 @@
 # }
 from collections.abc import Sequence
 
+from fx_trader.brokers.errors import SpecUnconfirmed
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange
 from fx_trader.ledger.records import Order as LedgerOrder
 from fx_trader.modes.manager import ModeError, ModeManager, closes_real
@@ -220,7 +221,10 @@ def _entries(orders, scope: str) -> list:
 
 # {
 #   "責務": {"_cancel": "注文1件の取消を依頼し、決着したかを返す"},
-#   "処理": ["業者が注文を知らないと答えたら決着とする", "失敗と応答なしは決着していない"],
+#   "処理": [
+#     "業者が注文を知らないと答えたら決着とする",
+#     "失敗と応答なし、仕様が未確認で送っていない場合は決着していない"
+#   ],
 #   "引数": {"trader": "実口座の trader", "client_id": "注文の番号", "now_ms": "時刻"},
 #   "戻り値": {"ok": "決着したらTrue"}
 # }
@@ -229,6 +233,9 @@ def _cancel(trader: Trader, client_id: str, now_ms: int) -> bool:
         result = trader.broker.cancel_order(client_id, now_ms)
     except OrderNotFound:
         return True
+    except SpecUnconfirmed:
+        # 業者へ送っていないので、決着していない
+        return False
     except BrokerError:
         return False
     return result.state not in UNSETTLED_STATES

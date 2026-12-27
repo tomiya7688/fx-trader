@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
+from fx_trader.brokers.errors import SpecUnconfirmed
 from fx_trader.trading.broker import Broker, BrokerError, GuardedBroker, OrderNotFound
 from fx_trader.trading.records import (
     UNSETTLED_STATES,
@@ -504,6 +505,7 @@ class Trader:
     #     "業者へ送らないときは、一覧を送る前の状態に戻す",
     #     "strictがFalse(逆指値と決済)は、記録に失敗しても送る。建玉を守る操作を止めないため",
     #     "応答があれば、その状態を保存する",
+    #     "仕様が未確認で送らずに止めたら(SpecUnconfirmed)、拒否にして記録し、通知する",
     #     "応答がなければ不明にして記録し、通知する。送り直さない"
     #   ],
     #   "引数": {
@@ -522,6 +524,15 @@ class Trader:
             return None
         try:
             result = call()
+        except SpecUnconfirmed as error:
+            # 仕様が未確認の操作は業者へ何も送られていないので、結果不明ではなく拒否にする
+            rejected = replace(sending, state=OrderState.REJECTED, reason="unconfirmed")
+            self._store(rejected, ts_ms)
+            message = f"仕様が未確認のため業者へ送っていません: {order.client_id}: {error}"
+            self._alert(
+                ts_ms, "warning", "spec_unconfirmed", message, order.symbol, order.position_id
+            )
+            return rejected
         except BrokerError as error:
             unknown = replace(sending, state=OrderState.UNKNOWN, reason="no_response")
             self._store(unknown, ts_ms)
@@ -731,6 +742,7 @@ class Trader:
     #   "処理": [
     #     "有効か不明の逆指値に、取消を1回だけ送る(送り直さない)",
     #     "業者が注文を知らないと答えたら、取消済みにする",
+    #     "仕様が未確認で取消を送らなければ、逆指値は残すとして緊急停止にし、決済を送らない",
     #     "取消の結果が分からなければ、通知して緊急停止にし、決済を送らず一覧で確認する",
     #     "逆指値が約定していれば、手順を終える",
     #     "有効な逆指値がなくなったら、決済の送信に進む"
@@ -748,6 +760,13 @@ class Trader:
                 result = self.broker.cancel_order(order.client_id, ts_ms)
             except OrderNotFound:
                 result = replace(order, state=OrderState.CANCELED, updated_ms=ts_ms)
+            except SpecUnconfirmed:
+                # 取消は業者へ送られていないので、逆指値は残ったままになる。送り直さず止める
+                message = (
+                    f"仕様が未確認のため逆指値の取消を送っていません。逆指値は残っています: {pid}"
+                )
+                self.emergency_stop("cancel_unsent", message, ts_ms, position.symbol, pid)
+                continue
             except BrokerError as error:
                 message = (
                     f"逆指値の取消の結果が分かりません。建玉が守られていないおそれ: {pid}: {error}"
