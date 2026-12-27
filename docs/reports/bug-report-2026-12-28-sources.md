@@ -17,9 +17,13 @@
 
 - 不具合: `sources/__init__.py` の `decimal_value` が、NaN と無限大を数値として返していた（Issue [#245](https://github.com/tomiya7688/fx-trader/issues/245)）。
   - 再現: 修正前は `"NaN"`・`"nan"`・`"sNaN"`・`"Infinity"`・`"-Infinity"`、`Decimal("NaN")`・`Decimal("-Infinity")` の7件が `SourceError` にならなかった（`tests/sources/test_decimal_value.py`、失敗7件を確認）。
-  - 期待: 有限でない値は `SourceError`。関数の説明（数値でない値は SourceError）と一致させる。
+  - 期待: 有限でない値は弾く。形の違い（数値でない文字列など）と区別するため、`NonFiniteValue`（`SourceError` の子）を送出する。
   - 影響: 下流の `Quote`・`Bar`・`Execution` の検査（有限の正の値）で最終的に弾かれるため、確認した経路では誤った金額は出なかった。検査を通らない経路では NaN が入りうる。重要度は低〜中。
-  - 修正: 変換後に `is_finite()` を調べ、有限でなければ `SourceError` にした。
+  - 修正: 変換後に `is_finite()` を調べ、有限でなければ `NonFiniteValue` を送出する（`src/fx_trader/sources/__init__.py`）。
+  - 審査で見つかった退行と直した経緯: 最初の修正（コミット `35c6d1d1`）は有限でない値を `SourceError` にしたため、Yahoo の `parse_chart` が出来高・終値・始値の1項目だけの非有限値で応答全体を失敗させた。変更前は `Bar` の `ValueError` で、その1行だけが除かれていた。コミット `69b2eb87` で `NonFiniteValue` を追加し、`parse_chart` は `NonFiniteValue` を1行の欠けとして数えて残りの足を保存するように直した。
+  - 同じ修正で、始値が `Infinity` の時に `InvalidOperation` で止まっていた落ちも解消した（今回から、その1行だけ除く）。
+  - 退行の扱い: 数値として読めない形の違い（例: `"abc"`）は、従来どおり応答全体を失敗にする。gmo・histdata・fxcm・bitflyer は変更前後とも `SourceError` で応答全体を失敗にし、挙動は変わらない。
+  - 件数の出典: 修正前に失敗したテストは、`test_decimal_value.py` で7件（`35c6d1d1`）、`test_yahoo.py` と合わせて5件（`69b2eb87`）と各コミットに記録した。
 
 ## 確認済み（未修正・次の候補）
 
@@ -43,10 +47,11 @@
 
 ## テストの状態
 
-- 修正前の基準: `tests/sources`・`tests/test_bitflyer.py`・`tests/test_gmo.py`・`tests/test_storage.py`・`tests/ledger` など 205件が通過。
-- 修正後の関連テスト: `tests/sources`（新規の `test_decimal_value.py` 8件を含む）と関連する14ファイル: 454件が通過（終了コード0）。
-- 全テスト: 共通キュー（`heavy-build`）で実行し、結果は報告に書く。
-- 整形と検査: `ruff format` と `ruff check` を、変えた2ファイル（`src/fx_trader/sources/__init__.py`、`tests/sources/test_decimal_value.py`）に実行し、通過。
+- 関連テスト（終了コード0）: `pytest tests/sources tests/test_yahoo.py tests/test_bitflyer.py tests/test_gmo.py tests/test_storage.py tests/ledger` で 242件が通過。
+  - 内訳: `tests/sources/test_decimal_value.py` 8件、`tests/test_yahoo.py` 29件（非有限値の1行除外と、形の違いの応答全体失敗を含む）。
+- 全テストは、この報告の範囲外（未実行）。
+- 整形と検査: 変えた4ファイル（`src/fx_trader/sources/__init__.py`、`src/fx_trader/sources/yahoo.py`、`tests/test_yahoo.py`、`tests/sources/test_decimal_value.py`）に `ruff check` と `ruff format --check` を実行し、どちらも終了コード0。
+- 文書の検査: `python tools/check_docs.py docs` は終了コード0（結果: 問題なし）。
 
 ## 改善案
 
