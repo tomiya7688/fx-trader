@@ -2,6 +2,8 @@
 
 import importlib.util
 import json
+import traceback
+from http.client import RemoteDisconnected
 from pathlib import Path
 from urllib.error import URLError
 
@@ -77,6 +79,28 @@ def _client(transport: FakeTransport) -> GmoFxClient:
 
 
 # {
+#   "責務": {"_assert_no_secret_in_trace": "例外の整形全体に秘密の値が出ないことを確かめる"},
+#   "処理": ["format_exceptionの全文でKEYとSECRETを探す。連鎖の文も含む"],
+#   "引数": {"raised": "pytest.raisesで受けた例外"},
+#   "戻り値": []
+# }
+def _assert_no_secret_in_trace(raised: BaseException):
+    text = "".join(traceback.format_exception(raised))
+    assert KEY not in text and SECRET not in text
+
+
+# {
+#   "責務": {"_assert_clean_chain": "元の例外を連鎖させず、抑制された状態であることを確かめる"},
+#   "処理": ["__cause__がNoneで、__suppress_context__が真であることを確かめる"],
+#   "引数": {"raised": "pytest.raisesで受けた例外"},
+#   "戻り値": []
+# }
+def _assert_clean_chain(raised: BaseException):
+    assert raised.__cause__ is None
+    assert raised.__suppress_context__
+
+
+# {
 #   "責務": {"test_sign_matches_recorded_tool": "署名が、記録のある道具の署名と一致する"},
 #   "処理": ["道具のスクリプトを読み込み、同じ入力で比べる"],
 #   "引数": {},
@@ -137,6 +161,19 @@ def test_maintenance(code, http):
         (b"<html>", 200),
         # 深く入れ子のJSONは解析の再帰の上限を超えるが、BrokerErrorにする
         (b"[" * 100_000, 200),
+        # 空の本文と、UTF-8として読めない本文も、JSONの失敗と同じBrokerErrorにする
+        (b"", 200),
+        (b"\xff\xfe\x00", 200),
+        (b"null", 200),
+        # statusは整数の0だけを成功とする。文字列や小数の0は失敗にする
+        ({"status": "0", "data": {}}, 200),
+        ({"status": 0.0, "data": {}}, 200),
+        # HTTPの状態が200以外なら、statusが0でも成功にしない
+        ({"status": 0, "data": {}}, 302),
+        ({"status": 0, "data": {}}, 204),
+        # 番号の欄が形に合わない時は番号を出さず、秘密の値も文に入れない
+        ({"status": 1, "messages": [{"message_code": SECRET}, "x", {"message_code": None}]}, 200),
+        ({"status": 1, "messages": {"message_code": "ERR-0000"}}, 200),
     ],
 )
 def test_bad_responses(body, http):
@@ -145,6 +182,7 @@ def test_bad_responses(body, http):
         _client(transport).get(URL, PATH)
     assert not isinstance(raised.value, BrokerMaintenance)
     assert KEY not in str(raised.value) and SECRET not in str(raised.value)
+    _assert_no_secret_in_trace(raised.value)
     assert len(transport.calls) == 1
 
 
@@ -167,7 +205,74 @@ def test_transport_failures(error, expected):
     with pytest.raises(expected) as raised:
         _client(FakeTransport(error=error)).get(URL, PATH)
     assert SECRET not in str(raised.value)
-    assert raised.value.__suppress_context__
+    _assert_no_secret_in_trace(raised.value)
+    _assert_clean_chain(raised.value)
+
+
+# {
+#   "責務": {"test_transport_errors_hide_values": "他の通信の例外を値なしのBrokerErrorにする"},
+#   "補足": ["再送はしない。呼び出しは1回だけ"],
+#   "処理": ["ヘッダーの不正、接続の拒否、途中切断、OSの例外を偽の通信が起こす"],
+#   "引数": {"error": "起こす例外"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    "error",
+    [
+        # ヘッダーの値が不正な時、http.clientはValueErrorに値を入れて起こす
+        ValueError(f"Invalid header value {SECRET}"),
+        URLError(ConnectionRefusedError(SECRET)),
+        RemoteDisconnected(SECRET),
+        OSError(SECRET),
+    ],
+)
+def test_transport_errors_hide_values(error):
+    transport = FakeTransport(error=error)
+    with pytest.raises(BrokerError) as raised:
+        _client(transport).get(URL, PATH)
+    assert not isinstance(raised.value, BrokerTimeout)
+    assert KEY not in str(raised.value) and SECRET not in str(raised.value)
+    _assert_no_secret_in_trace(raised.value)
+    _assert_clean_chain(raised.value)
+    assert len(transport.calls) == 1
+
+
+# {
+#   "責務": {"test_malformed_params_are_refused": "決めた形に合わないクエリは、通信せず拒否する"},
+#   "処理": ["形が違う値、未知の名前を渡し、ValueErrorと呼び出し0回を確かめる"],
+#   "引数": {"params": "クエリ"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"symbol": "usd/jpy"},
+        {"symbol": "USD_JPY" * 5},
+        {"count": "0"},
+        {"count": "101"},
+        {"count": "010"},
+        {"order": "1"},
+    ],
+)
+def test_malformed_params_are_refused(params):
+    transport = FakeTransport({"status": 0, "data": {}})
+    with pytest.raises(ValueError):
+        _client(transport).get(URL, PATH, params)
+    assert transport.calls == []
+
+
+# {
+#   "責務": {"test_params_go_in_url_but_not_in_signature": "クエリはURLへ入り署名へは入らない"},
+#   "処理": ["USD_JPYと100を渡し、URLの形と署名が固定のパスだけで作られることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_params_go_in_url_but_not_in_signature():
+    transport = FakeTransport({"status": 0, "data": []})
+    assert _client(transport).get(URL, PATH, {"symbol": "USD_JPY", "count": "100"}) == []
+    ((_, url, headers),) = transport.calls
+    assert url == URL + "?symbol=USD_JPY&count=100"
+    assert headers["API-SIGN"] == sign(VenueSecret(SECRET), "1700000000000", "GET", PATH, "")
 
 
 # {
