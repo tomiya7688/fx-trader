@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.http import FetchError, HttpStatusError, RateLimiter, get_bytes
+from fx_trader.sources import SourceError, finite_float
 
 BASE_URL = "https://api.coin.z.com/data/trades"
 USER_AGENT = "fx-trader-research"
@@ -53,18 +54,24 @@ def trades_url(symbol: str, day: date) -> str:
 
 # {
 #   "責務": {"parse_trades": "csv.gzの本文を、約定の配列にする"},
-#   "処理": ["列の名前で読む(timestamp、side、size、price)", "時刻順に並べる"],
+#   "処理": [
+#     "列の名前で読む(timestamp、side、size、price)",
+#     "価格と数量は有限の数値だけ受け付ける", "時刻順に並べる"
+#   ],
 #   "引数": {"body": "gzipしたcsvのバイト列"},
 #   "戻り値": {"trades": "約定。行がなければ長さ0"},
-#   "エラー": {"FetchError": "必要な列がない、壊れたファイル"}
+#   "エラー": {
+#     "FetchError": "必要な列がない、壊れたファイル",
+#     "SourceError": "価格または数量がNaNや無限大"
+#   }
 # }
 def parse_trades(body: bytes) -> Trades:
     try:
         text = gzip.decompress(body).decode("utf-8")
         rows = list(csv.DictReader(io.StringIO(text)))
         times = [_epoch_s(row["timestamp"]) for row in rows]
-        price = [float(row["price"]) for row in rows]
-        size = [float(row["size"]) for row in rows]
+        price = [finite_float(row["price"]) for row in rows]
+        size = [finite_float(row["size"]) for row in rows]
         buy = [row["side"].upper() == "BUY" for row in rows]
     except (OSError, EOFError, KeyError, ValueError, UnicodeDecodeError) as error:
         raise FetchError(f"約定ファイルを読めません: {error}") from error
@@ -112,8 +119,8 @@ def fetch_day(
     if path is not None and path.exists():
         try:
             return parse_trades(path.read_bytes())
-        except FetchError:
-            # 途中で切れた控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
+        except FetchError, SourceError:
+            # 途中で切れた控え・NaNを含む控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
             path.unlink(missing_ok=True)
     options = {} if opener is None else {"opener": opener}
     try:

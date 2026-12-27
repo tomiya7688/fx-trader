@@ -3,7 +3,7 @@
 ## 要約
 
 - 対象: 収集（`src/fx_trader/sources`）と記録の置き場（`src/fx_trader/ledger`、`src/fx_trader/storage.py`）。
-- 状態: 有効。確認済みの不具合は1件（修正済み、Issue #245）。同じ種類の未修正の再現が2件ある（次の候補）。
+- 状態: 確認済みの不具合3件はすべて修正済み（Issue #245の1件と、本作業の2件）。確認済みの未修正はなし。
 - 最終確認日: 2026-12-28
 - 関連: [バグ探索の網羅表](bug-sweep-coverage.md)、[バグハンターの作業手順](../workflow/bug-hunt.md)、[バグ報告の一覧](README.md)
 
@@ -11,7 +11,7 @@
 
 - 読みで候補を挙げ、テストで再現した。通信はせず、テスト内の固定の応答だけを使った。
 - 直すのは、再現する失敗テストを先に書き、失敗を確認した不具合だけにした。
-- 1回の作業は1問題に絞った。同じ種類の別の箇所は、再現まで行って次の候補として残した。
+- 同じ根（数値の有限性の検査の欠落）の3件を、同じ方法（有限性の検査と既存のSourceError）で直した。
 
 ## 確認済み（修正済み）
 
@@ -21,11 +21,15 @@
   - 影響: 下流の `Quote`・`Bar`・`Execution` の検査（有限の正の値）で最終的に弾かれるため、確認した経路では誤った金額は出なかった。検査を通らない経路では NaN が入りうる。重要度は低〜中。
   - 修正: 変換後に `is_finite()` を調べ、有限でなければ `SourceError` にした。
 
-## 確認済み（未修正・次の候補）
+## 修正済み（本作業）
 
-- `sources/gmo_trades.py` の `parse_trades`: 約定の価格と数量を `float()` で読むため、`nan` が通る。再現: 価格 `nan` の行を含むファイルで `price = [nan, 100.0]` が返る。NaN の約定がそのまま `Trades` に入るため、下流の集計が静かに壊れる。
-- `sources/gmo_swaps.py` の `parse_calendar`: スワップを `float()` で読むため、`nan` が通る。再現: `swapBuy` が `nan` の行で、`annual_rates` が `(nan, -0.0024…)` を返す。
-- 見送りの理由: 1回の作業は1問題に絞る規則のため。次の作業で、2件をまとめて同じ方法（有限性の検査）で直す。
+- 不具合: `sources/gmo_trades.py` の `parse_trades` が、約定の価格と数量を `float()` で読み、`nan` や `inf` を通していた。
+  - 再現: 価格 `nan` の行を含むファイルで `price` に `nan` が入った。テスト（`tests/sources/test_gmo_trades.py`）で、価格・数量の `nan`・`inf`・`-Infinity`・`1e400` が `SourceError` にならないことを、修正前に失敗として確認した。
+  - 修正: 共通の `finite_float`（`sources/__init__.py`）で読み、有限でなければ `SourceError` にする。控えのファイルに非有限の値があれば `fetch_day` が捨てて取り直す（既存の切れた控えと同じ扱い）。
+- 不具合: `sources/gmo_swaps.py` の `parse_calendar` が、`swapBuy`・`swapSell` の `NaN`・`Infinity`・文字列の `"nan"` を通していた。
+  - 再現: テスト（`tests/sources/test_gmo_swaps.py`）で4件、修正前に失敗として確認した。
+  - 修正: `finite_float` で読み、有限でなければ `SourceError` にする。`carry_forward` は取得の失敗を広く捕まえて記録しないため、影響の経路は塞がれる。
+- 補足: 数値でない文字列（`abc` など）の扱いは変えていない。従来どおり `ValueError`（約定は `FetchError`）になる。
 
 ## 否定（読みで問題なしと判断した）
 
@@ -43,12 +47,11 @@
 
 ## テストの状態
 
-- 修正前の基準: `tests/sources`・`tests/test_bitflyer.py`・`tests/test_gmo.py`・`tests/test_storage.py`・`tests/ledger` など 205件が通過。
-- 修正後の関連テスト: `tests/sources`（新規の `test_decimal_value.py` 8件を含む）と関連する14ファイル: 454件が通過（終了コード0）。
-- 全テスト: 共通キュー（`heavy-build`）で実行し、結果は報告に書く。
-- 整形と検査: `ruff format` と `ruff check` を、変えた2ファイル（`src/fx_trader/sources/__init__.py`、`tests/sources/test_decimal_value.py`）に実行し、通過。
+- 修正前: `tests/sources/test_gmo_trades.py` と `tests/sources/test_gmo_swaps.py` の新規テスト14件（`test_gmo_trades` 6件、`test_gmo_swaps` 4件、`test_decimal_value` 1件の `finite_float` 含む）を先に書き、修正前に失敗を確認した。
+- 修正後: `tests/sources`（82件）と、関係する `tests/predict/test_carry_forward.py`・`tests/strategies/test_leadlag.py` を含めて105件が通過（終了コード0）。
+- 全テストは今回実行していない。
+- 整形と検査: `ruff format` を、変えた6ファイルだけに実行した（`ruff format --check` 通過）。`ruff check src tests` は通過。
 
 ## 改善案
 
-- 数値を受け取る共通の関数（`decimal_value`・`float()` の直接の呼出し）を1か所にまとめ、有限性の検査を全取得元で同じにする。
-- `gmo_trades` と `gmo_swaps` の `float()` を、有限性を検査する関数へ置き換える（次の候補）。
+- 数値を受け取る共通の関数（`decimal_value`・`finite_float`）を、全取得元で使う。残る `float()` の直接の呼出しは、次の作業で洗い出す。

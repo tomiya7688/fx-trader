@@ -6,9 +6,11 @@ import gzip
 from datetime import date
 from urllib.error import HTTPError
 
+import numpy as np
 import pytest
 
 from fx_trader.http import FetchError, RateLimiter
+from fx_trader.sources import SourceError
 from fx_trader.sources.gmo_trades import (
     USER_AGENT,
     fetch_day,
@@ -109,3 +111,46 @@ def test_bad_download_is_not_cached(tmp_path):
     with pytest.raises(FetchError):
         fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
     assert not (tmp_path / "20250601_BTC.csv.gz").exists()
+
+
+# {
+#   "責務": {
+#     "test_non_finite_price_or_size_is_rejected": "NaNと無限大の価格・数量をSourceErrorで拒否する"
+#   },
+#   "処理": ["価格または数量を非有限にしたcsv.gzを読み、SourceErrorになることを確かめる"],
+#   "引数": {"column": "非有限にする列", "value": "NaN等の文字列"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("column", "value"),
+    [
+        ("price", "nan"),
+        ("price", "inf"),
+        ("price", "-Infinity"),
+        ("size", "nan"),
+        ("size", "1e400"),
+    ],
+)
+def test_non_finite_price_or_size_is_rejected(column, value):
+    rows = CSV.splitlines()
+    fields = rows[1].split(",")
+    fields[{"size": 2, "price": 3}[column]] = value
+    rows[1] = ",".join(fields)
+    with pytest.raises(SourceError):
+        parse_trades(gzip.compress("\n".join(rows).encode()))
+
+
+# {"責務": {"test_cached_non_finite_is_refetched": "NaNを含む控えは捨てて取り直す"}}
+def test_cached_non_finite_is_refetched(tmp_path):
+    calls = []
+
+    def opener(request, timeout):
+        calls.append(request.full_url)
+        return _Response(gzip.compress(CSV.encode()))
+
+    limiter = RateLimiter(0.0)
+    path = tmp_path / "20250601_BTC.csv.gz"
+    path.write_bytes(gzip.compress(CSV.replace("100.6", "nan").encode()))
+    trades = fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
+    assert trades is not None and len(calls) == 1
+    assert bool(np.isfinite(trades.price).all())

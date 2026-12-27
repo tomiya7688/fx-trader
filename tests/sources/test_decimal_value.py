@@ -6,7 +6,7 @@ from decimal import Decimal
 
 import pytest
 
-from fx_trader.sources import SourceError, decimal_value
+from fx_trader.sources import SourceError, decimal_value, finite_float
 
 
 # {
@@ -35,3 +35,19 @@ def test_finite_values_are_converted():
     assert decimal_value("-0.25") == Decimal("-0.25")
     assert decimal_value(3) == Decimal(3)
     assert decimal_value(Decimal("2.5")) == Decimal("2.5")
+
+
+# {
+#   "責務": {
+#     "test_finite_float_rejects_non_finite": "NaNと無限大をSourceErrorにし、有限の値は通す"
+#   },
+#   "処理": ["非有限の値はSourceErrorになることを確かめ、有限の値はfloatになることを確かめる"],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_finite_float_rejects_non_finite():
+    for value in ["nan", "inf", "-Infinity", "1e400", float("nan")]:
+        with pytest.raises(SourceError):
+            finite_float(value)
+    assert finite_float("100.5") == 100.5
+    assert finite_float(-0.25) == -0.25

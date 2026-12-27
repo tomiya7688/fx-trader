@@ -3,6 +3,7 @@ import json
 
 import pytest
 
+from fx_trader.sources import SourceError
 from fx_trader.sources.gmo_swaps import (
     annual_rates,
     calendar_url,
@@ -50,3 +51,28 @@ def test_fetch_save_load_and_annual(tmp_path):
     # 48円÷2日×365÷(1万×8円)
     assert rates[0][1] == pytest.approx(24 * 365 / 80_000)
     assert annual_rates(again, {}) == []
+
+
+# {
+#   "責務": {"test_non_finite_swap_is_rejected": "NaNと無限大のスワップをSourceErrorで拒否する"},
+#   "処理": ["買い・売りを非有限にした表を読み、SourceErrorになることを確かめる"],
+#   "引数": {"field": "swapBuyかswapSell", "raw": "JSONの値の書き方"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("field", "raw"),
+    [
+        ("swapBuy", "NaN"),
+        ("swapBuy", '"nan"'),
+        ("swapSell", "Infinity"),
+        ("swapSell", '"-Infinity"'),
+    ],
+)
+def test_non_finite_swap_is_rejected(field, raw):
+    item = {"swapDate": 20240104, "swapSell": "-62", "swapBuy": "48", "swapDays": 2}
+    body = (
+        _body([item]).decode().replace(f'"{field}": {json.dumps(item[field])}', f'"{field}": {raw}')
+    )
+    assert raw in body
+    with pytest.raises(SourceError):
+        parse_calendar(body.encode(), "MXN_JPY")

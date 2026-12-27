@@ -14,6 +14,8 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
+from fx_trader.sources import finite_float
+
 CALENDAR_URL = "https://coin.z.com/api/v1/fx/master/getSwapCalender"
 
 PRODUCT_IDS: dict[str, int] = {
@@ -69,10 +71,16 @@ def calendar_url(symbol: str, year: int, month: int) -> str:
 
 # {
 #   "責務": {"parse_calendar": "月の表のJSONを、行の一覧にする"},
-#   "処理": ["状態が0でなければ失敗にする", "日付、買い、売り、日数を読む"],
+#   "処理": [
+#     "状態が0でなければ失敗にする", "日付、買い、売り、日数を読む",
+#     "買いと売りは有限の数値だけ受け付ける"
+#   ],
 #   "引数": {"body": "JSONの本文", "symbol": "銘柄"},
 #   "戻り値": {"rows": "SwapRowの一覧"},
-#   "エラー": {"ValueError": "状態が0でない、形が違う"}
+#   "エラー": {
+#     "ValueError": "状態が0でない、形が違う",
+#     "SourceError": "買いまたは売りがNaNや無限大"
+#   }
 # }
 def parse_calendar(body: bytes, symbol: str) -> list[SwapRow]:
     payload = json.loads(body)
@@ -84,7 +92,11 @@ def parse_calendar(body: bytes, symbol: str) -> list[SwapRow]:
         day = dt.date(int(text[:4]), int(text[4:6]), int(text[6:]))
         rows.append(
             SwapRow(
-                symbol, day, float(item["swapBuy"]), float(item["swapSell"]), int(item["swapDays"])
+                symbol,
+                day,
+                finite_float(item["swapBuy"]),
+                finite_float(item["swapSell"]),
+                int(item["swapDays"]),
             )
         )
     return rows
