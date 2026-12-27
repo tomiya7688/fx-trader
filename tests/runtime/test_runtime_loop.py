@@ -460,7 +460,10 @@ def test_revocation_request_stops_real_orders_and_waits_for_a_connection(ledger,
     # 業者に接続できない間は決済を始められないので、取消は進めず取消中のままにする(取消済みにしない)
     assert result.status == "done" and "承認の取消中" in result.result
     assert "取消済み" not in result.result
-    assert "実の建玉はありません" in result.result
+    # 接続がない時は建玉の有無を確かめられないので、「ない」とは書かず業者の画面で確認を案内する
+    assert "実の建玉を確認も決済もできません" in result.result
+    assert "業者の画面で確認" in result.result
+    assert "実の建玉はありません" not in result.result
     state = restore(load(ledger, ModeChange))
     # 取消中は承認の記録が残り、実の新規注文は止まっている(取消済みではないので評価へ戻さない)
     assert state.scope(SYMBOL).revoke == "requested" and state.mode(SYMBOL) == "practice"
