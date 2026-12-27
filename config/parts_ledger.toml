@@ -6631,3 +6631,21 @@ path = "src/fx_trader/runtime/live.py"
 kind = "取引"
 state = "未接続"
 basis = "実の注文の入口 build_live_trader。runtime の tick はまだ呼ばない。取引器の roots から未到達"
+
+[[part]]
+path = "src/fx_trader/brokers/check_key.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "cli の check-key。鍵の読み出しと照会の表示。取引器の roots からは未到達"
+
+[[part]]
+path = "src/fx_trader/brokers/gmo_https.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "私設APIへの GET の通信。check_key から使う。取引器の roots からは未到達"
+
+[[part]]
+path = "src/fx_trader/brokers/gmo_reads.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "残高・建玉・注文の読み取りと解析。check_key から使う。取引器の roots からは未到達"
