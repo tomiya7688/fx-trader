@@ -12,11 +12,66 @@ spec.loader.exec_module(gol)
 
 
 def test_sign_matches_documented_scheme():
-    got = gol.sign("secret", "1700000000000", "POST", "/private/v1/order", '{"a":1}')
-    want = hmac.new(
-        b"secret", b'1700000000000POST/private/v1/order{"a":1}', hashlib.sha256
-    ).hexdigest()
+    # 署名のパスは /v1 から(/private は含めない)。公式の形と gmo_fx の仕様に合わせる
+    got = gol.sign("secret", "1700000000000", "POST", "/v1/order", '{"a":1}')
+    want = hmac.new(b"secret", b'1700000000000POST/v1/order{"a":1}', hashlib.sha256).hexdigest()
     assert got == want
+
+
+def test_sign_is_gmo_fx_sign():
+    # 二重実装をやめ、接続部品(gmo_fx)の署名関数をそのまま使う
+    from fx_trader.brokers import gmo_fx
+    from fx_trader.status.credentials import VenueSecret
+
+    got = gol.sign("secret", "1700000000000", "POST", "/v1/order", '{"a":1}')
+    want = gmo_fx.sign(VenueSecret("secret"), "1700000000000", "POST", "/v1/order", '{"a":1}')
+    assert got == want
+
+
+class _FakeResp:
+    # 偽の応答。ネットワークには接続しない
+    def __init__(self, raw: bytes) -> None:
+        self._raw = raw
+
+    def read(self) -> bytes:
+        return self._raw
+
+
+class _FakeConn:
+    # 偽の接続。送られた呼び出しを記録するだけで、外部へ接続しない
+    def __init__(self, raw: bytes = b'{"status":0,"data":"1"}') -> None:
+        self.calls: list[tuple] = []
+        self._raw = raw
+
+    def request(self, method, path, body=None, headers=None) -> None:
+        self.calls.append((method, path, body, dict(headers or {})))
+
+    def getresponse(self) -> _FakeResp:
+        return _FakeResp(self._raw)
+
+
+def test_private_posts_to_private_url_and_signs_api_path():
+    # 送信先は /private + /v1 のパス、署名は /v1 のパスで作る
+    conn = _FakeConn()
+    res, _ms = gol.private(conn, "KEY", "secret", "/v1/order", {"a": 1})
+    method, path, body, headers = conn.calls[0]
+    assert method == "POST" and path == "/private/v1/order"
+    assert headers["API-KEY"] == "KEY"
+    assert headers["API-SIGN"] == gol.sign(
+        "secret", headers["API-TIMESTAMP"], "POST", "/v1/order", body
+    )
+    assert res == {"status": 0, "data": "1"}
+
+
+def test_private_rejects_private_prefixed_api_path():
+    # /private の付いたパスを渡すと、通信の前に止める(二重の /private を防ぐ)
+    conn = _FakeConn()
+    try:
+        gol.private(conn, "KEY", "secret", "/private/v1/order", {})
+    except ValueError:
+        assert conn.calls == []
+        return
+    raise AssertionError("ValueErrorが出るはず")
 
 
 def test_safe_price_is_half_the_bid_and_on_tick():
@@ -44,7 +99,7 @@ def test_execute_guard_comes_before_key_lookup():
     src = SCRIPT.read_text(encoding="utf-8")
     guard = src.index("if not args.execute:")
     assert guard < src.index('os.environ.get("GMO_API_KEY")')
-    assert guard < src.index('"/private/v1/order"')
+    assert guard < src.index('"/v1/order"')
 
 
 # {

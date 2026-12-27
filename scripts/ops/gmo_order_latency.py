@@ -12,8 +12,6 @@
 """
 
 import argparse
-import hashlib
-import hmac
 import http.client
 import json
 import os
@@ -22,21 +20,24 @@ import time
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
-HOST = "api.coin.z.com"
+from fx_trader.brokers import gmo_fx
+from fx_trader.status.credentials import VenueSecret
+
+# 暗号資産の私設API(XRP_JPYの注文はこのホスト)。接続部品 gmo_fx と同じホスト
+HOST = gmo_fx.CRYPTO_HOST
 ALLOWED_SYMBOLS = ("XRP_JPY",)  # 最小単位が小さく、手順書で確認済みの銘柄だけ
 MAX_N = 50
 GAP_S = 1.2  # 私設の注文は毎秒1回までなので、余裕を持たせる
 
 
 # {
-#   "責務": {"sign": "GMOコインの私設APIの署名(タイムスタンプ+方法+パス+本文のHMAC-SHA256)を返す"},
-#   "引数": {"secret": "秘密鍵", "timestamp": "ミリ秒のタイムスタンプ(文字列)", "method": "POST/GET", "path": "/private/v1/...", "body": "本文(JSON文字列)"},
+#   "責務": {"sign": "署名を接続部品 gmo_fx.sign に任せる(二重実装をしない)"},
+#   "処理": ["秘密鍵を業者の値の包みに入れ、gmo_fx.sign を呼ぶ"],
+#   "引数": {"secret": "秘密鍵", "timestamp": "ミリ秒のタイムスタンプ(文字列)", "method": "POST/GET", "path": "/v1/... (/private は含めない)", "body": "本文(JSON文字列)"},
 #   "戻り値": ["16進の署名"]
 # }
 def sign(secret: str, timestamp: str, method: str, path: str, body: str) -> str:
-    return hmac.new(
-        secret.encode(), (timestamp + method + path + body).encode(), hashlib.sha256
-    ).hexdigest()
+    return gmo_fx.sign(VenueSecret(secret), timestamp, method, path, body)
 
 
 # {
@@ -86,11 +87,15 @@ def call(conn, method: str, path: str, body: str, headers: dict) -> tuple[dict, 
 
 
 # {
-#   "責務": {"private": "署名つきのPOSTを1回送る"},
-#   "引数": {"conn": "接続", "key": "APIキー", "secret": "秘密鍵", "path": "パス", "payload": "本文の辞書"},
-#   "戻り値": ["(応答の辞書, 往復のミリ秒)"]
+#   "責務": {"private": "署名つきのPOSTを1回送る(送信先は /private + パス、署名は /v1 のパス)"},
+#   "処理": ["パスが /v1 で始まるか確かめる", "本文を作り署名する", "/private のURLへPOSTする"],
+#   "引数": {"conn": "接続", "key": "APIキー", "secret": "秘密鍵", "path": "/v1 からのパス(/private は付けない)", "payload": "本文の辞書"},
+#   "戻り値": ["(応答の辞書, 往復のミリ秒)"],
+#   "エラー": {"ValueError": "/v1 で始まらないパス。通信しない"}
 # }
 def private(conn, key: str, secret: str, path: str, payload: dict) -> tuple[dict, float]:
+    if not path.startswith("/v1/") or "?" in path:
+        raise ValueError("署名のパスは /v1/ から、クエリなしで指定してください")
     body = json.dumps(payload, separators=(",", ":"))
     ts = str(int(time.time() * 1000))
     headers = {
@@ -99,7 +104,7 @@ def private(conn, key: str, secret: str, path: str, payload: dict) -> tuple[dict
         "API-SIGN": sign(secret, ts, "POST", path, body),
         "Content-Type": "application/json",
     }
-    return call(conn, "POST", path, body, headers)
+    return call(conn, "POST", f"/private{path}", body, headers)
 
 
 def main() -> None:
@@ -144,16 +149,14 @@ def main() -> None:
             "price": price,
             "size": args.size,
         }
-        res, p_ms = private(conn, key, secret, "/private/v1/order", order)
+        res, p_ms = private(conn, key, secret, "/v1/order", order)
         if res.get("status") != 0:
             raise SystemExit(
                 f"発注が通りませんでした(状態{res.get('status')} {res.get('messages')})。止めます"
             )
         order_id = int(res["data"])
         try:
-            res2, c_ms = private(
-                conn, key, secret, "/private/v1/cancelOrder", {"orderId": order_id}
-            )
+            res2, c_ms = private(conn, key, secret, "/v1/cancelOrder", {"orderId": order_id})
             cancelled = res2.get("status") == 0
         except Exception:  # 通信・解析の失敗でも、注文が残っていないか利用者に知らせる
             cancelled = False
