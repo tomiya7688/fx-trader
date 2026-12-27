@@ -208,10 +208,20 @@ def evaluate_gate(
     rate = np.bincount(at, share[blocks]) / np.bincount(at)
     thinned = base_daily["money"] * rate
 
+    # {
+    #   "責務": {"interval": "日の値の平均と95%区間を返す"},
+    #   "引数": {"values": "日ごとの値"},
+    #   "戻り値": {"found": "mean、low、high"}
+    # }
     def interval(values):
         mean, low, high = sb.paired_block_interval(values)
         return {"mean": mean, "low": low, "high": high}
 
+    # {
+    #   "責務": {"yen": "日の損益を円の成績にして、建てた回数を足す"},
+    #   "引数": {"daily_money": "日ごとの損益(bp)", "trades": "建てた回数"},
+    #   "戻り値": {"found": "窓ごとの円の成績とtrades"}
+    # }
     def yen(daily_money, trades):
         daily = {"day": base_daily["day"], "money": daily_money}
         found = sb.yen_windows(daily, capital_jpy, multiple)
