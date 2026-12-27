@@ -6,12 +6,12 @@ from decimal import Decimal
 
 import pytest
 
-from fx_trader.sources import SourceError, decimal_value
+from fx_trader.sources import NonFiniteValue, SourceError, decimal_value
 
 
 # {
-#   "責務": {"test_non_finite_values_are_rejected": "NaNと無限大をSourceErrorにする"},
-#   "処理": ["非有限の値を変換し、SourceErrorになることを確かめる"],
+#   "責務": {"test_non_finite_values_are_rejected": "NaNと無限大をNonFiniteValueにする"},
+#   "処理": ["非有限の値を変換し、NonFiniteValueになることと、SourceErrorでもあることを確かめる"],
 #   "引数": {"value": "非有限の値"},
 #   "戻り値": []
 # }
@@ -20,8 +20,9 @@ from fx_trader.sources import SourceError, decimal_value
     ["NaN", "sNaN", "Infinity", "-Infinity", "nan", Decimal("NaN"), Decimal("-Infinity")],
 )
 def test_non_finite_values_are_rejected(value):
-    with pytest.raises(SourceError):
+    with pytest.raises(NonFiniteValue):
         decimal_value(value)
+    assert issubclass(NonFiniteValue, SourceError)
 
 
 # {
