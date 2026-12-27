@@ -1,4 +1,5 @@
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -178,3 +179,42 @@ def test_pnl_report_command_prints_and_writes_nothing(tmp_path, capsys):
     # 読むだけの口なので、レポートもバックアップも作らない
     assert not (tmp_path / "data" / "reports").exists()
     assert not (tmp_path / "data" / "backups").exists()
+
+
+def _config_with_db(tmp_path, db):
+    # テスト用の設定ファイルを作り、保存先だけ差し替える
+    config = tmp_path / "config.toml"
+    text = DEFAULT.read_text(encoding="utf-8")
+    config.write_text(
+        text.replace('"data/fx_trader.sqlite3"', json.dumps(db.as_posix())), encoding="utf-8"
+    )
+    return config
+
+
+def test_pnl_report_without_db_creates_nothing_and_says_no_records(tmp_path, capsys):
+    # 保存先が無い時は、ファイルも親フォルダも作らず、記録が無い旨を出して正常終了する
+    db = tmp_path / "missing" / "fx.sqlite3"
+    config = _config_with_db(tmp_path, db)
+    assert main(["--config", str(config), "pnl-report"], now_ms=NOW) == 0
+    out = capsys.readouterr().out
+    assert "記録がありません" in out
+    assert not db.exists()
+    assert not db.parent.exists()
+
+
+def test_pnl_report_opens_existing_db_read_only_and_keeps_bytes(tmp_path, capsys):
+    # 既存の保存先は読み取り専用で開き、ファイルの中身を変えない
+    db = tmp_path / "data" / "fx.sqlite3"
+    db.parent.mkdir()
+    with filled_store(db):
+        pass
+    before = hashlib.sha256(db.read_bytes()).hexdigest()
+    names_before = {p.name for p in db.parent.iterdir()}
+    config = _config_with_db(tmp_path, db)
+    assert main(["--config", str(config), "pnl-report"], now_ms=NOW) == 0
+    assert "最大の落ち込み: 300円" in capsys.readouterr().out
+    # 本体ファイルの中身は変わらない
+    assert hashlib.sha256(db.read_bytes()).hexdigest() == before
+    # SQLiteはWAL形式を読む時に -shm と -wal を作る(読み取り専用でも作られる)。それ以外は作らない
+    new_names = {p.name for p in db.parent.iterdir()} - names_before
+    assert new_names <= {"fx.sqlite3-shm", "fx.sqlite3-wal"}
