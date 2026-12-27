@@ -34,14 +34,26 @@ class SourceMaintenance(SourceError):
 
 
 # {
+#   "責務": {"NonFiniteValue": "NaNや無限大の値を表す。1行だけの欠けとして扱える"},
+#   "フィールド": {},
+#   "補足": ["形の違い(数値でない文字列やfloat)と区別するため、SourceErrorの子にする"]
+# }
+class NonFiniteValue(SourceError):
+    pass
+
+
+# {
 #   "責務": {"decimal_value": "応答の数値をDecimalにする"},
 #   "処理": [
 #     "文字列、整数、Decimalだけを受け付けて変換する",
-#     "NaNや無限大(文字列のNaNも含む)は数値ではないので弾く"
+#     "NaNや無限大(文字列のNaNも含む)は数値ではないので、NonFiniteValueで弾く"
 #   ],
 #   "引数": {"value": "応答の値"},
 #   "戻り値": {"number": "有限のDecimalの値"},
-#   "エラー": {"SourceError": "floatや数値でない値、NaNや無限大"}
+#   "エラー": {
+#     "NonFiniteValue": "NaNや無限大",
+#     "SourceError": "floatや数値でない値"
+#   }
 # }
 def decimal_value(value: object) -> Decimal:
     if isinstance(value, (str, Decimal)) or type(value) is int:
@@ -51,7 +63,7 @@ def decimal_value(value: object) -> Decimal:
             raise SourceError(f"数値ではありません: {value!r}") from error
         # Decimal("NaN") や "Infinity" は変換できてしまうため、有限かを別に調べる
         if not number.is_finite():
-            raise SourceError(f"数値ではありません（有限ではありません）: {value!r}")
+            raise NonFiniteValue(f"数値ではありません（有限ではありません）: {value!r}")
         return number
     raise SourceError(f"数値ではありません: {value!r}")
 
@@ -60,17 +72,17 @@ def decimal_value(value: object) -> Decimal:
 #   "責務": {"finite_float": "応答の数値を、有限のfloatにする。NaNと無限大を弾く"},
 #   "処理": [
 #     "floatに変換する。数字でない文字列のValueErrorと、Noneの TypeError は呼び出し側へ返す",
-#     "変換後の値が有限でなければSourceErrorにする(NaN、inf、1e400のような桁あふれも含む)"
+#     "変換後の値が有限でなければNonFiniteValueにする(NaN、inf、1e400のような桁あふれも含む)"
 #   ],
 #   "引数": {"value": "応答の値(文字列または数値)"},
 #   "戻り値": {"number": "有限のfloatの値"},
-#   "エラー": {"SourceError": "NaNや無限大"},
+#   "エラー": {"NonFiniteValue": "NaNや無限大(SourceErrorの子。行単位で除ける)"},
 #   "補足": ["float()はNaNと無限大を例外なく返すため、有限性を別に調べる(decimal_valueと同じ根)"]
 # }
 def finite_float(value: object) -> float:
     number = float(value)
     if not math.isfinite(number):
-        raise SourceError(f"数値ではありません（有限ではありません）: {value!r}")
+        raise NonFiniteValue(f"数値ではありません（有限ではありません）: {value!r}")
     return number
 
 

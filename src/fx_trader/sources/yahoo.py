@@ -16,7 +16,7 @@ from decimal import Decimal
 from fx_trader.http import Getter, HttpStatusError, RateLimitedError
 from fx_trader.market_hours import Exchange
 from fx_trader.models import MINUTE_MS, Bar
-from fx_trader.sources import SourceError, SourceRejected, decimal_value
+from fx_trader.sources import NonFiniteValue, SourceError, SourceRejected, decimal_value
 
 SOURCE = "yahoo"
 # ブラウザや他のサービスの名前を名乗らない
@@ -77,7 +77,8 @@ def source_for(interval: str) -> str:
 #     "時刻を分の境界のUTCにして、足の長さの短い系列は取引時間に入っているか確かめる",
 #     "日足の分の境界でない時刻(取引中の現在の足)は、飛ばして数える",
 #     "分割の前の未調整の足は、分割の比で価格を割り出来高を掛ける(split_factors)",
-#     "価格を4桁に丸め、空の足は飛ばし、矛盾する足は飛ばして数える"
+#     "価格を4桁に丸め、空の足は飛ばし、矛盾する足や有限でない値の足は1行ずつ飛ばして数える",
+#     "数値として読めない形の違いは、応答全体を失敗にする"
 #   ],
 #   "引数": {
 #     "payload": "応答のJSON(小数はDecimal)", "symbol": "シンボル",
@@ -148,8 +149,10 @@ def parse_chart(
                     None if volume is None else decimal_value(volume),
                 )
             )
-        except ValueError:
+        # 有限でない値(NaNや無限大)や、Barの値の違反は、この1行だけの欠けとして数える
+        except ValueError, NonFiniteValue:
             skipped += 1
+        # 数値として読めない形の違いは、応答全体の失敗にする
         except SourceError as error:
             raise SourceError(f"価格の形が違います: {error}") from error
     if not bars and not skipped:

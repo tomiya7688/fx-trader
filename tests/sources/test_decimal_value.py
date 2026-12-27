@@ -6,12 +6,12 @@ from decimal import Decimal
 
 import pytest
 
-from fx_trader.sources import SourceError, decimal_value, finite_float
+from fx_trader.sources import NonFiniteValue, SourceError, decimal_value, finite_float
 
 
 # {
-#   "責務": {"test_non_finite_values_are_rejected": "NaNと無限大をSourceErrorにする"},
-#   "処理": ["非有限の値を変換し、SourceErrorになることを確かめる"],
+#   "責務": {"test_non_finite_values_are_rejected": "NaNと無限大をNonFiniteValueにする"},
+#   "処理": ["非有限の値を変換し、NonFiniteValueになることと、SourceErrorでもあることを確かめる"],
 #   "引数": {"value": "非有限の値"},
 #   "戻り値": []
 # }
@@ -20,8 +20,9 @@ from fx_trader.sources import SourceError, decimal_value, finite_float
     ["NaN", "sNaN", "Infinity", "-Infinity", "nan", Decimal("NaN"), Decimal("-Infinity")],
 )
 def test_non_finite_values_are_rejected(value):
-    with pytest.raises(SourceError):
+    with pytest.raises(NonFiniteValue):
         decimal_value(value)
+    assert issubclass(NonFiniteValue, SourceError)
 
 
 # {
@@ -39,15 +40,15 @@ def test_finite_values_are_converted():
 
 # {
 #   "責務": {
-#     "test_finite_float_rejects_non_finite": "NaNと無限大をSourceErrorにし、有限の値は通す"
+#     "test_finite_float_rejects_non_finite": "NaNと無限大をNonFiniteValueにし、有限の値は通す"
 #   },
-#   "処理": ["非有限の値はSourceErrorになることを確かめ、有限の値はfloatになることを確かめる"],
+#   "処理": ["非有限の値はNonFiniteValueになることを確かめ、有限の値はfloatになることを確かめる"],
 #   "引数": [],
 #   "戻り値": []
 # }
 def test_finite_float_rejects_non_finite():
     for value in ["nan", "inf", "-Infinity", "1e400", float("nan")]:
-        with pytest.raises(SourceError):
+        with pytest.raises(NonFiniteValue):
             finite_float(value)
     assert finite_float("100.5") == 100.5
     assert finite_float(-0.25) == -0.25

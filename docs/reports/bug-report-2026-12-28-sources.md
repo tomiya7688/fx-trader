@@ -11,24 +11,28 @@
 
 - 読みで候補を挙げ、テストで再現した。通信はせず、テスト内の固定の応答だけを使った。
 - 直すのは、再現する失敗テストを先に書き、失敗を確認した不具合だけにした。
-- 同じ根（数値の有限性の検査の欠落）の3件を、同じ方法（有限性の検査と既存のSourceError）で直した。
+- 同じ根（数値の有限性の検査の欠落）の3件を、同じ方法で直した。非有限の値は `NonFiniteValue`（`SourceError` の子）で拒否し、行単位で除く取得元（Yahoo の `parse_chart`）だけが1行ずつ除く。
 
 ## 確認済み（修正済み）
 
 - 不具合: `sources/__init__.py` の `decimal_value` が、NaN と無限大を数値として返していた（Issue [#245](https://github.com/tomiya7688/fx-trader/issues/245)）。
   - 再現: 修正前は `"NaN"`・`"nan"`・`"sNaN"`・`"Infinity"`・`"-Infinity"`、`Decimal("NaN")`・`Decimal("-Infinity")` の7件が `SourceError` にならなかった（`tests/sources/test_decimal_value.py`、失敗7件を確認）。
-  - 期待: 有限でない値は `SourceError`。関数の説明（数値でない値は SourceError）と一致させる。
+  - 期待: 有限でない値は弾く。形の違い（数値でない文字列など）と区別するため、`NonFiniteValue`（`SourceError` の子）を送出する。
   - 影響: 下流の `Quote`・`Bar`・`Execution` の検査（有限の正の値）で最終的に弾かれるため、確認した経路では誤った金額は出なかった。検査を通らない経路では NaN が入りうる。重要度は低〜中。
-  - 修正: 変換後に `is_finite()` を調べ、有限でなければ `SourceError` にした。
+  - 修正: 変換後に `is_finite()` を調べ、有限でなければ `NonFiniteValue` を送出する（`src/fx_trader/sources/__init__.py`）。
+  - 審査で見つかった退行と直した経緯: 最初の修正（コミット `35c6d1d1`）は有限でない値を `SourceError` にしたため、Yahoo の `parse_chart` が出来高・終値・始値の1項目だけの非有限値で応答全体を失敗させた。変更前は `Bar` の `ValueError` で、その1行だけが除かれていた。コミット `69b2eb87` で `NonFiniteValue` を追加し、`parse_chart` は `NonFiniteValue` を1行の欠けとして数えて残りの足を保存するように直した。
+  - 同じ修正で、始値が `Infinity` の時に `InvalidOperation` で止まっていた落ちも解消した（今回から、その1行だけ除く）。
+  - 退行の扱い: 数値として読めない形の違い（例: `"abc"`）は、従来どおり応答全体を失敗にする。gmo（klines・レート）・histdata・fxcm・bitflyer は、非有限の値も `SourceError`（応答全体の失敗）になり、挙動は変わらない。行単位で除く処理を持つのは Yahoo の `parse_chart` だけで、`decimal_value` と `finite_float` の全呼出元（bitflyer・fxcm・gmo・gmo_swaps・gmo_trades・histdata・yahoo）を読み、行単位で除く処理が他にないことを確かめた。
+  - 件数の出典: 修正前に失敗したテストは、`test_decimal_value.py` で7件（`35c6d1d1`）、`test_yahoo.py` と合わせて5件（`69b2eb87`）と各コミットに記録した。
 
 ## 修正済み（本作業）
 
 - 不具合: `sources/gmo_trades.py` の `parse_trades` が、約定の価格と数量を `float()` で読み、`nan` や `inf` を通していた。
   - 再現: 価格 `nan` の行を含むファイルで `price` に `nan` が入った。テスト（`tests/sources/test_gmo_trades.py`）で、価格・数量の `nan`・`inf`・`-Infinity`・`1e400` が `SourceError` にならないことを、修正前に失敗として確認した。
-  - 修正: 共通の `finite_float`（`sources/__init__.py`）で読み、有限でなければ `SourceError` にする。控えのファイルに非有限の値があれば `fetch_day` が捨てて取り直す（既存の切れた控えと同じ扱い）。
+  - 修正: 共通の `finite_float`（`sources/__init__.py`）で読み、有限でなければ `NonFiniteValue` にする。ファイル全体の失敗になり、1行だけの除外はしない（`gmo_trades` は行単位の除外を持たないため、`"abc"` と同じ扱い）。控えのファイルに非有限の値があれば `fetch_day` が捨てて取り直す（既存の切れた控えと同じ扱い）。
 - 不具合: `sources/gmo_swaps.py` の `parse_calendar` が、`swapBuy`・`swapSell` の `NaN`・`Infinity`・文字列の `"nan"` を通していた。
   - 再現: テスト（`tests/sources/test_gmo_swaps.py`）で4件、修正前に失敗として確認した。
-  - 修正: `finite_float` で読み、有限でなければ `SourceError` にする。`carry_forward` は取得の失敗を広く捕まえて記録しないため、影響の経路は塞がれる。
+  - 修正: `finite_float` で読み、有限でなければ `NonFiniteValue` にする（ファイル全体の失敗。行単位の除外は持たない）。`carry_forward` は取得の失敗を広く捕まえて記録しないため、影響の経路は塞がれる。
 - 補足: 数値でない文字列（`abc` など）の扱いは変えていない。従来どおり `ValueError`（約定は `FetchError`）になる。
 
 ## 否定（読みで問題なしと判断した）
@@ -47,10 +51,12 @@
 
 ## テストの状態
 
-- 修正前: `tests/sources/test_gmo_trades.py` と `tests/sources/test_gmo_swaps.py` の新規テスト14件（`test_gmo_trades` 6件、`test_gmo_swaps` 4件、`test_decimal_value` 1件の `finite_float` 含む）を先に書き、修正前に失敗を確認した。
-- 修正後: `tests/sources`（82件）と、関係する `tests/predict/test_carry_forward.py`・`tests/strategies/test_leadlag.py` を含めて105件が通過（終了コード0）。
-- 全テストは今回実行していない。
-- 整形と検査: `ruff format` を、変えた6ファイルだけに実行した（`ruff format --check` 通過）。`ruff check src tests` は通過。
+- 修正前: `tests/sources/test_gmo_trades.py` と `tests/sources/test_gmo_swaps.py` の新規テスト10件、`tests/sources/test_decimal_value.py` の `finite_float` のテストを先に書き、修正前に失敗を確認した。
+- 関連テスト（修正後、終了コード0）: `pytest tests/sources tests/test_yahoo.py tests/test_gmo.py tests/test_bitflyer.py tests/test_storage.py tests/ledger tests/predict/test_carry_forward.py tests/strategies/test_leadlag.py` で 276件が通過。
+  - 内訳: `tests/sources/test_decimal_value.py` 9件、`tests/sources/test_gmo_trades.py` と `tests/sources/test_gmo_swaps.py` の計17件（新規10件を含む）。
+- 全テストは、この報告の範囲外（未実行）。
+- 整形と検査: 変えた8ファイル（`src/fx_trader/sources/` の `__init__.py`・`yahoo.py`・`gmo_trades.py`・`gmo_swaps.py`、`tests/test_yahoo.py`、`tests/sources/test_decimal_value.py`・`test_gmo_trades.py`・`test_gmo_swaps.py`）に `ruff format --check` と `ruff check` を実行し、どちらも終了コード0。
+- 文書の検査: `python tools/check_docs.py docs` は終了コード0（結果: 問題なし）。
 
 ## 改善案
 
