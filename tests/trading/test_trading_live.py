@@ -153,6 +153,14 @@ def test_settings_are_disabled_unless_literally_true(tmp_path, text):
     assert load_live_enabled(path) is True
 
 
+def test_deeply_nested_settings_are_disabled_not_raised(tmp_path):
+    # 深い入れ子の TOML は RecursionError になる。読めない扱いで無効にし、運転を止めない
+    path = tmp_path / "live.toml"
+    nested = "x = " + "[" * 5000 + "]" * 5000
+    path.write_text(nested + "\n[live]\nenabled = true\n", encoding="utf-8")
+    assert load_live_enabled(path) is False
+
+
 def test_all_conditions_send_the_entry(store):
     world = World(store)
     trader = world.build()

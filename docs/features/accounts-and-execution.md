@@ -155,7 +155,7 @@ APIキーを登録しても、アプリは口座を読みません。残高、�
 | --- | --- |
 | 業者の接続（`Broker` の実装） | 仮想口座だけです。実際の業者の接続はありません |
 | キーの読み出し | `status/credentials.py` の `read_venue_secret` は業者アダプタ専用の読み出しです。業者アダプタからの呼び出しは未実装です（U3）。画面は保存、有無の確認、削除だけです |
-| 組み立て | `runtime/live.py` の `build_live_trader` があります（[実口座の組み立て](#実口座の組み立て)）。運転（`runtime.py` の tick）からはまだ呼びません |
+| 組み立て | `runtime/live.py` の `build_live_trader` を、`runtime/live_wire.py` の `wire_live` が設定と鍵から呼びます。運転（`runtime.py` の start）は、呼び出し元が `live`（`LiveSettings`）を渡した時だけ組み立てを試し、理由（`live_disabled`、`no_credentials`、`unconfirmed`、`query_failed` など）を通知に出します。今のコマンドの起動（`cli.py`）は `live` を渡さないため、組み立ては試されず、理由も通知に出ません。組み立てた Trader は tick の建てに使いません。業者の照会は仕様が未確認のため、現状は `unconfirmed` で止まり、Trader は作られません（[実口座の組み立て](#実口座の組み立て)）。 |
 | 接続の確認 | `probe` は公開APIへの接続を確かめます。`live_check` は接続せず、記録中の足と確定した足を比べます。キーを使う確認はありません |
 
 `scripts/ops/gmo_order_latency.py` は環境変数のキーを使い、資格情報マネージャーを読みません。実機では未実行です。

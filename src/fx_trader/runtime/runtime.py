@@ -64,6 +64,7 @@ from fx_trader.runtime.convert import (
     trade_id,
 )
 from fx_trader.runtime.entry import Candidate, EntryContext, plan_entries
+from fx_trader.runtime.live_wire import LiveSettings, wire_live
 from fx_trader.runtime.paper_account_trades import PaperTradesError, load_paper_trades
 from fx_trader.runtime.types import Providers, RuntimeConfig, Target
 from fx_trader.status.snapshot import (
@@ -267,7 +268,8 @@ class Runtime:
     #     "model_ids": "運用の版の名前から台帳の版IDへの対応。無い版は確認期間を引けない",
     #     "paper_db": "paperの仮想取引の記録の場所。NoneならC7は欠損になる",
     #     "source": "版が無い時の取得元。対象がある時は使わない",
-    #     "listed_symbols": "版が無い時に、承認と画面の対象にする銘柄"
+    #     "listed_symbols": "版が無い時に、承認と画面の対象にする銘柄",
+    #     "live": "実口座の組み立ての設定。Noneなら組み立てを試さない"
     #   },
     #   "戻り値": []
     # }
@@ -285,6 +287,7 @@ class Runtime:
         paper_db: Path | None = None,
         source: str | None = None,
         listed_symbols: Sequence[str] = (),
+        live: LiveSettings | None = None,
     ) -> None:
         # 版が無い時は、取得元を指定した場合だけ、取引をしない運転にする
         self.idle = not targets
@@ -299,6 +302,10 @@ class Runtime:
         self.ledger = ledger
         # 実口座の trader。実の業者への接続がない間はNone。承認の取り消しで未約定注文を消すのに使う
         self.real_trader: Trader | None = None
+        # 実口座の組み立ての設定と結果。live_trader は運転の建てに使わない(門の経路は別)
+        self.live = live
+        self.live_trader: Trader | None = None
+        self.live_reason: str | None = None
         self.promotion = promotion
         self.model_ids: dict[str, str] = dict(model_ids or {})
         self.paper_db = paper_db
@@ -440,8 +447,49 @@ class Runtime:
         for symbol in self.symbols:
             self._since[symbol] = now_ms - _PRIME_MS
         self._note_idle(now_ms)
+        self._wire_live(now_ms)
         self._publish(now_ms)
         return problems
+
+    # {
+    #   "責務": {"_wire_live": "実口座の組み立てを試し、作れなければ理由を状態に出す"},
+    #   "処理": [
+    #     "設定が無い時は何もしない",
+    #     "mainの口座の管理と記録の窓口で wire_live を呼ぶ。",
+    #     "結果は live_trader と live_reason に残す",
+    #     "理由がある時は通知に出す(間隔は alert_interval_ms で絞る)。仮想の運転は止めない"
+    #   ],
+    #   "引数": {"now_ms": "現在の時刻"},
+    #   "戻り値": []
+    # }
+    def _wire_live(self, now_ms: int) -> None:
+        if self.live is None:
+            return
+        slot = self.slots.get(led.ACCOUNT_MAIN)
+        if slot is None:
+            self.live_trader, self.live_reason = None, "account"
+        else:
+            journal = LedgerOrderJournal(
+                self.ledger,
+                lambda symbol: asset_of_source(self.source),
+                slot.key_of,
+                led.ACCOUNT_MAIN,
+            )
+            wiring = wire_live(
+                self.live,
+                manager=slot.manager,
+                journal=journal,
+                store=self.ledger,
+                data=partial(self._mode_data, slot),
+            )
+            self.live_trader, self.live_reason = wiring.trader, wiring.reason
+        if self.live_reason is not None:
+            self._note_once(
+                now_ms,
+                self.live_reason,
+                f"実際の注文の接続はありません(理由: {self.live_reason})。"
+                "仮想の運転は続けます。実際の注文は出ません",
+            )
 
     # {
     #   "責務": {"tick": "1回分を進める"},

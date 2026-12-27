@@ -4,7 +4,9 @@
 #     "建ての直前に、設定の有効化、利用者の承認、仮想口座の成績の基準を毎回確かめます",
 #     "読めないもの、確かめられないものは、建てない側にします。決済と逆指値は止めません",
 #     "建ては modes.gate.guarded_submit(account=\"real\") から送ります",
-#     "運転(runtime.runtime)の tick からは、まだ呼びません。初期状態は無効です"
+#     "運転(runtime.runtime)の start から runtime/live_wire.py で組み立てを呼びます",
+#     "tick の建てには使いません",
+#     "組み立ての結果が Trader でも、建ては門と guarded_submit の経路だけです。初期状態は無効です"
 #   ]
 # }
 import logging
@@ -52,7 +54,8 @@ def load_live_enabled(path: Path) -> bool:
     try:
         with path.open("rb") as file:
             return tomllib.load(file)["live"]["enabled"] is True
-    except OSError, ValueError, KeyError, TypeError:
+    # 深い入れ子は tomllib の再帰で RecursionError になるため、読めない扱いに含める
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return False
 
 
