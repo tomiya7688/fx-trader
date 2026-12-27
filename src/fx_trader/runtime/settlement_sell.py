@@ -53,6 +53,8 @@ _MAX_ORDER_LEVERAGE = 25.0
 _MAX_CAP = 10.0
 # 判断に使う気配の古さの上限(ミリ秒)。前向きの記録と同じ値
 _MAX_AGE_MS = forward.MAX_AGE_MS
+# 緊急停止中に、返しの時刻の決済を通すための理由。Traderの自動の理由(AUTO_REASONS)に含まれない
+_EMERGENCY_EXIT_REASON = "unprotected"
 
 
 # {
@@ -364,17 +366,26 @@ class SettlementLeg:
         return dt.datetime.fromtimestamp(ts_ms / 1000, self.zone).date()
 
     # {
-    #   "責務": {"_exit": "返しの時刻を過ぎた建玉を返す"},
-    #   "処理": ["建てた日の仲値の時刻に返しまでの秒を足した時刻で、返しの手順を始める"],
+    #   "責務": {"_exit": "返しの時刻を過ぎた建玉を返す。緊急停止中でも返す"},
+    #   "処理": [
+    #     "建てた日の仲値の時刻に返しまでの秒を足した時刻で、返しの手順を始める",
+    #     "緊急停止中は、Traderが自動の理由horizonを登録しないため、理由unprotectedで登録する",
+    #     "通常時の理由はhorizonのままにする"
+    #   ],
     #   "引数": {"now_ms": "現在の時刻"},
-    #   "戻り値": []
+    #   "戻り値": [],
+    #   "補足": [
+    #     "unprotectedは、緊急停止中も決済を通す理由(計画の11番)。逆指値の失敗の意味では使わない",
+    #     "記録の検証では、緊急停止中のunprotectedを返しとして読む"
+    #   ]
     # }
     def _exit(self, now_ms: int) -> None:
         closing = self.trader.closing
+        reason = _EMERGENCY_EXIT_REASON if self.trader.emergency else "horizon"
         for position in self.account.list_positions():
             due = self._anchor_ms(self._local_day(position.entry_ms)) + self.settings.exit_s * 1000
             if now_ms >= due and position.position_id not in closing:
-                self.trader.request_close(position.position_id, "horizon", now_ms)
+                self.trader.request_close(position.position_id, reason, now_ms)
 
     # {
     #   "責務": {"_enter": "決済日の仲値の直後なら、全部の組を売る"},

@@ -161,6 +161,8 @@ def test_settlement_day_sells_and_buys_back_and_records_to_the_ledger(store):
     assert sum(t.qty * t.entry_price / t.leverage for t in trades) <= 100_000
     assert len(load(store, led.Fill)) == 8
     assert all(o.account_id == "settle-sell" for o in load(store, led.Order))
+    # 通常時の返しの理由は horizon のまま
+    assert {t.exit_reason for t in trades} == {"horizon"}
 
 
 # {
@@ -405,3 +407,53 @@ def test_run_virtual_trades_the_leg(tmp_path):
     with Store(db) as store:
         trades = load(store, led.Trade)
     assert len(trades) == 4 and {t.account_id for t in trades} == {"settle-sell"}
+
+
+# {
+#   "責務": {
+#     "test_an_emergency_leg_does_not_enter":
+#       "緊急停止中の脚は、決済日の建てを1件も送らないことを確かめる"
+#   },
+#   "処理": ["緊急停止にしてから1日を進め、注文が無いことを調べる"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
+def test_an_emergency_leg_does_not_enter(store):
+    market = Market()
+    leg = make_leg(store, market)
+    leg.trader.emergency_stop("ledger_write_failed", "記録を書けません", at(SETTLE, "09:50:00"))
+    run_day(leg, market, SETTLE)
+    assert load(store, led.Order) == []
+    assert leg.account.list_positions() == ()
+
+
+# {
+#   "責務": {
+#     "test_an_emergency_leg_still_returns_at_the_exit_time":
+#       "建てた後に緊急停止になっても、返しの時刻に建玉を返すことを確かめる"
+#   },
+#   "処理": [
+#     "仲値の直後に建て、建玉が4件あることを確かめる",
+#     "緊急停止にしてから、返しの時刻まで進める",
+#     "建玉が0件になり、返しの取引が4件記録されることを確かめる"
+#   ],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
+def test_an_emergency_leg_still_returns_at_the_exit_time(store):
+    market = Market()
+    leg = make_leg(store, market)
+    for offset in range(-3, 4):
+        ts = at(SETTLE, "09:55:00") + offset * 1000
+        market.add(ts)
+        leg.tick(ts)
+    assert len(leg.account.list_positions()) == 4
+    leg.trader.emergency_stop("ledger_write_failed", "記録を書けません", at(SETTLE, "09:55:04"))
+    for offset in range(-3, 16):
+        ts = at(SETTLE, "10:10:00") + offset * 1000
+        market.add(ts, 0.999)
+        leg.tick(ts)
+    assert leg.account.list_positions() == ()
+    trades = load(store, led.Trade)
+    assert len(trades) == 4
+    assert {t.exit_reason for t in trades} == {"unprotected"}
