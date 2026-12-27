@@ -1669,6 +1669,12 @@ state = "未接続"
 basis = "仮想口座の決済日の売りの脚。run-virtual --settlement を指定した時だけ app.py から使う。取引器の roots からは未到達"
 
 [[part]]
+path = "src/fx_trader/runtime/settlement_replay.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "決済日の脚を過去の足で再生する部品。scripts/research/settlement_replay_run.py から使う。取引器の roots からは未到達"
+
+[[part]]
 path = "src/fx_trader/runtime/accounts.py"
 kind = "取引"
 state = "未接続"
@@ -3870,6 +3876,12 @@ basis = "研究スクリプト。物差し・取引器からは import されな
 
 [[part]]
 path = "scripts/research/settle_sizing_run.py"
+kind = "費用"
+state = "未接続"
+basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
+
+[[part]]
+path = "scripts/research/settlement_replay_run.py"
 kind = "費用"
 state = "未接続"
 basis = "研究スクリプト。物差し・取引器からは import されない(分析の実行口)"
