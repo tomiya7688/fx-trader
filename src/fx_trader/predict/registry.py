@@ -90,8 +90,8 @@ _META_KEYS = (
 _INPUT_KEYS = ("source", "symbol", "others", "spread_tables")
 # 版の名前と銘柄に使える文字。区切りの文字と、先頭の点は使えない
 _NAME = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.\-]*")
-# 最新の足の終わりがこれより古ければ、予測しない
-_STALE_MS = 2 * MINUTE_MS
+# 最新の足の終わりがこれより古ければ、予測しない。runtime/entry.py の予想の鮮度の検査も同じ値を使う
+STALE_MS = 2 * MINUTE_MS
 _DEFAULT_THRESHOLD = 0.55
 
 
@@ -475,7 +475,7 @@ def predict_latest(
     if not len(series.ts_ms):
         return None
     last_end_ms = int(series.ts_ms[-1]) + MINUTE_MS
-    if now_ms - last_end_ms > _STALE_MS:
+    if now_ms - last_end_ms > STALE_MS:
         return None
     others = {name: load(symbol) for name, symbol in inputs["others"].items()}
     macro = version_macro(
@@ -540,7 +540,7 @@ def predict_from_series(
     if not len(series.ts_ms):
         return None
     last_end_ms = int(series.ts_ms[-1]) + MINUTE_MS
-    if now_ms - last_end_ms > _STALE_MS:
+    if now_ms - last_end_ms > STALE_MS:
         return None
     others = {name: _between(other, start_ms, now_ms) for name, other in others.items()}
     features = build_features(
@@ -641,7 +641,7 @@ def predict_from_series(
 # }
 def _history_ms(meta: dict) -> int:
     # 予測の時刻は現在より最大で間隔と古さの分だけ前なので、その分も前から使う
-    return HISTORY_MS + meta["step_min"] * MINUTE_MS + _STALE_MS
+    return HISTORY_MS + meta["step_min"] * MINUTE_MS + STALE_MS
 
 
 # {

@@ -1144,8 +1144,9 @@ class Runtime:
             slot.pending.append(
                 _Pending(item.made, int(label_end_ms(item.made.ts_ms, item.made.horizon_min)))
             )
+            # 保持期限は予想の時刻から数える(判断の時刻からではない)。待機中の予測と同じ式にそろえる
             slot.directions[(item.target.symbol, item.target.horizon_min)] = (
-                now_ms + item.target.horizon_min * MINUTE_MS,
+                int(label_end_ms(item.made.ts_ms, item.made.horizon_min)),
                 item.prediction.entry,
             )
         plans = plan_entries(batch, self._context(slot, now_ms), slot.config, self.providers)

@@ -266,7 +266,7 @@ stateDiagram-v2
 | --- | --- | --- |
 | G3 | 損失の日が3日続くと該当。真の日勝率80%でも、年約1.6回の誤発動 | 直近 `g3_window`（10）取引日の勝ちの日数の Wilson上限（z=`g3_z` 1.645）が `g3_target`（0.6）未満の時に該当。10日で勝ち3日以下（真の80%での確率は約0.09%）で、真の日勝率が50%なら約17%の窓で検出する。`g3_days` は互換のために残すが判定には使わない |
 | 再開（loss_streak: G3、G4、G5） | 20取引日と200件 | 10取引日と100件。加えて、新しい条件 `day_win`（再開の判定の期間の日勝率の Wilson下限が `day_win_lower` 0.5以上）を満たす時だけ。昇格にも同じ条件を足した（偶然の勝ち越しで戻さない） |
-| 緊急停止の60秒 | 取引先ごとの1つの値だけ。数秒の気配の遅れで合図が無効になる | 実口座の緊急停止は60秒のまま維持。別に `signal_stale_s`（5秒）を足し、気配が5秒より古い合図では新規を建てない（`runtime/entry.py` の理由 `stale_quote`。緊急停止にはしない） |
+| 緊急停止の60秒 | 取引先ごとの1つの値だけ。数秒の気配の遅れで合図が無効になる | 実口座の緊急停止は60秒のまま維持。別に `signal_stale_s`（5秒）を足し、気配が5秒より古い合図では新規を建てない（`runtime/entry.py` の理由 `stale_quote`。緊急停止にはしない）。予想の時刻が2分より古い合図も同様に建てません（理由 `stale_prediction`。`predict/registry.py` の `STALE_MS`） |
 
 - 実装: `modes/rules.py`（`wilson_upper`、`global_pnl_day_end`）、`modes/promotion.py`（`day_win`）、`modes/config.py`、`modes/emergency.py`（`stale_quote`）、`config/modes.toml`。テストは `tests/modes/test_modes_rules.py`、`tests/runtime/test_runtime_rank.py`。
 - `paper` を運用モードに接続しました（[仮想取引](virtual-trading.md#2026-12-見直し)）。
