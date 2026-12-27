@@ -1,8 +1,8 @@
 # {
-#   "責務": {"gmo_fx": "GMOコイン外国為替FXの署名、読み取りのGET、応答の解析、呼び出し口"},
+#   "責務": {"gmo_fx": "GMOコイン(FXと暗号資産)の署名、読み取りのGET、応答の解析、FXの呼び出し口"},
 #   "補足": [
 #     "仕様の根拠と未確認の項目は docs/features/gmo-fx-adapter.md です",
-#     "このモジュールは実際の通信の関数とPOSTを持ちません。実注文を有効にする経路はありません"
+#     "このモジュールは通信の関数(gmo_https)とPOSTを持ちません。実注文を有効にする経路はありません"
 #   ]
 # }
 import hashlib
@@ -15,7 +15,7 @@ from decimal import Decimal
 from http.client import HTTPException
 from typing import NoReturn
 from urllib.error import URLError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode
 
 from fx_trader.brokers.errors import BrokerMaintenance, SpecUnconfirmed
 from fx_trader.http import RateLimiter
@@ -31,18 +31,25 @@ from fx_trader.trading.records import (
     StopRequest,
 )
 
-# 公開APIで使っているホスト。キーを他の宛先へ送らないために固定する
+# キーを他の宛先へ送らないために固定するホスト(FXと暗号資産)
 HOST = "forex-api.coin.z.com"
+CRYPTO_HOST = "api.coin.z.com"
+ALLOWED_HOSTS = frozenset({HOST, CRYPTO_HOST})
 # 資格情報の業者の名前。FXと暗号資産で同じキーが使えるかは未確認
 CREDENTIAL_VENUE = "gmo"
 # 同一アカウントの制限(公式の検索抜粋): GETは1秒6回、POSTは1秒1回
 GET_MIN_INTERVAL_S = 1 / 6
 POST_MIN_INTERVAL_S = 1.0
+# 暗号資産は取引高で20〜50回/秒。取引高が分からず、枠はPOSTと共通のため、半分の10回/秒にする
+CRYPTO_GET_MIN_INTERVAL_S = 1 / 10
+# クエリに使える項目と値の形。署名に入れないため、決めた形だけを通す
+_PARAM_FORMS = {"symbol": re.compile(r"[A-Z0-9_]{1,15}"), "count": re.compile(r"[1-9]\d?|100")}
 _MAINTENANCE_CODES = frozenset({"ERR-5201", "ERR-5202"})
 # 例外の文に入れてよい業者の番号の形(英字2〜6字、任意の-、数字1〜6桁)。合わない番号は文に入れない
 _SHOWN_CODE_FORM = re.compile(r"[A-Za-z]{2,6}-?\d{1,6}")
 # 制限はアカウント単位なので、同じプロセスの接続は1つの制限器を共有する
 _ACCOUNT_GET_LIMITER = RateLimiter(GET_MIN_INTERVAL_S)
+_CRYPTO_GET_LIMITER = RateLimiter(CRYPTO_GET_MIN_INTERVAL_S)
 
 # 通信の関数。メソッド、URL、ヘッダーを受け、(HTTPの状態, 本文)を返す。再試行しないこと
 type Transport = Callable[[str, str, Mapping[str, str]], tuple[int, bytes]]
@@ -56,7 +63,7 @@ type Transport = Callable[[str, str, Mapping[str, str]], tuple[int, bytes]]
 #     "path": "署名に使うパス", "body": "本文。GETは空"
 #   },
 #   "戻り値": {"signature": "16進の署名"},
-#   "補足": ["連結の形は暗号資産の公式サンプルの抜粋です。FXの細部は未確認です"]
+#   "補足": ["連結の形は公式サンプル(二次情報)に合わせています。実応答では未確認です"]
 # }
 def sign(secret: VenueSecret, timestamp: str, method: str, path: str, body: str) -> str:
     text = timestamp + method + path + body
@@ -117,9 +124,11 @@ def parse_response(http_status: int, body: bytes) -> object:
 #     "_key": "APIキー", "_secret": "秘密鍵", "_transport": "通信の関数",
 #     "_limiter": "GETの制限器", "_clock_ms": "ミリ秒の時計"
 #   },
-#   "補足": ["URLと署名のパスは呼び出し側が渡します。私設APIのパスは未確認のため持ちません"]
+#   "補足": ["POST、PUT、DELETEを送る操作は持ちません。署名のパスは /v1 からで、クエリを含めません"]
 # }
 class GmoFxClient:
+    host = HOST
+
     # {
     #   "責務": {"__init__": "キー、通信の関数、制限器、時計を持つ"},
     #   "処理": ["値を保持する"],
@@ -140,29 +149,54 @@ class GmoFxClient:
         self._key = api_key
         self._secret = api_secret
         self._transport = transport
-        self._limiter = limiter if limiter is not None else _ACCOUNT_GET_LIMITER
+        self._limiter = limiter if limiter is not None else self._shared_limiter()
         self._clock_ms = clock_ms
+
+    # {
+    #   "責務": {"_shared_limiter": "同じプロセスで共有するFXのGETの制限器を返す"},
+    #   "処理": ["モジュールの制限器を返す"],
+    #   "引数": {},
+    #   "戻り値": {"limiter": "制限器"}
+    # }
+    def _shared_limiter(self) -> RateLimiter:
+        return _ACCOUNT_GET_LIMITER
+
+    # {
+    #   "責務": {"read": "このホストの私設APIの読み取りを1回行う"},
+    #   "処理": ["固定のホストと /private からURLを作り、getへ渡す"],
+    #   "引数": {"path": "/v1 からのパス", "params": "クエリ。省略はなし"},
+    #   "戻り値": {"data": "応答のdata"},
+    #   "エラー": {"ValueError": "許さないクエリ", "BrokerError": "通信の失敗か失敗の応答"}
+    # }
+    def read(self, path: str, params: Mapping[str, str] | None = None) -> object:
+        return self.get(f"https://{self.host}/private{path}", path, params)
 
     # {
     #   "責務": {"get": "署名付きのGETを送り、dataを返す"},
     #   "処理": [
     #     "宛先とパスを調べる", "間隔を待ってから時刻を取り、署名する", "1回だけ送り、外枠を調べる"
     #   ],
-    #   "引数": {"url": "呼び出し先", "sign_path": "署名に使うパス。URLのパスの末尾"},
+    #   "引数": {
+    #     "url": "クエリなしの呼び出し先。https://ホスト/private+署名のパス",
+    #     "sign_path": "署名に使うパス", "params": "クエリ。署名に入れない"
+    #   },
     #   "戻り値": {"data": "応答のdata"},
     #   "エラー": {
-    #     "ValueError": "許さない宛先かクエリ付き。通信しない",
+    #     "ValueError": "許さない宛先かクエリ。通信しない",
     #     "BrokerTimeout": "時間切れ", "BrokerError": "通信の失敗か失敗の応答"
     #   }
     # }
-    def get(self, url: str, sign_path: str) -> object:
-        parts = urlsplit(url)
-        if parts.scheme != "https" or parts.netloc != HOST:
-            raise ValueError(f"許可していない宛先です: {parts.scheme}://{parts.netloc}")
+    def get(self, url: str, sign_path: str, params: Mapping[str, str] | None = None) -> object:
         if "?" in url or "?" in sign_path:
-            raise ValueError("クエリの署名の仕様が未確認のため、クエリは使えません")
-        if not sign_path.startswith("/") or not parts.path.endswith(sign_path):
-            raise ValueError("署名のパスがURLと一致しません")
+            raise ValueError("URLと署名のパスにクエリは書けません")
+        if not sign_path.startswith("/") or url != f"https://{self.host}/private{sign_path}":
+            raise ValueError("許可していない宛先か、署名のパスがURLと一致しません")
+        for name, value in (params or {}).items():
+            form = _PARAM_FORMS.get(name)
+            if form is None or not form.fullmatch(value):
+                raise ValueError("許可していないクエリです")
+        if params:
+            url = f"{url}?{urlencode(params)}"
         self._limiter.wait()
         timestamp = str(self._clock_ms())
         headers = {
@@ -180,24 +214,44 @@ class GmoFxClient:
             if isinstance(error.reason, TimeoutError):
                 raise BrokerTimeout("GMOコインの応答がありません") from None
             raise BrokerError(f"通信に失敗しました: {type(error).__name__}") from None
-        except (OSError, HTTPException) as error:
+        except (OSError, HTTPException, ValueError) as error:
+            # ValueErrorは、ヘッダーの値が不正な時の例外で、文に値が入ることがある
             raise BrokerError(f"通信に失敗しました: {type(error).__name__}") from None
         return parse_response(http_status, body)
 
 
 # {
+#   "責務": {"GmoCryptoClient": "暗号資産の私設APIの読み取りの接続。FXとはホストと制限器が違う"},
+#   "フィールド": {"host": "api.coin.z.com"}
+# }
+class GmoCryptoClient(GmoFxClient):
+    host = CRYPTO_HOST
+
+    # {
+    #   "責務": {"_shared_limiter": "同じプロセスで共有する暗号資産のGETの制限器を返す"},
+    #   "処理": ["モジュールの制限器を返す"],
+    #   "引数": {},
+    #   "戻り値": {"limiter": "制限器"}
+    # }
+    def _shared_limiter(self) -> RateLimiter:
+        return _CRYPTO_GET_LIMITER
+
+
+# {
 #   "責務": {"load_client": "保存したキーから接続を作る"},
 #   "処理": ["キーと秘密鍵を読む。片方でもなければ作らない"],
-#   "引数": {"reader": "資格情報の保存先", "transport": "通信の関数"},
+#   "引数": {"reader": "資格情報の保存先", "transport": "通信の関数", "kind": "接続の型"},
 #   "戻り値": {"client": "接続。キーがそろわなければNone"},
 #   "エラー": {"CredentialStoreError": "保存先を読めない"}
 # }
-def load_client(reader: CredentialReader, transport: Transport) -> GmoFxClient | None:
+def load_client[C: GmoFxClient](
+    reader: CredentialReader, transport: Transport, kind: type[C] = GmoFxClient
+) -> C | None:
     key = read_venue_secret(reader, CREDENTIAL_VENUE, "api_key")
     secret = read_venue_secret(reader, CREDENTIAL_VENUE, "api_secret")
     if key is None or secret is None:
         return None
-    return GmoFxClient(key, secret, transport)
+    return kind(key, secret, transport)
 
 
 # {
