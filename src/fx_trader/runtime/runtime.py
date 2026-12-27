@@ -102,6 +102,8 @@ _ALERT_LIMIT = 20
 _GAP_CHECK_MS = MINUTE_MS
 # 外部の戦略の予測の自信。どちらとも言えない値(戦略は自信を持たない)
 _EXTERNAL_CONFIDENCE = 0.5
+# 版が無い間に画面の異常の一覧へ出す文
+_NO_VERSIONS = "採用された予想の組み合わせが無いため、取引は0件です(承認と停止は受け付けます)"
 
 
 # {
@@ -144,6 +146,7 @@ class AccountSlot:
     # {
     #   "責務": {"__init__": "口座の設定から、仮想口座、注文の窓口、運用モードの管理を作る"},
     #   "引数": {
+    #     "listed": "版が無い間に、運用モードの管理が扱う銘柄",
     #     "ledger": "記録の保存先", "config": "全体の設定", "source": "気配の取得元",
     #     "spec": "口座の設定", "targets": "この口座が使う対象",
     #     "strategy": "外部の戦略。なければNone", "rate": "円の値の関数"
@@ -160,6 +163,7 @@ class AccountSlot:
         targets: Sequence[Target],
         strategy: ExternalStrategy | None,
         rate,
+        listed: Sequence[str] = (),
     ) -> None:
         self.account_id = spec.account_id
         self.spec = spec
@@ -187,7 +191,7 @@ class AccountSlot:
             ledger, lambda symbol: asset_of_source(source), self.key_of, self.account_id
         )
         self.trader = Trader(self.account, journal)
-        self.manager = ModeManager.open(ledger, modes, self.symbols, self.account_id)
+        self.manager = ModeManager.open(ledger, modes, self.symbols or listed, self.account_id)
         # (銘柄, 時間幅) -> (有効な時刻の終わり, 建てる向き)
         self.directions: dict[tuple[str, int], tuple[int, int]] = {}
         self.processed: set[str] = set()
@@ -232,7 +236,8 @@ class AccountSlot:
 #   "責務": {"Runtime": "仮想口座の運転を持ち、tick で1回分を進める"},
 #   "フィールド": {
 #     "slots": "口座の識別子から口座の状態への辞書(設定の順)",
-#     "targets": "採用した版の対象", "source": "気配の取得元(1回の運転で1つだけ)"
+#     "targets": "採用した版の対象", "source": "気配の取得元(1回の運転で1つだけ)",
+#     "idle": "採用した版が無く、取引をしない運転ならTrue"
 #   },
 #   "エラー": {
 #     "ValueError": "対象がない、取得元が複数、手数料の設定がない、口座の識別子の重複、",
@@ -249,7 +254,9 @@ class Runtime:
     #     "strategies": "口座の識別子から外部の戦略への辞書",
     #     "promotion": "昇格の登録台帳(試行、確認期間)。Noneなら台帳を使わず、C6とC9は欠損になる",
     #     "model_ids": "運用の版の名前から台帳の版IDへの対応。無い版は確認期間を引けない",
-    #     "paper_db": "paperの仮想取引の記録の場所。NoneならC7は欠損になる"
+    #     "paper_db": "paperの仮想取引の記録の場所。NoneならC7は欠損になる",
+    #     "source": "版が無い時の取得元。対象がある時は使わない",
+    #     "listed_symbols": "版が無い時に、承認と画面の対象にする銘柄"
     #   },
     #   "戻り値": []
     # }
@@ -265,10 +272,14 @@ class Runtime:
         promotion: PromotionLedger | None = None,
         model_ids: Mapping[str, str] | None = None,
         paper_db: Path | None = None,
+        source: str | None = None,
+        listed_symbols: Sequence[str] = (),
     ) -> None:
-        if not targets:
+        # 版が無い時は、取得元を指定した場合だけ、取引をしない運転にする
+        self.idle = not targets
+        if self.idle and source is None:
             raise ValueError("対象がありません")
-        sources = {target.source for target in targets}
+        sources = {target.source for target in targets} or {source}
         if len(sources) != 1:
             raise ValueError(f"取得元は1つだけにします: {sorted(sources)}")
         (self.source,) = sources
@@ -286,6 +297,7 @@ class Runtime:
         self.providers = providers
         self.targets = tuple(targets)
         self.symbols = tuple(dict.fromkeys(target.symbol for target in targets))
+        self._listed = self.symbols or tuple(dict.fromkeys(listed_symbols))
         specs = tuple(accounts) if accounts else default_accounts()
         given = dict(strategies or {})
         self.slots: dict[str, AccountSlot] = {}
@@ -300,8 +312,9 @@ class Runtime:
                 self._targets_of(spec),
                 given.get(spec.account_id) if spec.policy == "external" else None,
                 providers.rate,
+                self._listed,
             )
-            if spec.policy == "external" and spec.account_id not in given:
+            if spec.policy == "external" and spec.account_id not in given and not self.idle:
                 raise ValueError(f"{spec.account_id}: 方針externalの口座に戦略がありません")
         unknown = set(given) - set(self.slots)
         if unknown:
@@ -328,13 +341,13 @@ class Runtime:
 
     # {
     #   "責務": {"_targets_of": "口座が使う対象を返す"},
-    #   "処理": ["版の指定がなければ全部、あればその版の対象だけ"],
+    #   "処理": ["版が無い運転は空。版の指定がなければ全部、あればその版の対象だけ"],
     #   "引数": {"spec": "口座の設定"},
     #   "戻り値": {"targets": "対象の一覧"},
     #   "エラー": {"ValueError": "指定した版がない"}
     # }
     def _targets_of(self, spec: AccountSpec) -> tuple[Target, ...]:
-        if not spec.versions:
+        if self.idle or not spec.versions:
             return self.targets
         known = {target.version for target in self.targets}
         missing = [name for name in spec.versions if name not in known]
@@ -415,6 +428,7 @@ class Runtime:
             self._fix_versions(slot, now_ms)
         for symbol in self.symbols:
             self._since[symbol] = now_ms - _PRIME_MS
+        self._note_idle(now_ms)
         self._publish(now_ms)
         return problems
 
@@ -441,7 +455,17 @@ class Runtime:
         self._predict(now_ms)
         self._manage(now_ms)
         self._judge(now_ms)
+        self._note_idle(now_ms)
         self._publish(now_ms)
+
+    # {
+    #   "責務": {"_note_idle": "版が無い運転である理由を、間隔を空けて通知に足す"},
+    #   "引数": {"now_ms": "現在の時刻"},
+    #   "戻り値": []
+    # }
+    def _note_idle(self, now_ms: int) -> None:
+        if self.idle:
+            self._note_once(now_ms, "no_adopted_versions", _NO_VERSIONS)
 
     # {
     #   "責務": {"request_stop": "止める手順を始める。全口座の新規注文を止め、建玉を決済する"},
@@ -1345,7 +1369,8 @@ class Runtime:
     #   "責務": {"_approve"},
     #   "処理": [
     #     "全体か銘柄の承認を、口座の運用モードに頼む。条件を満たさなければ理由を返す",
-    #     "取り消し中の銘柄は、確認期間を使う前に拒否する"
+    #     "取り消し中の銘柄は、確認期間を使う前に拒否する",
+    #     "版が無い運転で失敗した時は、結果の文に版が無いことを添える"
     #   ],
     #   "引数": {"slot": "口座", "scope": "allか銘柄", "now_ms": "現在の時刻"},
     #   "戻り値": {"result": "(成功か, 結果の文)"}
@@ -1370,7 +1395,8 @@ class Runtime:
                     )
                 slot.manager.approve_symbol(scope, now_ms, data)
         except ModeError as error:
-            return False, str(error)
+            why = "採用された予想の組み合わせがありません。" if self.idle else ""
+            return False, f"{why}{error}"
         except LedgerWriteError as error:
             self._ledger_failed(now_ms, error)
             return False, f"記録に書けませんでした: {error}"
@@ -1483,7 +1509,7 @@ class Runtime:
                 self._last_quote_ms.get(symbol),
                 self._main.resume.get(symbol),
             )
-            for symbol in self.symbols
+            for symbol in self._listed
         )
         found = [(alert, "") for alert in self._alerts]
         for slot in self.slots.values():
