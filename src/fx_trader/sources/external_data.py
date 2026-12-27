@@ -23,6 +23,9 @@ from datetime import time as dtime
 from pathlib import Path
 
 USER_AGENT = "fx-trader-research"
+# FREDは自前のUser-Agentへ応答が返らず時間切れになる(2026-12-26に再現: 両系列とも60秒×3回の後に失敗)。
+# 同じ要求で既定のUser-Agent(urllibの値)は応答するため、FREDへだけこの値を使う。
+FRED_USER_AGENT = urllib.request.build_opener().addheaders[0][1]
 DEFAULT_DB = Path("data") / "external.sqlite3"
 # 1リクエストごとの最小間隔(秒)
 MIN_INTERVAL_S = 0.5
@@ -162,7 +165,7 @@ def open_db(path: Path) -> sqlite3.Connection:
 
 # {
 #   "責務": {"fetch_text": "URLを取得して本文を返す。間隔を空け、失敗は数回やり直す"},
-#   "処理": ["前回の要求から0.5秒あける", "正直なUser-Agentで取得する", "429と5xxと通信の失敗と本文の途中切れは待って再試行する", "UTF-8として読めない本文は再試行せず失敗にする"],
+#   "処理": ["前回の要求から0.5秒あける", "取得先に応じたUser-Agentで取得する(FREDだけ既定のUser-Agent)", "429と5xxと通信の失敗と本文の途中切れは待って再試行する", "UTF-8として読めない本文は再試行せず失敗にする"],
 #   "引数": {"url": "取得先", "params": "クエリ"},
 #   "戻り値": {"text": "本文(UTF-8)"},
 #   "エラー": {"RuntimeError": "再試行しても取れない時、またはUTF-8として読めない時"},
@@ -177,7 +180,12 @@ def fetch_text(url: str, params: dict[str, str] | None = None) -> str:
         if wait > 0:
             time.sleep(wait)
         _last_request_s = time.monotonic()
-        request = urllib.request.Request(full, headers={"User-Agent": USER_AGENT})
+        agent = (
+            FRED_USER_AGENT
+            if urllib.parse.urlsplit(url).hostname == "fred.stlouisfed.org"
+            else USER_AGENT
+        )
+        request = urllib.request.Request(full, headers={"User-Agent": agent})
         try:
             with urllib.request.urlopen(request, timeout=_TIMEOUT_S) as response:
                 body = response.read()
