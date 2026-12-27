@@ -2,6 +2,7 @@
 
 import importlib.util
 import json
+import traceback
 from http.client import RemoteDisconnected
 from pathlib import Path
 from urllib.error import URLError
@@ -75,6 +76,28 @@ def _client(transport: FakeTransport) -> GmoFxClient:
         limiter=RateLimiter(0),
         clock_ms=lambda: 1700000000000,
     )
+
+
+# {
+#   "責務": {"_assert_no_secret_in_trace": "例外の整形全体に秘密の値が出ないことを確かめる"},
+#   "処理": ["format_exceptionの全文でKEYとSECRETを探す。連鎖の文も含む"],
+#   "引数": {"raised": "pytest.raisesで受けた例外"},
+#   "戻り値": []
+# }
+def _assert_no_secret_in_trace(raised: BaseException):
+    text = "".join(traceback.format_exception(raised))
+    assert KEY not in text and SECRET not in text
+
+
+# {
+#   "責務": {"_assert_clean_chain": "元の例外を連鎖させず、抑制された状態であることを確かめる"},
+#   "処理": ["__cause__がNoneで、__suppress_context__が真であることを確かめる"],
+#   "引数": {"raised": "pytest.raisesで受けた例外"},
+#   "戻り値": []
+# }
+def _assert_clean_chain(raised: BaseException):
+    assert raised.__cause__ is None
+    assert raised.__suppress_context__
 
 
 # {
@@ -159,6 +182,7 @@ def test_bad_responses(body, http):
         _client(transport).get(URL, PATH)
     assert not isinstance(raised.value, BrokerMaintenance)
     assert KEY not in str(raised.value) and SECRET not in str(raised.value)
+    _assert_no_secret_in_trace(raised.value)
     assert len(transport.calls) == 1
 
 
@@ -181,7 +205,8 @@ def test_transport_failures(error, expected):
     with pytest.raises(expected) as raised:
         _client(FakeTransport(error=error)).get(URL, PATH)
     assert SECRET not in str(raised.value)
-    assert raised.value.__suppress_context__
+    _assert_no_secret_in_trace(raised.value)
+    _assert_clean_chain(raised.value)
 
 
 # {
@@ -207,7 +232,8 @@ def test_transport_errors_hide_values(error):
         _client(transport).get(URL, PATH)
     assert not isinstance(raised.value, BrokerTimeout)
     assert KEY not in str(raised.value) and SECRET not in str(raised.value)
-    assert raised.value.__suppress_context__
+    _assert_no_secret_in_trace(raised.value)
+    _assert_clean_chain(raised.value)
     assert len(transport.calls) == 1
 
 
