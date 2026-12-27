@@ -12,8 +12,9 @@
 #     "価格は on_quote で渡します。口座の時計は、渡した価格の最新の時刻です"
 #   ]
 # }
+import math
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 
 from fx_trader.models import MINUTE_MS, Quote
@@ -81,6 +82,24 @@ class VirtualConfig:
             raise ValueError("欠けの間隔は1以上にします")
         if self.latency_ms < 0:
             raise ValueError("約定の遅れは0以上にします")
+
+
+# {
+#   "責務": {"Holding": "再起動の前から持つ建玉1件の、戻すのに要る値を保持する"},
+#   "フィールド": {
+#     "symbol": "銘柄", "side": "向き", "units": "数量", "entry_price": "費用を含む建値",
+#     "entry_ms": "建てた時刻", "leverage": "レバレッジ", "entry_fee": "建ての手数料(円)"
+#   }
+# }
+@dataclass(frozen=True)
+class Holding:
+    symbol: str
+    side: int
+    units: float
+    entry_price: float
+    entry_ms: int
+    leverage: float
+    entry_fee: float
 
 
 # {
@@ -155,6 +174,49 @@ class VirtualAccount:
         self._triggered: dict[str, float] = {}
         self._realized: Counter = Counter()
         self._serial = 0
+
+    # {
+    #   "責務": {"restore": "空の口座へ、記録から求めた建玉と残高を戻す"},
+    #   "処理": [
+    #     "注文も建玉も無い口座だけを受け付ける",
+    #     "建玉の番号は、使い済みの連番の次から付ける。前の取引の番号と重ならないように",
+    #     "約定と取引の記録は作らない。残高は、手数料を引いた後の値をそのまま使う"
+    #   ],
+    #   "引数": {
+    #     "holdings": "建玉の一覧", "cash": "確定した残高(円)",
+    #     "serial": "記録で使い済みの建玉の連番の最大"
+    #   },
+    #   "戻り値": {"positions": "戻した建玉(holdingsの順)"},
+    #   "エラー": {"ValueError": "空でない口座、残高が有限でない、円の値に直せない銘柄"},
+    #   "補足": ["取引日ごとの確定した損益(realized_pnl)は戻しません"]
+    # }
+    def restore(
+        self, holdings: Sequence[Holding], cash: float, serial: int
+    ) -> tuple[Position, ...]:
+        if self._orders or self._positions:
+            raise ValueError("注文か建玉がある口座には戻せません")
+        if not math.isfinite(cash):
+            raise ValueError(f"残高が不正です: {cash}")
+        rates = [self._rate(h.symbol, h.entry_ms) for h in holdings]
+        if any(rate is None or not rate > 0 for rate in rates):
+            raise ValueError("円の値に直せない銘柄の建玉は戻せません")
+        self._serial = serial
+        for held, rate in zip(holdings, rates, strict=True):
+            self._serial += 1
+            position_id = f"{self.name}-p{self._serial}"
+            self._positions[position_id] = _Open(
+                position_id,
+                held.symbol,
+                held.side,
+                held.units,
+                held.entry_price,
+                held.entry_ms,
+                held.leverage,
+                rate,
+                held.entry_fee,
+            )
+        self._cash = float(cash)
+        return self.list_positions()
 
     # {
     #   "責務": {"place_order": "建ての成行の注文を受け付ける"},

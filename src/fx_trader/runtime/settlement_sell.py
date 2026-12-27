@@ -6,6 +6,7 @@
 #     "仮想口座(VirtualAccount)だけを使います。実の業者、鍵、通信には触れません",
 #     "元手、倍率の上限、組、時刻の決まりは、前向き記録の固定値を読みます",
 #     "判断は、判断の時刻までに届いた気配だけを使います",
+#     "再起動の時は、記録から建玉と残高を戻します。記録が読めないか食い違う時は建てません",
 #     "決済日の部分は試行数の補正で不合格です(R43)。仮想の記録を集めるための脚です",
 #     "キャリーの脚は未実装です(docs/features/virtual-settlement.md の未決事項)"
 #   ]
@@ -13,6 +14,7 @@
 import datetime as dt
 import logging
 import math
+import sqlite3
 import tomllib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
@@ -38,8 +40,9 @@ from fx_trader.runtime.convert import (
 )
 from fx_trader.runtime.runtime import Runtime
 from fx_trader.runtime.types import FetchQuotes
+from fx_trader.runtime.virtual_restore import RestoreError, recorded_state
 from fx_trader.storage import Store
-from fx_trader.trading.records import UNSETTLED_STATES, OrderRequest, OrderState
+from fx_trader.trading.records import UNSETTLED_STATES, OrderRequest, OrderState, Position
 from fx_trader.trading.trader import Trader
 from fx_trader.trading.virtual import VirtualAccount, VirtualConfig
 
@@ -172,24 +175,26 @@ def load_settlement_settings(path: Path) -> SettlementSettings:
 #   "責務": {"SettlementLeg": "決済日の売りの脚を、仮想口座1つで進める"},
 #   "フィールド": {
 #     "account": "仮想口座", "trader": "注文の窓口", "manager": "運用モードの管理",
-#     "blocked": "真の間は新しく建てない関数。返しと逆指値は止めない"
+#     "blocked": "真の間は新しく建てない関数。返しと逆指値は止めない",
+#     "unrestored": "記録から口座を戻せなかったなら真。建てない",
+#     "resume": "戻した建玉と逆指値の価格。最初の tick で窓口に引き継ぐまで持つ"
 #   },
 #   "補足": [
-#     "残高と建玉はメモリだけです。再起動すると残高は元手に戻り、開いていた建玉は失われます",
+#     "残高と建玉は、記録の注文、約定、取引から戻します",
 #     "建ての注文の番号は日と組で決まり、記録にあれば送り直しません"
 #   ]
 # }
 class SettlementLeg:
     # {
-    #   "責務": {"__init__": "仮想口座と注文の窓口を作り、記録から送った注文と取引を読む"},
-    #   "処理": ["口座を元手で作る", "この口座の記録した注文の番号と取引を読む"],
+    #   "責務": {"__init__": "仮想口座と注文の窓口を作り、記録から口座の状態を戻す"},
+    #   "処理": ["口座を元手で作る", "記録から注文の番号、日の損益、建玉と残高を戻す"],
     #   "引数": {
     #     "ledger": "記録の保存先", "settings": "脚の固定値", "fetch": "気配を読む関数",
     #     "modes": "運用モードの設定", "costs": "手数料と滑り", "fx_holidays": "FXの休日(MM-DD)",
     #     "blocked": "新しい建てを止める関数"
     #   },
     #   "戻り値": [],
-    #   "エラー": {"sqlite3.Error": "記録を読めない"}
+    #   "エラー": {"なし": "記録の失敗は緊急停止にして、建てない状態にする"}
     # }
     def __init__(
         self,
@@ -222,15 +227,11 @@ class SettlementLeg:
             settings.pairs,
             settings.account_id,
         )
-        self.sent = {
-            order.order_id
-            for order in load(ledger, led.Order)
-            if order.account_id == settings.account_id
-        }
+        self.sent: set[str] = set()
         self.day_pnl: dict[int, float] = {}
-        for trade in load(ledger, led.Trade):
-            if trade.account_id == settings.account_id:
-                self._count(trade.exit_ms, trade.pnl)
+        self.unrestored = False
+        self.resume: tuple[list[Position], dict[str, float]] | None = None
+        self._restore()
         self.last: dict[str, Quote] = {}
         self.since: dict[str, int] = {}
         # 約定を待つ建ての注文の番号と、待つ期限
@@ -239,6 +240,45 @@ class SettlementLeg:
         self.logged = 0
         self.skipped: dt.date | None = None
         self.stopping = False
+
+    # {
+    #   "責務": {"_restore": "記録から、送った注文の番号、日の損益、建玉と残高を戻す"},
+    #   "処理": [
+    #     "この口座の注文の番号と、取引の日の損益を読む",
+    #     "未決済の建玉と残高を口座へ戻し、逆指値の価格は最初の tick まで持つ",
+    #     "読めないか食い違う時は、建玉を戻さず緊急停止にする"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def _restore(self) -> None:
+        account_id = self.settings.account_id
+        try:
+            orders = load(self.ledger, led.Order)
+            fills = load(self.ledger, led.Fill)
+            trades = load(self.ledger, led.Trade)
+            state = recorded_state(orders, fills, trades, account_id, self.settings.capital_jpy)
+            foreign = [h.symbol for h in state.holdings if h.symbol not in self.settings.pairs]
+            if foreign:
+                raise RestoreError(f"この脚の組でない建玉があります: {foreign}")
+            positions = self.account.restore(state.holdings, state.cash, state.serial)
+        except (sqlite3.Error, AttributeError, KeyError, TypeError, ValueError) as error:
+            _logger.error("決済日の脚は記録から戻せないため、建てません: %s", error)
+            self.unrestored = True
+            self.trader.emergency_stop("restore_failed", f"記録から戻せません: {error}", 0)
+            return
+        self.sent = {o.order_id for o in orders if o.account_id == account_id}
+        for trade in trades:
+            if trade.account_id == account_id:
+                self._count(trade.exit_ms, trade.pnl)
+        if positions:
+            stops = {
+                p.position_id: price
+                for p, price in zip(positions, state.stop_prices, strict=True)
+                if price is not None
+            }
+            self.resume = (list(positions), stops)
+            _logger.warning("決済日の脚の建玉を記録から戻しました: %d件", len(positions))
 
     # {
     #   "責務": {"finished": "止める手順が終わったかを返す"},
@@ -265,6 +305,7 @@ class SettlementLeg:
     # {
     #   "責務": {"tick": "気配を口座へ渡し、返し、建て、記録を1回分進める"},
     #   "処理": [
+    #     "戻した建玉があれば、最初に逆指値の価格と合わせて窓口へ引き継ぐ",
     #     "今の時刻までの新しい気配を時刻の順に渡す。期限を過ぎた建ての注文は先に取り消す",
     #     "止める途中は建玉を返す。それ以外は返しの時刻の建玉を返し、建てる条件なら建てる",
     #     "窓口の定期の処理を進め、約定と取引を記録する"
@@ -274,6 +315,10 @@ class SettlementLeg:
     #   "エラー": {"sqlite3.Error": "気配か記録を読み書きできない"}
     # }
     def tick(self, now_ms: int) -> None:
+        # 気配より先に引き継ぐ。逆指値の価格が無いまま step すると、建玉は決済される
+        if self.resume is not None:
+            self.trader.startup(*self.resume, now_ms)
+            self.resume = None
         self._ingest(now_ms)
         self._expire(now_ms)
         if self.stopping:
@@ -408,6 +453,8 @@ class SettlementLeg:
         if day.strftime("%m-%d") in self.holidays or day not in forward.target_days(s.spec, day):
             return
         ids = {pair: f"{s.account_id}-{day:%Y%m%d}-{pair}" for pair in s.pairs}
+        if self.unrestored:
+            return self._skip(day, "記録から口座を戻せていません")
         if self.sent.intersection(ids.values()):
             return
         if self.blocked():
