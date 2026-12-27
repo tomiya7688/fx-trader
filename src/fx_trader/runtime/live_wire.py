@@ -8,12 +8,15 @@
 #   ]
 # }
 import logging
+import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from fx_trader.brokers.errors import SpecUnconfirmed
 from fx_trader.brokers.gmo_fx import GmoFxBroker, Transport, load_client
+from fx_trader.ledger.journal import LedgerWriteError, latest_live_stop, save
+from fx_trader.ledger.records import LiveStop
 from fx_trader.modes.manager import ModeManager
 from fx_trader.modes.promotion import ModeData
 from fx_trader.runtime.live import LiveUnavailable, build_live_trader, load_live_enabled
@@ -44,8 +47,8 @@ class LiveSettings:
 # {
 #   "責務": {"LiveWiring": "組み立ての結果。成功ならTrader、失敗なら理由を持つ"},
 #   "フィールド": {
-#     "trader": "実口座の Trader。作れなければNone",
-#     "reason": "作れなかった理由。作れたならNone"
+#     "trader": "実口座の Trader。作れなければNone。停止中は緊急停止にした Trader",
+#     "reason": "建てられない理由。建てられるならNone"
 #   }
 # }
 @dataclass(frozen=True)
@@ -125,7 +128,9 @@ class _ReadProbe:
 #     "業者の接続を作る。例外は credentials_unreadable、無ければ no_credentials",
 #     "build_live_trader で組み立てる。LiveUnavailable の理由をそのまま返す",
 #     "照会が1つでも通信で失敗していたら、Trader を捨てて query_failed を返す",
-#     "照会が通れば、起動時の照合を1回行う(_reconcile)。不一致と取得失敗は Trader を捨てる"
+#     "照会が通れば、起動時の照合を1回行う(_reconcile)。不一致と取得失敗は Trader を捨てる",
+#     "不一致と取得失敗は、実口座だけの停止として保存する(_keep_stop)",
+#     "照合が通っても、保存した停止が残っていれば、緊急停止にして real_stopped を返す"
 #   ],
 #   "引数": {
 #     "settings": "設定と部品", "manager": "mainの口座のモードの管理", "journal": "注文の記録先",
@@ -168,7 +173,58 @@ def wire_live(
         return LiveWiring(None, "wiring_failed")
     if probe.failed is not None:
         return LiveWiring(None, "query_failed")
-    return _reconcile(trader, settings.clock())
+    now_ms = settings.clock()
+    wiring = _reconcile(trader, now_ms)
+    if wiring.trader is None:
+        _keep_stop(store, trader, wiring.reason, now_ms)
+        return wiring
+    if _stopped(store):
+        # 照合が一致しても自動では解除しない。緊急停止は建てだけを止め、利用者の決済は通す
+        trader.emergency_stop("real_stopped", "実口座の停止が記録に残っています", now_ms)
+        return LiveWiring(trader, "real_stopped")
+    return wiring
+
+
+# {
+#   "責務": {"_stopped": "保存した実口座の停止が有効かを返す"},
+#   "処理": ["最後の記録を読む。読めなければ、安全側で有効として扱う"],
+#   "引数": {"store": "記録の保存先"},
+#   "戻り値": {"active": "停止が有効ならTrue"}
+# }
+def _stopped(store: Store) -> bool:
+    try:
+        found = latest_live_stop(store)
+    except sqlite3.Error, KeyError, TypeError, ValueError:
+        _LOG.exception("実口座の停止の記録を読めません")
+        return True
+    return found is not None and found.active
+
+
+# {
+#   "責務": {"_keep_stop": "照合の不一致・取得失敗を、実口座だけの停止として保存する"},
+#   "処理": [
+#     "同じ理由の停止が有効なら、何も足さない",
+#     "停止を追記する。書けなければログに残す(この起動では Trader を捨てたまま)"
+#   ],
+#   "引数": {
+#     "store": "記録の保存先", "trader": "照合した Trader(詳しい文を持つ)",
+#     "reason": "停止の理由の名前", "now_ms": "時刻"
+#   },
+#   "戻り値": [],
+#   "副作用": ["記録に LiveStop を追記する"]
+# }
+def _keep_stop(store: Store, trader: Trader, reason: str, now_ms: int) -> None:
+    try:
+        found = latest_live_stop(store)
+        if found is not None and found.active and found.code == reason:
+            return
+    except sqlite3.Error, KeyError, TypeError, ValueError:
+        _LOG.exception("実口座の停止の記録を読めません")
+    message = trader.emergencies[-1].message if trader.emergencies else "照合で異常が起きました"
+    try:
+        save(store, [LiveStop(now_ms, True, reason, message)])
+    except LedgerWriteError:
+        _LOG.exception("実口座の停止を保存できません")
 
 
 # {
@@ -184,7 +240,7 @@ def wire_live(
 #   "補足": [
 #     "記録の建玉は空。実口座の建玉は記録しておらず、仮想口座の建玉を実口座の照合に入れない",
 #     "Trader を返さないので、この口座の注文は送られない。仮想の運転は止めない",
-#     "ModeManager には書かない。仮想の同じ口座の止めに波及するため(永続化は未実装)"
+#     "ModeManager には書かない。仮想の同じ口座の止めに波及するため。保存は呼び出し元が行う"
 #   ]
 # }
 def _reconcile(trader: Trader, now_ms: int) -> LiveWiring:

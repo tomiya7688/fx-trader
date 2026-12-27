@@ -2,7 +2,7 @@
 #   "責務": {"status.operations": "画面とコマンドの操作を、依頼の保存とモード変更の追記にする"},
 #   "補足": [
 #     "操作を実行するのは取引の処理です。ここは依頼を作るだけです",
-#     "ここが記録に追記するのは、緊急停止と、その解除のモード変更だけです",
+#     "ここが記録に追記するのは、緊急停止と、その解除のモード変更、実口座の停止の解除だけです",
 #     "取引の処理が止まっている場合は、依頼を作りません。緊急停止だけは、記録に追記します",
 #     "緊急停止は確認の画面を出さず、すぐに受け付けます。解除の判断は利用者だけが行います",
 #     "口座の識別子(account_id)を指定すると、その口座だけが対象です。指定しなければ全口座です",
@@ -11,8 +11,14 @@
 # }
 from dataclasses import dataclass
 
-from fx_trader.ledger.journal import LedgerWriteError, load, save
-from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, valid_account_id
+from fx_trader.ledger.journal import LedgerWriteError, latest_live_stop, load, save
+from fx_trader.ledger.records import (
+    ACCOUNT_MAIN,
+    SCOPE_ALL,
+    LiveStop,
+    ModeChange,
+    valid_account_id,
+)
 from fx_trader.modes.state import make_reason
 from fx_trader.status.fmt import number as format_number
 from fx_trader.status.snapshot import StatusDataError
@@ -30,6 +36,7 @@ NOTICES = {
     "trader_down": "取引の処理が停止中のため、依頼を作りませんでした。"
     "業者の画面で建玉を確認してください。",
     "not_emergency": "緊急停止中ではないため、解除の依頼を作りませんでした。",
+    "real_released": "実口座の停止を解除しました。次の起動で照合し直します。",
     "invalid_scope": "対象が正しくないため、依頼を作りませんでした。",
     "invalid_account": "口座の識別子が正しくないため、依頼を作りませんでした。",
     "ledger_failed": "記録に書けなかったため、依頼を作りませんでした。",
@@ -64,7 +71,8 @@ OPERATIONS: dict[str, Operation] = {
             "release_emergency",
             "緊急停止の解除",
             True,
-            "緊急停止を解除して評価モードに戻します。実践には戻りません。",
+            "緊急停止を解除して評価モードに戻します。実践には戻りません。"
+            "実口座の停止も解除し、次の起動で照合し直します。",
         ),
         Operation(
             "approve",
@@ -257,11 +265,27 @@ def _record_mode(
 
 
 # {
+#   "責務": {"_live_stopped": "実口座の停止が有効かを返す"},
+#   "処理": ["最後の記録を読む。壊れていれば有効として扱う(解除の追記で直る)"],
+#   "引数": {"ledger": "記録の保存先"},
+#   "戻り値": {"active": "停止が有効ならTrue"}
+# }
+def _live_stopped(ledger: Store) -> bool:
+    try:
+        found = latest_live_stop(ledger)
+    except KeyError, TypeError, ValueError:
+        return True
+    return found is not None and found.active
+
+
+# {
 #   "責務": {"submit_operation": "操作を、依頼とモード変更の追記にする"},
 #   "処理": [
 #     "緊急停止は、動いていれば依頼を作り、いつでも対象の口座のモード変更を追記する",
 #     "他は取引の処理が止まっていれば何も作らない",
 #     "解除は緊急停止中の口座だけが対象で、その口座の評価へのモード変更を追記してから依頼を作る",
+#     "対象にmainを含み、実口座の停止が有効なら、解除を追記する",
+#     "実口座の停止だけなら、モードの変更も依頼も作らない",
 #     "全建玉の決済は、対象の建玉が0件なら依頼を作らず close_all_empty を返す",
 #     "件数が分からない時は、取引の処理が動いていれば依頼を作る",
 #     "承認、承認の取り消し、取消失敗の確認は、対象を検査して依頼を作る。モードは変えない",
@@ -317,9 +341,10 @@ def submit_operation(
             if (current := latest_modes(ledger, name).get(SCOPE_ALL)) is not None
             and current.mode == "emergency"
         ]
-        if not stopped:
+        live = ACCOUNT_MAIN in targets and _live_stopped(ledger)
+        if not stopped and not live:
             return OperationResult(False, "not_emergency")
-        if not _record_mode(
+        if stopped and not _record_mode(
             ledger,
             now_ms,
             "evaluation",
@@ -327,6 +352,13 @@ def submit_operation(
             stopped,
         ):
             return OperationResult(False, "ledger_failed")
+        if live:
+            try:
+                save(ledger, [LiveStop(now_ms, False, "released", "利用者が解除しました")])
+            except LedgerWriteError:
+                return OperationResult(False, "ledger_failed")
+            if not stopped:
+                return OperationResult(True, "real_released")
     if kind in ("approve", "revoke_approval", "confirm_revoked"):
         if not scope or not scope.strip():
             return OperationResult(False, "invalid_scope")

@@ -413,6 +413,33 @@ class ModeChange:
         _check_account_id(self.account_id)
 
 
+# {
+#   "責務": {"LiveStop": "実口座だけの停止と、その解除を1件表す"},
+#   "フィールド": {
+#     "ts_ms": "時刻", "active": "停止ならTrue、解除ならFalse",
+#     "code": "理由の名前", "message": "利用者に見せる文"
+#   },
+#   "補足": ["仮想口座のモード(ModeChange)とは別の記録です。仮想の運転には影響しません"]
+# }
+@dataclass(frozen=True)
+class LiveStop:
+    ts_ms: int
+    active: bool
+    code: str
+    message: str
+
+    # {
+    #   "責務": {"__post_init__": "停止の記録の値を検査する"},
+    #   "処理": ["停止の区別と理由を調べる"],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "エラー": {"ValueError": "値が不正"}
+    # }
+    def __post_init__(self) -> None:
+        _check(isinstance(self.active, bool), "停止の区別が不正です")
+        _check(bool(self.code), "理由が必要です")
+
+
 # 記録の種類の名前と型
 KINDS: dict[str, type] = {
     "prediction": Prediction,
@@ -422,6 +449,7 @@ KINDS: dict[str, type] = {
     "fill": Fill,
     "trade": Trade,
     "mode": ModeChange,
+    "live_stop": LiveStop,
 }
 
 
@@ -453,7 +481,8 @@ def _scoped(account_id: str, ident: str) -> str:
 #   "処理": [
 #     "予測と判定、結果、約定、取引は、中身から鍵を作る",
 #     "約定と取引は、main以外の口座なら識別子を前に付ける(口座ごとの連番が重ならないように)",
-#     "注文の状態の履歴とモードの変更は、訂正を持たない。注文は番号、モードは空の鍵にする"
+#     "注文の状態の履歴とモードの変更は、訂正を持たない。注文は番号、モードは空の鍵にする",
+#     "実口座の停止は空の鍵にする。最後の行が今の状態になる"
 #   ],
 #   "引数": {"record": "記録"},
 #   "戻り値": {"key": "鍵"}
@@ -472,7 +501,7 @@ def key_of(record: object) -> str:
             return _scoped(record.account_id, record.fill_id)
         case Trade():
             return _scoped(record.account_id, record.trade_id)
-        case ModeChange():
+        case ModeChange() | LiveStop():
             return ""
     raise TypeError(f"記録の型ではありません: {type(record).__name__}")
 

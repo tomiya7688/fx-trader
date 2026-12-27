@@ -7,8 +7,8 @@ from runtime_data import START, SYMBOL, Market, config, providers, target
 
 from fx_trader.brokers.errors import SpecUnconfirmed
 from fx_trader.brokers.gmo_fx import GmoFxBroker
-from fx_trader.ledger.journal import save
-from fx_trader.ledger.records import ModeChange
+from fx_trader.ledger.journal import LedgerWriteError, latest_live_stop, load, save
+from fx_trader.ledger.records import LiveStop, ModeChange
 from fx_trader.models import Quote
 from fx_trader.modes.config import ModesConfig
 from fx_trader.modes.manager import ModeManager
@@ -17,10 +17,11 @@ from fx_trader.modes.state import make_reason
 from fx_trader.predict.backtest import Costs
 from fx_trader.runtime.live_wire import LiveSettings, gmo_fx_inner, wire_live
 from fx_trader.runtime.runtime import Runtime
+from fx_trader.status.operations import submit_operation
 from fx_trader.status.store import StatusStore
 from fx_trader.storage import Store
 from fx_trader.trading.broker import BrokerError
-from fx_trader.trading.records import Balance, Position
+from fx_trader.trading.records import Balance, OrderRequest, Position
 from fx_trader.trading.trader import MemoryJournal
 from fx_trader.trading.virtual import VirtualAccount, VirtualConfig
 
@@ -339,3 +340,88 @@ def test_runtime_reconcile_mismatch_stops_only_the_live_side(tmp_path, store):
     for slot in runtime.slots.values():
         assert slot.trader.emergencies == []
         assert slot.manager.mode("all") != "emergency"
+
+
+def start_wire(store, tmp_path, fake):
+    path = write_config(tmp_path / "live.toml", enabled=True)
+    return wire(store, settings_for(path, lambda: fake))
+
+
+@pytest.mark.parametrize(
+    ("second", "reason"),
+    [([UNKNOWN_POSITION], "reconcile_mismatch"), (BrokerError("偽"), "reconcile_failed")],
+)
+def test_a_failed_reconcile_stops_entries_after_a_matching_restart(tmp_path, store, second, reason):
+    # 不一致・取得失敗は保存し、次の起動で照合が一致しても建ては止まる。自動では解除しない
+    assert start_wire(store, tmp_path, FakeLive([(), second])).reason == reason
+    stop = latest_live_stop(store)
+    assert stop is not None and stop.active and stop.code == reason
+    fake = FakeLive([(), ()])
+    result = start_wire(store, tmp_path, fake)
+    assert result.reason == "real_stopped"
+    assert result.trader is not None and result.trader.emergency
+    request = OrderRequest("c1", SYMBOL, 1, 1000.0, 1.0, NOW)
+    assert result.trader.submit_entry(request, 149.0).reason == "emergency"
+    assert fake.writes == []
+    assert latest_live_stop(store).active is True
+
+
+def test_the_same_failure_is_not_recorded_twice(tmp_path, store):
+    # 同じ理由の停止が有効な間は、行を足さない
+    for _ in range(2):
+        start_wire(store, tmp_path, FakeLive([(), [UNKNOWN_POSITION]]))
+    assert len(load(store, LiveStop, history=True)) == 1
+
+
+def test_an_unreadable_stop_record_stops_entries(tmp_path, store):
+    # 停止の記録が読めない時は、安全側で停止として扱う
+    store.append_ledger([("live_stop", "", {"broken": True})])
+    result = start_wire(store, tmp_path, FakeLive([(), ()]))
+    assert result.reason == "real_stopped"
+    assert result.trader is not None and result.trader.emergency
+
+
+def test_a_stop_that_cannot_be_saved_still_discards_the_trader(tmp_path, store, monkeypatch):
+    # 保存に失敗しても落とさず、Trader は捨てる
+    def broken(*args):
+        raise LedgerWriteError("偽の失敗")
+
+    monkeypatch.setattr("fx_trader.runtime.live_wire.save", broken)
+    result = start_wire(store, tmp_path, FakeLive([(), [UNKNOWN_POSITION]]))
+    assert result.reason == "reconcile_mismatch"
+    assert result.trader is None
+
+
+def test_release_allows_entries_again_without_touching_the_virtual_side(tmp_path, store):
+    # 再起動後も止まり、利用者の解除の後の起動で戻る。仮想の口座とモードは変えない
+    path = write_config(tmp_path / "live.toml", enabled=True)
+    market = Market()
+
+    def run(status, fake):
+        runtime = Runtime(
+            store,
+            status,
+            config(),
+            [target()],
+            providers(market),
+            live=settings_for(path, lambda: fake),
+        )
+        runtime.start(START)
+        return runtime
+
+    with StatusStore(tmp_path / "status.sqlite3") as status:
+        run(status, FakeLive([(), [UNKNOWN_POSITION]]))
+        restarted = run(status, FakeLive([(), ()]))
+        assert restarted.live_reason == "real_stopped"
+        for slot in restarted.slots.values():
+            assert slot.trader.emergencies == []
+            assert slot.manager.mode("all") != "emergency"
+        modes = load(store, ModeChange)
+        result = submit_operation(store, status, "release_emergency", START)
+        assert result.accepted and result.code == "real_released"
+        assert result.request_id is None
+        assert load(store, ModeChange) == modes
+        assert latest_live_stop(store).active is False
+        released = run(status, FakeLive([(), ()]))
+    assert released.live_reason is None
+    assert released.live_trader is not None and not released.live_trader.emergency

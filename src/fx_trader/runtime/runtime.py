@@ -103,6 +103,8 @@ _ALERT_LIMIT = 20
 _GAP_CHECK_MS = MINUTE_MS
 # 外部の戦略の予測の自信。どちらとも言えない値(戦略は自信を持たない)
 _EXTERNAL_CONFIDENCE = 0.5
+# 利用者の解除の操作が要る、実口座を止めた理由
+_LIVE_STOP_REASONS = ("reconcile_mismatch", "reconcile_failed", "real_stopped")
 # 版が無い間に画面の異常の一覧へ出す文
 _NO_VERSIONS = "採用された予想の組み合わせが無いため、取引は0件です(承認と停止は受け付けます)"
 
@@ -461,7 +463,8 @@ class Runtime:
     #     "設定が無い時は何もしない",
     #     "mainの口座の管理と記録の窓口で wire_live を呼ぶ。",
     #     "結果は live_trader と live_reason に残す",
-    #     "理由がある時は通知に出す(間隔は alert_interval_ms で絞る)。仮想の運転は止めない"
+    #     "理由がある時は通知に出す(間隔は alert_interval_ms で絞る)。仮想の運転は止めない",
+    #     "照合の失敗と保存した停止が理由の時は、解除の操作も知らせる"
     #   ],
     #   "引数": {"now_ms": "現在の時刻"},
     #   "戻り値": []
@@ -491,8 +494,13 @@ class Runtime:
             self._note_once(
                 now_ms,
                 self.live_reason,
-                f"実際の注文の接続はありません(理由: {self.live_reason})。"
-                "仮想の運転は続けます。実際の注文は出ません",
+                f"実際の注文はできません(理由: {self.live_reason})。"
+                "仮想の運転は続けます。実際の注文は出ません"
+                + (
+                    "。実口座の停止は、状態の画面の「緊急停止の解除」で解除します"
+                    if self.live_reason in _LIVE_STOP_REASONS
+                    else ""
+                ),
             )
 
     # {
