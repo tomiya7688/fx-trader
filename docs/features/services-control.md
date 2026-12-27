@@ -39,4 +39,5 @@ python -m fx_trader services watch --loop 60   # 60秒ごとに、停止・固�
 
 - 見張りの登録は `scripts/register-autostart.ps1 -WatchOnly` です。記録を意図して止める時は、先に `Disable-ScheduledTask fx_trader-watch` で見張りを止めて、実行中の見張りも終了します。
 - サインインする前と、PCが止まっている間は記録できません。
-- 仮想取引（`paper`）は保存の新しさを見ていない。
+- 仮想取引（`paper`）と仮想運用（`virtual`）は保存の新しさを見ていない。
+- `virtual` を強制終了すると、建玉がある時は次の起動で緊急停止になります（[口座と注文](accounts-and-execution.md#常駐の仮想運用と承認の受け付け)）。

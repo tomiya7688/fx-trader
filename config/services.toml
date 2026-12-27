@@ -27,3 +27,10 @@ name = "paper"
 title = "仮想取引"
 args = ["paper"]
 freshness = []
+
+# 画面の承認の依頼を処理するのはこの処理だけです。版の指定は省き、初回に paper の判定の口座の版を固定します
+[[service]]
+name = "virtual"
+title = "仮想運用と承認の受け付け"
+args = ["run-virtual"]
+freshness = []

@@ -50,11 +50,6 @@ def test_run_virtual_passes_the_settings_to_the_runner(config_path, monkeypatch)
     assert not any("live" in name or "real" in name for name in seen)
 
 
-def test_run_virtual_requires_a_version(config_path):
-    with pytest.raises(SystemExit):
-        main(["--config", str(config_path), "run-virtual"], now_ms=NOW)
-
-
 def test_run_virtual_reads_the_accounts_file_and_passes_the_specs(
     config_path, monkeypatch, tmp_path
 ):

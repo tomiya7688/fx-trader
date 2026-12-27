@@ -1711,6 +1711,12 @@ state = "土台で接続不要"
 basis = "昇格の基準C7の2つ目の仮想口座(paper)の記録の読み取り。runtime/runtime.py からだけ使う。取引器の roots からは未到達"
 
 [[part]]
+path = "src/fx_trader/runtime/resident.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "常駐の仮想運用の版を固定する。cli の run-virtual からだけ使う。取引器の roots からは未到達"
+
+[[part]]
 path = "src/fx_trader/runtime/runtime.py"
 kind = "道具"
 state = "土台で接続不要"
