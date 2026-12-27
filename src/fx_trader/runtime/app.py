@@ -21,6 +21,7 @@ from fx_trader.predict.config import PredictConfig
 from fx_trader.predict.sessions import rule_of
 from fx_trader.runtime import resident
 from fx_trader.runtime.accounts import AccountSpec, ExternalStrategy
+from fx_trader.runtime.live_wire import LiveSettings
 from fx_trader.runtime.runtime import Providers, Runtime, RuntimeConfig, run_loop
 from fx_trader.runtime.sources import (
     atr_from_store,
@@ -89,6 +90,7 @@ def run_virtual(
     paper_db_path: Path | None = None,
     idle_symbols: Sequence[tuple[str, str]] = (),
     find_versions: Callable[[], list[str]] | None = None,
+    live: LiveSettings | None = None,
 ) -> int:
     versions = list(versions)
     if not versions and not idle_symbols:
@@ -144,6 +146,7 @@ def run_virtual(
                 paper_db=paper_db_path,
                 source=None if targets else idle_symbols[0][0],
                 listed_symbols=[symbol for _, symbol in idle_symbols],
+                live=live,
             )
             for account_id, running in evaluating.items():
                 runtime.slots[account_id].evaluating = running
