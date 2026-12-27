@@ -64,7 +64,7 @@
 
 ## 止める操作（`GmoFxBroker`）
 
-次の操作は `SpecUnconfirmed` を起こし、通信しません。`SpecUnconfirmed` は `BrokerError` の子にしません。送っていないので、「結果が不明な注文」と記録させないためです。
+次の操作は `SpecUnconfirmed` を起こし、通信しません。`SpecUnconfirmed` は `BrokerError` の子にしません。送っていないので、「結果が不明な注文」と記録させないためです。`Trader` は、これを送っていない拒否（`reason=unconfirmed`）として記録し、警告 `spec_unconfirmed` を出します。決済の拒否は緊急停止にし、逆指値の取消が送れなかった時は `cancel_unsent` の緊急停止にして、建玉が守られていることを利用者に知らせます。
 
 読み取りの3操作は、`check-key` の表示だけを作り、ここは止めたままにします。状態の値の対応が未確認で、実口座の運転（`runtime/live.py`）はこの例外を「運転しない」門にしているためです。
 
