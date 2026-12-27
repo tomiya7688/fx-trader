@@ -131,6 +131,17 @@ def make_grid(budgets, fracs, levs, caps, kellys) -> Grid:
 
 
 # {
+#   "責務": {"_require_finite": "数値の入力にNaN・inf(非有限の値)が無いかを確かめ、あれば止める"},
+#   "処理": ["非有限の要素が1つでもあれば、名前つきのValueErrorを出す。NaNは比較で黙って偽になり、建玉や残高へ黙って伝わるため入口で弾く"],
+#   "引数": {"name": "入力の名前(エラー文に出す)", "arr": "検査する配列(数値、スカラーも可)"},
+#   "戻り値": []
+# }
+def _require_finite(name: str, arr) -> None:
+    if not np.all(np.isfinite(np.asarray(arr, dtype=float))):
+        raise ValueError(f"{name} に NaN または inf が含まれています。入力を確かめてください")
+
+
+# {
 #   "責務": {"simulate_trades": "取引の列(1回ごとの損益bp・滑りの表)に、金額の規則を当てはめた日ごとの円の損益を返す"},
 #   "処理": [
 #     "1取引ごとに、建玉=割合×予算×倍率×ケリー縮小率×規則の倍率を、最小数量・刻みで丸める",
@@ -154,6 +165,16 @@ def simulate_trades(
     fee_bp, min_qty, step = (
         np.broadcast_to(np.asarray(v, dtype=float), day.shape) for v in (fee_bp, min_qty, step)
     )
+    # NaN・infが1つでも入ると、ケリーの縮小率が汚れて以後の取引が黙って見送られるため、最初に弾く
+    for name, arr in (
+        ("損益(pnl_bp)", pnl_bp),
+        ("価格(px)", px),
+        ("滑り(slips)", slips),
+        ("手数料(fee_bp)", fee_bp),
+        ("最小数量(min_qty)", min_qty),
+        ("刻み(step)", step),
+    ):
+        _require_finite(name, arr)
     cap_n = grid.frac * grid.budget * grid.lev
     cap_loss = grid.cap * grid.budget
     cap_lev = grid.frac * grid.lev
@@ -203,12 +224,14 @@ def simulate_trades(
 
 # {
 #   "責務": {"simulate_daily": "日ごとのbpの流れ(1単位あたり)に金額の規則を当てはめた、日ごとの円の損益を返す"},
-#   "処理": ["日の建玉=割合×予算×倍率×ケリー縮小率。日の損失は上限で止める(日の中の順序は不明なので、負けは上限で切る)"],
+#   "処理": ["稼働日の損益に NaN・inf があれば ValueError", "日の建玉=割合×予算×倍率×ケリー縮小率。日の損失は上限で止める(日の中の順序は不明なので、負けは上限で切る)"],
 #   "引数": {"pnl_bp": "日ごとの損益(bp、1回あたり×回数の合計)", "active": "稼働日か", "grid": "試す設定", "unit_trades": "1日の同時の建玉数"},
 #   "戻り値": {"pnl": "日×設定の円の損益"}
 # }
 def simulate_daily(pnl_bp, active, grid: Grid, unit_trades: float = 1.0):
     x = np.asarray(pnl_bp, dtype=float)
+    # 稼働日の値だけを使うので、稼働していない日の非有限の値は検査しない
+    _require_finite("日の損益(pnl_bp、稼働日)", x[np.asarray(active, bool)])
     cap_lev = grid.frac * grid.lev
     cap_loss = grid.cap * grid.budget
     n = np.zeros(len(grid))

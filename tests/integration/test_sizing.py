@@ -1,4 +1,5 @@
 import numpy as np
+import pytest
 
 from fx_trader.integration.sizing import (
     GRID_JPY,
@@ -114,3 +115,47 @@ def test_daily_yen_summary_keys():
     x = np.array([10.0, -5.0, 8.0, 12.0, -2.0, 9.0])
     m = daily_yen_summary(x, np.ones(6, bool), 100_000, 0.1, 2.0, 0.05, 0.25)
     assert m["total"] > 0 and m["worst"] >= -5000
+
+
+def test_simulate_trades_rejects_nonfinite_inputs():
+    # NaN・infの入力は、建玉の縮小率を汚して以後の取引を黙って見送るため、入口で弾く
+    day = np.arange(40)
+    px = np.full(40, 1e6)
+    slips = np.zeros((40, len(GRID_JPY)))
+    g = make_grid([1_000_000], [0.2], [1], [1.0], [1.0])
+    base = np.full(40, 10.0)
+    for name, bad in (
+        ("pnl_bp", base.copy()),
+        ("px", px.copy()),
+        ("slips", slips.copy()),
+    ):
+        if name == "pnl_bp":
+            bad[0] = np.nan
+            args = (day, bad, px, slips, 0.0, 0.01, 0.01, g)
+        elif name == "px":
+            bad[3] = np.nan
+            args = (day, base, bad, slips, 0.0, 0.01, 0.01, g)
+        else:
+            bad[5, 0] = np.inf
+            args = (day, base, px, bad, 0.0, 0.01, 0.01, g)
+        with pytest.raises(ValueError):
+            simulate_trades(*args)
+
+
+def test_simulate_daily_rejects_nonfinite_active_pnl():
+    g = make_grid([1_000_000], [0.2], [1], [1.0], [1.0])
+    x = np.full(40, 10.0)
+    x[0] = np.nan
+    with pytest.raises(ValueError):
+        simulate_daily(x, np.ones(40, bool), g)
+    x[0] = np.inf
+    with pytest.raises(ValueError):
+        simulate_daily(x, np.ones(40, bool), g)
+
+
+def test_simulate_daily_ignores_nonfinite_inactive_pnl():
+    # 稼働していない日の値は使われないので、そこだけのNaNは弾かない(従来どおり)
+    g = make_grid([1_000_000], [0.2], [1], [1.0], [1.0])
+    x = np.array([np.nan, 10.0, 10.0])
+    out = simulate_daily(x, np.array([False, True, True]), g)
+    assert np.isfinite(out[1:]).all()
