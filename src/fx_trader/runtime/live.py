@@ -54,7 +54,8 @@ def load_live_enabled(path: Path) -> bool:
     try:
         with path.open("rb") as file:
             return tomllib.load(file)["live"]["enabled"] is True
-    except OSError, ValueError, KeyError, TypeError:
+    # 深い入れ子は tomllib の再帰で RecursionError になるため、読めない扱いに含める
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
         return False
 
 
