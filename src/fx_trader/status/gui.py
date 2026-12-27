@@ -199,7 +199,8 @@ def approve_summary(results: list[tuple[str, OperationResult]], label: str = "�
     failed = [f"{scope_label(s)}({r.message})" for s, r in results if not r.accepted]
     if failed:
         text += "作れなかった対象: " + " / ".join(failed)
-    return text + " 結果は下の「依頼の結果」の欄に出します。"
+    # 「依頼の結果」は上のタブにも同じ名前があるため、見える結果の欄は位置で指す
+    return text + " 結果は画面の下の欄に出します。"
 
 
 # {
@@ -312,10 +313,12 @@ def view_tables(view: StatusView) -> dict[str, Table]:
             else f"取引日 {row.resume.days_done}/{row.resume.days_needed}、"
             f"件数 {row.resume.trades_done}/{row.resume.trades_needed}"
         )
+        # 基準の理由が無ければ、全体の評価中・緊急停止の理由を出す
+        reasons = waiting_reasons(row.mode, () if row.resume is None else row.resume.unmet)
         approval = row_approval_text(
             row.approval,
             trading=row.mode == "practice",
-            reasons=waiting_reasons(row.mode, () if row.resume is None else row.resume.unmet),
+            reasons=reasons or overall_reasons(view.overall_mode),
         )
         mode = _MODES.get(row.mode, row.mode)
         symbols.append([row.symbol, mode, approval, price, fresh, predicted, resume])
