@@ -29,6 +29,7 @@ SETTLE, PLAIN, HOLIDAY = dt.date(2026, 12, 10), dt.date(2026, 12, 9), dt.date(20
 
 # {
 #   "責務": {"at": "日本時間の日付と時刻をミリ秒にする"},
+#   "処理": ["日本時間の日時を組み立てて、ミリ秒にする"],
 #   "引数": {"day": "日付", "clock": "時:分:秒"},
 #   "戻り値": {"ts_ms": "UTCのエポックミリ秒"}
 # }
@@ -47,6 +48,7 @@ class Market:
 
     # {
     #   "責務": {"add": "全部の組の気配を1つずつ足す"},
+    #   "処理": ["組ごとに買値と、0.003上の売値の気配を足す"],
     #   "引数": {"ts_ms": "時刻", "move": "価格の倍率", "pairs": "足す組"},
     #   "戻り値": []
     # }
@@ -57,6 +59,7 @@ class Market:
 
     # {
     #   "責務": {"fetch": "取得元と銘柄の、半開の範囲の気配を返す"},
+    #   "処理": ["銘柄と範囲で絞り、時刻順に並べる"],
     #   "引数": {"source": "取得元", "symbol": "銘柄", "start": "開始", "end": "終了(含まない)"},
     #   "戻り値": {"quotes": "時刻順の気配"}
     # }
@@ -67,6 +70,7 @@ class Market:
 
 # {
 #   "責務": {"make_leg": "一時の記録を使う脚を作る"},
+#   "処理": ["固定値と合成の気配で脚を組み立てる"],
 #   "引数": {"store": "記録", "market": "合成の気配", "blocked": "新規の建てを止める関数"},
 #   "戻り値": {"leg": "脚"}
 # }
@@ -84,6 +88,7 @@ def make_leg(store: Store, market: Market, blocked=lambda: False) -> SettlementL
 
 # {
 #   "責務": {"run_day": "仲値の前から返しの後まで、秒ごとの気配で脚を進める"},
+#   "処理": ["建ての時刻と返しの時刻の前後を、1秒ずつ進める"],
 #   "引数": {"leg": "脚", "market": "気配", "day": "日付", "exit_move": "返しの前の価格の倍率"},
 #   "戻り値": []
 # }
@@ -98,12 +103,24 @@ def run_day(leg: SettlementLeg, market: Market, day: dt.date, exit_move: float =
         leg.tick(ts)
 
 
+# {
+#   "責務": {"store": "一時の記録の保存先を渡す"},
+#   "処理": ["一時のフォルダに開き、終わりに閉じる"],
+#   "引数": {"tmp_path": "pytestが渡す値"},
+#   "戻り値": []
+# }
 @pytest.fixture
 def store(tmp_path):
     with Store(tmp_path / "ledger.sqlite3") as opened:
         yield opened
 
 
+# {
+#   "責務": {"test_settings_come_from_the_frozen_allocator_values": "固定値が前向き記録の値と同じことを確かめる"},
+#   "処理": ["読んだ値を比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_settings_come_from_the_frozen_allocator_values():
     s = load_settlement_settings(CONFIG)
     assert (s.capital_jpy, s.cap, s.day_budget_jpy, s.latency_ms) == (100_000, 10.0, 5000, 1000)
@@ -111,6 +128,15 @@ def test_settings_come_from_the_frozen_allocator_values():
     assert (s.exit_s, s.lot, s.order_leverage, s.worst_day_floor_jpy) == (900, 100, 25.0, -5000)
 
 
+# {
+#   "責務": {
+#     "test_settlement_day_sells_and_buys_back_and_records_to_the_ledger":
+#       "決済日の建てと返しと記録を確かめる"
+#   },
+#   "処理": ["1日を進めて、取引、約定、注文、上限を調べる"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
 def test_settlement_day_sells_and_buys_back_and_records_to_the_ledger(store):
     market = Market()
     leg = make_leg(store, market)
@@ -134,6 +160,12 @@ def test_settlement_day_sells_and_buys_back_and_records_to_the_ledger(store):
     assert all(o.account_id == "settle-sell" for o in load(store, led.Order))
 
 
+# {
+#   "責務": {"test_other_days_and_fx_holidays_place_nothing": "対象外の日と休場日に注文が無いことを確かめる"},
+#   "処理": ["1日を進めて注文を調べる"],
+#   "引数": {"store": "pytestが渡す値", "day": "pytestが渡す値"},
+#   "戻り値": []
+# }
 @pytest.mark.parametrize("day", [PLAIN, HOLIDAY])
 def test_other_days_and_fx_holidays_place_nothing(store, day):
     market = Market()
@@ -142,6 +174,12 @@ def test_other_days_and_fx_holidays_place_nothing(store, day):
     assert load(store, led.Order) == []
 
 
+# {
+#   "責務": {"test_a_late_start_or_a_stale_pair_skips_the_day": "古い気配と遅い開始では建てないことを確かめる"},
+#   "処理": ["1組を古くし、期限の後に気配を足す"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
 def test_a_late_start_or_a_stale_pair_skips_the_day(store):
     market = Market()
     leg = make_leg(store, market)
@@ -154,6 +192,12 @@ def test_a_late_start_or_a_stale_pair_skips_the_day(store):
     assert load(store, led.Order) == []
 
 
+# {
+#   "責務": {"test_the_size_ignores_quotes_after_the_decision": "大きさが未来の気配に依らないことを確かめる"},
+#   "処理": ["判断より後に高い気配を置いて数量を調べる"],
+#   "引数": {"store": "pytestが渡す値", "tmp_path": "pytestが渡す値"},
+#   "戻り値": []
+# }
 def test_the_size_ignores_quotes_after_the_decision(store, tmp_path):
     market = Market()
     market.add(at(SETTLE, "09:54:59"))
@@ -164,6 +208,12 @@ def test_the_size_ignores_quotes_after_the_decision(store, tmp_path):
     assert units["USD_JPY"] == 1600 and units["GBP_JPY"] == 1200
 
 
+# {
+#   "責務": {"test_an_unfilled_entry_is_canceled_and_not_filled_late": "期限を過ぎた注文が約定しないことを確かめる"},
+#   "処理": ["遅い気配を足し、停止まで進める"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
 def test_an_unfilled_entry_is_canceled_and_not_filled_late(store):
     market = Market()
     market.add(at(SETTLE, "09:55:00"))
@@ -178,6 +228,12 @@ def test_an_unfilled_entry_is_canceled_and_not_filled_late(store):
     assert leg.finished
 
 
+# {
+#   "責務": {"test_a_restart_inside_the_window_does_not_enter_twice": "再起動で二重に建てないことを確かめる"},
+#   "処理": ["同じ記録で脚を2回作る"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
 def test_a_restart_inside_the_window_does_not_enter_twice(store):
     market = Market()
     market.add(at(SETTLE, "09:55:00"))
@@ -187,6 +243,12 @@ def test_a_restart_inside_the_window_does_not_enter_twice(store):
     assert len(load(store, led.Order)) == before
 
 
+# {
+#   "責務": {"test_a_blocked_leg_does_not_enter": "止められた脚が建てないことを確かめる"},
+#   "処理": ["止める関数を真にして1日を進める"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
 def test_a_blocked_leg_does_not_enter(store):
     market = Market()
     leg = make_leg(store, market, blocked=lambda: True)
@@ -194,6 +256,12 @@ def test_a_blocked_leg_does_not_enter(store):
     assert load(store, led.Order) == []
 
 
+# {
+#   "責務": {"test_the_stop_loses_about_the_day_budget_and_halts_the_next_event": "逆指値の損と停止の床を確かめる"},
+#   "処理": ["価格を2%上げ、次の決済日も進める"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
 def test_the_stop_loses_about_the_day_budget_and_halts_the_next_event(store):
     market = Market()
     leg = make_leg(store, market)
@@ -213,6 +281,12 @@ def test_the_stop_loses_about_the_day_budget_and_halts_the_next_event(store):
     assert len(load(store, led.Order)) == before
 
 
+# {
+#   "責務": {"test_bad_settings_are_rejected": "範囲外の設定を拒むことを確かめる"},
+#   "処理": ["1行を書き換えて読み込む"],
+#   "引数": {"tmp_path": "pytestが渡す値", "line": "pytestが渡す値"},
+#   "戻り値": []
+# }
 @pytest.mark.parametrize("line", ["order_leverage = 26.0", "lot = 0", "account_id = 'main'"])
 def test_bad_settings_are_rejected(tmp_path, line):
     shutil.copy(ROOT / "config" / "allocator_forward.toml", tmp_path)
@@ -226,6 +300,12 @@ def test_bad_settings_are_rejected(tmp_path, line):
         load_settlement_settings(path)
 
 
+# {
+#   "責務": {"test_run_virtual_does_not_enable_the_leg_by_default": "指定しなければ脚が動かないことを確かめる"},
+#   "処理": ["引数の既定と常駐の一覧を調べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
 def test_run_virtual_does_not_enable_the_leg_by_default():
     assert build_parser().parse_args(["run-virtual"]).settlement is None
     services = (ROOT / "config" / "services.toml").read_text(encoding="utf-8")
@@ -246,6 +326,12 @@ def test_run_virtual_trades_the_leg(tmp_path):
     clock = {"now": at(SETTLE, "09:54:58")}
     jumps = [at(SETTLE, "10:09:58")]
 
+    # {
+    #   "責務": {"sleep": "偽の時計を1秒進めて気配を書く"},
+    #   "処理": ["仲値の後は返しの前へ飛び、終わりで割り込みを出す"],
+    #   "引数": {"seconds": "待つ秒(使わない)"},
+    #   "戻り値": []
+    # }
     def sleep(seconds: float) -> None:
         clock["now"] += 1000
         if clock["now"] == at(SETTLE, "09:55:10"):
@@ -257,7 +343,12 @@ def test_run_virtual_trades_the_leg(tmp_path):
         with Store(db) as writer:
             writer.insert_quotes(market.rows)
 
-    # 停止の後の待ちは、割り込みを出さない時計だけで進める
+    # {
+    #   "責務": {"guarded": "割り込みは1回だけにして待つ"},
+    #   "処理": ["停止の後は時計だけを進める"],
+    #   "引数": {"seconds": "待つ秒"},
+    #   "戻り値": []
+    # }
     def guarded(seconds: float) -> None:
         if clock["now"] >= at(SETTLE, "10:10:05"):
             clock["now"] += 1000
