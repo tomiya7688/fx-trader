@@ -131,7 +131,9 @@ class StatusStore:
                 return None
             return int(row[0]), snapshot_from_dict(json.loads(row[1]))
         except (sqlite3.Error, ValueError) as error:
-            raise StatusDataError(f"状態を読めません: {error}") from error
+            raise StatusDataError(
+                "状態の記録を読めません(データベースの読み取りに失敗しました)"
+            ) from error
 
     # {
     #   "責務": {"add_request": "操作の依頼を待機中で追加する"},

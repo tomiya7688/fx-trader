@@ -116,7 +116,7 @@ def _load_win_api() -> Any:
     #   "戻り値": {"error": "例外"}
     # }
     def _error(action: str) -> CredentialStoreError:
-        return CredentialStoreError(f"{action}(Win32 エラー {ctypes.get_last_error()})")
+        return CredentialStoreError(f"{action}(Windowsのエラー番号 {ctypes.get_last_error()})")
 
     class _Api:
         # {

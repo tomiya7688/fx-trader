@@ -23,8 +23,34 @@ from PySide6.QtWidgets import (
 from fx_trader.services import runner
 from fx_trader.services.registry import load_registry
 
-HEADERS = ["状態", "名前", "処理", "最後の保存", "PID"]
+HEADERS = ["状態", "名前", "内容", "最後の保存", "プロセス番号"]
 ACTIONS = {"start": "起動", "stop": "停止", "restart": "再起動", "watch": "止まった物を直す"}
+# 各ボタンの説明(マウスを重ねた時の文)。押すと何が起きるかを書く
+ACTION_HELP = {
+    "start": "選んだ常駐する処理を起動します。選んでいなければ、全部が対象です。",
+    "stop": "選んだ常駐する処理を止めます。選んでいなければ、全部が対象です。",
+    "restart": "選んだ常駐する処理を止めてから起動し直します。選んでいなければ、全部が対象です。",
+    "watch": "止まった常駐する処理を起動し直します。全部が対象です。",
+    "refresh": "一覧の状態を今の状態に読み直します。",
+}
+
+
+# {
+#   "責務": {"_plain": "常駐する処理の例外を、利用者に出せる日本語の文にする。英語の例外の文は出さない"},
+#   "処理": [
+#     "ファイルのOSErrorは「ファイルを開けません」にする",
+#     "設定の形式の例外(ValueError・KeyError・TypeError)は「設定の内容が正しくありません」にする",
+#     "それ以外は「想定外の内容のため処理できませんでした」にする"
+#   ],
+#   "引数": {"error": "発生した例外、または作業の結果の例外"},
+#   "戻り値": {"message": "利用者に出す日本語の文"}
+# }
+def _plain(error: object) -> str:
+    if isinstance(error, OSError):
+        return "ファイルを開けません"
+    if isinstance(error, ValueError | KeyError | TypeError):
+        return "設定の内容が正しくありません"
+    return "想定外の内容のため処理できませんでした"
 
 
 class _Done(QObject):
@@ -82,11 +108,13 @@ class ServicesPanel(QGroupBox):
             button = QPushButton(label)
             button.setObjectName(f"service-{kind}")
             button.setAccessibleName(label)
+            button.setToolTip(ACTION_HELP[kind])
             button.clicked.connect(lambda _checked=False, k=kind: self.run_action(k))
             buttons.addWidget(button)
         refresh = QPushButton("更新")
         refresh.setObjectName("service-refresh")
         refresh.setAccessibleName("更新")
+        refresh.setToolTip(ACTION_HELP["refresh"])
         refresh.clicked.connect(self.refresh)
         buttons.addWidget(refresh)
         layout.addLayout(buttons)
@@ -107,7 +135,7 @@ class ServicesPanel(QGroupBox):
         try:
             services = load_registry(self.registry)
         except (OSError, ValueError, KeyError, TypeError) as error:
-            self.message.setText(f"常駐する処理の一覧を読めません: {error}")
+            self.message.setText(f"常駐する処理の一覧を読めません。{_plain(error)}")
             return
         self._pool.start(_Job(lambda: runner.snapshot(services, self.data)[0], self._signals))
 
@@ -122,7 +150,7 @@ class ServicesPanel(QGroupBox):
         try:
             services = load_registry(self.registry)
         except (OSError, ValueError, KeyError, TypeError) as error:
-            self.message.setText(f"常駐する処理の一覧を読めません: {error}")
+            self.message.setText(f"常駐する処理の一覧を読めません。{_plain(error)}")
             return
         self.message.setText(f"{ACTIONS[kind]}を実行中...")
         self._pool.start(
@@ -138,9 +166,15 @@ class ServicesPanel(QGroupBox):
         rows = {index.row() for index in self.table.selectedIndexes()}
         return [self.table.item(r, 1).text() for r in sorted(rows)]
 
+    # {
+    #   "責務": {"_on_done": "別スレッドの作業の結果を、お知らせと表に反映する"},
+    #   "処理": ["例外なら、利用者向けの日本語で操作の失敗を出す", "文の一覧なら、操作の結果を出して表を読み直す", "それ以外は表を書く"],
+    #   "引数": {"result": "作業の結果(例外、文の一覧、状態の一覧のいずれか)"},
+    #   "戻り値": []
+    # }
     def _on_done(self, result: object) -> None:
         if isinstance(result, Exception):
-            self.message.setText(f"失敗しました: {result}")
+            self.message.setText(f"操作に失敗しました。{_plain(result)}")
         elif result and isinstance(result[0], str):
             self.message.setText(" / ".join(result))
             self.refresh()

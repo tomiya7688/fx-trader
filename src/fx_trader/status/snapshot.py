@@ -190,7 +190,7 @@ def snapshot_from_dict(body: object) -> Snapshot:
             accounts=tuple(_detail(item) for item in body.get("accounts", ())),
         )
     except (KeyError, TypeError, ValueError, AttributeError) as error:
-        raise StatusDataError(f"状態を読めません: {error!r}") from error
+        raise StatusDataError("状態の記録を読めません(記録の形式が正しくありません)") from error
 
 
 # {
