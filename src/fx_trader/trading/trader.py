@@ -19,7 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Protocol
 
-from fx_trader.trading.broker import Broker, BrokerError, OrderNotFound
+from fx_trader.trading.broker import Broker, BrokerError, GuardedBroker, OrderNotFound
 from fx_trader.trading.records import (
     UNSETTLED_STATES,
     Alert,
@@ -171,7 +171,8 @@ class Trader:
     #     "broker": "業者の接続", "journal": "注文の記録先", "config": "待ち時間。省略は初期値",
     #     "notify": "通知を受け取る関数。省略はalertsに足すだけ"
     #   },
-    #   "戻り値": []
+    #   "戻り値": [],
+    #   "エラー": {"ValueError": "仮想でない業者がGuardedBrokerで包まれていない"}
     # }
     def __init__(
         self,
@@ -180,6 +181,9 @@ class Trader:
         config: TraderConfig | None = None,
         notify: Notifier | None = None,
     ) -> None:
+        # 実際の業者は、建てを止める門を必ず通す
+        if not getattr(broker, "virtual", False) and not isinstance(broker, GuardedBroker):
+            raise ValueError("実際の業者は GuardedBroker で包んで渡します")
         self.broker = broker
         self.journal = journal
         self.config = config if config is not None else TraderConfig()

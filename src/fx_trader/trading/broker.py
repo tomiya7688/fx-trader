@@ -161,6 +161,18 @@ class LiveGate:
 
 
 # {
+#   "責務": {"Gate": "建ての注文を止める理由を返す門の呼び出し口"}
+# }
+class Gate(Protocol):
+    # {
+    #   "責務": {"reason": "建ての注文を止める理由を返す"},
+    #   "引数": {"symbol": "銘柄"},
+    #   "戻り値": {"reason": "止める理由。送ってよければNone"}
+    # }
+    def reason(self, symbol: str) -> str | None: ...
+
+
+# {
 #   "責務": {"GuardedBroker": "実際の業者の接続を包み、無効な間は建ての注文を送らない"},
 #   "処理": [
 #     "建ての注文は、門が許す銘柄だけ業者へ送る。許さない場合は、業者を呼ばずに拒否のOrderを返す",
@@ -176,7 +188,7 @@ class GuardedBroker:
     #   "引数": {"inner": "業者の接続", "gate": "門"},
     #   "戻り値": []
     # }
-    def __init__(self, inner: Broker, gate: LiveGate | None = None) -> None:
+    def __init__(self, inner: Broker, gate: Gate | None = None) -> None:
         self.inner = inner
         self.gate = gate if gate is not None else LiveGate()
         self.name = inner.name
