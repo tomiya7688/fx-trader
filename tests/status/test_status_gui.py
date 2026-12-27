@@ -351,7 +351,7 @@ def test_reason_has_no_internal_codes():
     assert reason_text("G1: 日の損失が上限に達した").startswith(
         "停止ルールで評価に変わりました（原因は日の損失が上限に達した）。"
     )
-    assert reason_text("-") == "-"
+    assert reason_text("-") == "停止の記録はありません"
 
 
 # {

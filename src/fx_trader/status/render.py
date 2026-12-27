@@ -17,7 +17,14 @@ from fx_trader.status.operations import NOTICES, OPERATIONS, operation
 from fx_trader.status.reasons import reason_text, request_state_text
 from fx_trader.status.snapshot import PositionView
 from fx_trader.status.store import Request
-from fx_trader.status.view import AccountPanel, AccountStatus, StatusView, SymbolStatus
+from fx_trader.status.view import (
+    UNKNOWN_TEXT,
+    AccountPanel,
+    AccountStatus,
+    StatusView,
+    SymbolStatus,
+    panel_texts,
+)
 
 _MODES = {"evaluation": "評価", "practice": "実践", "emergency": "緊急停止"}
 _ACCOUNTS = {"virtual": "仮想口座", "real": "実口座"}
@@ -149,7 +156,9 @@ def _overall(view: StatusView) -> str:
         else f"（変わった時刻: {jst_text(view.overall_since_ms)}）"
     )
     review = "見直しが必要です" if view.needs_review else "見直しは不要です"
-    evaluation = {True: "動作中", False: "停止中(設定)", None: "-"}[view.evaluation_running]
+    evaluation = {True: "動作中", False: "停止中(設定)", None: UNKNOWN_TEXT}[
+        view.evaluation_running
+    ]
     return (
         '<section id="overall" aria-labelledby="h-overall"><h2 id="h-overall">全体</h2><dl>'
         f'<dt>モード</dt><dd class="mode mode-{_e(view.overall_mode)}" id="status-overall-mode">'
@@ -286,13 +295,8 @@ def _accounts(view: StatusView) -> str:
 #   "戻り値": {"cells": "セルのHTMLの一覧"}
 # }
 def _panel_cells(panel: AccountPanel) -> list[str]:
-    pnl = (
-        f"{signed_yen(panel.day_pnl)}(確定 {signed_yen(panel.realized)}、"
-        f"含み {signed_yen(panel.unrealized)})"
-    )
+    pnl, positions, evaluation = panel_texts(panel)
     available = "不明" if panel.available is None else yen(panel.available)
-    evaluation = "動作中" if panel.evaluation_running else "停止中(設定)"
-    review = "、見直しが必要" if panel.needs_review else ""
     cells = [
         panel.account_id,
         panel.policy,
@@ -300,8 +304,8 @@ def _panel_cells(panel: AccountPanel) -> list[str]:
         pnl,
         signed_yen(panel.total_pnl),
         available,
-        f"{len(panel.positions)}件",
-        f"{evaluation}{review}",
+        positions,
+        evaluation,
     ]
     return [_e(cell) for cell in cells]
 

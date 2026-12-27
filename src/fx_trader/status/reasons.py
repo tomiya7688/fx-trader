@@ -87,8 +87,9 @@ def request_state_text(status: str) -> str:
 #   "補足": ["番号の意味は modes/rules.py と docs/features/modes.md の表による"]
 # }
 def reason_text(reason: str) -> str:
+    # 記録が1件も無い時は、裸の「-」ではなく、無いことを文で出す
     if reason == "-":
-        return "-"
+        return "停止の記録はありません"
     try:
         event, codes, note = parse_reason(reason)
     except ModeStateError:

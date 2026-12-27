@@ -121,10 +121,21 @@ class ServicesPanel(QGroupBox):
         self.message = QLabel("")
         self.message.setObjectName("services-message")
         self.message.setAccessibleName("操作の結果")
+        self.message.setWordWrap(True)
         layout.addWidget(self.message)
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.refresh)
         self._timer.start(interval_ms)
+
+    # {
+    #   "責務": {"_say": "操作の結果の文を出し、UI Automationの名前にも文を含める"},
+    #   "処理": ["文字を表示に出し、Nameを『操作の結果: 文』にする"],
+    #   "引数": {"text": "お知らせの文"},
+    #   "戻り値": []
+    # }
+    def _say(self, text: str) -> None:
+        self.message.setText(text)
+        self.message.setAccessibleName(f"操作の結果: {text}")
 
     # {
     #   "責務": {"refresh": "状態を別スレッドで読み、表を更新する"},
@@ -135,7 +146,7 @@ class ServicesPanel(QGroupBox):
         try:
             services = load_registry(self.registry)
         except (OSError, ValueError, KeyError, TypeError) as error:
-            self.message.setText(f"常駐する処理の一覧を読めません。{_plain(error)}")
+            self._say(f"常駐する処理の一覧を読めません。{_plain(error)}")
             return
         self._pool.start(_Job(lambda: runner.snapshot(services, self.data)[0], self._signals))
 
@@ -150,9 +161,9 @@ class ServicesPanel(QGroupBox):
         try:
             services = load_registry(self.registry)
         except (OSError, ValueError, KeyError, TypeError) as error:
-            self.message.setText(f"常駐する処理の一覧を読めません。{_plain(error)}")
+            self._say(f"常駐する処理の一覧を読めません。{_plain(error)}")
             return
-        self.message.setText(f"{ACTIONS[kind]}を実行中...")
+        self._say(f"{ACTIONS[kind]}を実行中...")
         self._pool.start(
             _Job(lambda: runner.act(kind, names, services, self.root, self.data), self._signals)
         )
@@ -174,15 +185,16 @@ class ServicesPanel(QGroupBox):
     # }
     def _on_done(self, result: object) -> None:
         if isinstance(result, Exception):
-            self.message.setText(f"操作に失敗しました。{_plain(result)}")
+            self._say(f"操作に失敗しました。{_plain(result)}")
         elif result and isinstance(result[0], str):
-            self.message.setText(" / ".join(result))
+            self._say(" / ".join(result))
             self.refresh()
         else:
             self.fill(result)
 
     # {
     #   "責務": {"fill": "状態の一覧を表に書く"},
+    #   "処理": ["行を書き、列の幅を中身の文字が切れない幅にする"],
     #   "引数": {"rows": "ServiceStatusのリスト"},
     #   "戻り値": []
     # }
@@ -197,3 +209,4 @@ class ServicesPanel(QGroupBox):
                 if c == 0 and row.state != "稼働":
                     item.setForeground(Qt.GlobalColor.red)
                 self.table.setItem(r, c, item)
+        self.table.resizeColumnsToContents()
