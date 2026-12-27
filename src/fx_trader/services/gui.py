@@ -28,6 +28,8 @@ from fx_trader.services.registry import load_registry
 HEADERS = ["状態", "名前", "内容", "最後の保存", "プロセス番号"]
 ACTIONS = {"start": "起動", "stop": "停止", "restart": "再起動", "watch": "止まった物を直す"}
 # 各ボタンの説明(マウスを重ねた時の文)。押すと何が起きるかを書く
+# 状態を読んでいる間に出す説明(読み取りは10〜12秒かかるため、待つ時間の目安を書く)
+LOADING_TEXT = "読み取り中です(10秒ほどかかります)"
 ACTION_HELP = {
     "start": "選んだ常駐する処理を起動します。選んでいなければ、全部が対象です。",
     "stop": "選んだ常駐する処理を止めます。選んでいなければ、全部が対象です。",
@@ -132,7 +134,16 @@ class ServicesPanel(QGroupBox):
         self._pool = QThreadPool.globalInstance()
         self._signals = _Done()
         self._signals.done.connect(self._on_done)
+        # 状態の読み取りの結果は、操作の結果と別の受け口で受ける(お知らせを上書きしないため)
+        self._read_signals = _Done()
+        self._read_signals.done.connect(self._on_read_done)
         layout = QVBoxLayout(self)
+        self.loading = QLabel("")
+        self.loading.setObjectName("services-loading")
+        self.loading.setAccessibleName("読み取りの状態")
+        self.loading.setWordWrap(True)
+        self.loading.setVisible(False)
+        layout.addWidget(self.loading)
         self.table = QTableWidget(0, len(HEADERS))
         self.table.setObjectName("table-services")
         self.table.setAccessibleName("常駐する処理の状態")
@@ -185,9 +196,33 @@ class ServicesPanel(QGroupBox):
         try:
             services = load_registry(self.registry)
         except (OSError, ValueError, KeyError, TypeError) as error:
+            self.loading.setVisible(False)
             self._say(f"常駐する処理の一覧を読めません。{_plain(error)}")
             return
-        self._pool.start(_Job(lambda: runner.snapshot(services, self.data)[0], self._signals))
+        self.loading.setText(LOADING_TEXT)
+        self.loading.setAccessibleName(f"読み取りの状態: {LOADING_TEXT}")
+        self.loading.setVisible(True)
+        self._pool.start(_Job(lambda: runner.snapshot(services, self.data)[0], self._read_signals))
+
+    # {
+    #   "責務": {"_on_read_done": "状態の読み取りの結果を、表か読み取りの失敗の説明に反映する"},
+    #   "処理": [
+    #     "失敗(例外)なら、読み取り中の説明を失敗の理由に変えて表示したままにする",
+    #     "成功なら、読み取り中の説明を隠し、表を書く"
+    #   ],
+    #   "引数": {"result": "状態の一覧、または読み取りで起きた例外"},
+    #   "戻り値": [],
+    #   "副作用": ["説明の表示を変える", "表の行を書き換える"]
+    # }
+    def _on_read_done(self, result: object) -> None:
+        if isinstance(result, Exception):
+            text = f"読み取りに失敗しました。{_plain(result)}"
+            self.loading.setText(text)
+            self.loading.setAccessibleName(f"読み取りの状態: {text}")
+            self.loading.setVisible(True)
+            return
+        self.loading.setVisible(False)
+        self.fill(result)
 
     # {
     #   "責務": {"run_action": "選んだ行(無ければ全部)に操作を行う。見張りは全部が対象"},

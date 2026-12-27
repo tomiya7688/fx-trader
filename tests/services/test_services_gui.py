@@ -6,7 +6,7 @@ pytest.importorskip("PySide6.QtWidgets", exc_type=ImportError)
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import shiboken6  # noqa: E402
-from PySide6.QtWidgets import QApplication, QPushButton  # noqa: E402
+from PySide6.QtWidgets import QApplication, QLabel, QPushButton  # noqa: E402
 
 from fx_trader.services import gui  # noqa: E402
 from fx_trader.services.control import ServiceStatus  # noqa: E402
@@ -199,3 +199,78 @@ def test_dialog_defaults_to_cancel_and_escape_cancels(tmp_path, monkeypatch):
     assert box.defaultButton() is cancel
     assert box.escapeButton() is cancel
     assert box.findChild(QPushButton, "confirm-run") is not None
+
+
+class _SnapshotPool:
+    """開始された読み取りを記録するだけの偽のスレッドプール(実際の読み取りは行わない)。"""
+
+    def __init__(self):
+        self.started = []
+
+    def start(self, job):
+        self.started.append(job)
+
+
+def _panel_for_read(tmp_path, monkeypatch):
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(gui, "load_registry", lambda path: [])
+    panel = ServicesPanel(tmp_path / "s.toml", tmp_path, tmp_path, interval_ms=10**9)
+    panel._pool = _SnapshotPool()
+    return panel
+
+
+# {
+#   "責務": {"test_loading_note_shows_while_reading": "読み取り中に説明が見える検査"},
+#   "処理": ["偽のプールで読み取りを始め、説明が見えることと、読み取りが1件だけ始まったことを見る"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "一覧の読み込みを差し替える道具"},
+#   "戻り値": []
+# }
+def test_loading_note_shows_while_reading(tmp_path, monkeypatch):
+    panel = _panel_for_read(tmp_path, monkeypatch)
+    panel.refresh()
+    note = panel.findChild(QLabel, "services-loading")
+    assert note is not None
+    assert note.text() == "読み取り中です(10秒ほどかかります)"
+    assert not note.isHidden()
+    assert len(panel._pool.started) == 1
+
+
+# {
+#   "責務": {"test_loading_note_hides_when_read_finishes": "終われば説明が消え表が埋まる検査"},
+#   "処理": ["読み取りの作業を1回実行し、説明が隠れ、表に行が入ることを見る"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "読み取りの結果を差し替える道具"},
+#   "戻り値": []
+# }
+def test_loading_note_hides_when_read_finishes(tmp_path, monkeypatch):
+    panel = _panel_for_read(tmp_path, monkeypatch)
+    monkeypatch.setattr(
+        gui.runner,
+        "snapshot",
+        lambda services, data: ([ServiceStatus("price", "価格", "稼働", (1,), 1)],),
+    )
+    panel.refresh()
+    panel._pool.started[0].run()
+    note = panel.findChild(QLabel, "services-loading")
+    assert note.isHidden()
+    assert panel.table.rowCount() == 1
+
+
+# {
+#   "責務": {"test_loading_note_shows_plain_reason_on_failure": "失敗時に平易な理由が出る検査"},
+#   "処理": ["読み取りが例外で失敗する偽の結果にし、説明が隠れず、日本語の理由が出ることを見る"],
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "読み取りの結果を差し替える道具"},
+#   "戻り値": []
+# }
+def test_loading_note_shows_plain_reason_on_failure(tmp_path, monkeypatch):
+    panel = _panel_for_read(tmp_path, monkeypatch)
+
+    def broken(services, data):
+        raise OSError("ps failed")
+
+    monkeypatch.setattr(gui.runner, "snapshot", broken)
+    panel.refresh()
+    panel._pool.started[0].run()
+    note = panel.findChild(QLabel, "services-loading")
+    assert not note.isHidden()
+    assert note.text() == "読み取りに失敗しました。ファイルを開けません"
+    assert "ps failed" not in note.text()
