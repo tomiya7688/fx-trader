@@ -430,17 +430,18 @@ class Trader:
     # {
     #   "責務": {"reconcile_positions": "業者の建玉と、記録した建玉を照合する"},
     #   "処理": [
-    #     "業者の建玉の一覧を取る。取れなければ緊急停止にする",
+    #     "業者の建玉の一覧を取る。取れなければ緊急停止にする(SpecUnconfirmedも取得失敗)",
     #     "番号、銘柄、向き、数量が一致しない建玉を数える",
     #     "不一致があれば、緊急停止にして通知する"
     #   ],
     #   "引数": {"recorded": "記録している建玉", "ts_ms": "今の時刻"},
-    #   "戻り値": {"problems": "不一致の内容(文)。一致していれば空"}
+    #   "戻り値": {"problems": "不一致の内容(文)。一致していれば空。取得失敗は [\"list_failed\"]"},
+    #   "エラー": {"なし": "業者の例外は緊急停止の理由に変えて返す。呼び出し側へは投げない"}
     # }
     def reconcile_positions(self, recorded: Sequence[Position], ts_ms: int) -> list[str]:
         try:
             listed = self.broker.list_positions()
-        except BrokerError as error:
+        except (BrokerError, SpecUnconfirmed) as error:
             message = f"建玉を取得できず、照合できません: {error}"
             self.emergency_stop("reconcile_failed", message, ts_ms)
             return ["list_failed"]

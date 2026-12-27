@@ -124,7 +124,8 @@ class _ReadProbe:
 #     "設定が無効なら、鍵を読まずに live_disabled を返す",
 #     "業者の接続を作る。例外は credentials_unreadable、無ければ no_credentials",
 #     "build_live_trader で組み立てる。LiveUnavailable の理由をそのまま返す",
-#     "照会が1つでも通信で失敗していたら、Trader を捨てて query_failed を返す"
+#     "照会が1つでも通信で失敗していたら、Trader を捨てて query_failed を返す",
+#     "照会が通れば、起動時の照合を1回行う(_reconcile)。不一致と取得失敗は Trader を捨てる"
 #   ],
 #   "引数": {
 #     "settings": "設定と部品", "manager": "mainの口座のモードの管理", "journal": "注文の記録先",
@@ -167,7 +168,36 @@ def wire_live(
         return LiveWiring(None, "wiring_failed")
     if probe.failed is not None:
         return LiveWiring(None, "query_failed")
-    return LiveWiring(trader, None)
+    return _reconcile(trader, settings.clock())
+
+
+# {
+#   "責務": {"_reconcile": "起動時に業者の建玉を1回照合し、不一致か取得失敗なら Trader を捨てる"},
+#   "処理": [
+#     "Trader.reconcile_positions を1回呼び、業者の建玉を記録(実口座の記録は空)と比べる",
+#     "想定外の例外は取得失敗として扱う",
+#     "一致なら Trader と理由なしを返す",
+#     "取得失敗は reconcile_failed、不一致は reconcile_mismatch を理由にし、Trader は返さない"
+#   ],
+#   "引数": {"trader": "組み立てた実口座の Trader", "now_ms": "今の時刻(ミリ秒)"},
+#   "戻り値": {"wiring": "一致なら Trader。不一致・取得失敗なら Trader なしと理由"},
+#   "補足": [
+#     "記録の建玉は空。実口座の建玉は記録しておらず、仮想口座の建玉を実口座の照合に入れない",
+#     "Trader を返さないので、この口座の注文は送られない。仮想の運転は止めない",
+#     "ModeManager には書かない。仮想の同じ口座の止めに波及するため(永続化は未実装)"
+#   ]
+# }
+def _reconcile(trader: Trader, now_ms: int) -> LiveWiring:
+    try:
+        problems = trader.reconcile_positions([], now_ms)
+    except Exception:
+        _LOG.exception("実口座の起動時の照合で想定外の例外が出ました")
+        return LiveWiring(None, "reconcile_failed")
+    if not problems:
+        return LiveWiring(trader, None)
+    if "list_failed" in problems:
+        return LiveWiring(None, "reconcile_failed")
+    return LiveWiring(None, "reconcile_mismatch")
 
 
 # {

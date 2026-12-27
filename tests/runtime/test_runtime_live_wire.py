@@ -20,6 +20,7 @@ from fx_trader.runtime.runtime import Runtime
 from fx_trader.status.store import StatusStore
 from fx_trader.storage import Store
 from fx_trader.trading.broker import BrokerError
+from fx_trader.trading.records import Balance, Position
 from fx_trader.trading.trader import MemoryJournal
 from fx_trader.trading.virtual import VirtualAccount, VirtualConfig
 
@@ -228,3 +229,113 @@ def test_runtime_records_the_reason_and_keeps_running(tmp_path, store):
     assert runtime.live_reason == "live_disabled"
     assert runtime.live_trader is None
     assert calls == []
+
+
+class FakeLive:
+    """起動時の照合の確認用の偽の業者。list_positions の呼び出しごとに結果を順に返す。
+    結果が例外なら投げる。注文の操作は呼ばれた時に記録だけして失敗させる(通信はしない)"""
+
+    name = "fake-live"
+    virtual = False
+
+    def __init__(self, positions_results):
+        self._results = list(positions_results)
+        self.position_calls = 0
+        self.writes: list[str] = []
+
+    def list_orders(self):
+        return ()
+
+    def get_balance(self):
+        return Balance(1_000_000.0, 1_000_000.0, 0.0, 1_000_000.0, NOW)
+
+    def list_positions(self):
+        self.position_calls += 1
+        result = self._results.pop(0) if self._results else ()
+        if isinstance(result, Exception):
+            raise result
+        return tuple(result)
+
+    def __getattr__(self, name):
+        def refuse(*args, **kwargs):
+            self.writes.append(name)
+            raise BrokerError("偽の業者は注文を受けません")
+
+        return refuse
+
+
+UNKNOWN_POSITION = Position("p-unknown", SYMBOL, 1, 1000.0, 150.0, NOW, 1.0, 0.0)
+
+
+def test_startup_reconcile_match_keeps_the_trader(tmp_path, store):
+    # 業者の建玉が記録と一致(両方空)なら Trader を残す。照合は組み立ての照会の後に1回だけ行う
+    fake = FakeLive([(), ()])
+    path = write_config(tmp_path / "live.toml", enabled=True)
+    result = wire(store, settings_for(path, lambda: fake))
+    assert result.reason is None
+    assert result.trader is not None
+    assert fake.position_calls == 2
+    assert fake.writes == []
+
+
+def test_startup_reconcile_mismatch_discards_the_trader(tmp_path, store):
+    # 業者に記録にない建玉があれば、Trader を捨てて reconcile_mismatch を返す。注文は送らない
+    fake = FakeLive([(), [UNKNOWN_POSITION]])
+    path = write_config(tmp_path / "live.toml", enabled=True)
+    result = wire(store, settings_for(path, lambda: fake))
+    assert result.reason == "reconcile_mismatch"
+    assert result.trader is None
+    assert fake.writes == []
+
+
+def test_startup_reconcile_broker_error_is_a_failed_check(tmp_path, store):
+    # 照合の取得が通信で失敗したら、緊急停止として Trader を捨て、reconcile_failed を返す
+    fake = FakeLive([(), BrokerError("偽の通信の失敗")])
+    path = write_config(tmp_path / "live.toml", enabled=True)
+    result = wire(store, settings_for(path, lambda: fake))
+    assert result.reason == "reconcile_failed"
+    assert result.trader is None
+    assert fake.writes == []
+
+
+def test_startup_reconcile_unconfirmed_spec_is_a_failed_check(tmp_path, store):
+    # 照合の取得が SpecUnconfirmed でも、取得失敗として扱い、落とさずに reconcile_failed を返す
+    fake = FakeLive([(), SpecUnconfirmed("仕様が未確認")])
+    path = write_config(tmp_path / "live.toml", enabled=True)
+    result = wire(store, settings_for(path, lambda: fake))
+    assert result.reason == "reconcile_failed"
+    assert result.trader is None
+    assert fake.writes == []
+
+
+def test_startup_reconcile_unexpected_error_does_not_crash(tmp_path, store):
+    # 照合の想定外の例外でも落とさず、reconcile_failed として実口座だけ止める
+    fake = FakeLive([(), RuntimeError("想定外")])
+    path = write_config(tmp_path / "live.toml", enabled=True)
+    result = wire(store, settings_for(path, lambda: fake))
+    assert result.reason == "reconcile_failed"
+    assert result.trader is None
+    assert fake.writes == []
+
+
+def test_runtime_reconcile_mismatch_stops_only_the_live_side(tmp_path, store):
+    # 運転の起動で照合が不一致でも、仮想の口座の緊急停止や判定の状態は変わらず、理由だけ残る
+    fake = FakeLive([(), [UNKNOWN_POSITION]])
+    path = write_config(tmp_path / "live.toml", enabled=True)
+    market = Market()
+    with StatusStore(tmp_path / "status.sqlite3") as status:
+        runtime = Runtime(
+            store,
+            status,
+            config(),
+            [target()],
+            providers(market),
+            live=settings_for(path, lambda: fake),
+        )
+        runtime.start(START)
+    assert runtime.live_reason == "reconcile_mismatch"
+    assert runtime.live_trader is None
+    assert fake.writes == []
+    for slot in runtime.slots.values():
+        assert slot.trader.emergencies == []
+        assert slot.manager.mode("all") != "emergency"
