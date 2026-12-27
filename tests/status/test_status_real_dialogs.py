@@ -235,3 +235,34 @@ def test_initial_size_fits_the_screen():
     assert initial_size(1920, 1040) == (1100, 900)
     width, height = initial_size(1280, 693)
     assert width <= 1280 and height <= 693 - 30
+
+
+# {
+#   "責務": {"test_double_click_after_dialog_does_not_reach_window": "確認の画面の二度押しの検査"},
+#   "処理": [
+#     "確認の画面の実行と取りやめは、窓の操作ボタンに重なる位置にある",
+#     "画面が閉じた直後は緊急停止のほかの操作が押せず、二度押しの間隔の後に戻ることを見る"
+#   ],
+#   "引数": {"tmp_path": "一時フォルダ", "button": "確認の画面で押すボタン"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("button", ["approve-run", "approve-cancel"])
+def test_double_click_after_dialog_does_not_reach_window(tmp_path, button):
+    win, ledger_path, status_path = window(tmp_path, pick_scopes=None)
+    left = drive(
+        [
+            ("pick-scopes", select_all),
+            ("confirm-approve", lambda d: d.findChild(QPushButton, button).click()),
+        ]
+    )
+    win.findChild(QPushButton, "op-approve").click()
+    assert left == []
+    count = len(written(ledger_path, status_path)[1])
+    held = [win.findChild(QPushButton, n) for n in ("op-approve", "op-evaluation_start")]
+    assert not any(b.isEnabled() for b in held)
+    for item in held:
+        item.click()
+    assert len(written(ledger_path, status_path)[1]) == count
+    assert win.findChild(QPushButton, "op-emergency_stop").isEnabled()
+    QTest.qWait(QApplication.doubleClickInterval() + 200)
+    assert all(b.isEnabled() for b in held)

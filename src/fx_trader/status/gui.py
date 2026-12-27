@@ -463,7 +463,9 @@ class StatusWindow(QMainWindow):
 
     # {
     #   "責務": {"_build": "部品を作って並べる"},
-    #   "処理": ["objectNameとaccessibleNameを付ける", "表は編集できず、行を選べるだけにする"],
+    #   "処理": ["objectNameとaccessibleNameを付ける",
+    #     "表は編集できず、行を選べるだけにする",
+    #     "依頼の結果と操作の説明は、ボタンの下の送れる欄に入れる"],
     #   "引数": {},
     #   "戻り値": []
     # }
@@ -679,10 +681,53 @@ class StatusWindow(QMainWindow):
     def run_operation(self, kind: str) -> str | None:
         # 対象の選択や確認の前に、前の結果を消す(押した時点で古い結果を残さない)
         self._clear_results()
+        op = OPERATIONS[kind]
         if kind == "approve":
-            return self._run_approve()
-        if kind in ("revoke_approval", "confirm_revoked"):
-            return self._run_revoke(kind)
+            message = self._run_approve()
+        elif kind in ("revoke_approval", "confirm_revoked"):
+            message = self._run_revoke(kind)
+        else:
+            message = self._run_simple(kind)
+        if op.confirm or kind in ("approve", "revoke_approval", "confirm_revoked"):
+            self._hold_buttons()
+        return message
+
+    # {
+    #   "責務": {"_hold_buttons": "確認の画面が閉じた直後の二度押しを、窓のボタンに届かせない"},
+    #   "処理": [
+    #     "確認の画面のボタンは操作ボタンに重なるので、二度押しの間隔の間だけ無効にする",
+    #     "緊急停止は、いつでも押せるように無効にしない"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "副作用": ["操作ボタンを一時的に無効にする"]
+    # }
+    def _hold_buttons(self) -> None:
+        held = [
+            button
+            for button in self.findChildren(QPushButton)
+            if button.objectName().startswith(("op-", "open-"))
+            and button.objectName() != "op-emergency_stop"
+        ]
+        for button in held:
+            button.setEnabled(False)
+        QTimer.singleShot(
+            QApplication.doubleClickInterval(),
+            self,
+            lambda: [button.setEnabled(True) for button in held],
+        )
+
+    # {
+    #   "責務": {"_run_simple": "対象を選ばない操作を、必要なら確認してから依頼する"},
+    #   "処理": [
+    #     "確認が必要な操作は、実行するを選ばれた時だけ依頼を作る",
+    #     "結果の文をお知らせに出し、受け付けた依頼を結果の欄に出す"
+    #   ],
+    #   "引数": {"kind": "操作の名前"},
+    #   "戻り値": {"message": "結果の文。取りやめたらNone"},
+    #   "副作用": ["依頼とモード変更を書く"]
+    # }
+    def _run_simple(self, kind: str) -> str | None:
         op = OPERATIONS[kind]
         try:
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
@@ -1168,7 +1213,7 @@ def initial_size(width: int, height: int) -> tuple[int, int]:
 
 # {
 #   "責務": {"run_gui": "状態の画面を開き、閉じるまで動かす"},
-#   "処理": ["アプリを作り、窓を表示して、イベントの処理を回す"],
+#   "処理": ["アプリを作り、画面の使える範囲に収まる大きさの窓を表示して、イベントの処理を回す"],
 #   "引数": {"ledger_path": "記録のファイル", "status_path": "状態のファイル"},
 #   "戻り値": {"code": "終了の符号"}
 # }
