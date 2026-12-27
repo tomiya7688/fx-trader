@@ -10,7 +10,7 @@
 
 ## 背景と範囲
 
-- 解決する問題: 運転本体（`runtime`）の口座は、すべて仮想です。実の業者へ注文を出す部品は作られていますが、本体のどこからも組み立てられていません。そのため、今のままでは実取引を始められません。
+- 解決する問題: 運転本体（`runtime`）の口座は、すべて仮想です。実の業者の組み立て（`runtime/live.py`）は読み取りと照合までで、実口座の建ては運転本体につながっていません。そのため、今のままでは実取引を始められません。
 - 利用者の要件:
   1. 口座情報のトークンを入れるだけで動くこと。
   2. 銘柄の承認は一括でできること。
@@ -45,7 +45,7 @@
 | 業者の呼び出し口 `Broker`（Protocol） | `src/fx_trader/trading/broker.py:63` | 仮想口座だけが実装（`VirtualAccount`、`virtual.py:123`） | 運転本体は仮想のみ |
 | 業者の例外 `BrokerError` / `BrokerTimeout` / `OrderNotFound` | `broker.py:30`、`:45`、`:38` | 定義済み | `trader.py` が参照 |
 | 門 `LiveGate`（初期状態は無効、承認は空） | `broker.py:137` | 定義済み | 本体からは組み立てない |
-| 包む口 `GuardedBroker`（建ての注文だけ門で止める） | `broker.py:172` | 定義済み。テストは `tests/trading/test_trading_broker.py` | 本体で生成されない。実の業者の実装も無い |
+| 包む口 `GuardedBroker`（建ての注文だけ門で止める） | `broker.py:172` | 定義済み。テストは `tests/trading/test_trading_broker.py` | `runtime/live.py` の `_LiveBroker` が包む。建ての経路は未接続 |
 | 承認から門を作る `ModeManager.live_gate` | `modes/manager.py:200` | 定義済み | 呼出し元なし |
 | 実際のお金の判定 `ModeManager.can_trade_real` | `modes/manager.py:171` | 定義済み | `live_gate` と `may_enter` が使う |
 | 実取引の決済 `modes/gate.py:close_real` | `modes/gate.py:73` | 定義済み | 本体から呼ばれない |
@@ -90,8 +90,8 @@ flowchart LR
 - 承認後は `can_trade_real` が真になり、`live_gate` が門に渡します。
 - 承認した後に基準を下回った時、実取引をどう止めるかは停止ルールで定めます（[運用モード](modes.md)）。
 - 確かめた経路（テスト `tests/modes/test_modes_gate.py` の停止ルール2件で確認済み）: 停止の判定 `ModeManager.on_result`（`src/fx_trader/modes/manager.py:355`、銘柄のS1からS3）と `on_tick`（`manager.py:331`、全体のG1、G2、G7、G8）が、`_react`（`manager.py:311`）と `_stop`（`manager.py:302`）で評価に変え、`_commit`（`manager.py:252`）が状態を保存して更新します。建ての判定 `guarded_submit`（`src/fx_trader/modes/gate.py:47`）は、呼ぶたびに `may_enter`（`manager.py:202`）→ `can_trade_real`（`manager.py:185`、`src/fx_trader/modes/state.py:173`）で今の状態を読むため、評価に変わった後は建てずに `mode` で拒否します。運転本体の呼び出しは `src/fx_trader/runtime/runtime.py:1231` と `:1236` です。
-- 未接続: `ModeManager.live_gate`（`manager.py:214`）と `GuardedBroker`（`src/fx_trader/trading/broker.py:172`）は、実業者の接続（U3、U4）が未実装のため、本番の呼び出し元がありません。テストだけが両方を呼びます。実業者の接続を作る時は、`live_gate` を毎回の門の作成に使うことを U3、U4 で結線します。
-- 方針: 基準を満たさない銘柄は、承認の記録があっても実取引の門を通しません。承認の時は `eligible` で判定します。`live_gate` は毎回、保存された状態（停止ルールの結果）だけを読み、基準の式は再判定しません（未実装。停止ルールに当たらない基準割れの扱いは未決事項を参照）。
+- 実業者の組み立て: `runtime/live.py` の `build_live_trader` が、業者を `_LiveBroker`（`GuardedBroker`）で必ず包みます。建ての可否は `_LiveEntryGate` が毎回、設定の有効化、状態の読み取り、`can_trade_real`、利用者の承認、基準の順に確かめ、確かめられない時は建てません。`ModeManager.live_gate` は本番の呼び出し元がありません。同じ判定は `_LiveEntryGate` が担います。
+- 方針: 基準を満たさない銘柄は、承認の記録があっても実取引の門を通しません。承認の時は `eligible` で判定し、建ての時は `_LiveEntryGate` が基準を再判定します（拒否の理由は `criteria`）。
 
 ### 承認の一括（利用者の要件2）
 
@@ -206,7 +206,6 @@ stateDiagram-v2
 - 起動時の照合の不一致・取得失敗を、ModeManager の緊急停止として保存するか。現状は保存しない。main の口座は仮想側と同じ記録を使い、`_adopt_recorded_emergency`（`runtime.py:767`）が仮想の trader を止めるため。実装時は実口座だけに効く記録に分ける。
 - 照合の記録の建玉は空を渡している。実口座の建玉を記録する仕組みは未実装で、仮想の建玉を実口座の照合に入れない。
 
-- 承認後に基準を下回った時の扱い。停止ルールで評価に変われば、実の門は閉じます（`modes/state.py` の `can_trade_real` は、全体と銘柄の両方が実践の時だけ真）。未決なのは、停止ルールに当たらない基準割れを止めるかです（U5で決めます）。
 - 業者の呼び出し制限と、1回の取引の呼び出し回数（最大4回の見込み。[口座と注文](accounts-and-execution.md#2026-12-見直し)）。
 - 同じキーをFXと暗号資産で使えるか。
 - 不明の注文の待ち時間（60秒（提案）。実測はまだ）。
