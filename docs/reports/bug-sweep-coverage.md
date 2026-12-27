@@ -4,7 +4,7 @@
 
 - 目的: アプリ全体のパッケージごとに、バグ探索をどこまで確認したかを記録します。
 - 状態: 有効（承認と昇格の経路を2026-12-24に確認。見つかった件数は0）
-- 最終確認日: 2026-12-27
+- 最終確認日: 2026-12-28
 - 親ページ: [バグハンターの作業手順](../workflow/bug-hunt.md)
 - 関連: [バグ報告の一覧](README.md)
 
@@ -20,7 +20,7 @@
 | --- | --- | --- | --- | --- |
 | `__init__（モジュール）` | 未確認 | - | - | - |
 | `__main__（モジュール）` | 未確認 | - | - | - |
-| `allocation` | 確認済み | 2026-12-26 | 2件（Issue #167・#168、修正済み、回帰テストあり） | 9モジュールを原文で確認。詳細は [バグ報告 2026-12-26](bug-report-2026-12-26.md) |
+| `allocation` | 確認済み | 2026-12-28 | 3件（Issue #167・#168、修正済み。2026-12-28: 不利な動きが NaN・0 の時に日の予算の上限が外れる件を修正、回帰テストあり） | 9モジュールを原文で確認。詳細は [バグ報告 2026-12-28](bug-report-2026-12-28-allocation.md)、[バグ報告 2026-12-26](bug-report-2026-12-26.md) |
 | `analysis` | 一部 | 2026-12-26 | 1件（修正済み: `new_methods_c.deflated_sharpe` の試行数1の割引、回帰テストあり。本番の呼出はなし） | `inference_overfit.py` 全体を式・不変条件・モンテカルロで確認し否定（誤り率・検出力・PBO・BH/BY/Holm）。未確認: `hansen_spa` の lower の中心化の原典照合、`audit`・`data`・`importance`・`inference_forecast`・`leadlag_estimators`・`methods`・`pnl`・`portfolio_stats`・`report`・`robust`・`timeseries`・`token_basis` など。詳細は [バグ報告 2026-12-26（analysis）](bug-report-2026-12-26-analysis.md) |
 | `backfill（モジュール）` | 一部 | 2026-12-26 | 0 | 4モジュールを全行読み、約定の増分の作り直しを再現（増分と全体が一致）。未確認: 未完成の足の混入と保存の重複（読みのみ）、`backfill_klines` の飛ばし日付、`backfill_fxcm` の週の定義、`backfill_executions` の400判定。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |
 | `bars（モジュール）` | 一部 | 2026-12-26 | 0 | 全行を読み、既存テスト（test_recorder・test_live_bars）を確認。保留: 同じ分で古い気配が後から届いた時の始値（既存テストが仕様として記述）。詳細は [バグ報告 2026-12-26（storage）](bug-report-2026-12-26-storage.md) |

@@ -123,6 +123,7 @@ def _cost_at(grid: np.ndarray, row: np.ndarray, notional: float) -> float:
 #   "処理": [
 #     "建てる時刻までに決済した建玉を外し、その損益を決済の取引日に足す",
 #     "その取引日の確定損益がG1に当たれば建てない",
+#     "不利な動きが非有限か0以下の取引は、日の予算の理由で見送る(上限を計れないため)",
 #     "容量の最適点・予算÷同時件数・証拠金の空き・ストレス損失の余りの最小を取る",
 #     "数量の刻みへ切り下げ、最小の数量に届かなければ見送る"
 #   ],
@@ -167,6 +168,10 @@ def run(t: Trades, limits: Limits) -> Result:
         free = limits.capital_jpy * limits.leverage - open_n
         if free <= 0:
             reasons["証拠金"] += 1
+            continue
+        # 不利な動きが非有限か0以下だと、予算の上限を計れない。min()はNaNを無視して上限を外すので、建てない
+        if not (math.isfinite(t.adverse[i]) and t.adverse[i] > 0):
+            reasons["日の予算"] += 1
             continue
         room = limits.day_budget_jpy - max(0.0, -today) - open_stress
         if room <= 1e-9:
