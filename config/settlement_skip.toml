@@ -1,0 +1,55 @@
+# 決済日の売りを建てない条件の固定値。結果を見る前にコミットし、後から変えません。
+# 記録: docs/verification/20261228-settlement-2026.md。本番の脚の設定ではありません(分析だけに使います)。
+
+[periods]
+# 選ぶ期間の終わり(含む)と、確かめる期間
+select_until = "2025-12-31"
+check_from = "2026-01-01"
+check_until = "2026-08-28"
+
+# 副の標本。3組だけです(スイスフランが無い)
+[samples.fxcm]
+source = "fxcm"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY"]
+start = "2012-01-01"
+until = "2023-10-27"
+
+# 主の標本。脚の本番の条件と同じ取得元と組
+[samples.gmo]
+source = "gmo_fx"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY", "CHF_JPY"]
+start = "2023-10-28"
+until = "2026-08-28"
+
+# 局面(c2、c3)の計算に使う値。長い遡りが要るため、両方の標本でfxcmの3組を使います
+[feature]
+source = "fxcm"
+pairs = ["USD_JPY", "EUR_JPY", "GBP_JPY"]
+start = "2012-01-01"
+
+[cost]
+fee_rate = 0.00002
+slippage_spreads = 0.5
+capital_jpy = 100000
+cap = 10.0
+lot = 100
+
+# 候補は3つで、閾値は1つずつです。増やしません
+[candidates]
+# c1: 9時00分から9時55分までに中値(組の平均)が上がっていない日は建てない(戻る元の上げが無い)
+pre_run_from = "09:00"
+pre_run_min = 0.0
+# c2: 前の営業日までの5営業日で9時55分の中値が上がった日は建てない(円安の勢いに逆らわない)
+trend_days = 5
+# c3: 前の営業日までの20営業日の揺れが、過去250営業日の中央値より小さい日は建てない(費用が固定で、値幅が小さい)
+vol_days = 20
+vol_history = 250
+vol_min_history = 60
+
+[rule]
+# 主の標本の選ぶ期間で、見送りと建てる側の両方にこの日数以上が必要です
+min_days = 20
+alpha = 0.05
+draws = 20000
+mean_block = 6.0
+seed = 20261228
