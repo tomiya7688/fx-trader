@@ -155,7 +155,7 @@ APIキーを登録しても、アプリは口座を読みません。残高、�
 | --- | --- |
 | 業者の接続（`Broker` の実装） | 仮想口座だけです。実際の業者の接続はありません |
 | キーの読み出し | `status/credentials.py` の `read_venue_secret` は業者アダプタ専用の読み出しです。業者アダプタからの呼び出しは未実装です（U3）。画面は保存、有無の確認、削除だけです |
-| 組み立て | `runtime/live.py` の `build_live_trader` を、`runtime/live_wire.py` の `wire_live` が設定と鍵から呼びます。運転（`runtime.py` の start）は、呼び出し元が `live`（`LiveSettings`）を渡した時だけ組み立てを試し、理由（`live_disabled`、`no_credentials`、`unconfirmed`、`query_failed` など）を通知に出します。今のコマンドの起動（`cli.py`）は `live` を渡さないため、組み立ては試されず、理由も通知に出ません。組み立てた Trader は tick の建てに使いません。業者の照会は仕様が未確認のため、現状は `unconfirmed` で止まり、Trader は作られません（[実口座の組み立て](#実口座の組み立て)）。 |
+| 組み立て | `runtime/live.py` の `build_live_trader` を、`runtime/live_wire.py` の `wire_live` が設定と鍵から呼びます。運転（`runtime.py` の start）は `live`（`LiveSettings`）を受け取り、理由（`live_disabled`、`no_credentials`、`unconfirmed`、`query_failed` など）を通知に出します。`run-virtual`（`cli.py`）は、設定と同じ場所の `live.toml` から `live` を渡します（`_run_virtual` の `live=`）。有効・無効は `live.toml` の `enabled` だけで決め、コマンドの引数では決めません。無効の時は、鍵の保存先にも業者の部品にも触れず `live_disabled` を返します。有効の時だけ `_live_inner` が鍵の保存先と HTTPS の関数を作ります。組み立てた Trader は tick の建てに使いません。業者の照会は仕様が未確認のため、現状は `unconfirmed` で止まり、Trader は作られません（[実口座の組み立て](#実口座の組み立て)）。 |
 | 接続の確認 | `probe` は公開APIへの接続を確かめます。`live_check` は接続せず、記録中の足と確定した足を比べます。キーを使う確認はありません |
 
 `scripts/ops/gmo_order_latency.py` は環境変数のキーを使い、資格情報マネージャーを読みません。実機では未実行です。
