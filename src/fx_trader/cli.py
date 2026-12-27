@@ -2118,14 +2118,25 @@ def _ledger_report(context: Context, args: argparse.Namespace) -> int:
 
 # {
 #   "責務": {"_pnl_report": "記録から口座ごとの円の損益と落ち込みを表示する(読むだけ)"},
-#   "処理": ["記録を開き、損益の文字を表示する", "ファイルとバックアップは作らない"],
+#   "処理": [
+#     "保存先が無ければ、記録が無い旨を表示して終える。ファイル・親フォルダは作らない",
+#     "保存先があれば読み取り専用で開き、損益の文字を表示する。内容は変えない"
+#   ],
 #   "引数": {"context": "実行の情報", "args": "引数"},
-#   "戻り値": {"code": "0"}
+#   "戻り値": {"code": "0"},
+#   "副作用": {"表示": "損益の文字、または保存先が無い旨"},
+#   "エラー": {"sqlite3.OperationalError": "保存先があるが開けない(壊れている等)"}
 # }
 def _pnl_report(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.ledger.report import pnl_summary_text
 
-    with Store(context.config.db_path) as store:
+    # 読むだけの命令なので、無い保存先を新しく作らない(Store() は作ってしまう)
+    db_path = context.config.db_path
+    if not Path(db_path).exists():
+        shown = Path(db_path).as_posix()
+        print(f"記録がありません: 保存先 {shown} が無いため、ファイルは作りません")
+        return 0
+    with Store.read_only(db_path) as store:
         print(pnl_summary_text(store))
     return 0
 
