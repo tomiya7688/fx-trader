@@ -267,6 +267,73 @@ EMPTY_NOTES: dict[str, str] = {
 #   "引数": {"view": "表示"},
 #   "戻り値": {"tables": "表の名前から(見出し, 行)への辞書"}
 # }
+# {
+#   "責務": {"symbol_reasons": "銘柄の行で、取引しない理由の文を全部、一覧にする"},
+#   "処理": [
+#     "緊急停止なら、その理由だけを返す",
+#     "それ以外は、取引の処理が待っている基準の文を全部返す"
+#   ],
+#   "引数": {"row": "銘柄の状態"},
+#   "戻り値": {"reasons": "理由の文の一覧(省かない)"}
+# }
+def symbol_reasons(row) -> list[str]:
+    return waiting_reasons(row.mode, () if row.resume is None else row.resume.unmet)
+
+
+# {
+#   "責務": {"symbol_approval_short": "銘柄の表の承認欄に出す、短い文を作る"},
+#   "処理": [
+#     "承認の状態が未承認や取り消しなら、その文をそのまま使う",
+#     "承認済みで取引の対象なら「承認済み・取引の対象」にする",
+#     "承認済みで基準待ちなら、足りない基準の件数を付ける。0件なら付けない"
+#   ],
+#   "引数": {
+#     "approval": "承認の状態", "trading": "実際のお金の取引の対象か",
+#     "reasons": "取引しない理由の文の一覧"
+#   },
+#   "戻り値": {"text": "表の承認欄の短い文"}
+# }
+def symbol_approval_short(approval: str | None, trading: bool, reasons: list[str]) -> str:
+    if approval != "valid":
+        return row_approval_text(approval, trading)
+    if trading:
+        return "承認済み・取引の対象"
+    if reasons:
+        return f"承認済み・基準待ち({len(reasons)}件)"
+    return "承認済み・基準待ち"
+
+
+# {
+#   "責務": {"symbol_approval_detail": "行を選んだ時に出す、承認の全文を作る"},
+#   "処理": [
+#     "承認済みで基準待ちなら、取引しないことと、足りない基準を省かず全部つなぐ",
+#     "それ以外は、承認欄の全文(取引の対象の注文の理由を含む)を使う"
+#   ],
+#   "引数": {
+#     "approval": "承認の状態", "trading": "実際のお金の取引の対象か",
+#     "reasons": "取引しない理由の文の一覧(省かない)"
+#   },
+#   "戻り値": {"text": "承認の全文"}
+# }
+def symbol_approval_detail(approval: str | None, trading: bool, reasons: list[str]) -> str:
+    if approval == "valid" and not trading:
+        text = "承認済み・基準待ち(取引しない)"
+        if reasons:
+            text += "。足りない基準: " + "、".join(reasons)
+        return text
+    return row_approval_text(approval, trading)
+
+
+# {
+#   "責務": {"symbol_detail_hint": "どの行も選んでいない時に出す、全文の出し方の1行"},
+#   "処理": ["行を選ぶと全文が出ることを、1行で書く"],
+#   "引数": {},
+#   "戻り値": {"text": "案内の文"}
+# }
+def symbol_detail_hint() -> str:
+    return "行を選ぶと、その銘柄の承認の全文と足りない基準の全部を、ここに出します。"
+
+
 def view_tables(view: StatusView) -> dict[str, Table]:
     accounts = []
     for panel in view.panels:
@@ -312,11 +379,7 @@ def view_tables(view: StatusView) -> dict[str, Table]:
             else f"取引日 {row.resume.days_done}/{row.resume.days_needed}、"
             f"件数 {row.resume.trades_done}/{row.resume.trades_needed}"
         )
-        approval = row_approval_text(
-            row.approval,
-            trading=row.mode == "practice",
-            reasons=waiting_reasons(row.mode, () if row.resume is None else row.resume.unmet),
-        )
+        approval = symbol_approval_short(row.approval, row.mode == "practice", symbol_reasons(row))
         mode = _MODES.get(row.mode, row.mode)
         symbols.append([row.symbol, mode, approval, price, fresh, predicted, resume])
     alerts = [
@@ -455,6 +518,12 @@ class StatusWindow(QMainWindow):
         self._line_titles: dict[str, str] = {}
         self._tables: dict[str, QTableWidget] = {}
         self._empty_notes: dict[str, QLabel] = {}
+        # 銘柄ごとの承認の全文と、表で選んでいる銘柄。毎秒の更新で選びを保つ
+        self._symbol_details: dict[str, str] = {}
+        self._selected_symbol: str | None = None
+        # 表を作り直している間は、選びの変化を無視する
+        self._refreshing = False
+        self._symbol_detail = QLabel(symbol_detail_hint())
         # 押した操作の依頼の番号と名前。結果の欄に、毎秒の更新で今の状態を出す
         self._tracked: list[tuple[int, str]] = []
         # 承認と取り消しの途中で受け付けた依頼を、操作が終わるまで集める
@@ -540,6 +609,17 @@ class StatusWindow(QMainWindow):
             note.setWordWrap(True)
             page_layout.addWidget(note)
             page_layout.addWidget(table, 1)
+            if name == "symbols":
+                # 銘柄の表は行を1つだけ選べ、選んだ行の承認の全文を表の下に出す
+                table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
+                table.itemSelectionChanged.connect(self._on_symbol_selected)
+                self._symbol_detail.setObjectName("status-symbol-detail")
+                self._symbol_detail.setAccessibleName(symbol_detail_hint())
+                self._symbol_detail.setWordWrap(True)
+                self._symbol_detail.setTextInteractionFlags(
+                    Qt.TextInteractionFlag.TextSelectableByKeyboard
+                )
+                page_layout.addWidget(self._symbol_detail)
             tabs.addTab(page, title)
             self._tables[name] = table
             self._empty_notes[name] = note
@@ -655,25 +735,88 @@ class StatusWindow(QMainWindow):
             self._set_line("status-trader", plain_error(error))
             if self._tracked:
                 self._set_result_text("依頼の結果は読めないため表示できません")
+            self._symbol_detail.setText("読めないため表示できません")
+            self._symbol_detail.setAccessibleName("読めないため表示できません")
             return
         self._render_results()
         for name, text in overall_lines(view).items():
             self._set_line(name, text)
         self._scopes = ["all", *[row.symbol for row in view.symbols]]
-        for name, (header, rows) in view_tables(view).items():
-            table = self._tables[name]
-            table.setColumnCount(len(header))
-            table.setHorizontalHeaderLabels(header)
-            table.setRowCount(len(rows))
-            for r, row in enumerate(rows):
-                for c, cell in enumerate(row):
-                    table.setItem(r, c, QTableWidgetItem(cell))
-            _fit_columns(table)
-            # 行が無い時だけ空の説明を出す(行が入ったら消す)
-            note = self._empty_notes[name]
-            note.setText(EMPTY_NOTES[name])
-            note.setAccessibleName(EMPTY_NOTES[name])
-            note.setVisible(not rows)
+        self._symbol_details = {
+            row.symbol: symbol_approval_detail(
+                row.approval, row.mode == "practice", symbol_reasons(row)
+            )
+            for row in view.symbols
+        }
+        self._refreshing = True
+        try:
+            for name, (header, rows) in view_tables(view).items():
+                table = self._tables[name]
+                table.setColumnCount(len(header))
+                table.setHorizontalHeaderLabels(header)
+                table.setRowCount(len(rows))
+                for r, row in enumerate(rows):
+                    for c, cell in enumerate(row):
+                        table.setItem(r, c, QTableWidgetItem(cell))
+                _fit_columns(table)
+                if name == "symbols":
+                    self._restore_symbol_selection(rows)
+                # 行が無い時だけ空の説明を出す(行が入ったら消す)
+                note = self._empty_notes[name]
+                note.setText(EMPTY_NOTES[name])
+                note.setAccessibleName(EMPTY_NOTES[name])
+                note.setVisible(not rows)
+        finally:
+            self._refreshing = False
+        self._show_symbol_detail()
+
+    # {
+    #   "責務": {"_restore_symbol_selection": "作り直した銘柄の表で、選んでいた銘柄の行を選び直す"},
+    #   "処理": [
+    #     "選んでいた銘柄が表にあれば、その行を選ぶ",
+    #     "無ければ選んでいた銘柄を忘れる(承認の全文の欄は案内に戻る)"
+    #   ],
+    #   "引数": {"rows": "銘柄の表の行(先頭の列が銘柄の名前)"},
+    #   "戻り値": []
+    # }
+    def _restore_symbol_selection(self, rows: list[list[str]]) -> None:
+        names = [row[0] for row in rows]
+        if self._selected_symbol in names:
+            self._tables["symbols"].selectRow(names.index(self._selected_symbol))
+        else:
+            self._selected_symbol = None
+
+    # {
+    #   "責務": {"_on_symbol_selected": "表で選んだ行が変わった時に、銘柄を覚えて全文を出す"},
+    #   "処理": [
+    #     "表を作り直している間は何もしない",
+    #     "選んだ行の銘柄の名前を覚え、無ければ選びを外した扱いにする",
+    #     "承認の全文の欄を更新する"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def _on_symbol_selected(self) -> None:
+        if self._refreshing:
+            return
+        table = self._tables["symbols"]
+        selected = table.selectionModel().selectedRows()
+        self._selected_symbol = table.item(selected[0].row(), 0).text() if selected else None
+        self._show_symbol_detail()
+
+    # {
+    #   "責務": {"_show_symbol_detail": "表の下の欄に、選んだ銘柄の承認の全文か案内の文を出す"},
+    #   "処理": [
+    #     "選んだ銘柄の全文があればそれを、無ければ全文の出し方の案内を出す",
+    #     "UI Automationの名前も同じ文にする"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def _show_symbol_detail(self) -> None:
+        text = self._symbol_details.get(self._selected_symbol or "", symbol_detail_hint())
+        self._symbol_detail.setText(text)
+        self._symbol_detail.setAccessibleName(text)
 
     # {
     #   "責務": {"run_operation": "操作1つを、必要なら確認してから実行する"},
