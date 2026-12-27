@@ -11,9 +11,11 @@ import shiboken6
 from PySide6.QtCore import QObject, QRunnable, Qt, QThreadPool, QTimer, Signal
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
@@ -53,6 +55,21 @@ def _plain(error: object) -> str:
     return "想定外の内容のため処理できませんでした"
 
 
+# {
+#   "責務": {"target_text": "確認の画面に出す、操作の対象の文を作る"},
+#   "処理": [
+#     "選んだ行があれば、その名前を『、』でつないで返す",
+#     "選んでいなければ(全部が対象)、『すべて（件数）』を返す"
+#   ],
+#   "引数": {"names": "選んだ名前のリスト(空なら全部)", "all_names": "登録されている全部の名前"},
+#   "戻り値": {"text": "対象の文"}
+# }
+def target_text(names: list[str], all_names: list[str]) -> str:
+    if names:
+        return "、".join(names)
+    return f"すべて（{len(all_names)}件）"
+
+
 class _Done(QObject):
     done = Signal(object)
 
@@ -82,12 +99,34 @@ class _Job(QRunnable):
 
 # {
 #   "責務": {"ServicesPanel": "サービスの一覧と、起動・停止・再起動・見張りのボタンを持つ枠"},
-#   "フィールド": {"registry": "一覧のTOML", "root": "リポジトリの根", "data": "保存先", "table": "状態の表", "message": "操作の結果の表示"}
+#   "フィールド": {
+#     "registry": "一覧のTOML", "root": "リポジトリの根", "data": "保存先",
+#     "table": "状態の表", "message": "操作の結果の表示",
+#     "_confirm": "停止・再起動の前の確認(テストで差し替える)"
+#   }
 # }
 class ServicesPanel(QGroupBox):
-    def __init__(self, registry: Path, root: Path, data: Path, interval_ms: int = 15000) -> None:
+    # {
+    #   "責務": {"__init__": "一覧・表・ボタン・お知らせを作り、15秒ごとの更新を始める"},
+    #   "処理": ["停止と再起動の前に、confirmで確認する(未指定なら確認の画面を出す)"],
+    #   "引数": {
+    #     "registry": "一覧のTOML", "root": "リポジトリの根", "data": "保存先",
+    #     "interval_ms": "更新の間隔(ミリ秒)",
+    #     "confirm": "(操作, 選んだ名前, 全部の名前)を受け、実行するかを返す関数"
+    #   },
+    #   "戻り値": []
+    # }
+    def __init__(
+        self,
+        registry: Path,
+        root: Path,
+        data: Path,
+        interval_ms: int = 15000,
+        confirm: Callable[[str, list[str], list[str]], bool] | None = None,
+    ) -> None:
         super().__init__("常駐する処理(記録・仮想取引)")
         self.registry, self.root, self.data = registry, root, data
+        self._confirm = confirm or self._ask_confirm
         self.setObjectName("services-panel")
         self.setAccessibleName("常駐する処理")
         self._pool = QThreadPool.globalInstance()
@@ -152,9 +191,14 @@ class ServicesPanel(QGroupBox):
 
     # {
     #   "責務": {"run_action": "選んだ行(無ければ全部)に操作を行う。見張りは全部が対象"},
+    #   "処理": [
+    #     "停止と再起動は、対象を出した確認で実行を選ばれた時だけ作業を始める",
+    #     "取りやめなら何もせず、お知らせに取りやめを出す",
+    #     "起動と見張りは確認なしで始める"
+    #   ],
     #   "引数": {"kind": "start・stop・restart・watch"},
     #   "戻り値": [],
-    #   "副作用": ["プロセスを起動・終了する(別スレッド)"]
+    #   "副作用": ["プロセスを起動・終了する(別スレッド)", "確認の画面を出す"]
     # }
     def run_action(self, kind: str) -> None:
         names = [] if kind == "watch" else self.selected_names()
@@ -163,9 +207,69 @@ class ServicesPanel(QGroupBox):
         except (OSError, ValueError, KeyError, TypeError) as error:
             self._say(f"常駐する処理の一覧を読めません。{_plain(error)}")
             return
+        if kind in ("stop", "restart") and not self._confirm(
+            kind, names, [s.name for s in services]
+        ):
+            self._say(f"{ACTIONS[kind]}を取りやめました。何も止めていません。")
+            return
         self._say(f"{ACTIONS[kind]}を実行中...")
         self._pool.start(
             _Job(lambda: runner.act(kind, names, services, self.root, self.data), self._signals)
+        )
+
+    # {
+    #   "責務": {"_ask_confirm": "停止・再起動の確認の画面を出す。既定と Enter・Esc はキャンセル"},
+    #   "処理": [
+    #     "対象の文(選んだ名前、または『すべて（件数）』)と、操作の名前(停止・再起動)を出す",
+    #     "既定ボタンとEscボタンをキャンセルにし、実行するを押した時だけTrueを返す",
+    #     "画面を閉じた直後の二度押しを、操作ボタンに届かせない"
+    #   ],
+    #   "引数": {
+    #     "kind": "stop か restart",
+    #     "names": "選んだ名前のリスト(空なら全部)",
+    #     "all_names": "登録されている全部の名前"
+    #   },
+    #   "戻り値": {"run": "実行するを押したらTrue、それ以外はFalse"}
+    # }
+    def _ask_confirm(self, kind: str, names: list[str], all_names: list[str]) -> bool:
+        label = ACTIONS[kind]
+        target = target_text(names, all_names)
+        box = QMessageBox(self)
+        box.setObjectName("confirm-dialog")
+        box.setWindowTitle(f"確認: {label}")
+        box.setText(f"{target}を{label}します。よろしいですか。")
+        box.setInformativeText("既定はキャンセルです。Enter と Esc では実行しません。")
+        run = box.addButton("実行する", QMessageBox.ButtonRole.AcceptRole)
+        cancel = box.addButton("キャンセル", QMessageBox.ButtonRole.RejectRole)
+        run.setObjectName("confirm-run")
+        cancel.setObjectName("confirm-cancel")
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        answer = box.clickedButton() is run
+        self._hold_buttons()
+        return answer
+
+    # {
+    #   "責務": {"_hold_buttons": "確認の画面が閉じた直後の二度押しを、操作ボタンに届かせない"},
+    #   "処理": ["操作ボタンを二度押しの間隔の間だけ無効にし、その後に有効へ戻す"],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "副作用": ["操作ボタンを一時的に無効にする"]
+    # }
+    def _hold_buttons(self) -> None:
+        held = [
+            button
+            for button in self.findChildren(QPushButton)
+            if button.objectName().startswith("service-")
+            and button.objectName() != "service-refresh"
+        ]
+        for button in held:
+            button.setEnabled(False)
+        QTimer.singleShot(
+            QApplication.doubleClickInterval(),
+            self,
+            lambda: [button.setEnabled(True) for button in held],
         )
 
     # {
