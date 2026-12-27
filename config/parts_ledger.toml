@@ -6549,7 +6549,7 @@ record = "docs/verification/20261226-holding-plus-fx.md、results/holding_fx_acc
 path = "src/fx_trader/brokers/errors.py"
 kind = "取引"
 state = "未接続"
-basis = "実口座接続の部品。取引器から import されない。仕様が未確認で実注文は送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py"
+basis = "実口座接続の部品の例外。取引器(trading/trader.py)、門(modes/gate.py)、runtime/live.py、runtime/live_wire.py が SpecUnconfirmed を import する。業者への接続は未接続。仕様が未確認で実注文は送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py、tests/trading/test_trading_spec_unconfirmed.py"
 
 [[part]]
 path = "src/fx_trader/brokers/dedup.py"
@@ -6561,7 +6561,7 @@ basis = "実口座接続の部品。取引器から import されない。仕様
 path = "src/fx_trader/brokers/gmo_fx.py"
 kind = "取引"
 state = "未接続"
-basis = "実口座接続の部品。取引器から import されない。仕様が未確認で実注文は送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py"
+basis = "実口座接続の部品。取引器(trading/trader.py)からは到達しない。runtime/live_wire.py が import し、cli.py の実口座の読み取りから使われる。建て・決済・取消は仕様が未確認で送らない(docs/features/gmo-fx-adapter.md)。試験は tests/brokers/test_gmo_fx.py、tests/brokers/test_gmo_https.py"
 
 [[part]]
 path = "docs/features/gmo-fx-adapter.md"

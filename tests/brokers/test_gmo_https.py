@@ -29,6 +29,7 @@ class FakeConnection:
     made: list = []
     reply: tuple = (302, b"moved", {})
     read_error: BaseException | None = None
+    request_error: BaseException | None = None
 
     # {
     #   "責務": {"__init__": "宛先を覚える"},
@@ -42,12 +43,14 @@ class FakeConnection:
 
     # {
     #   "責務": {"request": "送る内容を覚える"},
-    #   "処理": ["記録する"],
+    #   "処理": ["記録する", "request_errorがあれば送信の途中で起こす"],
     #   "引数": {"method": "メソッド", "target": "パスとクエリ", "headers": "ヘッダー"},
     #   "戻り値": []
     # }
     def request(self, method, target, headers):
         self.sent.append((method, target, headers))
+        if FakeConnection.request_error is not None:
+            raise FakeConnection.request_error
 
     # {
     #   "責務": {"getresponse": "用意した応答を返す"},
@@ -100,6 +103,7 @@ def _fake(monkeypatch):
     FakeConnection.made = []
     FakeConnection.reply = (302, b"moved", {})
     FakeConnection.read_error = None
+    FakeConnection.request_error = None
     monkeypatch.setattr(gmo_https, "HTTPSConnection", FakeConnection)
 
 
@@ -263,3 +267,33 @@ def test_truncated_body_is_not_success():
     client = GmoFxClient(VenueSecret(KEY), VenueSecret(SECRET), gmo_https.https_get, RateLimiter(0))
     with pytest.raises(BrokerTimeout):
         client.read("/v1/account/assets")
+
+
+# {
+#   "責務": {"test_request_failure_closes_connection": "送信途中の時間切れを伝え、接続を閉じる"},
+#   "処理": ["request で TimeoutError を起こし、そのまま伝わり、接続が閉じられることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_request_failure_closes_connection():
+    FakeConnection.request_error = TimeoutError("timed out")
+    with pytest.raises(TimeoutError):
+        gmo_https.https_get("GET", f"https://{HOST}/private/v1/x", {})
+    assert FakeConnection.made[0].closed
+
+
+# {
+#   "責務": {"test_client_maps_request_timeout": "送信時間切れを値なしのBrokerTimeoutにする"},
+#   "処理": ["GmoFxClientにhttps_getを渡し、request で時間切れを起こして結果を確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_client_maps_request_timeout():
+    FakeConnection.request_error = TimeoutError("timed out")
+    client = GmoFxClient(
+        VenueSecret(KEY), VenueSecret(SECRET), gmo_https.https_get, RateLimiter(0), lambda: 1
+    )
+    with pytest.raises(BrokerTimeout) as raised:
+        client.get(f"https://{HOST}/private/test-only", "/test-only")
+    assert KEY not in str(raised.value) and SECRET not in str(raised.value)
+    assert FakeConnection.made[0].closed
