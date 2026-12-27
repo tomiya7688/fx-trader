@@ -55,7 +55,7 @@
 .venv\Scripts\python.exe scripts\ops\claude_arm.py evaluate
 ```
 
-定期実行は `scripts/ops/claude_arm_daily.py` が行います。SPYの日足を取り直し、次の平日の予想を1件だけ記録します（記録済みなら何もしません）。登録と解除は `scripts/register-claude-arm-daily.ps1`（`-DryRun` で内容を確認、`-Remove` で解除）です。毎日の前向きの確認（`daily_forward.py`）は、AIを呼ばない方針のため別のタスクにしています。
+定期実行は `scripts/ops/claude_arm_daily.py` が行います。SPYの日足を取り直し、次の平日の予想を1件だけ記録します（記録済みなら何もしません）。そのあと、記録の結果によらず `evaluate` で採点し、結果ファイル `results/forward/claude_arm.json` を更新します（2026-12-27まで採点が定期実行に入っておらず、結果が2026-12-09のまま止まっていたため追加）。登録と解除は `scripts/register-claude-arm-daily.ps1`（`-DryRun` で内容を確認、`-Remove` で解除）です。毎日の前向きの確認（`daily_forward.py`）は、AIを呼ばない方針のため別のタスクにしています。
 
 定期の入口は、米国の休場日（NYSE）を建てる日から除き、結果を `results/ops/claude_arm_daily.log` に追記します。同じ銘柄・同じ日の記録は二重に拒みます。`results/forward/claude_arm_manual_record.jsonl` は、Haiku導入前に手で書いたClaude自身の判断の記録で、Haikuの腕には含めません。
 

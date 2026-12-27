@@ -4,7 +4,8 @@
 #     "先に SPY の日足を取り直す(取れなければ止める。古い入力で予想しない)",
 #     "次の平日を建てる日にする(土日は建てる日にしない)",
 #     "同じ銘柄・同じ日の記録があれば何もしない(二重に数えない)",
-#     "claude_predict.predict_and_record で予想して記録する"
+#     "claude_predict.predict_and_record で予想して記録する",
+#     "記録の結果によらず claude_arm.evaluate で採点し、results/forward/claude_arm.json を更新する"
 #   ],
 #   "補足": [
 #     "AIを呼ぶため、毎日の前向きの確認(daily_forward.py)とは別のタスクで動かす",
@@ -125,14 +126,16 @@ def note(message: str) -> None:
 
 
 # {
-#   "責務": {"main": "取り直し、重複の確認、鮮度の確認、予想と記録を順に行う"},
-#   "戻り値": {"exit": "成功0、取り込み失敗・予想失敗は1"}
+#   "責務": {"record_prediction": "取り直し、重複の確認、鮮度の確認、予想と記録を順に行う"},
+#   "処理": [
+#     "日足の取り込みが失敗したら予想せず1を返す",
+#     "同じ建てる日が記録済みなら何もせず0を返す",
+#     "鮮度が足りなければ予想せず1を返す。成功した予想は記録して0を返す"
+#   ],
+#   "引数": {"claude_arm": "予想の記録と日足の読込を持つモジュール", "claude_predict": "予想と記録をする関数を持つモジュール"},
+#   "戻り値": {"exit": "成功0、取り込み失敗・鮮度不足・予想失敗は1"}
 # }
-def main() -> int:
-    sys.path.insert(0, str(ROOT / "scripts" / "ops"))
-    import claude_arm
-    import claude_predict
-
+def record_prediction(claude_arm, claude_predict) -> int:
     ok, reason = refresh_bars()
     if not ok:
         note(f"失敗: 日足の取り込みが失敗したため予想しません（古い入力では予想しない）: {reason}")
@@ -156,6 +159,30 @@ def main() -> int:
         return 1
     note(f"記録しました: {SYMBOL} {day} {rec['direction']}")
     return 0
+
+
+# {
+#   "責務": {"main": "予想を記録したあと、記録の結果によらず採点を行う(結果ファイルを定期的に更新する)"},
+#   "処理": [
+#     "予想の記録(record_prediction)を行い、その終了コードを控える",
+#     "claude_arm.evaluate で採点し、結果ファイル results/forward/claude_arm.json を書く",
+#     "採点が失敗したら理由を残して1を返す。採点が成功したら記録の終了コードを返す"
+#   ],
+#   "戻り値": {"exit": "記録と採点が両方成功なら0。どちらかが失敗したら1"}
+# }
+def main() -> int:
+    sys.path.insert(0, str(ROOT / "scripts" / "ops"))
+    import claude_arm
+    import claude_predict
+
+    code = record_prediction(claude_arm, claude_predict)
+    try:
+        result = claude_arm.evaluate()
+    except Exception as exc:  # 採点の失敗は理由を残し、定期実行の失敗として知らせる
+        note(f"失敗: 採点 {exc}")
+        return 1
+    note(f"採点しました: {json.dumps(result.get('by_symbol', {}), ensure_ascii=False)}")
+    return code
 
 
 if __name__ == "__main__":
