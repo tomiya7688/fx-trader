@@ -1,6 +1,7 @@
 """実通信の関数と、接続の宛先の固定の試験。偽の接続だけを使う。"""
 
 import inspect
+from http.client import IncompleteRead
 
 import pytest
 
@@ -8,18 +9,26 @@ from fx_trader.brokers import gmo_https
 from fx_trader.brokers.gmo_fx import CRYPTO_HOST, HOST, GmoCryptoClient, GmoFxClient, sign
 from fx_trader.http import RateLimiter
 from fx_trader.status.credentials import VenueSecret
-from fx_trader.trading.broker import BrokerError
+from fx_trader.trading.broker import BrokerError, BrokerTimeout
 
 KEY = "fake-key-0001"
 SECRET = "fake-secret-0002"
 
 
 # {
-#   "責務": {"FakeConnection": "呼び出しを覚える偽のHTTPS接続。必ず転送の応答を返す"},
-#   "フィールド": {"made": "作った接続", "sent": "送った内容", "closed": "閉じたか"}
+#   "責務": {"FakeConnection": "呼び出しを覚える偽のHTTPS接続。既定では転送の応答を返す"},
+#   "フィールド": {
+#     "made": "作った接続",
+#     "reply": "次の応答の(状態, 本文, ヘッダー)",
+#     "read_error": "本文を読む時に起こす例外。無ければNone",
+#     "sent": "送った内容",
+#     "closed": "閉じたか"
+#   }
 # }
 class FakeConnection:
     made: list = []
+    reply: tuple = (302, b"moved", {})
+    read_error: BaseException | None = None
 
     # {
     #   "責務": {"__init__": "宛先を覚える"},
@@ -41,23 +50,34 @@ class FakeConnection:
         self.sent.append((method, target, headers))
 
     # {
-    #   "責務": {"getresponse": "別の宛先への転送の応答を返す"},
-    #   "処理": ["自分を返す"],
+    #   "責務": {"getresponse": "用意した応答を返す"},
+    #   "処理": ["状態・本文・ヘッダーを自分に写して自分を返す"],
     #   "引数": {},
     #   "戻り値": {"response": "応答"}
     # }
     def getresponse(self):
-        self.status = 302
+        self.status, self._body, self._headers = FakeConnection.reply
         return self
 
     # {
-    #   "責務": {"read": "本文を返す"},
-    #   "処理": ["固定の本文を返す"],
+    #   "責務": {"getheader": "用意したヘッダーの値を返す"},
+    #   "処理": ["名前で探し、無ければNoneを返す"],
+    #   "引数": {"name": "ヘッダー名"},
+    #   "戻り値": {"value": "値かNone"}
+    # }
+    def getheader(self, name):
+        return self._headers.get(name)
+
+    # {
+    #   "責務": {"read": "用意した本文を上限まで返す。途中で切れた時の例外も再現する"},
+    #   "処理": ["read_errorがあれば起こす", "本文を上限の長さで切って返す"],
     #   "引数": {"size": "上限"},
     #   "戻り値": {"body": "本文"}
     # }
     def read(self, size):
-        return b"moved"
+        if FakeConnection.read_error is not None:
+            raise FakeConnection.read_error
+        return self._body[:size]
 
     # {
     #   "責務": {"close": "閉じたことを覚える"},
@@ -70,14 +90,16 @@ class FakeConnection:
 
 
 # {
-#   "責務": {"_fake": "接続を偽物にする"},
-#   "処理": ["差し替えて記録を空にする"],
+#   "責務": {"_fake": "接続を偽物にして、応答の設定を既定に戻す"},
+#   "処理": ["差し替えて記録を空にし、応答を既定に戻す"],
 #   "引数": {"monkeypatch": "差し替え"},
 #   "戻り値": []
 # }
 @pytest.fixture(autouse=True)
 def _fake(monkeypatch):
     FakeConnection.made = []
+    FakeConnection.reply = (302, b"moved", {})
+    FakeConnection.read_error = None
     monkeypatch.setattr(gmo_https, "HTTPSConnection", FakeConnection)
 
 
@@ -177,3 +199,67 @@ def test_bad_header_value_is_not_shown():
     with pytest.raises(BrokerError) as raised:
         client.read("/v1/account/assets")
     assert KEY not in str(raised.value) and raised.value.__suppress_context__
+
+
+# {
+#   "責務": {"test_complete_body_is_returned": "Content-Lengthと同じ長さの本文は、そのまま返す"},
+#   "処理": ["本文と長さを揃えて1回送り、同じ本文が返ることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_complete_body_is_returned():
+    FakeConnection.reply = (200, b'{"status":0}', {"Content-Length": "12"})
+    assert gmo_https.https_get("GET", f"https://{HOST}/private/v1/x", {}) == (200, b'{"status":0}')
+
+
+# {
+#   "責務": {"test_short_body_is_unknown_outcome": "Content-Lengthより短い本文は結果不明にする"},
+#   "処理": ["長さが足りない本文を用意し、TimeoutErrorになり本文を返さないことを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_short_body_is_unknown_outcome():
+    FakeConnection.reply = (200, b'{"status":0', {"Content-Length": "100"})
+    with pytest.raises(TimeoutError):
+        gmo_https.https_get("GET", f"https://{HOST}/private/v1/x", {})
+    assert FakeConnection.made[0].closed
+
+
+# {
+#   "責務": {"test_incomplete_read_is_unknown_outcome": "読み取りが途中で切れた時も結果不明にする"},
+#   "処理": ["IncompleteReadを起こし、TimeoutErrorになることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_incomplete_read_is_unknown_outcome():
+    FakeConnection.reply = (200, b"", {"Transfer-Encoding": "chunked"})
+    FakeConnection.read_error = IncompleteRead(b"partial")
+    with pytest.raises(TimeoutError):
+        gmo_https.https_get("GET", f"https://{HOST}/private/v1/x", {})
+    assert FakeConnection.made[0].closed
+
+
+# {
+#   "責務": {"test_oversized_body_is_unknown_outcome": "上限を超える本文は結果不明にする"},
+#   "処理": ["上限を4バイトに縮め、5バイトの本文でTimeoutErrorになることを確かめる"],
+#   "引数": {"monkeypatch": "上限の差し替え"},
+#   "戻り値": []
+# }
+def test_oversized_body_is_unknown_outcome(monkeypatch):
+    monkeypatch.setattr(gmo_https, "_MAX_BODY_BYTES", 4)
+    FakeConnection.reply = (200, b"12345", {})
+    with pytest.raises(TimeoutError):
+        gmo_https.https_get("GET", f"https://{HOST}/private/v1/x", {})
+
+
+# {
+#   "責務": {"test_truncated_body_is_not_success": "切れた本文は成功にならず、BrokerTimeoutになる"},
+#   "処理": ["偽の接続で短い本文を返し、GmoFxClientの読み取りがBrokerTimeoutになることを確かめる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_truncated_body_is_not_success():
+    FakeConnection.reply = (200, b'{"status":0,"data":{', {"Content-Length": "300"})
+    client = GmoFxClient(VenueSecret(KEY), VenueSecret(SECRET), gmo_https.https_get, RateLimiter(0))
+    with pytest.raises(BrokerTimeout):
+        client.read("/v1/account/assets")
