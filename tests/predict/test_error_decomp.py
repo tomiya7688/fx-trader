@@ -168,3 +168,22 @@ def test_vol_target_uses_only_past_days_and_caps_scale():
     assert np.isclose(scale.loc[150], scale2.loc[150])
     # 巨大な日の後は荒さが上がるので、量が下がる
     assert scale.loc[151] < scale.loc[149]
+
+
+def test_vol_target_scale_ignores_later_days():
+    # {
+    #   "責務": "後の日の損益を書き換えても、判断の時点より前の量が変わらないことを確かめる",
+    #   "処理": ["同じ損益の流れの後半だけ桁の違う値に変え、前半の量を比べる"],
+    #   "引数": [],
+    #   "戻り値": []
+    # }
+    from fx_trader.predict.stream_sizing import vol_target
+
+    rng = np.random.default_rng(11)
+    d = pd.Series(rng.normal(1.0, 5.0, 300), index=np.arange(300))
+    _, scale = vol_target(d, lookback=60, min_days=20, cap=3.0)
+    later = d.copy()
+    later.iloc[200:] = later.iloc[200:] * 40.0
+    _, scale_later = vol_target(later, lookback=60, min_days=20, cap=3.0)
+    early = scale.loc[:199]
+    assert np.allclose(early.values, scale_later.loc[:199].values, rtol=0, atol=0)
