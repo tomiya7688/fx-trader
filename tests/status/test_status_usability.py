@@ -146,14 +146,19 @@ def test_services_table_uses_plain_headers_and_buttons_explain_themselves(tmp_pa
 
 
 # {
-#   "責務": {"test_services_rows_fill_after_background_read": "画面の不具合を防ぐ"},
-#   "処理": ["偽の保存先と偽の資格情報で、画面の状態を作って操作し、結果を確かめる"],
+#   "責務": {"test_services_rows_fill_after_background_read": "表が読み取り後に埋まるかを見る"},
+#   "処理": [
+#     "読み取りは別スレッドで、PowerShellのプロセス一覧取得を含み十数秒かかる",
+#     "固定の短い待ちでは完了を待てないため、読み取りの完了を上限つきで待つ",
+#     "完了後にイベントを処理してから表を確かめる。上限を超えた時だけ失敗させる"
+#   ],
 #   "引数": {"tmp_path": "一時フォルダ(テスト用)"},
 #   "戻り値": []
 # }
 def test_services_rows_fill_after_background_read(tmp_path):
     win, *_ = window(tmp_path)
-    QThreadPool.globalInstance().waitForDone(5000)
+    # 上限(ミリ秒)。通常は10秒前後で終わるため、余裕を持って60秒まで待つ
+    assert QThreadPool.globalInstance().waitForDone(60000), "常駐の読み取りが60秒以内に終わりません"
     for _ in range(5):
         QApplication.processEvents()
     table = win.findChild(QTableWidget, "table-services")
