@@ -2227,7 +2227,7 @@ def _allocation(context: Context, args: argparse.Namespace) -> int:
 #   "責務": {"_run_virtual": "採用した版で、仮想口座の運用を停止の操作まで続ける"},
 #   "処理": [
 #     "二重起動を防ぐロックを取り、ログと処理番号のファイルを用意する",
-#     "版の指定が無ければ(常駐)、固定した版が決まるまで待つ",
+#     "版の指定が無ければ(常駐)、固定した版を調べる。無くても運転へ進み、後で調べ直す",
 #     "設定を読み、仮想運用の常駐を実行する"
 #   ],
 #   "引数": {
@@ -2239,6 +2239,7 @@ def _allocation(context: Context, args: argparse.Namespace) -> int:
 # }
 def _run_virtual(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.modes.config import load_modes_config
+    from fx_trader.paper import runner
     from fx_trader.predict.config import load_predict_config
     from fx_trader.runtime import app
     from fx_trader.runtime.accounts import load_accounts_config
@@ -2254,9 +2255,13 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
         _setup_log(context.data_dir / "logs" / "runtime.log")
         (context.data_dir / "runtime.pid").write_text(str(os.getpid()), encoding="ascii")
         predict_config = load_predict_config(args.predict_config)
-        versions = args.versions or _resident_versions(context, predict_config)
+        versions, find_versions = args.versions, None
         if not versions:
-            return 0
+            find_versions = _version_finder(context, predict_config)
+            try:
+                versions = find_versions()
+            except sqlite3.Error as error:
+                logging.getLogger("fx_trader").warning("版を決める記録を読めません: %s", error)
         return app.run_virtual(
             db_path=context.config.db_path,
             status_path=context.data_dir / "status.sqlite3",
@@ -2270,48 +2275,41 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
             accounts=accounts,
             macro_db_path=context.config.yahoo_aux_db_path,
             paper_db_path=context.config.paper_db_path,
+            idle_symbols=runner.configured_symbols(context.config),
+            find_versions=find_versions,
         )
 
 
 # {
-#   "責務": {"_resident_versions": "常駐の仮想運用の版が決まるまで待って返す"},
-#   "処理": [
-#     "paperと同じく優先度を下げてGPUを隠す",
-#     "固定した版が無ければ、判定の口座の版ができるまで60秒ごとに調べる。読めない時も待つ"
-#   ],
+#   "責務": {"_version_finder": "常駐の仮想運用の版を調べる関数を作る"},
+#   "処理": ["paperと同じく優先度を下げてGPUを隠す", "固定した版、無ければ判定の口座の版を返す"],
 #   "引数": {"context": "実行の情報", "predict_config": "予測の設定"},
-#   "戻り値": {"versions": "版の一覧。停止の操作を受けた時は空"}
+#   "戻り値": {"find": "版の一覧(まだ無ければ空)を返す関数"}
 # }
-def _resident_versions(context: Context, predict_config) -> list[str]:
+def _version_finder(context: Context, predict_config) -> Callable[[], list[str]]:
     from fx_trader.paper import runner
     from fx_trader.runtime import resident
 
     runner.limit_resources()
-    logger = logging.getLogger("fx_trader")
-    waiting = False
-    while True:
-        try:
-            versions = resident.pinned_versions(
-                context.data_dir / "virtual_versions.json",
-                db_path=context.config.db_path,
-                paper_db_path=context.config.paper_db_path,
-                models_root=context.data_dir / "models",
-                predict_config=predict_config,
-                symbols=runner.configured_symbols(context.config),
-                now_ms=context.now_ms(),
-            )
-        except sqlite3.Error as error:
-            logger.warning("版を決める記録を読めません: %s", error)
-            versions = []
-        if versions:
-            return versions
-        if not waiting:
-            waiting = True
-            logger.warning("判定の口座の版がまだないため、仮想運用の開始を待ちます")
-        try:
-            context.sleep(60)
-        except KeyboardInterrupt:
-            return []
+
+    # {
+    #   "責務": {"find": "版を1回調べる"},
+    #   "処理": ["固定のファイルと記録から版を求める"],
+    #   "引数": {},
+    #   "戻り値": {"versions": "版の一覧。まだ無ければ空"}
+    # }
+    def find() -> list[str]:
+        return resident.pinned_versions(
+            context.data_dir / "virtual_versions.json",
+            db_path=context.config.db_path,
+            paper_db_path=context.config.paper_db_path,
+            models_root=context.data_dir / "models",
+            predict_config=predict_config,
+            symbols=runner.configured_symbols(context.config),
+            now_ms=context.now_ms(),
+        )
+
+    return find
 
 
 # {

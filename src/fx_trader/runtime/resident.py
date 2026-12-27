@@ -7,9 +7,11 @@
 #   ]
 # }
 import json
+import logging
 import os
+import threading
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from contextlib import closing
 from pathlib import Path
 
@@ -19,6 +21,62 @@ from fx_trader.paper.signals import day_plan
 from fx_trader.paper.store import PaperStore, open_market_readonly
 from fx_trader.predict.config import PredictConfig
 from fx_trader.predict.sessions import trading_day
+
+_logger = logging.getLogger("fx_trader")
+# 版が無い間に、版を調べ直す間隔
+_POLL_MS = 60_000
+
+
+# {
+#   "責務": {"VersionWatch": "版が無い間の運転を止めずに、版が決まったかを調べる"},
+#   "フィールド": {
+#     "versions": "決まった版の一覧。まだ無ければ空",
+#     "_find": "版の一覧を返す関数", "_clock": "現在の時刻を返す関数",
+#     "_last_ms": "最後に調べ始めた時刻", "_thread": "調べている別スレッド"
+#   }
+# }
+class VersionWatch:
+    # {
+    #   "責務": {"__init__": "探索の関数と時計を持つ。最初の探索は呼ぶ側が済ませている"},
+    #   "引数": {"find": "版の一覧を返す関数", "clock": "現在の時刻を返す関数"},
+    #   "戻り値": []
+    # }
+    def __init__(self, find: Callable[[], list[str]], clock: Callable[[], int]) -> None:
+        self.versions: list[str] = []
+        self._find = find
+        self._clock = clock
+        self._last_ms = clock()
+        self._thread: threading.Thread | None = None
+
+    # {
+    #   "責務": {"__call__": "版が決まっていればTrueを返し、間隔を過ぎていれば調べ始める"},
+    #   "処理": ["探索は時間がかかるので、生存記録を止めないように別スレッドで動かす"],
+    #   "引数": {},
+    #   "戻り値": {"found": "版が決まっていればTrue"}
+    # }
+    def __call__(self) -> bool:
+        if self.versions:
+            return True
+        if self._thread is not None and self._thread.is_alive():
+            return False
+        now_ms = self._clock()
+        if now_ms - self._last_ms >= _POLL_MS:
+            self._last_ms = now_ms
+            self._thread = threading.Thread(target=self._search, daemon=True)
+            self._thread.start()
+        return False
+
+    # {
+    #   "責務": {"_search": "版を1回調べる"},
+    #   "処理": ["失敗は記録して、次の間隔でやり直す。常駐は止めない"],
+    #   "引数": {},
+    #   "戻り値": []
+    # }
+    def _search(self) -> None:
+        try:
+            self.versions = list(self._find())
+        except Exception:
+            _logger.exception("版を調べられません")
 
 
 # {
