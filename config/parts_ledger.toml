@@ -1465,10 +1465,16 @@ state = "未接続"
 basis = "物差し・取引器のどちらからも import をたどって到達しない"
 
 [[part]]
+path = "src/fx_trader/predict/meta_gate.py"
+kind = "予想"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py の --meta-gate から import で到達(見送りの門 版1)。本番の模型と取引器には入れていない"
+
+[[part]]
 path = "src/fx_trader/predict/metalabel.py"
 kind = "予想"
-state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+state = "予想に接続"
+basis = "scripts/research/scoreboard_run.py の --meta-gate から predict/meta_gate.py を通して import で到達(見送りの門 版1の二段目)。本番の模型と取引器には入れていない"
 
 [[part]]
 path = "src/fx_trader/predict/metrics.py"

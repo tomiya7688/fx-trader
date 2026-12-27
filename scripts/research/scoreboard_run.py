@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.macro import macro_store, parse_macro
-from fx_trader.predict import context, cot, ensemble, regime_parts
+from fx_trader.predict import context, cot, ensemble, meta_gate, regime_parts
 from fx_trader.predict import scoreboard as sb
 from fx_trader.predict.macro import LEAD_MS, load_macro, macro_matrix
 from fx_trader.predict.trend_duration import TrendConfig, trend_columns
@@ -494,9 +494,50 @@ def run_coverage(config: dict, name: str, args, learner: sb.Learner, record: dic
 #   "引数": {},
 #   "戻り値": []
 # }
+# {
+#   "責務": {"run_meta_gate": "控えた基準の版の予想に見送りの門を重ねて測り、結果を保存する"},
+#   "処理": ["市場ごとに控えた予想を読む(無ければ止める)", "終わりの日より後の行があれば止める", "判定と入力のハッシュを書く"],
+#   "引数": {"config": "設定", "names": "市場の一覧", "args": "実行の引数"},
+#   "戻り値": {"path": "結果のファイル名"}
+# }
+def run_meta_gate(config: dict, names: list[str], args) -> str:
+    section = dict(config["meta_gate"])
+    version, base, judged = (section.pop(k) for k in ("version", "base", "judged_market"))
+    gate = meta_gate.GateConfig(**section)
+    prefix = "pred-ens" if config.get("seeds") else "pred"
+    found = {
+        "logged_at": dt.datetime.now(dt.UTC).strftime("%Y-%m-%d %H:%M UTC"),
+        "version": version,
+        "base": base,
+        "judged_market": judged,
+        "config_sha256": hashlib.sha256(args.config.read_bytes()).hexdigest(),
+        "markets": {},
+    }
+    for name in names:
+        market = config["markets"][name]
+        kept = args.cache / f"{prefix}-{name}-{base}.npz"
+        p = sb.load_predictions(kept)
+        if p.ts_ms.max() >= _ms(config["end"]):
+            raise SystemExit(f"{kept.name}: 終わりの日より後の行があります")
+        entry = meta_gate.evaluate_gate(
+            p, config["horizon_min"], gate, config["capital_jpy"], market["leverage_limit"]
+        )
+        entry["input_sha256"] = hashlib.sha256(kept.read_bytes()).hexdigest()
+        daily = sb.daily_metrics(p)
+        entry["base_full_yen"] = sb.yen_windows(
+            daily, config["capital_jpy"], market["leverage_limit"]
+        )["all"]
+        found["markets"][name] = entry
+    found["passed"] = found["markets"].get(judged, {}).get("passed")
+    args.out.mkdir(parents=True, exist_ok=True)
+    path = args.out / "meta_gate.json"
+    path.write_text(json.dumps(found, ensure_ascii=False, indent=1), encoding="utf-8", newline="\n")
+    return path.name
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--db", type=Path, required=True)
+    parser.add_argument("--db", type=Path, default=None)
     parser.add_argument("--cache", type=Path, required=True)
     parser.add_argument(
         "--macro-db",
@@ -512,10 +553,18 @@ def main() -> None:
     parser.add_argument(
         "--reuse", action="store_true", help="作業フォルダに控えた予想があれば学ばずに読む"
     )
+    parser.add_argument(
+        "--meta-gate", action="store_true", help="控えた予想に見送りの門を重ねて測る(学び直さない)"
+    )
     parser.add_argument("--out", type=Path, default=ROOT / "results" / "scoreboard")
     args = parser.parse_args()
     config = tomllib.loads(args.config.read_text(encoding="utf-8"))
     names = [m for m in args.markets.split(",") if m] or list(config["markets"])
+    if args.meta_gate:
+        print(f"done {run_meta_gate(config, names, args)}")
+        return
+    if args.db is None:
+        raise SystemExit("--db が要ります")
     # BTCの列は為替の行だけのものなので、版7は為替に絞って測る(設計書の版7)
     if any(spec.get("btc") for spec in config["variants"]) and not args.coverage:
         if names != ["fx"]:
