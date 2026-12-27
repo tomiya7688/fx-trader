@@ -2,6 +2,7 @@
 
 import datetime as dt
 import shutil
+import sqlite3
 from decimal import Decimal
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -11,7 +12,7 @@ import pytest
 from fx_trader.cli import build_parser
 from fx_trader.config import ConfigError
 from fx_trader.ledger import records as led
-from fx_trader.ledger.journal import load
+from fx_trader.ledger.journal import load, save
 from fx_trader.models import Quote
 from fx_trader.modes.config import load_modes_config
 from fx_trader.predict.backtest import Costs
@@ -457,3 +458,242 @@ def test_an_emergency_leg_still_returns_at_the_exit_time(store):
     trades = load(store, led.Trade)
     assert len(trades) == 4
     assert {t.exit_reason for t in trades} == {"unprotected"}
+
+
+# {
+#   "責務": {"tick_range": "基準の時刻の前後を1秒ずつ、指定の脚で進める"},
+#   "処理": ["秒ごとに気配を足して tick する"],
+#   "引数": {
+#     "leg": "脚", "market": "気配", "base": "基準の時刻",
+#     "start": "開始の秒", "end": "終了の秒(含まない)",
+#     "move": "価格の倍率"
+#   },
+#   "戻り値": []
+# }
+def tick_range(leg, market, base: int, start: int, end: int, move: float = 1.0) -> None:
+    for offset in range(start, end):
+        ts = base + offset * 1000
+        market.add(ts, move)
+        leg.tick(ts)
+
+
+# {
+#   "責務": {"outcome": "取引の、再起動で変わってはいけない値を取り出す"},
+#   "処理": ["銘柄順に、数量、価格、損益、時刻、理由を並べる"],
+#   "引数": {"store": "記録"},
+#   "戻り値": {"rows": "取引の値の一覧"}
+# }
+def outcome(store: Store) -> list[tuple]:
+    return sorted(
+        (
+            t.symbol,
+            t.qty,
+            t.entry_ms,
+            t.exit_ms,
+            t.entry_price,
+            t.exit_price,
+            t.cost,
+            t.pnl,
+            t.exit_reason,
+        )
+        for t in load(store, led.Trade)
+    )
+
+
+# {
+#   "責務": {
+#     "test_a_crash_while_holding_returns_the_same_as_no_crash":
+#       "建玉がある間に落ちて作り直しても、落ちない日と同じ取引と残高になることを確かめる"
+#   },
+#   "処理": [
+#     "落ちない1日を別の記録で進める",
+#     "止める処理を呼ばずに脚を作り直し、戻った建玉と残高を比べてから返しまで進める"
+#   ],
+#   "引数": {"store": "pytestが渡す値", "tmp_path": "pytestが渡す値"},
+#   "戻り値": []
+# }
+def test_a_crash_while_holding_returns_the_same_as_no_crash(store, tmp_path):
+    entry, leave = at(SETTLE, "09:55:00"), at(SETTLE, "10:10:00")
+    with Store(tmp_path / "whole.sqlite3") as whole_store:
+        market = Market()
+        whole = make_leg(whole_store, market)
+        tick_range(whole, market, entry, -3, 16)
+        tick_range(whole, market, leave, -3, 16, 0.999)
+        expected, cash = outcome(whole_store), whole.account.get_balance().cash
+    market = Market()
+    first = make_leg(store, market)
+    tick_range(first, market, entry, -3, 6)
+    second = make_leg(store, market)
+    held = {(p.symbol, p.units, p.entry_price, p.entry_ms, p.margin)
+            for p in first.account.list_positions()}  # fmt: skip
+    assert len(held) == 4
+    assert held == {(p.symbol, p.units, p.entry_price, p.entry_ms, p.margin)
+                    for p in second.account.list_positions()}  # fmt: skip
+    assert second.account.get_balance().cash == pytest.approx(first.account.get_balance().cash)
+    assert second.account.get_balance().cash < 100_000
+    orders = len(load(store, led.Order))
+    tick_range(second, market, entry, 6, 16)
+    # 建ての注文は増えず、逆指値だけを置き直す
+    assert [o for o in load(store, led.Order)[orders:] if o.kind != "stop"] == []
+    tick_range(second, market, leave, -3, 16, 0.999)
+    assert outcome(store) == expected
+    assert {row[-1] for row in expected} == {"horizon"}
+    assert second.account.get_balance().cash == pytest.approx(cash)
+    # 次に作り直しても、残高は元手ではなく損益を引き継ぐ
+    third = make_leg(store, market)
+    gained = sum(t.pnl for t in load(store, led.Trade))
+    assert third.account.list_positions() == ()
+    assert third.account.get_balance().cash == pytest.approx(100_000 + gained)
+
+
+# {
+#   "責務": {
+#     "test_a_restart_after_the_exit_time_returns_at_the_next_quote":
+#       "返しの時刻を過ぎてから戻ると、次の気配で返すことを確かめる"
+#   },
+#   "処理": ["建てた後に作り直し、返しの時刻より後だけを進める"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
+def test_a_restart_after_the_exit_time_returns_at_the_next_quote(store):
+    market = Market()
+    tick_range(make_leg(store, market), market, at(SETTLE, "09:55:00"), 0, 4)
+    leg = make_leg(store, market)
+    tick_range(leg, market, at(SETTLE, "11:00:00"), 0, 6)
+    trades = load(store, led.Trade)
+    assert len(trades) == 4 and {t.exit_reason for t in trades} == {"horizon"}
+    assert leg.account.list_positions() == ()
+
+
+# {
+#   "責務": {
+#     "test_the_stop_price_survives_a_restart_and_ids_do_not_collide":
+#       "再起動の後も逆指値が効き、先に返した取引を上書きしないことを確かめる"
+#   },
+#   "処理": [
+#     "1組だけを逆指値で返してから作り直す",
+#     "残りを逆指値の水準の上まで動かし、4件の取引が別々に残ることを調べる"
+#   ],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
+def test_the_stop_price_survives_a_restart_and_ids_do_not_collide(store):
+    market = Market()
+    first = make_leg(store, market)
+    base = at(SETTLE, "09:55:00")
+    tick_range(first, market, base, 0, 4)
+    for offset in range(4, 8):
+        ts = base + offset * 1000
+        market.add(ts, 1.02, pairs=("USD_JPY",))
+        market.add(ts, pairs=("EUR_JPY", "GBP_JPY", "CHF_JPY"))
+        first.tick(ts)
+    assert len(load(store, led.Trade)) == 1
+    second = make_leg(store, market)
+    tick_range(second, market, at(SETTLE, "09:57:00"), 0, 3)
+    assert len(second.account.list_positions()) == 3
+    tick_range(second, market, at(SETTLE, "09:58:00"), 0, 6, 1.02)
+    trades = load(store, led.Trade)
+    assert len(trades) == 4 and {t.exit_reason for t in trades} == {"stop"}
+    assert len({t.trade_id for t in trades}) == 4
+    assert {t.symbol for t in trades} == set(PRICES)
+
+
+# {
+#   "責務": {
+#     "test_a_position_without_a_recorded_stop_is_closed":
+#       "逆指値の記録が無い建玉は、守れないので決済することを確かめる"
+#   },
+#   "処理": ["約定と建ての注文だけの記録を作り、脚を進める"],
+#   "引数": {"store": "pytestが渡す値"},
+#   "戻り値": []
+# }
+def test_a_position_without_a_recorded_stop_is_closed(store):
+    ts = at(SETTLE, "09:55:01")
+    save(store, [entry_order("e1", "filled", ts), entry_fill("e1", ts)])
+    market = Market()
+    leg = make_leg(store, market)
+    tick_range(leg, market, at(SETTLE, "09:57:00"), 0, 5)
+    trades = load(store, led.Trade)
+    assert [t.exit_reason for t in trades] == ["unprotected"]
+    assert leg.account.list_positions() == ()
+
+
+# {
+#   "責務": {"entry_order": "この脚の建ての注文の記録を作る"},
+#   "処理": ["USD_JPYの売りの注文を作る"],
+#   "引数": {"order_id": "注文番号", "state": "状態", "ts_ms": "時刻"},
+#   "戻り値": {"order": "記録の注文"}
+# }
+def entry_order(order_id: str, state: str, ts_ms: int) -> led.Order:
+    return led.Order(
+        order_id, "virtual", "USD_JPY", "fx", "sell", 1600, 25.0, "entry", state, ts_ms, None,
+        None, "settle-sell",
+    )  # fmt: skip
+
+
+# {
+#   "責務": {"entry_fill": "この脚の建ての約定の記録を作る"},
+#   "処理": ["USD_JPYの売りの約定を作る"],
+#   "引数": {"order_id": "注文番号", "ts_ms": "時刻"},
+#   "戻り値": {"fill": "記録の約定"}
+# }
+def entry_fill(order_id: str, ts_ms: int) -> led.Fill:
+    return led.Fill(
+        f"f-{order_id}@{ts_ms}", order_id, "virtual", "USD_JPY", "sell", 1600, 150.0, 4.8, ts_ms,
+        None, "settle-sell",
+    )  # fmt: skip
+
+
+# {
+#   "責務": {
+#     "test_an_inconsistent_or_broken_ledger_blocks_new_entries":
+#       "記録が読めないか食い違う時は、例外にせず建てないことを確かめる"
+#   },
+#   "処理": [
+#     "壊れた行、約定の無い約定済みの注文、同じ組の2件の未決済を、それぞれ記録に置く",
+#     "決済日を進めて、注文が増えないことを調べる"
+#   ],
+#   "引数": {"store": "pytestが渡す値", "case": "pytestが渡す値"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("case", ["broken_row", "filled_without_fill", "double_position"])
+def test_an_inconsistent_or_broken_ledger_blocks_new_entries(store, case):
+    ts = at(SETTLE, "09:00:00")
+    if case == "broken_row":
+        store.append_ledger([("order", "x", {"order_id": "x"})])
+    elif case == "filled_without_fill":
+        save(store, [entry_order("e1", "filled", ts)])
+    else:
+        for name in ("e1", "e2"):
+            save(store, [entry_order(name, "filled", ts), entry_fill(name, ts)])
+    before = len(store.ledger_rows("order"))
+    market = Market()
+    leg = make_leg(store, market)
+    run_day(leg, market, SETTLE)
+    assert len(store.ledger_rows("order")) == before
+    assert leg.account.list_positions() == ()
+    assert leg.trader.emergency
+
+
+# {
+#   "責務": {
+#     "test_an_unreadable_ledger_blocks_new_entries":
+#       "記録の読み込みが失敗する時は、建てないことを確かめる"
+#   },
+#   "処理": ["読み込みを失敗させて脚を作り、決済日を進める"],
+#   "引数": {"store": "pytestが渡す値", "monkeypatch": "pytestが渡す値"},
+#   "戻り値": []
+# }
+def test_an_unreadable_ledger_blocks_new_entries(store, monkeypatch):
+    real = store.ledger_rows
+
+    def fail(kind: str):
+        if kind == "fill":
+            raise sqlite3.OperationalError("disk I/O error")
+        return real(kind)
+
+    monkeypatch.setattr(store, "ledger_rows", fail)
+    market = Market()
+    leg = make_leg(store, market)
+    run_day(leg, market, SETTLE)
+    assert real("order") == []

@@ -1669,6 +1669,12 @@ state = "未接続"
 basis = "仮想口座の決済日の売りの脚。run-virtual --settlement を指定した時だけ app.py から使う。取引器の roots からは未到達"
 
 [[part]]
+path = "src/fx_trader/runtime/virtual_restore.py"
+kind = "取引"
+state = "未接続"
+basis = "記録から仮想口座の建玉と残高を求める。settlement_sell.py の起動時だけ使う。取引器の roots からは未到達"
+
+[[part]]
 path = "src/fx_trader/runtime/accounts.py"
 kind = "取引"
 state = "未接続"

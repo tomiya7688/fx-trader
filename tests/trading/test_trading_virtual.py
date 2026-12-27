@@ -10,7 +10,7 @@ from fx_trader.trading.records import (
     OrderState,
     StopRequest,
 )
-from fx_trader.trading.virtual import VirtualAccount, VirtualConfig
+from fx_trader.trading.virtual import Holding, VirtualAccount, VirtualConfig
 
 # 2進数で割り切れる値にする。スプレッド0.5のすべりは0.25、100単位の手数料は0.1%
 COSTS = Costs(fee_rate=0.001, slippage_spreads=0.5)
@@ -355,3 +355,28 @@ def test_latency_applies_to_close_orders():
 def test_negative_latency_is_rejected():
     with pytest.raises(ValueError):
         VirtualConfig(costs=COSTS, latency_ms=-1)
+
+
+# {
+#   "責務": {
+#     "test_restore_takes_over_positions_and_cash_without_new_records":
+#       "戻した建玉と残高が使え、約定と取引の記録は作らず、番号が重ならないことを確かめる"
+#   },
+#   "処理": ["建玉を戻して残高を調べ、新しい建てをして番号を比べる"],
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_restore_takes_over_positions_and_cash_without_new_records():
+    account = VirtualAccount("t", 100_000, VirtualConfig(Costs(0.0, 0.0)))
+    held = Holding("USD_JPY", -1, 1000, 150.0, 5_000, 25.0, 3.0)
+    positions = account.restore([held], 99_997.0, serial=4)
+    assert [p.position_id for p in positions] == ["t-p5"]
+    assert account.list_positions() == positions
+    balance = account.get_balance()
+    assert (balance.cash, balance.margin_used) == (99_997.0, pytest.approx(6_000.0))
+    assert account.list_fills() == () and account.closed_trades() == ()
+    account.place_order(OrderRequest("o1", "EUR_JPY", 1, 100, 25.0, 6_000))
+    account.on_quote(Quote("x", "EUR_JPY", 7_000, Decimal("170"), Decimal("170")))
+    assert [p.position_id for p in account.list_positions()] == ["t-p5", "t-p6"]
+    with pytest.raises(ValueError):
+        account.restore([held], 1.0, serial=0)
