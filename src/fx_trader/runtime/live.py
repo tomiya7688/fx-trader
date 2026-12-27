@@ -59,7 +59,8 @@ def load_live_enabled(path: Path) -> bool:
 # {
 #   "責務": {"_user_approved": "全体と銘柄の直近の承認が、利用者の承認かを返す"},
 #   "処理": [
-#     "口座mainの承認の記録を読み、対象ごとに最後の承認を残す",
+#     "口座mainの承認の記録(permitと、旧いapprove)を読み、対象ごとに最後の承認を残す",
+#     "承認の記録だけでは取引しない。取引の可否は can_trade_real と設定が決める",
 #     "仮想運用の開始の承認(approve:paper)は、利用者の承認にしない"
 #   ],
 #   "引数": {"store": "モードの記録", "symbol": "銘柄。Noneはどれかの対象に利用者の承認があるか"},
@@ -69,7 +70,10 @@ def _user_approved(store: Store, symbol: str | None) -> bool:
     latest: dict[str, bool] = {}
     for item in changes_for(load(store, ModeChange), ACCOUNT_MAIN):
         event, codes, _ = parse_reason(item.reason)
-        if event == "approve":
+        # 承認の記録(permit)は利用者の承認。自動の昇格(resume)は承認を変えないため数えない
+        if event == "permit":
+            latest[item.scope] = True
+        elif event == "approve":
             latest[item.scope] = "paper" not in codes
     if symbol is None:
         return any(latest.values())

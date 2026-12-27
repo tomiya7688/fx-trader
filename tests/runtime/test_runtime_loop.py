@@ -1,6 +1,5 @@
 import sqlite3
 from collections import Counter
-from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -218,9 +217,10 @@ def test_unknown_and_unsupported_requests_finish_as_failed(ledger, status):
     status.add_request("nonsense", {}, START + MINUTE_MS)
     run(runtime, START + 2 * MINUTE_MS, START + 2 * MINUTE_MS)
     results = {item.kind: item for item in status.requests()}
-    assert {item.status for item in results.values()} == {"failed"}
-    # 昇格の条件を満たさない承認は、理由を結果に書く
-    assert "昇格" in results["approve"].result
+    assert {results[kind].status for kind in ("export_review", "nonsense")} == {"failed"}
+    # 承認は基準を見ずに記録する。実践にはしない(結果の文にその旨を書く)
+    assert results["approve"].status == "done"
+    assert "承認を記録" in results["approve"].result
 
 
 def test_stopping_evaluation_blocks_new_entries(ledger, status):
@@ -535,20 +535,19 @@ def test_approval_of_a_revoking_symbol_does_not_use_the_holdout(ledger, status, 
 def test_one_approval_request_writes_one_mode_change(ledger, status, monkeypatch):
     runtime = make(ledger, status)
     runtime.start(START)
-    real = runtime.manager.candidates
-    # 昇格の条件は別の試験で見るので、ここでは適格にして書き込みの回数だけを見ます
-    monkeypatch.setattr(
-        runtime.manager,
-        "candidates",
-        lambda *args: {name: replace(item, eligible=True) for name, item in real(*args).items()},
-    )
     status.add_request("approve", {"scope": SYMBOL}, START)
     for minute in (1, 2, 3):
         runtime.tick(START + minute * MINUTE_MS // 4)
-    approved = [
+    # 承認は記録が1件だけで、実践の記録は書かない(実践は基準を満たした日末の自動の判定)
+    permits = [
+        change
+        for change in load(ledger, ModeChange)
+        if change.scope == SYMBOL and change.reason.startswith("permit")
+    ]
+    assert len(permits) == 1
+    assert not [
         change
         for change in load(ledger, ModeChange)
         if change.scope == SYMBOL and change.mode == "practice"
     ]
-    assert len(approved) == 1
     assert [item.status for item in status.requests()] == ["done"]
