@@ -2275,7 +2275,7 @@ def _live_inner():
 #   ],
 #   "引数": {
 #     "context": "実行の情報",
-#     "args": "版の名前(複数)と運用モードの設定ファイル、口座の設定ファイルを含む引数"
+#     "args": "版の名前(複数)、運用モード、口座、決済日の脚(任意)の設定ファイルを含む引数"
 #   },
 #   "戻り値": {"code": "停止の操作で0"},
 #   "エラー": {"AlreadyRunning": "仮想運用が実行中", "ConfigError": "設定が読めないか不正"}
@@ -2287,7 +2287,10 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
     from fx_trader.runtime import app
     from fx_trader.runtime.accounts import load_accounts_config
     from fx_trader.runtime.live_wire import LiveSettings
+    from fx_trader.runtime.settlement_sell import load_settlement_settings
 
+    # 決済日の脚は指定した時だけ。設定の誤りはロックや記録の前に止める
+    settlement = None if args.settlement is None else load_settlement_settings(args.settlement)
     # 実口座の設定は設定と同じ場所の live.toml。有効かは運転の組み立てがこのファイルを読んで決める
     live = LiveSettings(
         path=context.config_path.parent / "live.toml",
@@ -2328,6 +2331,7 @@ def _run_virtual(context: Context, args: argparse.Namespace) -> int:
             idle_symbols=runner.configured_symbols(context.config),
             find_versions=find_versions,
             live=live,
+            settlement=settlement,
         )
 
 
@@ -2721,6 +2725,12 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         default=None,
         help="仮想口座の一覧の設定ファイル(省略時は config/accounts.toml があれば読む)",
+    )
+    virtual.add_argument(
+        "--settlement",
+        type=Path,
+        default=None,
+        help="決済日の売りの脚の設定(config/virtual_settlement.toml)。省略は脚を動かさない",
     )
     virtual.set_defaults(run=_run_virtual)
     compare = commands.add_parser("compare", help="前と後の版を同じ期間で比べて記録する")
