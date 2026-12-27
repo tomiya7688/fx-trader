@@ -1711,6 +1711,12 @@ state = "土台で接続不要"
 basis = "昇格の基準C7の2つ目の仮想口座(paper)の記録の読み取り。runtime/runtime.py からだけ使う。取引器の roots からは未到達"
 
 [[part]]
+path = "src/fx_trader/runtime/resident.py"
+kind = "道具"
+state = "土台で接続不要"
+basis = "常駐の仮想運用の版を固定する。cli の run-virtual からだけ使う。取引器の roots からは未到達"
+
+[[part]]
 path = "src/fx_trader/runtime/runtime.py"
 kind = "道具"
 state = "土台で接続不要"
@@ -6619,3 +6625,9 @@ path = "scripts/ops/holding_fx_forward.py"
 kind = "取引"
 state = "未接続"
 basis = "持つ分（版B・1306.T）の前向きの記録の1回分の台本。daily_forward.py の依存なしの節から毎日起動する。売買はしない。固定の設定は config/holding_fx_forward.toml"
+
+[[part]]
+path = "src/fx_trader/runtime/live.py"
+kind = "取引"
+state = "未接続"
+basis = "実の注文の入口 build_live_trader。runtime の tick はまだ呼ばない。取引器の roots から未到達"
