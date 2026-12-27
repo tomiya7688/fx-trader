@@ -17,12 +17,18 @@ from pathlib import Path
 from fx_trader.macro import macro_store
 from fx_trader.modes.config import ModesConfig
 from fx_trader.modes.promotion_ledger import PromotionLedger
+from fx_trader.predict.backtest import Costs
 from fx_trader.predict.config import PredictConfig
 from fx_trader.predict.sessions import rule_of
 from fx_trader.runtime import resident
 from fx_trader.runtime.accounts import AccountSpec, ExternalStrategy
 from fx_trader.runtime.live_wire import LiveSettings
 from fx_trader.runtime.runtime import Providers, Runtime, RuntimeConfig, run_loop
+from fx_trader.runtime.settlement_sell import (
+    SettlementLeg,
+    SettlementSettings,
+    WithSettlement,
+)
 from fx_trader.runtime.sources import (
     atr_from_store,
     ledger_ids_from_versions,
@@ -63,7 +69,9 @@ _BUSY_TIMEOUT_S = 30
 #     "strategies(続き)": "設定に戦略の名前があれば、渡さなくても作る。渡した戦略が優先",
 #     "promotion_path": "昇格の台帳の場所", "paper_db_path": "paperの記録の場所",
 #     "idle_symbols": "版が無い間に承認と画面の対象にする(取得元, 銘柄)",
-#     "find_versions": "版が無い間に版を調べる関数。Noneは調べない"
+#     "find_versions": "版が無い間に版を調べる関数。Noneは調べない",
+#     "live": "実口座の組み立ての設定。Noneは試さない",
+#     "settlement": "決済日の売りの脚の固定値。Noneは脚を動かさない(既定)"
 #   },
 #   "戻り値": {"code": "停止の操作で0"},
 #   "エラー": {
@@ -91,6 +99,7 @@ def run_virtual(
     idle_symbols: Sequence[tuple[str, str]] = (),
     find_versions: Callable[[], list[str]] | None = None,
     live: LiveSettings | None = None,
+    settlement: SettlementSettings | None = None,
 ) -> int:
     versions = list(versions)
     if not versions and not idle_symbols:
@@ -118,6 +127,12 @@ def run_virtual(
             predict_config,
             tuple(fx_holidays),
         )
+        # 決済日の脚は指定した時だけ。版の切り替えで運転を作り直しても、脚は引き継ぐ
+        leg = None
+        if settlement is not None:
+            costs = Costs(predict_config.fee_rates["gmo_fx"], predict_config.slippage_spreads)
+            leg = SettlementLeg(ledger, settlement, feed, modes_config, costs, config.fx_holidays)
+            _logger.info("決済日の売りの脚を仮想口座で動かします: %s", settlement.account_id)
         # 版が無い運転から引き継ぐ、口座ごとの評価の動作の指定
         evaluating: dict[str, bool] = {}
         while True:
@@ -163,9 +178,10 @@ def run_virtual(
                 if targets or find_versions is None
                 else resident.VersionWatch(find_versions, clock)
             )
+            unit = runtime if leg is None else WithSettlement(runtime, leg)
             try:
                 run_loop(
-                    runtime,
+                    unit,
                     clock,
                     sleep,
                     tick_s=tick_s,
@@ -173,7 +189,7 @@ def run_virtual(
                 )
             except KeyboardInterrupt:
                 _logger.info("停止の操作を受けました。建玉を決済してから止まります")
-                run_loop(runtime, clock, sleep, tick_s=tick_s, should_stop=lambda: True)
+                run_loop(unit, clock, sleep, tick_s=tick_s, should_stop=lambda: True)
                 return 0
             if watch is None or not watch.versions:
                 return 0

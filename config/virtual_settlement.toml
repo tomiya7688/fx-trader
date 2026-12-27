@@ -1,0 +1,17 @@
+# 仮想口座の「決済日の売り」の脚。run-virtual --settlement config/virtual_settlement.toml を指定した時だけ動きます。
+# 指定しない限り動きません。常駐の一覧(services.toml)には入れていません。実注文はしません。
+# 設計: docs/features/virtual-settlement.md。
+# 注意: 決済日の部分は、試行数の補正で不合格です(R43、DSR 0.004、34本)。前向きの判定は決済日40回です。
+# 元手、倍率の上限、日の予算、停止の床、約定の遅れ、組、時刻の決まりは、次の固定値を読みます(ここに写しません)
+
+# 同じフォルダの固定値の名前
+allocator = "allocator_forward.toml"
+account_id = "settle-sell"
+# GMOのFXの最小の注文(通貨)。この単位に切り下げ、届かなければ建てない
+lot = 100
+# 注文のレバレッジ(証拠金 = 建玉 ÷ これ)。国内の個人の上限25倍(証拠金4%)まで
+order_leverage = 25.0
+# 判断は仲値の時刻からこの秒数の間だけ。遅れて起動した日は建てない
+max_late_s = 5
+# 仲値の時刻からこの秒数までに約定しなければ、建ての注文を取り消す
+max_fill_s = 10
