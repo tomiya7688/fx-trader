@@ -303,3 +303,35 @@ def test_fred_read_failure_keeps_other_series(tmp_path, monkeypatch):
     row = conn.execute("SELECT value FROM series WHERE series_id='IR3TIB01MXM156N'").fetchone()
     assert row == (0.25,)
     conn.close()
+
+
+# {
+#   "責務": {"test_fred_gets_the_user_agent_it_answers": "FREDへはFREDが応答するUser-Agentで要求し、他の取得先は従来のUser-Agentのままにすることを確かめる(通信は偽物)"},
+#   "処理": ["urlopenの要求を記録する", "FREDと他の取得先へ1回ずつ要求する", "送ったUser-Agentを比べる"],
+#   "引数": {"monkeypatch": "差し替え用"},
+#   "戻り値": []
+# }
+def test_fred_gets_the_user_agent_it_answers(monkeypatch):
+    sent = {}
+
+    class FakeResponse:
+        def read(self):
+            return b"DATE,VALUE\n2026-01-01,1.0\n"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+    def fake_urlopen(request, timeout):
+        sent[request.host] = request.get_header("User-agent")
+        return FakeResponse()
+
+    monkeypatch.setattr(ed.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(ed.time, "sleep", lambda s: None)
+    ed.fetch_text("https://fred.stlouisfed.org/graph/fredgraph.csv", {"id": "DFF"})
+    ed.fetch_text("https://query1.finance.yahoo.com/v8/finance/chart/SPY", None)
+    assert sent["fred.stlouisfed.org"] == ed.FRED_USER_AGENT
+    assert sent["query1.finance.yahoo.com"] == ed.USER_AGENT
+    assert ed.FRED_USER_AGENT != ed.USER_AGENT
