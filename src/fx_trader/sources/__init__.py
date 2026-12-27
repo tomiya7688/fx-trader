@@ -33,18 +33,37 @@ class SourceMaintenance(SourceError):
 
 
 # {
+#   "責務": {"NonFiniteValue": "NaNや無限大の値を表す。1行だけの欠けとして扱える"},
+#   "フィールド": {},
+#   "補足": ["形の違い(数値でない文字列やfloat)と区別するため、SourceErrorの子にする"]
+# }
+class NonFiniteValue(SourceError):
+    pass
+
+
+# {
 #   "責務": {"decimal_value": "応答の数値をDecimalにする"},
-#   "処理": ["文字列、整数、Decimalだけを受け付けて変換する"],
+#   "処理": [
+#     "文字列、整数、Decimalだけを受け付けて変換する",
+#     "NaNや無限大(文字列のNaNも含む)は数値ではないので、NonFiniteValueで弾く"
+#   ],
 #   "引数": {"value": "応答の値"},
-#   "戻り値": {"number": "Decimalの値"},
-#   "エラー": {"SourceError": "floatや数値でない値"}
+#   "戻り値": {"number": "有限のDecimalの値"},
+#   "エラー": {
+#     "NonFiniteValue": "NaNや無限大",
+#     "SourceError": "floatや数値でない値"
+#   }
 # }
 def decimal_value(value: object) -> Decimal:
     if isinstance(value, (str, Decimal)) or type(value) is int:
         try:
-            return Decimal(value)
+            number = Decimal(value)
         except InvalidOperation as error:
             raise SourceError(f"数値ではありません: {value!r}") from error
+        # Decimal("NaN") や "Infinity" は変換できてしまうため、有限かを別に調べる
+        if not number.is_finite():
+            raise NonFiniteValue(f"数値ではありません（有限ではありません）: {value!r}")
+        return number
     raise SourceError(f"数値ではありません: {value!r}")
 
 

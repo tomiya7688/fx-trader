@@ -108,6 +108,43 @@ def test_bad_row_is_skipped_and_counted():
     assert chart.skipped == 1 and len(chart.bars) == 3
 
 
+# {
+#   "責務": {"test_non_finite_row_is_skipped_not_whole_chart": "非有限の値は1行だけを除く"},
+#   "処理": [
+#     "正常な応答の足の数と飛ばした数を取る",
+#     "1行の1項目だけを有限でない値にして解析する",
+#     "その行だけが増えて、他の足は残ることを確かめる"
+#   ],
+#   "引数": {"field": "壊す項目", "value": "有限でない値"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("volume", D("NaN")),
+        ("volume", "NaN"),
+        ("volume", D("Infinity")),
+        ("close", D("NaN")),
+        ("open", D("Infinity")),
+    ],
+)
+def test_non_finite_row_is_skipped_not_whole_chart(field, value):
+    good = parse_chart(payload("spy_1m.json"), "SPY", "1m", exchange=US)
+    broken = payload("spy_1m.json")
+    broken["chart"]["result"][0]["indicators"]["quote"][0][field][1] = value
+    chart = parse_chart(broken, "SPY", "1m", exchange=US)
+    assert len(chart.bars) == len(good.bars) - 1
+    assert chart.skipped == good.skipped + 1
+
+
+def test_non_numeric_value_still_fails_whole_chart():
+    # 数値として読めない値は行の欠けではなく形の違いなので、応答全体を失敗にする
+    broken = payload("spy_1m.json")
+    broken["chart"]["result"][0]["indicators"]["quote"][0]["volume"][1] = "abc"
+    with pytest.raises(SourceError):
+        parse_chart(broken, "SPY", "1m", exchange=US)
+
+
 def test_time_basis_is_checked():
     # 時刻が9時間ずれた応答は、取引時間の外に出るため取り込まない
     shifted = payload("spy_1m.json")
