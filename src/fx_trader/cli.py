@@ -2117,6 +2117,20 @@ def _ledger_report(context: Context, args: argparse.Namespace) -> int:
 
 
 # {
+#   "責務": {"_pnl_report": "記録から口座ごとの円の損益と落ち込みを表示する(読むだけ)"},
+#   "処理": ["記録を開き、損益の文字を表示する", "ファイルとバックアップは作らない"],
+#   "引数": {"context": "実行の情報", "args": "引数"},
+#   "戻り値": {"code": "0"}
+# }
+def _pnl_report(context: Context, args: argparse.Namespace) -> int:
+    from fx_trader.ledger.report import pnl_summary_text
+
+    with Store(context.config.db_path) as store:
+        print(pnl_summary_text(store))
+    return 0
+
+
+# {
 #   "責務": {"_status": "状態の画面を開くか、コマンドで緊急停止する"},
 #   "処理": [
 #     "stopなら、画面と同じ仕組みで緊急停止を依頼する",
@@ -2615,6 +2629,10 @@ def build_parser() -> argparse.ArgumentParser:
         "ledger-report", help="記録と成績のレポートを出し、バックアップする"
     )
     ledger.set_defaults(run=_ledger_report)
+    pnl = commands.add_parser(
+        "pnl-report", help="口座ごとの円の損益、日数、最悪の日、最大の落ち込みを表示する(読むだけ)"
+    )
+    pnl.set_defaults(run=_pnl_report)
     modes = commands.add_parser("modes", help="保存した運用モードの状態を表示する")
     modes.set_defaults(run=_modes)
     allocation = commands.add_parser("allocation", help="商品の順位と割合を表示する")

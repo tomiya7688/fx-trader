@@ -107,6 +107,48 @@ def write_ledger_report(
 
 
 # {
+#   "責務": {"pnl_summary_text": "口座ごとの円の損益、日数、最悪の日、最大の落ち込みを文字にする"},
+#   "処理": [
+#     "取引が無ければ、無いと表す",
+#     "仮想と実際を分け、口座の識別子ごとに指標を求める",
+#     "指標は trade_metrics と traded_day_summary の値をそのまま使い、新しい計算はしない"
+#   ],
+#   "引数": {"store": "記録の保存先(読むだけ)"},
+#   "戻り値": {"text": "口座ごとの行を改行でつないだ文字"},
+#   "補足": ["損益は費用を引いた後の円。仮想と実際は合算しない"]
+# }
+def pnl_summary_text(store: Store) -> str:
+    trades = load(store, Trade)
+    if not trades:
+        return "取引の記録がありません"
+    lines: list[str] = []
+    for account in ("virtual", "real"):
+        shown = [t for t in trades if t.account == account]
+        for ident in account_ids(shown):
+            group = by_account(shown, ident)
+            metrics = trade_metrics(group)
+            days = traded_day_summary(trade_day_pnls(group))
+            lines += [
+                f"{_ACCOUNTS[account]}口座 {ident}",
+                f"  取引日数: {metrics['days']}日",
+                f"  損益の合計(費用を引いた後): {_signed_yen(metrics['total'])}",
+                f"  最悪の日: {_signed_yen(days['worst_day'])}",
+                f"  最大の落ち込み: {metrics['max_drawdown']:,.0f}円",
+            ]
+    return "\n".join(lines)
+
+
+# {
+#   "責務": {"_signed_yen": "円の額を、符号つきの桁区切りの文字にする"},
+#   "処理": ["整数の円に丸め、正の数には+を付ける"],
+#   "引数": {"value": "円の額"},
+#   "戻り値": {"text": "例: +1,000円、-300円"}
+# }
+def _signed_yen(value: float) -> str:
+    return f"{value:+,.0f}円"
+
+
+# {
 #   "責務": {"render_ledger_report": "記録から、レポートのHTMLを作る"},
 #   "処理": [
 #     "注意と、予測の判定の件数を作る",

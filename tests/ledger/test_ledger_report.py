@@ -7,7 +7,11 @@ from ledger_data import DAY_MS, T0, judged_set, prediction, trade, virtual_trade
 from fx_trader.cli import main
 from fx_trader.ledger.journal import save
 from fx_trader.ledger.records import Decision
-from fx_trader.ledger.report import render_ledger_report, write_ledger_report
+from fx_trader.ledger.report import (
+    pnl_summary_text,
+    render_ledger_report,
+    write_ledger_report,
+)
 from fx_trader.storage import Store
 
 DEFAULT = Path(__file__).resolve().parents[2] / "config" / "default.toml"
@@ -136,3 +140,41 @@ def test_report_shows_the_abstain_share(tmp_path):
         save(store, [Decision(pairs[1][0].key, "virtual", T0, False, "見送り: 基準未達")])
         text = render_ledger_report(store, NOW)
     assert "見送りの割合" in text and "50.0%" in text and "見送り: 基準未達" in text
+
+
+def test_pnl_summary_lists_each_account_with_hand_checked_values(tmp_path):
+    # 仮想の取引は日ごとに 200、200、-300 の円。累計は 200、400、100 なので最大の落ち込みは 300
+    with filled_store(tmp_path / "fx.sqlite3") as store:
+        text = pnl_summary_text(store)
+    assert "仮想口座 main" in text
+    assert "取引日数: 3日" in text
+    assert "損益の合計(費用を引いた後): +100円" in text
+    assert "最悪の日: -300円" in text
+    assert "最大の落ち込み: 300円" in text
+    assert "実際口座 main" in text
+    assert "損益の合計(費用を引いた後): +1,000円" in text
+    assert text.index("仮想口座") < text.index("実際口座")
+
+
+def test_pnl_summary_says_when_no_trades(tmp_path):
+    with Store(tmp_path / "empty.sqlite3") as store:
+        text = pnl_summary_text(store)
+    assert text == "取引の記録がありません"
+
+
+def test_pnl_report_command_prints_and_writes_nothing(tmp_path, capsys):
+    db = tmp_path / "data" / "fx.sqlite3"
+    db.parent.mkdir()
+    config = tmp_path / "config.toml"
+    text = DEFAULT.read_text(encoding="utf-8")
+    config.write_text(
+        text.replace('"data/fx_trader.sqlite3"', json.dumps(db.as_posix())), encoding="utf-8"
+    )
+    with filled_store(db):
+        pass
+    assert main(["--config", str(config), "pnl-report"], now_ms=NOW) == 0
+    out = capsys.readouterr().out
+    assert "最大の落ち込み: 300円" in out
+    # 読むだけの口なので、レポートもバックアップも作らない
+    assert not (tmp_path / "data" / "reports").exists()
+    assert not (tmp_path / "data" / "backups").exists()
