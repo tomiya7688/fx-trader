@@ -1,0 +1,4 @@
+# 実際の注文の有効化。初期状態は無効です。true にしても、銘柄ごとの利用者の承認と仮想口座の成績の基準が要ります
+# (docs/features/accounts-and-execution.md の「実口座の組み立て」)
+[live]
+enabled = false
