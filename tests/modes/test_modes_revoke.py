@@ -248,7 +248,7 @@ def test_no_automatic_resume_and_approval_is_refused_while_pending(store):
     manager.on_day_end(at(D0 + 2, 0), data)
     assert manager.mode(SYMBOL) == "evaluation"
     with pytest.raises(ModeError):
-        manager.approve_symbol(SYMBOL, NOW, data)
+        manager.permit_symbol(SYMBOL, NOW)
     manager.start_practice(NOW)
     assert manager.mode(SYMBOL) == "evaluation"
 

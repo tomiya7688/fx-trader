@@ -52,7 +52,7 @@ def test_global_approval_is_refused_after_another_writer_stopped_everything(stor
     screen.user_stop(at(D0 + 1, 1))
     before = len(load(store, ModeChange))
     with pytest.raises(ModeError):
-        runtime.approve_global(at(D0 + 1, 2))
+        runtime.permit_global(at(D0 + 1, 2))
     assert len(load(store, ModeChange)) == before
     restored = _open(store)
     assert restored.mode(SCOPE_ALL) == "emergency"
@@ -109,6 +109,6 @@ def test_approval_is_refused_when_the_ledger_cannot_be_reread(store):
     _break_ledger(store)
     before = store.ledger_rows("mode")
     with pytest.raises(LedgerWriteError):
-        manager.approve_global(at(D0 + 1, 2))
+        manager.permit_global(at(D0 + 1, 2))
     assert store.ledger_rows("mode") == before
     assert manager.mode(SCOPE_ALL) == "evaluation"

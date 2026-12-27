@@ -17,7 +17,7 @@ from modes_data import (
 
 from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import SCOPE_ALL, ModeChange, Order
-from fx_trader.modes.manager import ModeError, ModeManager, NotEligible, closes_real
+from fx_trader.modes.manager import ModeError, ModeManager, closes_real
 from fx_trader.modes.promotion import ModeData
 from fx_trader.modes.state import changes_for, make_reason, parse_reason
 from fx_trader.storage import Store
@@ -49,6 +49,11 @@ def data(trades=(), pairs=()):
 
 def kinds(changes):
     return [(item.scope, item.mode, parse_reason(item.reason)[0:2]) for item in changes]
+
+
+def _claim_ok(symbol, version, period, today):
+    # 確認期間を使えた、という台帳の応答の代わり
+    return True
 
 
 def day_end(day):
@@ -282,38 +287,34 @@ def test_candidates_list_eligible_symbols_but_nothing_is_approved_automatically(
     assert manager.mode(SYMBOL) == "evaluation" and manager.may_enter("real", SYMBOL) is False
 
 
-def test_approving_a_symbol_needs_the_conditions_and_does_not_start_real_trading(store):
+def test_permitting_a_symbol_records_approval_without_conditions_and_starts_no_real_trading(store):
     manager = make(store, MODEL)
-    with pytest.raises(NotEligible):
-        manager.approve_symbol(OTHER, ELIGIBLE_NOW, eligible_data())
-    before = len(load(store, ModeChange))
-    with pytest.raises(NotEligible):
-        manager.approve_symbol(SYMBOL, ELIGIBLE_NOW, data())
-    assert len(load(store, ModeChange)) == before
-    (approved,) = manager.approve_symbol(SYMBOL, ELIGIBLE_NOW, eligible_data())
-    assert (approved.scope, approved.mode) == (SYMBOL, "practice")
-    # 全体が評価のままなので、実際の注文は出ない
-    assert manager.can_trade_real(SYMBOL) is False
+    # 基準を満たさなくても、承認の記録は残る。モードは評価のまま
+    (permitted,) = manager.permit_symbol(SYMBOL, ELIGIBLE_NOW)
+    assert (permitted.scope, permitted.mode) == (SYMBOL, "evaluation")
+    assert manager.state.scope(SYMBOL).approved is True
+    assert manager.mode(SYMBOL) == "evaluation"
+    assert manager.can_trade_real(SYMBOL) is False and manager.may_enter("real", SYMBOL) is False
+    with pytest.raises(ModeError):
+        manager.permit_symbol("XXX_YYY", ELIGIBLE_NOW)
 
 
-def test_approving_the_whole_needs_a_practicing_symbol_and_a_user_action(store):
+def test_permitting_the_whole_records_approval_and_keeps_evaluation(store):
     manager = make(store, MODEL)
     after = ELIGIBLE_NOW + 3_600_000
-    with pytest.raises(ModeError):
-        manager.approve_global(after)
-    manager.approve_symbol(SYMBOL, ELIGIBLE_NOW, eligible_data())
-    (approved,) = manager.approve_global(after)
-    assert (approved.scope, approved.mode) == ("all", "practice")
-    assert manager.can_trade_real(SYMBOL) is True and manager.can_trade_real(OTHER) is False
+    (permitted,) = manager.permit_global(after)
+    assert (permitted.scope, permitted.mode) == ("all", "evaluation")
+    assert manager.state.scope("all").approved is True
+    assert manager.can_trade_real(SYMBOL) is False and manager.can_trade_real(OTHER) is False
 
 
 def test_a_practicing_symbol_cannot_be_approved_again_and_emergency_blocks_global_approval(store):
     manager = make(store, MODEL, *PRACTICE)
     with pytest.raises(ModeError):
-        manager.approve_symbol(SYMBOL, ELIGIBLE_NOW, eligible_data())
+        manager.permit_symbol(SYMBOL, ELIGIBLE_NOW)
     manager.emergency("price_gap", "x", at(D0 + 1, 1))
     with pytest.raises(ModeError):
-        manager.approve_global(at(D0 + 1, 2))
+        manager.permit_global(at(D0 + 1, 2))
 
 
 # ---- 自動の再開
@@ -401,7 +402,9 @@ def test_after_an_emergency_the_whole_is_not_resumed_automatically(store):
     trades = data(winning_trades(range(D0 + 2, D0 + 40)))
     assert manager.on_day_end(day_end(D0 + 39), trades) == []
     assert manager.mode() == "evaluation"
-    manager.approve_global(day_end(D0 + 39))
+    # 利用者の承認の記録の後は、緊急停止の後でも、基準を満たせば自動で実践に戻す
+    manager.permit_global(day_end(D0 + 39))
+    manager.on_day_end(day_end(D0 + 40), trades)
     assert manager.mode() == "practice"
 
 
@@ -425,8 +428,9 @@ def test_a_changed_method_model_is_not_resumed_automatically_until_the_user_appr
     end = day_end(D0 + 3 + SPAN + HOLDOUT)
     assert manager.on_day_end(end, trades) == []
     assert manager.state.blocked(SYMBOL) == ["model"]
-    manager.approve_symbol(SYMBOL, end, trades)
-    assert manager.mode(SYMBOL) == "practice"
+    manager.permit_symbol(SYMBOL, end)
+    changes = manager.on_day_end(end, trades, promotion=trades, claim=_claim_ok)
+    assert kinds(changes) == [(SYMBOL, "practice", ("resume", ["auto"]))]
 
 
 def test_a_retrained_same_method_model_resumes_automatically(store):
@@ -471,7 +475,8 @@ def test_two_stops_within_sixty_open_days_need_a_review_and_stop_auto_resume(sto
     end = day_end(D0 + 62 + SPAN + HOLDOUT)
     assert manager.on_day_end(end, trades) == []
     # 利用者の承認で戻り、見直しの状態は外れる
-    manager.approve_symbol(SYMBOL, end, trades)
+    manager.permit_symbol(SYMBOL, end)
+    manager.on_day_end(end, trades, promotion=trades, claim=_claim_ok)
     assert manager.state.in_review(SYMBOL) is False
 
 

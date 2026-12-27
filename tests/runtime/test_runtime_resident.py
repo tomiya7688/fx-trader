@@ -197,8 +197,10 @@ def test_without_versions_requests_are_served_and_adopted_ones_are_picked_up(tmp
     assert seen["alive"]
     assert [result.code for result in seen["results"]] == ["accepted"] * 3
     all_scope, symbol, stop = seen["states"]
-    assert all_scope.status == "failed" and "採用された" in all_scope.result
-    assert symbol.status == "failed" and "昇格の条件" in symbol.result
+    # 全体は版が無い間は緊急停止なので、承認の記録も拒否する(緊急停止は先に解除する)
+    assert all_scope.status == "failed" and "緊急停止は先に解除" in all_scope.result
+    # 銘柄は基準を見ずに承認を記録する。採用の有無では止めない
+    assert symbol.status == "done" and "承認を記録" in symbol.result
     assert stop.status == "done"
     assert seen["trades"] == []
     assert not [item for item in seen["modes"] if item.mode == "practice"]

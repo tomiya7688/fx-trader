@@ -1262,7 +1262,16 @@ class Runtime:
             if today > slot.day:
                 slot.day = today
                 boundary = today * _DAY_MS - _DAY_SHIFT_MS
-                self._mode_call(now_ms, lambda: manager.on_day_end(boundary, data))
+                # 昇格の判定は主口座だけ。確認期間は台帳で1回だけ使うため、他の口座では使わない
+                if slot.account_id == led.ACCOUNT_MAIN:
+                    promotion = self._promotion_data(slot)
+                    claim = self._claim_holdout
+                else:
+                    promotion, claim = None, None
+                self._mode_call(
+                    now_ms,
+                    lambda: manager.on_day_end(boundary, data, promotion=promotion, claim=claim),
+                )
         if now_ms - slot.gap_ms >= _GAP_CHECK_MS:
             slot.gap_ms = now_ms
             open_at = self._is_open
@@ -1366,11 +1375,11 @@ class Runtime:
         return False, f"知らない操作です: {kind}"
 
     # {
-    #   "責務": {"_approve"},
+    #   "責務": {"_approve": "利用者の承認を、口座の運用モードに記録させる。実践にはしない"},
     #   "処理": [
-    #     "全体か銘柄の承認を、口座の運用モードに頼む。条件を満たさなければ理由を返す",
-    #     "取り消し中の銘柄は、確認期間を使う前に拒否する",
-    #     "版が無い運転で失敗した時は、結果の文に版が無いことを添える"
+    #     "全体か銘柄の承認を記録する。基準は見ない。確認期間もここでは使わない",
+    #     "取り消し中の銘柄は拒否する",
+    #     "実践への昇格は、基準を満たした時に日末の判定が自動で行う(承認だけでは取引しない)"
     #   ],
     #   "引数": {"slot": "口座", "scope": "allか銘柄", "now_ms": "現在の時刻"},
     #   "戻り値": {"result": "(成功か, 結果の文)"}
@@ -1378,31 +1387,36 @@ class Runtime:
     def _approve(self, slot: AccountSlot, scope: str, now_ms: int) -> tuple[bool, str]:
         try:
             if scope == "all":
-                slot.manager.approve_global(now_ms)
+                slot.manager.permit_global(now_ms)
             else:
-                # 取り消し中は、確認期間を使う前に拒否する
-                if slot.manager.state.revoking(scope):
-                    return False, f"{scope}は承認の取り消し中です"
-                data = self._promotion_data(slot)
-                # 確認期間は判定の前に一度だけ使う。判定に入る前に記録し、二度目は使わせない
-                found = data.holdouts.get(scope)
-                if found is not None and slot.manager.mode(scope) == "evaluation":
-                    if self.promotion is None:
-                        return False, "昇格の台帳がありません"
-                    # 台帳には版IDで記録する(版の名前では台帳に登録が無い)
-                    self.promotion.claim_holdout(
-                        scope, found.ledger_id, found.period, day_of(now_ms)
-                    )
-                slot.manager.approve_symbol(scope, now_ms, data)
+                slot.manager.permit_symbol(scope, now_ms)
         except ModeError as error:
-            why = "採用された予想の組み合わせがありません。" if self.idle else ""
-            return False, f"{why}{error}"
+            return False, str(error)
         except LedgerWriteError as error:
             self._ledger_failed(now_ms, error)
             return False, f"記録に書けませんでした: {error}"
+        return True, f"{scope}の承認を記録しました。取引は、基準を満たして実践になるまで行いません"
+
+    # {
+    #   "責務": {"_claim_holdout": "確認期間を使用済みにする。台帳の拒否は使えないとして返す"},
+    #   "処理": [
+    #     "台帳の確認期間の記録を追加する",
+    #     "使用済み、未確定などで台帳が拒否した時は、警告を出してFalseを返す"
+    #   ],
+    #   "引数": {
+    #     "symbol": "銘柄", "version": "版ID", "period": "確認期間の名前", "today": "今日の取引日"
+    #   },
+    #   "戻り値": {"claimed": "使用済みにできたならTrue"}
+    # }
+    def _claim_holdout(self, symbol: str, version: str, period: str, today: int) -> bool:
+        if self.promotion is None:
+            return False
+        try:
+            self.promotion.claim_holdout(symbol, version, period, today)
         except PromotionLedgerError as error:
-            return False, str(error)
-        return True, f"{scope}を実践にしました"
+            _logger.warning("確認期間を使えません。昇格しません: %s", error)
+            return False
+        return True
 
     # {
     #   "責務": {"_revoke": "承認の取り消しの開始か、取消失敗の確認を、口座の運用モードに頼む"},

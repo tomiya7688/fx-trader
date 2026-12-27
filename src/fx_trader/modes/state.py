@@ -25,7 +25,18 @@ from fx_trader.ledger.records import SCOPE_ALL, ModeChange
 
 # 番号を「+」でつなぐ種類。他の種類は、番号の部分を1つの値として扱う
 _MULTI = ("stop", "hit")
-EVENTS = ("stop", "approve", "resume", "emergency", "release", "hit", "model", "review", "revoke")
+EVENTS = (
+    "stop",
+    "approve",
+    "permit",
+    "resume",
+    "emergency",
+    "release",
+    "hit",
+    "model",
+    "review",
+    "revoke",
+)
 # 取り消しが済んでいない状態。この間は実の新規注文を出さない
 REVOKE_PENDING = ("requested", "retry", "failed")
 # 原因がデータの異常で、その間の仮想の成績を昇格と再開の判定に使わない緊急停止の理由
@@ -83,7 +94,9 @@ def parse_reason(reason: str) -> tuple[str, list[str], str]:
 #     "revoke": "承認の取り消しの状態。requested、retry、failed、done。なければNone",
 #     "revoke_ms": "取り消しの最後の記録の時刻", "revoke_tries": "注文の取消に失敗した回数",
 #     "revoke_close_now": "利用者が建玉の即時決済を選んだか",
-#     "revoke_request_ms": "取消要求の時刻", "revoke_closed": "決済を始めた建玉の番号と時刻"
+#     "revoke_request_ms": "取消要求の時刻", "revoke_closed": "決済を始めた建玉の番号と時刻",
+#     "permitted": "承認の記録があり、基準を満たせば自動で実践にする状態か",
+#     "permit_ms": "承認の記録の時刻(permitted の時だけ意味がある)"
 #   }
 # }
 @dataclass
@@ -103,6 +116,8 @@ class ScopeState:
     revoke_close_now: bool = False
     revoke_request_ms: int = 0
     revoke_closed: dict[str, int] = field(default_factory=dict)
+    permitted: bool = False
+    permit_ms: int | None = None
 
 
 # {
@@ -217,6 +232,9 @@ class ModeState:
     def blocked(self, name: str, *, inherited: bool = True) -> list[str]:
         scope = self.scope(name)
         since = scope.approve_ms if scope.approve_ms is not None else _NEVER
+        # 承認の記録の状態では、承認の記録の後の停止だけを数える(評価のまま待つ間の見直しを残さない)
+        if scope.permitted and scope.permit_ms is not None:
+            since = scope.permit_ms
         found = dict(scope.blocks)
         if name != SCOPE_ALL and inherited:
             # 全体の緊急停止と手法を変えたモデルは、銘柄の自動の再開も止める
@@ -286,6 +304,16 @@ class ModeState:
             scope.since_ms = ts
             scope.reasons = tuple(codes)
             scope.stops_ms = (*scope.stops_ms, ts)
+        elif event == "permit":
+            # 承認の記録。モードは変えない。基準を満たすまで実践にしない(自動の昇格が行う)
+            self._need(
+                before == "evaluation" and item.mode == "evaluation",
+                "評価の対象だけ承認を記録します",
+            )
+            self._need(scope.revoke not in REVOKE_PENDING, "承認の取り消し中は承認を記録しません")
+            scope.approved = True
+            scope.permitted = True
+            scope.permit_ms = ts
         elif event in ("approve", "resume"):
             self._need(
                 before == "evaluation" and item.mode == "practice", "評価からだけ実践にします"
@@ -296,6 +324,7 @@ class ModeState:
             scope.revoke_close_now = False
             scope.mode = "practice"
             scope.approved = True
+            scope.permitted = False
             scope.approve_ms = ts
             scope.since_ms = None
             scope.reasons = ()
@@ -341,6 +370,7 @@ class ModeState:
             if scope.mode == "practice":
                 scope.mode = "evaluation"
             scope.approved = False
+            scope.permitted = False
             scope.reasons = ()
             scope.revoke = "done"
         else:

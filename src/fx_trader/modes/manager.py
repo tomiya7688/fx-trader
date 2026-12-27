@@ -9,7 +9,7 @@
 #     "結果が出るたびに on_result(S1、S2)を呼びます",
 #     "取引日の区切り(日本時間7時)に on_day_end を呼びます",
 #     "G3からG6、S3、見直し、自動の再開を判定します",
-#     "利用者の操作は approve_symbol、approve_global、user_stop、release_emergency、",
+#     "利用者の操作は permit_symbol、permit_global(承認の記録。実践にしない)、user_stop、release_emergency、",
 #     "request_revoke、confirm_revoked です。注文の取消の進行は modes.gate が行います",
 #     "実際の注文を出してよいかは may_enter と can_trade_real が返します",
 #     "この部品は注文を送りません",
@@ -26,6 +26,7 @@ from dataclasses import replace
 
 from fx_trader.ledger.journal import LedgerWriteError, load, save
 from fx_trader.ledger.records import ACCOUNT_MAIN, SCOPE_ALL, ModeChange, Order
+from fx_trader.modes import criteria
 from fx_trader.modes.config import ModesConfig, resume_requirement
 from fx_trader.modes.emergency import order_failures_exceeded, price_gap
 from fx_trader.modes.promotion import Candidate, ModeData, evaluate_candidate
@@ -373,7 +374,13 @@ class ModeManager:
     #     "一度も承認していない銘柄は、ここでは実践にしない。candidatesで表示し、利用者が承認する"
     #   ]
     # }
-    def on_day_end(self, now_ms: int, data: ModeData) -> list[ModeChange]:
+    def on_day_end(
+        self,
+        now_ms: int,
+        data: ModeData,
+        promotion: ModeData | None = None,
+        claim: Callable[[str, str, str, int], bool] | None = None,
+    ) -> list[ModeChange]:
         config = self._active(now_ms)
         ended = day_of(now_ms) - 1
         out: list[ModeChange] = []
@@ -391,8 +398,8 @@ class ModeManager:
             out += self._react(now_ms, symbol, codes, f"{symbol}の{ended}日の終わり")
         out += self._review(now_ms, data, ended, config)
         for symbol in self.symbols:
-            out += self._resume(now_ms, symbol, data, config)
-        out += self._resume(now_ms, SCOPE_ALL, data, config)
+            out += self._resume(now_ms, symbol, data, config, promotion, claim)
+        out += self._resume(now_ms, SCOPE_ALL, data, config, promotion, claim)
         return out
 
     # {
@@ -403,7 +410,8 @@ class ModeManager:
     # }
     def _requirement(self, scope: str, config: ModesConfig) -> tuple[int, int]:
         item = self.state.scope(scope)
-        if not item.approved:
+        # 承認の記録の後は、初めての実践と同じ昇格の基準で判定する(再開の基準で緩めない)
+        if not item.approved or item.permitted:
             return config.promote_days, config.promote_trades
         return resume_requirement(config, item.reasons)
 
@@ -446,7 +454,7 @@ class ModeManager:
             own = self.state.scope(symbol)
             # 実践中の銘柄は、全体の停止を理由に全体の再開を妨げない。評価中の銘柄は今までどおり除く
             inherited = own.mode != "practice"
-            if not own.approved or self.state.blocked(symbol, inherited=inherited):
+            if not own.approved or own.permitted or self.state.blocked(symbol, inherited=inherited):
                 continue
             since = [
                 t for t in (item.since_ms, own.since_ms if own.mode != "practice" else None) if t
@@ -458,18 +466,104 @@ class ModeManager:
 
     # {
     #   "責務": {
-    #     "_resume": "承認済みで、止められていない評価の対象を、条件を満たせば自動で実践に戻す"
+    #     "_resume": "承認済みで、止められていない評価の対象を、条件を満たせば自動で実践にする"
     #   },
-    #   "引数": {"now_ms": "時刻", "scope": "allか銘柄", "data": "成績の元", "config": "設定"},
+    #   "処理": [
+    #     "承認の記録がある対象は、_promote_permitted で昇格の基準を判定する",
+    #     "それ以外は、従来の自動の再開の基準で判定する"
+    #   ],
+    #   "引数": {
+    #     "now_ms": "時刻", "scope": "allか銘柄", "data": "成績の元", "config": "設定",
+    #     "promotion": "昇格の判定に使う成績の元(Noneなら昇格しない)",
+    #     "claim": "確認期間を使用済みにする関数(銘柄、版ID、期間名、今日)。Trueで使えた"
+    #   },
     #   "戻り値": {"changes": "保存した変更"}
     # }
     def _resume(
-        self, now_ms: int, scope: str, data: ModeData, config: ModesConfig
+        self,
+        now_ms: int,
+        scope: str,
+        data: ModeData,
+        config: ModesConfig,
+        promotion: ModeData | None = None,
+        claim: Callable[[str, str, str, int], bool] | None = None,
     ) -> list[ModeChange]:
         item = self.state.scope(scope)
-        if item.mode != "evaluation" or not item.approved or self.state.blocked(scope):
+        if item.mode != "evaluation" or not item.approved:
+            return []
+        if item.permitted:
+            return self._promote_permitted(now_ms, scope, config, promotion, claim)
+        if self.state.blocked(scope):
             return []
         if not self._resumable(scope, now_ms, data, config):
+            return []
+        return self._commit(
+            [ModeChange(now_ms, scope, "practice", make_reason("resume", ["auto"]))]
+        )
+
+    # {
+    #   "責務": {"_promote_permitted": "承認の記録がある対象を、基準を満たした時だけ自動で実践にする"},
+    #   "処理": [
+    #     "全体は、止められていなくて実践の銘柄が1つ以上あれば実践にする(基準は全体の既存の条件どおり)",
+    #     "銘柄は、止められておらず、全体の緊急停止が解除済みで、strictの昇格の条件を判定する",
+    #     "確認期間の判定が確定し、他の条件がすべて揃った時だけ、確認期間を使用済みにする",
+    #     "使用済みにできなければ、昇格しない。使用済みにしたら、全部の条件を満たした時だけ実践にする",
+    #     "確認期間が無い、または判定が未確定の間は、何もしない(確認期間を使わない)"
+    #   ],
+    #   "引数": {
+    #     "now_ms": "時刻", "scope": "allか銘柄", "config": "設定",
+    #     "promotion": "昇格の判定に使う成績の元(Noneなら銘柄は昇格しない)",
+    #     "claim": "確認期間を使用済みにする関数。Trueで使えた"
+    #   },
+    #   "戻り値": {"changes": "保存した変更"},
+    #   "補足": ["承認だけでは実践にならない。取引の可否は can_trade_real が決める"]
+    # }
+    def _promote_permitted(
+        self,
+        now_ms: int,
+        scope: str,
+        config: ModesConfig,
+        promotion: ModeData | None,
+        claim: Callable[[str, str, str, int], bool] | None,
+    ) -> list[ModeChange]:
+        # 緊急停止の間は昇格しない。解除の後は、承認の記録が残っていれば基準の判定に戻る
+        if self.state.mode(SCOPE_ALL) == "emergency":
+            return []
+        if [name for name in self.state.blocked(scope) if name != "emergency"]:
+            return []
+        if scope == SCOPE_ALL:
+            if not any(
+                self.mode(symbol) == "practice" and not self.state.revoking(symbol)
+                for symbol in self.symbols
+            ):
+                return []
+            return self._commit(
+                [ModeChange(now_ms, scope, "practice", make_reason("resume", ["auto"]))]
+            )
+        if promotion is None:
+            return []
+        practice = tuple(symbol for symbol in self.symbols if self.mode(symbol) == "practice")
+        found = evaluate_candidate(
+            config,
+            self.state,
+            scope,
+            now_ms,
+            promotion,
+            self._requirement(scope, config),
+            self.state.scope(scope).since_ms,
+            strict=True,
+            practice=practice,
+        )
+        holdout = promotion.holdouts.get(scope)
+        # 確認期間が無い、または判定が確定していない間は、使わずに待つ
+        if holdout is None or found.criteria.get("c9_holdout") in (None, criteria.MISSING):
+            return []
+        # 確認期間以外の条件が全部揃った時だけ、確認期間を使う
+        if not all(ok for name, ok in found.checks.items() if name != "c9_holdout"):
+            return []
+        if claim is None or not claim(scope, holdout.ledger_id, holdout.period, day_of(now_ms)):
+            return []
+        if not found.eligible:
             return []
         return self._commit(
             [ModeChange(now_ms, scope, "practice", make_reason("resume", ["auto"]))]
@@ -490,7 +584,10 @@ class ModeManager:
         out: list[ModeChange] = []
         for scope in (SCOPE_ALL, *self.symbols):
             item = self.state.scope(scope)
-            if item.mode != "evaluation" or not item.approved or self.state.in_review(scope):
+            # 承認の記録の後、基準を待つ間は見直しの対象にしない(待つのが正常な状態)
+            if item.mode != "evaluation" or not item.approved or item.permitted:
+                continue
+            if self.state.in_review(scope):
                 continue
             why = ""
             if len(item.stops_ms) >= config.review_stops and item.stops_ms[-1] == item.since_ms:
@@ -537,26 +634,24 @@ class ModeManager:
         }
 
     # {
-    #   "責務": {"approve_symbol": "利用者の承認で、評価の銘柄を実践にする"},
+    #   "責務": {"permit_symbol": "利用者の承認を記録する。実践にはしない(取引は基準を満たした自動の昇格だけ)"},
     #   "処理": [
-    #     "評価の銘柄が昇格の条件を満たすか調べる",
-    #     "満たせば実践にして保存する(見直しなどの止めは外れる)"
+    #     "知らない銘柄、評価でない、取り消し中は拒否する",
+    #     "承認の記録だけを保存する。基準は見ない。モードは評価のまま",
+    #     "取引してよいかは can_trade_real が返す。承認だけでは真にならない"
     #   ],
-    #   "引数": {"symbol": "銘柄", "now_ms": "時刻", "data": "成績の元"},
+    #   "引数": {"symbol": "銘柄", "now_ms": "時刻"},
     #   "戻り値": {"changes": "保存した変更"},
-    #   "エラー": {"ModeError": "知らない銘柄、評価でない", "NotEligible": "条件を満たさない"}
+    #   "エラー": {"ModeError": "知らない銘柄、評価でない、取り消し中"}
     # }
-    def approve_symbol(self, symbol: str, now_ms: int, data: ModeData) -> list[ModeChange]:
+    def permit_symbol(self, symbol: str, now_ms: int) -> list[ModeChange]:
         if symbol not in self.symbols:
             raise ModeError(f"扱わない銘柄です: {symbol}")
         if self.mode(symbol) != "evaluation":
             raise ModeError(f"{symbol}は評価ではありません")
         if self.state.revoking(symbol):
             raise ModeError(f"{symbol}は承認の取り消し中です")
-        found = self.candidates(now_ms, data)[symbol]
-        if not found.eligible:
-            raise NotEligible(found)
-        return self._commit([ModeChange(now_ms, symbol, "practice", make_reason("approve"))])
+        return self._commit([ModeChange(now_ms, symbol, "evaluation", make_reason("permit"))])
 
     # {
     #   "責務": {"start_practice": "仮想の運用(paper)の開始で、承認を省いて全体と全銘柄を実践にする"},
@@ -577,23 +672,18 @@ class ModeManager:
         return self._commit(changes)
 
     # {
-    #   "責務": {"approve_global": "利用者の承認で、全体を実践にする"},
-    #   "処理": ["全体が評価で、実践の銘柄が1つ以上あるかを調べて、実践にする"],
+    #   "責務": {"permit_global": "利用者の承認を全体に記録する。実践にはしない(自動の昇格が行う)"},
+    #   "処理": ["全体が評価で、取り消し中でない時だけ承認の記録を保存する。モードは変えない"],
     #   "引数": {"now_ms": "時刻"},
     #   "戻り値": {"changes": "保存した変更"},
-    #   "エラー": {"ModeError": "全体が評価でない(緊急停止は先に解除する)、承認した銘柄がない"}
+    #   "エラー": {"ModeError": "全体が評価でない(緊急停止は先に解除する)、取り消し中"}
     # }
-    def approve_global(self, now_ms: int) -> list[ModeChange]:
+    def permit_global(self, now_ms: int) -> list[ModeChange]:
         if self.mode(SCOPE_ALL) != "evaluation":
-            raise ModeError("全体が評価の時だけ承認できます。緊急停止は先に解除します")
+            raise ModeError("全体が評価の時だけ承認を記録できます。緊急停止は先に解除します")
         if self.state.revoking(SCOPE_ALL):
             raise ModeError("全体は承認の取り消し中です")
-        if not any(
-            self.mode(symbol) == "practice" and not self.state.revoking(symbol)
-            for symbol in self.symbols
-        ):
-            raise ModeError("実践の銘柄がありません")
-        return self._commit([ModeChange(now_ms, SCOPE_ALL, "practice", make_reason("approve"))])
+        return self._commit([ModeChange(now_ms, SCOPE_ALL, "evaluation", make_reason("permit"))])
 
     # {
     #   "責務": {"request_revoke": "利用者の操作で、承認の取り消しを始める"},
