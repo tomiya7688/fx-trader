@@ -498,6 +498,31 @@ def _symbols(
     return tuple(rows)
 
 
+# 取引の処理が口座の値を公開していない時の表示。画面(窓)とWebで同じ文を使う
+UNKNOWN_TEXT = "不明(取引の処理の情報がありません)"
+
+
+# {
+#   "責務": {"panel_texts": "口座の一覧の、公開の有無で変わる3つの文を作る"},
+#   "処理": [
+#     "公開がある口座は、当日の損益の内訳、建玉の件数、評価の状態を出す",
+#     "公開がない口座は、確定の損益だけを出し、含み、建玉、評価は不明にする(0件や動作中と言わない)"
+#   ],
+#   "引数": {"panel": "口座の表示"},
+#   "戻り値": {"texts": "(当日の損益, 建玉, 評価)の文"}
+# }
+def panel_texts(panel: AccountPanel) -> tuple[str, str, str]:
+    if not panel.used:
+        return f"確定 {signed_yen(panel.realized)}(含みは不明)", "不明", UNKNOWN_TEXT
+    pnl = (
+        f"{signed_yen(panel.day_pnl)}(確定 {signed_yen(panel.realized)}、"
+        f"含み {signed_yen(panel.unrealized)})"
+    )
+    evaluation = "動作中" if panel.evaluation_running else "停止中(設定)"
+    review = "、見直しが必要" if panel.needs_review else ""
+    return pnl, f"{len(panel.positions)}件", f"{evaluation}{review}"
+
+
 # {
 #   "責務": {"judgement_lines": "承認の確認の画面に出す、判定の内容を作る"},
 #   "処理": ["対象の仮想口座の取引から、件数、勝率、損益の指標を求める"],

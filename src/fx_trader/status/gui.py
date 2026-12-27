@@ -16,10 +16,12 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QCloseEvent
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QAbstractScrollArea,
     QApplication,
     QCheckBox,
     QDialog,
     QDialogButtonBox,
+    QFrame,
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
@@ -30,6 +32,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QTabWidget,
@@ -55,12 +58,14 @@ from fx_trader.status.reasons import reason_text, request_state_text
 from fx_trader.status.snapshot import PositionView, StatusDataError
 from fx_trader.status.store import CLAIMED, DONE, EXPIRED, FAILED, PENDING, Request, StatusStore
 from fx_trader.status.view import (
+    UNKNOWN_TEXT,
     StatusView,
     approval_states,
     display_account,
     effective_request,
     judgement_lines,
     load_view,
+    panel_texts,
     plain_error,
 )
 from fx_trader.storage import Store
@@ -74,6 +79,11 @@ _LEVELS = {"warning": "警告", "critical": "重大"}
 _REFRESH_MS = 1000
 # 操作ボタンを折り返す列の数
 _BUTTON_COLUMNS = 5
+# 依頼の結果と操作の説明の欄の、最小の高さ(ピクセル)。約3行
+_NOTES_MIN_HEIGHT = 56
+# 窓の既定の大きさと、タイトルバーの分として残す高さ(ピクセル)
+_DEFAULT_SIZE = (1100, 900)
+_TITLE_BAR = 40
 
 Table = tuple[list[str], list[list[str]]]
 
@@ -260,12 +270,7 @@ EMPTY_NOTES: dict[str, str] = {
 def view_tables(view: StatusView) -> dict[str, Table]:
     accounts = []
     for panel in view.panels:
-        pnl = (
-            f"{signed_yen(panel.day_pnl)}(確定 {signed_yen(panel.realized)}、"
-            f"含み {signed_yen(panel.unrealized)})"
-        )
-        evaluation = "動作中" if panel.evaluation_running else "停止中(設定)"
-        review = "、見直しが必要" if panel.needs_review else ""
+        pnl, positions_text, evaluation = panel_texts(panel)
         accounts.append(
             [
                 # 仮想口座だと一目で分かるように、識別子に文字を付ける
@@ -275,8 +280,8 @@ def view_tables(view: StatusView) -> dict[str, Table]:
                 pnl,
                 signed_yen(panel.total_pnl),
                 "不明" if panel.available is None else yen(panel.available),
-                f"{len(panel.positions)}件",
-                f"{evaluation}{review}",
+                positions_text,
+                evaluation,
             ]
         )
     positions = []
@@ -368,7 +373,9 @@ def overall_lines(view: StatusView) -> dict[str, str]:
         if view.overall_since_ms is None
         else f"（変わった時刻: {jst_text(view.overall_since_ms)}）"
     )
-    evaluation = {True: "動作中", False: "停止中(設定)", None: "-"}[view.evaluation_running]
+    evaluation = {True: "動作中", False: "停止中(設定)", None: UNKNOWN_TEXT}[
+        view.evaluation_running
+    ]
     if view.trader_alive:
         trader = "動作中"
     else:
@@ -456,7 +463,9 @@ class StatusWindow(QMainWindow):
 
     # {
     #   "責務": {"_build": "部品を作って並べる"},
-    #   "処理": ["objectNameとaccessibleNameを付ける", "表は編集できず、行を選べるだけにする"],
+    #   "処理": ["objectNameとaccessibleNameを付ける",
+    #     "表は編集できず、行を選べるだけにする",
+    #     "依頼の結果と操作の説明は、ボタンの下の送れる欄に入れる"],
     #   "引数": {},
     #   "戻り値": []
     # }
@@ -568,12 +577,26 @@ class StatusWindow(QMainWindow):
         self._result.setAccessibleName("依頼の結果: ")
         self._result.setWordWrap(True)
         self._result.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByKeyboard)
-        layout.addWidget(self._result)
         help_label = QLabel("\n".join(help_lines))
         help_label.setObjectName("op-help")
         help_label.setAccessibleName("操作の説明: " + "\n".join(help_lines))
         help_label.setWordWrap(True)
-        layout.addWidget(help_label)
+        # 依頼の結果と操作の説明は長くなるので、送れる欄に入れる(窓が画面からはみ出さないように)
+        notes = QWidget()
+        notes_layout = QVBoxLayout(notes)
+        notes_layout.setContentsMargins(0, 0, 0, 0)
+        notes_layout.addWidget(self._result)
+        notes_layout.addWidget(help_label)
+        notes_layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setObjectName("op-scroll")
+        scroll.setAccessibleName("依頼の結果と操作の説明")
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setSizeAdjustPolicy(QAbstractScrollArea.SizeAdjustPolicy.AdjustToContents)
+        scroll.setMinimumHeight(_NOTES_MIN_HEIGHT)
+        scroll.setWidget(notes)
+        layout.addWidget(scroll)
         self.setCentralWidget(root)
 
     # {
@@ -658,10 +681,53 @@ class StatusWindow(QMainWindow):
     def run_operation(self, kind: str) -> str | None:
         # 対象の選択や確認の前に、前の結果を消す(押した時点で古い結果を残さない)
         self._clear_results()
+        op = OPERATIONS[kind]
         if kind == "approve":
-            return self._run_approve()
-        if kind in ("revoke_approval", "confirm_revoked"):
-            return self._run_revoke(kind)
+            message = self._run_approve()
+        elif kind in ("revoke_approval", "confirm_revoked"):
+            message = self._run_revoke(kind)
+        else:
+            message = self._run_simple(kind)
+        if op.confirm or kind in ("approve", "revoke_approval", "confirm_revoked"):
+            self._hold_buttons()
+        return message
+
+    # {
+    #   "責務": {"_hold_buttons": "確認の画面が閉じた直後の二度押しを、窓のボタンに届かせない"},
+    #   "処理": [
+    #     "確認の画面のボタンは操作ボタンに重なるので、二度押しの間隔の間だけ無効にする",
+    #     "緊急停止は、いつでも押せるように無効にしない"
+    #   ],
+    #   "引数": {},
+    #   "戻り値": [],
+    #   "副作用": ["操作ボタンを一時的に無効にする"]
+    # }
+    def _hold_buttons(self) -> None:
+        held = [
+            button
+            for button in self.findChildren(QPushButton)
+            if button.objectName().startswith(("op-", "open-"))
+            and button.objectName() != "op-emergency_stop"
+        ]
+        for button in held:
+            button.setEnabled(False)
+        QTimer.singleShot(
+            QApplication.doubleClickInterval(),
+            self,
+            lambda: [button.setEnabled(True) for button in held],
+        )
+
+    # {
+    #   "責務": {"_run_simple": "対象を選ばない操作を、必要なら確認してから依頼する"},
+    #   "処理": [
+    #     "確認が必要な操作は、実行するを選ばれた時だけ依頼を作る",
+    #     "結果の文をお知らせに出し、受け付けた依頼を結果の欄に出す"
+    #   ],
+    #   "引数": {"kind": "操作の名前"},
+    #   "戻り値": {"message": "結果の文。取りやめたらNone"},
+    #   "副作用": ["依頼とモード変更を書く"]
+    # }
+    def _run_simple(self, kind: str) -> str | None:
         op = OPERATIONS[kind]
         try:
             with Store(self.ledger_path) as ledger, StatusStore(self.status_path) as status:
@@ -799,6 +865,8 @@ class StatusWindow(QMainWindow):
             box.setInformativeText(detail)
         run = box.addButton("実行する", QMessageBox.ButtonRole.AcceptRole)
         cancel = box.addButton("キャンセル", QMessageBox.ButtonRole.RejectRole)
+        run.setObjectName("confirm-run")
+        cancel.setObjectName("confirm-cancel")
         box.setDefaultButton(cancel)
         box.exec()
         return box.clickedButton() is run
@@ -1008,6 +1076,8 @@ class StatusWindow(QMainWindow):
         cancel = box.button(QDialogButtonBox.StandardButton.Cancel)
         cancel.setText("キャンセル")
         ok_btn = box.button(QDialogButtonBox.StandardButton.Ok)
+        ok_btn.setObjectName("revoke-run")
+        cancel.setObjectName("revoke-cancel")
         ok_btn.setDefault(False)
         ok_btn.setAutoDefault(False)
         cancel.setDefault(True)
@@ -1055,6 +1125,8 @@ class StatusWindow(QMainWindow):
         )
         ok = box.button(QDialogButtonBox.StandardButton.Ok)
         ok.setText("確認へ進む")
+        ok.setObjectName("pick-next")
+        box.button(QDialogButtonBox.StandardButton.Cancel).setObjectName("pick-cancel")
         ok.setEnabled(False)
         box.button(QDialogButtonBox.StandardButton.Cancel).setText("キャンセル")
         box.button(QDialogButtonBox.StandardButton.Ok).setDefault(False)
@@ -1106,6 +1178,8 @@ class StatusWindow(QMainWindow):
         cancel = box.button(QDialogButtonBox.StandardButton.Cancel)
         cancel.setText("キャンセル")
         ok_btn = box.button(QDialogButtonBox.StandardButton.Ok)
+        ok_btn.setObjectName("approve-run")
+        cancel.setObjectName("approve-cancel")
         ok_btn.setDefault(False)
         ok_btn.setAutoDefault(False)
         cancel.setDefault(True)
@@ -1128,14 +1202,25 @@ class StatusWindow(QMainWindow):
 
 
 # {
+#   "責務": {"initial_size": "画面からはみ出さない、窓の最初の大きさを返す"},
+#   "処理": ["既定の大きさと、画面の使える範囲(高さはタイトルバーを引く)の小さい方にする"],
+#   "引数": {"width": "画面の使える幅", "height": "画面の使える高さ"},
+#   "戻り値": {"size": "(幅, 高さ)"}
+# }
+def initial_size(width: int, height: int) -> tuple[int, int]:
+    return min(_DEFAULT_SIZE[0], width), min(_DEFAULT_SIZE[1], height - _TITLE_BAR)
+
+
+# {
 #   "責務": {"run_gui": "状態の画面を開き、閉じるまで動かす"},
-#   "処理": ["アプリを作り、窓を表示して、イベントの処理を回す"],
+#   "処理": ["アプリを作り、画面の使える範囲に収まる大きさの窓を表示して、イベントの処理を回す"],
 #   "引数": {"ledger_path": "記録のファイル", "status_path": "状態のファイル"},
 #   "戻り値": {"code": "終了の符号"}
 # }
 def run_gui(ledger_path: Path, status_path: Path) -> int:
     app = QApplication.instance() or QApplication([])
     window = StatusWindow(ledger_path, status_path)
-    window.resize(1100, 900)
+    available = app.primaryScreen().availableGeometry()
+    window.resize(*initial_size(available.width(), available.height()))
     window.show()
     return app.exec()

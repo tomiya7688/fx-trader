@@ -80,15 +80,17 @@ def request_state_text(status: str) -> str:
 #     "知らない番号は、符号のまま出して情報を落とさない",
 #     "旧形式(G1: 文)は、番号を日本語にして、後ろの文をメモとして足す",
 #     "形式が読めない自由文は、情報を落とさず本文をそのまま出す",
-#     "空の理由だけは、読めないことを示す"
+#     "空の理由だけは、読めないことを示す",
+#     "記録が無いことを表す「-」は、停止の記録が無い旨の文にする"
 #   ],
 #   "引数": {"reason": "記録の理由の文"},
 #   "戻り値": {"text": "画面に出す文"},
 #   "補足": ["番号の意味は modes/rules.py と docs/features/modes.md の表による"]
 # }
 def reason_text(reason: str) -> str:
+    # 記録が1件も無い時は、裸の「-」ではなく、無いことを文で出す
     if reason == "-":
-        return "-"
+        return "停止の記録はありません"
     try:
         event, codes, note = parse_reason(reason)
     except ModeStateError:
