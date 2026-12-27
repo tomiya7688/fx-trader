@@ -330,7 +330,7 @@ def test_detail_lists_every_target_and_the_disclaimer():
     assert text.startswith("承認先の口座: only-01(仮想)")
     assert "USD_JPY" in text and "全体" in text
     assert "  勝率: 60.0%" in text and "  勝率: 55.0%" in text
-    assert "取引してもよい" in text and "仮想口座" in text
+    assert "許可の記録です" in text and "取引しません" in text and "仮想口座" in text
 
 
 # {
@@ -561,7 +561,7 @@ def test_revoke_uses_the_account_shown_on_the_screen(tmp_path):
     )
     view = load_view(ledger_path, status_path, NOW)
     rows = {row[0]: row for row in view_tables(view)["symbols"][1]}
-    assert rows["EUR_JPY"][2] == "承認済み"
+    assert rows["EUR_JPY"][2].startswith("承認済み・")
     assert "受け付けました" in win.run_operation("revoke_approval")
     with StatusStore(status_path) as status:
         sent = [r.params for r in status.requests() if r.kind == "revoke_approval"]

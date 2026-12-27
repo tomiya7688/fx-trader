@@ -41,7 +41,7 @@ from PySide6.QtWidgets import (
 )
 
 from fx_trader.ledger.records import SCOPE_ALL
-from fx_trader.modes.status import APPROVAL_TEXT
+from fx_trader.modes.status import overall_reasons, row_approval_text, waiting_reasons
 from fx_trader.reports import jst_text
 from fx_trader.status.credentials import CredentialStore, WindowsCredentialStore
 from fx_trader.status.fmt import age_text, clock, number, percent, signed_yen, yen
@@ -175,8 +175,8 @@ def scope_label(scope: str) -> str:
 def approve_detail_text(items: list[tuple[str, list[tuple[str, str]]]], account_id: str) -> str:
     lines = [
         f"承認先の口座: {account_id}(仮想)",
-        "承認は「取引してもよい」という許可です。",
-        "実際に取引するかは、仮想口座の成績による判定が別に決めます。",
+        "承認は許可の記録です。承認だけでは取引しません。",
+        "仮想口座の成績が基準を満たすと、自動で実践になります。実際の注文は業者へ未接続のため出ません。",
         "銘柄を先に、全体(all)は最後に依頼します。",
         "",
     ]
@@ -312,7 +312,11 @@ def view_tables(view: StatusView) -> dict[str, Table]:
             else f"取引日 {row.resume.days_done}/{row.resume.days_needed}、"
             f"件数 {row.resume.trades_done}/{row.resume.trades_needed}"
         )
-        approval = APPROVAL_TEXT.get(row.approval or "", "未承認")
+        approval = row_approval_text(
+            row.approval,
+            trading=row.mode == "practice",
+            reasons=waiting_reasons(row.mode, () if row.resume is None else row.resume.unmet),
+        )
         mode = _MODES.get(row.mode, row.mode)
         symbols.append([row.symbol, mode, approval, price, fresh, predicted, resume])
     alerts = [
@@ -391,7 +395,11 @@ def overall_lines(view: StatusView) -> dict[str, str]:
         "status-reason": f"{reason_text(view.overall_reason)}{since}",
         "status-review": "見直しが必要です" if view.needs_review else "見直しは不要です",
         "status-evaluation": evaluation,
-        "status-approval": APPROVAL_TEXT.get(view.approvals.get(SCOPE_ALL, ""), "未承認"),
+        "status-approval": row_approval_text(
+            view.approvals.get(SCOPE_ALL),
+            trading=view.overall_mode == "practice",
+            reasons=overall_reasons(view.overall_mode),
+        ),
         "status-trader": trader,
         "status-quote": quote,
     }

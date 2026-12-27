@@ -39,7 +39,7 @@ from fx_trader.models import MINUTE_MS, Quote
 from fx_trader.modes.gate import advance_revocations, confirm_revoked, guarded_submit
 from fx_trader.modes.manager import ModeError, ModeManager
 from fx_trader.modes.market_days import market_open_days
-from fx_trader.modes.promotion import ModeData
+from fx_trader.modes.promotion import CHECKS, STRICT_CHECKS, ModeData
 from fx_trader.modes.promotion_ledger import LedgerError as PromotionLedgerError
 from fx_trader.modes.promotion_ledger import PromotionLedger, build_mode_data
 from fx_trader.modes.rules import day_of
@@ -104,6 +104,17 @@ _GAP_CHECK_MS = MINUTE_MS
 _EXTERNAL_CONFIDENCE = 0.5
 # 版が無い間に画面の異常の一覧へ出す文
 _NO_VERSIONS = "採用された予想の組み合わせが無いため、取引は0件です(承認と停止は受け付けます)"
+
+
+# {
+#   "責務": {"_unmet_names": "判定の結果から、満たしていない基準の名前を判定の順に集める"},
+#   "処理": ["CHECKSとSTRICT_CHECKSの順に、判定が偽の名前だけを残す"],
+#   "引数": {"checks": "基準の名前から真偽への辞書"},
+#   "戻り値": {"names": "満たしていない基準の名前の並び"}
+# }
+def _unmet_names(checks: dict[str, bool]) -> tuple[str, ...]:
+    # candidatesは昇格の基準(strict。C1〜C10を含む)で判定するため、判定の名前はすべて数える
+    return tuple(name for name in (*CHECKS, *STRICT_CHECKS) if name in checks and not checks[name])
 
 
 # {
@@ -1560,7 +1571,13 @@ class Runtime:
             slot.resume = {}
             return
         slot.resume = {
-            symbol: ResumeProgress(item.days, item.requirement[0], item.trades, item.requirement[1])
+            symbol: ResumeProgress(
+                item.days,
+                item.requirement[0],
+                item.trades,
+                item.requirement[1],
+                unmet=_unmet_names(item.checks),
+            )
             for symbol, item in found.items()
         }
 

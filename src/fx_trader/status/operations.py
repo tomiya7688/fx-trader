@@ -70,7 +70,7 @@ OPERATIONS: dict[str, Operation] = {
             "approve",
             "銘柄と全体の承認",
             True,
-            "下の判定の内容を確認して、実践への昇格を承認します。",
+            "承認は許可の記録です。承認だけでは取引しません。仮想口座の成績が基準を満たすと、自動で実践になります。",
         ),
         Operation(
             "revoke_approval",
