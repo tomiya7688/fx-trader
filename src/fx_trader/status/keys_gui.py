@@ -123,6 +123,9 @@ class KeysDialog(QDialog):
             delete = QPushButton(f"{label}のキーを削除")
             delete.setObjectName(f"key-delete-{venue}")
             delete.setAccessibleName(f"{label}のキーを削除")
+            delete.setToolTip(
+                f"{label}のAPIキーとシークレットを資格情報マネージャーから消します。確認の画面で止められます。"
+            )
             delete.clicked.connect(lambda _checked=False, v=venue: self.delete_venue(v))
             form.addWidget(delete)
             layout.addWidget(box)
@@ -135,10 +138,12 @@ class KeysDialog(QDialog):
         save = QPushButton("入力したキーを保存")
         save.setObjectName("key-save")
         save.setAccessibleName("入力したキーを保存")
+        save.setToolTip("入力した値を資格情報マネージャーに保存します。空の項目は保存しません。")
         save.clicked.connect(self.save_keys)
         close = QPushButton("閉じる")
         close.setObjectName("key-close")
         close.setAccessibleName("閉じる")
+        close.setToolTip("この画面を閉じます。保存していない入力は消えます。")
         close.clicked.connect(self.accept)
         buttons.addWidget(save)
         buttons.addWidget(close)
@@ -176,8 +181,9 @@ class KeysDialog(QDialog):
         for venue, label_widget in self._states.items():
             try:
                 text = keys_state_text(venue_state(self._get_store(), venue))
-            except CredentialStoreError as error:
-                text = f"確認できません({error})"
+            except CredentialStoreError:
+                # 例外の文は出さず、見える理由だけを書く(内部の表記を利用者に見せないため)
+                text = "確認できません(資格情報マネージャーを読めませんでした)"
             label_widget.setText(text)
             label_widget.setAccessibleName(f"{VENUE_LABELS[venue]}の登録の状態: {text}")
 

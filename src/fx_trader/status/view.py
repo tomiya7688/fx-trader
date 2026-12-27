@@ -556,6 +556,27 @@ _SQLITE_BROKEN_CODES = frozenset({11, 26})
 
 
 # {
+#   "責務": {"plain_error": "例外を、利用者に出せる日本語の文にする。英語の文は出さない"},
+#   "処理": [
+#     "状態の例外(StatusDataError)は、その文をそのまま使う",
+#     "sqlite3の例外は _sqlite_message の文にする",
+#     "OSErrorは「ファイルを開けません」、他は「想定外の内容のため処理できません」にする"
+#   ],
+#   "引数": {"error": "発生した例外"},
+#   "戻り値": {"message": "利用者に出す日本語の文"},
+#   "補足": ["原因の詳しい文は、呼び出し元の例外チェーン(from)に残す"]
+# }
+def plain_error(error: BaseException) -> str:
+    if isinstance(error, StatusDataError):
+        return str(error)
+    if isinstance(error, sqlite3.Error):
+        return _sqlite_message(error)
+    if isinstance(error, OSError):
+        return "ファイルを開けません"
+    return "想定外の内容のため処理できませんでした"
+
+
+# {
 #   "責務": {"load_view": "保存先のファイルを開いて、画面の表示を作る"},
 #   "処理": [
 #     "記録のファイルがなければ読めないとする",
@@ -569,7 +590,7 @@ _SQLITE_BROKEN_CODES = frozenset({11, 26})
 # }
 def load_view(ledger_path: Path, status_path: Path, now_ms: int) -> StatusView:
     if not Path(ledger_path).is_file():
-        raise StatusDataError(f"記録のファイルがありません: {ledger_path}")
+        raise StatusDataError(f"記録を読めません(記録のファイルがありません: {ledger_path})")
     try:
         with Store(ledger_path) as ledger, StatusStore(status_path) as status:
             return build_view(ledger, status, now_ms)

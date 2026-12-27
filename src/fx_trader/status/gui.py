@@ -61,6 +61,7 @@ from fx_trader.status.view import (
     effective_request,
     judgement_lines,
     load_view,
+    plain_error,
 )
 from fx_trader.storage import Store
 
@@ -610,15 +611,17 @@ class StatusWindow(QMainWindow):
         try:
             view = load_view(self.ledger_path, self.status_path, self.now_ms())
         except StatusDataError as error:
+            # 空欄の「-」だけでは理由が分からないので、読めないことを各行に書く
             for name in self._lines:
-                self._set_line(name, "-")
+                self._set_line(name, "読めないため表示できません")
             for name, table in self._tables.items():
                 table.setRowCount(0)
                 # 読めないのに「異常はありません」などと出すと誤解するので、読めないことを出す
                 self._empty_notes[name].setText("読めないため表示できません")
                 self._empty_notes[name].setAccessibleName("読めないため表示できません")
                 self._empty_notes[name].setVisible(True)
-            self._set_line("status-trader", f"読めません: {error}")
+            # 例外の文は、状態の例外なら日本語の文。それ以外は plain_error で日本語にする
+            self._set_line("status-trader", plain_error(error))
             if self._tracked:
                 self._set_result_text("依頼の結果は読めないため表示できません")
             return
@@ -677,7 +680,7 @@ class StatusWindow(QMainWindow):
             message = result.message
             tracked = [(result.request_id, op.label)] if result.request_id is not None else []
         except Exception as error:  # 画面は落とさず、読めないことを表示する
-            message = f"データベースを読めないため、依頼を作りませんでした({error})"
+            message = f"依頼を作りませんでした。{plain_error(error)}"
             tracked = []
         self._show_result(message, tracked)
         self.refresh()
@@ -747,7 +750,7 @@ class StatusWindow(QMainWindow):
                 found = {request.id: request for request in status.requests()}
             text = "\n".join(result_lines(self._tracked, found, now))
         except Exception as error:  # 画面は落とさず、読めないことを表示する
-            text = f"依頼の結果を読めないため表示できません({error})"
+            text = f"依頼の結果を読めないため表示できません。{plain_error(error)}"
         self._set_result_text(text)
 
     # {
@@ -822,7 +825,7 @@ class StatusWindow(QMainWindow):
                 else:
                     message = self._approve_targets(ledger, status)
         except Exception as error:  # 画面は落とさず、読めないことを表示する
-            message = f"データベースを読めないため、依頼を作りませんでした({error})"
+            message = f"依頼を作りませんでした。{plain_error(error)}"
         if message is None:
             return self._cancelled()
         self._show_result(message, self._pending_tracked)
@@ -863,7 +866,7 @@ class StatusWindow(QMainWindow):
                 missing = "、".join(scope_label(s) for s in ordered[index:])
                 self._collect_tracked(results)
                 return (
-                    f"{approve_summary(results)} 保存に失敗したため({error})、"
+                    f"{approve_summary(results)} 保存に失敗しました。原因: {plain_error(error)}。"
                     f"依頼を作っていない対象: {missing}"
                 )
             results.append((scope, result))
@@ -897,7 +900,7 @@ class StatusWindow(QMainWindow):
         try:
             message = self._revoke_targets(kind)
         except Exception as error:  # 画面は落とさず、読めないことを表示する
-            message = f"データベースを読めないため、依頼を作りませんでした({error})"
+            message = f"依頼を作りませんでした。{plain_error(error)}"
         if message is None:
             return self._cancelled()
         self._show_result(message, self._pending_tracked)
@@ -962,7 +965,8 @@ class StatusWindow(QMainWindow):
                     missing = "、".join(scope_label(s) for s in chosen[index:])
                     self._collect_tracked(results)
                     return (
-                        f"{approve_summary(results, op.label)} 保存に失敗したため({error})、"
+                        f"{approve_summary(results, op.label)} "
+                        f"保存に失敗しました。原因: {plain_error(error)}。"
                         f"依頼を作っていない対象: {missing}"
                     )
                 results.append((scope, result))
@@ -1003,6 +1007,9 @@ class StatusWindow(QMainWindow):
         box.button(QDialogButtonBox.StandardButton.Ok).setText("取り消す")
         cancel = box.button(QDialogButtonBox.StandardButton.Cancel)
         cancel.setText("キャンセル")
+        ok_btn = box.button(QDialogButtonBox.StandardButton.Ok)
+        ok_btn.setDefault(False)
+        ok_btn.setAutoDefault(False)
         cancel.setDefault(True)
         box.accepted.connect(dialog.accept)
         box.rejected.connect(dialog.reject)
@@ -1038,6 +1045,9 @@ class StatusWindow(QMainWindow):
         select_all = QPushButton("すべて選ぶ")
         select_all.setObjectName("approve-select-all")
         select_all.setAccessibleName("すべて選ぶ")
+        # Enterで「すべて選ぶ」が押されないよう、既定のボタンはキャンセルに固定する
+        select_all.setAutoDefault(False)
+        select_all.setToolTip("一覧の対象を全部選びます。")
         select_all.clicked.connect(listing.selectAll)
         layout.addWidget(select_all)
         box = QDialogButtonBox(
@@ -1047,6 +1057,8 @@ class StatusWindow(QMainWindow):
         ok.setText("確認へ進む")
         ok.setEnabled(False)
         box.button(QDialogButtonBox.StandardButton.Cancel).setText("キャンセル")
+        box.button(QDialogButtonBox.StandardButton.Ok).setDefault(False)
+        box.button(QDialogButtonBox.StandardButton.Ok).setAutoDefault(False)
         box.button(QDialogButtonBox.StandardButton.Cancel).setDefault(True)
         listing.itemSelectionChanged.connect(lambda: ok.setEnabled(bool(listing.selectedItems())))
         box.accepted.connect(dialog.accept)
@@ -1093,6 +1105,9 @@ class StatusWindow(QMainWindow):
         box.button(QDialogButtonBox.StandardButton.Ok).setText("実行する")
         cancel = box.button(QDialogButtonBox.StandardButton.Cancel)
         cancel.setText("キャンセル")
+        ok_btn = box.button(QDialogButtonBox.StandardButton.Ok)
+        ok_btn.setDefault(False)
+        ok_btn.setAutoDefault(False)
         cancel.setDefault(True)
         box.accepted.connect(dialog.accept)
         box.rejected.connect(dialog.reject)
