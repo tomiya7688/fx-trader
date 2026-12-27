@@ -304,7 +304,9 @@ def test_empty_lists_and_full_page(monkeypatch, capsys, caplog):
 #   "引数": {"error": "起こす例外"},
 #   "戻り値": []
 # }
-@pytest.mark.parametrize("error", [ConnectionError(SECRET), ValueError(f"bad header {KEY}")])
+@pytest.mark.parametrize(
+    "error", [ConnectionError(SECRET), TimeoutError(SECRET), ValueError(f"bad header {KEY}")]
+)
 def test_errors_are_unreadable(error, monkeypatch, capsys, caplog):
     caplog.set_level(logging.DEBUG)
     fake = FakeGet(error=error)
