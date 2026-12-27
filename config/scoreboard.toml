@@ -150,6 +150,18 @@ close_time = "00:00"
 lag_days = 1
 features = ["1d", "5d"]
 
+# 見送りの門(版1)の事前登録(2026-12-27、結果を見る前に固定)。baseの版の控えた前進検証の予想に、metalabelの二段目を重ねて、建てる取引を減らすだけにする。
+# 判定はjudged_marketだけ(暗号資産は検証の行が約1,600行で二段目の学習の行が足りないため、参考)。設計は docs/features/prediction-scoreboard.md。
+[meta_gate]
+version = 1
+base = "v3_pooled"
+judged_market = "fx"
+min_history_days = 365
+block_days = 90
+embargo_days = 7
+min_train_rows = 1000
+c = 1.0
+
 # 版は上から順に、againstの版(無ければその時点の今の版)と比べる。targets は改善を狙う指標。
 # v0〜v2とv4_costは版4までの記録に残し、版5・版6では測らない。版6〜8は版5の記録に残し、版6では測らない。
 # 採用が複数の場合の今の版は、登録順で後の採用した版にする

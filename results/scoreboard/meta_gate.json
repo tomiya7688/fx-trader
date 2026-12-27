@@ -1,0 +1,246 @@
+{
+ "logged_at": "2026-12-27 14:21 UTC",
+ "version": 1,
+ "base": "v3_pooled",
+ "judged_market": "fx",
+ "config_sha256": "bf4b67ec0b4464a198cf958d9ca7ff5fd1f651a5530f9ee6e80c95f467e6506e",
+ "markets": {
+  "fx": {
+   "from": "2017-07-25",
+   "to": "2026-05-01",
+   "rows": 143449,
+   "days": 1747,
+   "base": {
+    "all": {
+     "total_jpy": -419851.0813301131,
+     "worst_day_jpy": -36596.567232878,
+     "max_drawdown_jpy": 507589.4745235436,
+     "days": 1747
+    },
+    "90": {
+     "total_jpy": 7283.276962351137,
+     "worst_day_jpy": -10804.788984420398,
+     "max_drawdown_jpy": 22391.586071242906,
+     "days": 52
+    },
+    "180": {
+     "total_jpy": 26662.209335375246,
+     "worst_day_jpy": -13887.026090082494,
+     "max_drawdown_jpy": 29693.917090018338,
+     "days": 100
+    },
+    "365": {
+     "total_jpy": 38470.44844206329,
+     "worst_day_jpy": -13887.026090082494,
+     "max_drawdown_jpy": 29693.917090018345,
+     "days": 177
+    },
+    "trades": 53483
+   },
+   "gated": {
+    "all": {
+     "total_jpy": -41019.736935311776,
+     "worst_day_jpy": -22732.860175184724,
+     "max_drawdown_jpy": 114932.43056777059,
+     "days": 1747
+    },
+    "90": {
+     "total_jpy": 22564.8512017392,
+     "worst_day_jpy": -5980.389131314289,
+     "max_drawdown_jpy": 9560.122427592836,
+     "days": 52
+    },
+    "180": {
+     "total_jpy": 34099.32168931889,
+     "worst_day_jpy": -5980.389131314289,
+     "max_drawdown_jpy": 9560.122427592838,
+     "days": 100
+    },
+    "365": {
+     "total_jpy": 35696.388128429404,
+     "worst_day_jpy": -5980.389131314289,
+     "max_drawdown_jpy": 9560.122427592838,
+     "days": 177
+    },
+    "trades": 9472
+   },
+   "thinned": {
+    "all": {
+     "total_jpy": -98378.25473697355,
+     "worst_day_jpy": -12215.900445792,
+     "max_drawdown_jpy": 117719.50739602718,
+     "days": 1747
+    },
+    "90": {
+     "total_jpy": 2511.5429276330274,
+     "worst_day_jpy": -3661.464193058223,
+     "max_drawdown_jpy": 7587.930754025281,
+     "days": 52
+    },
+    "180": {
+     "total_jpy": 6529.90251410625,
+     "worst_day_jpy": -4705.954817833026,
+     "max_drawdown_jpy": 10062.502315733469,
+     "days": 100
+    },
+    "365": {
+     "total_jpy": 8894.740322912965,
+     "worst_day_jpy": -4705.954817833026,
+     "max_drawdown_jpy": 10062.502315733469,
+     "days": 177
+    },
+    "trades": 9472
+   },
+   "gated_minus_base_bp": {
+    "mean": 1.0842339564819732,
+    "low": 0.29763953533892323,
+    "high": 1.9186689614633605
+   },
+   "gated_minus_thinned_bp": {
+    "mean": 0.16416290155026322,
+    "low": -0.1589752139753319,
+    "high": 0.45656099255211346
+   },
+   "gated_money_bp": {
+    "mean": -0.11740050639757248,
+    "low": -0.674359207671085,
+    "high": 0.3598744550539995
+   },
+   "cost_bp": 0.8979310039125282,
+   "gross_gap": {
+    "kept_bp": 0.6468862445826763,
+    "vetoed_bp": -0.001046641723425694,
+    "diff": 0.647932886306102,
+    "low": -1.0876903324052614,
+    "high": 2.5854500802320484
+   },
+   "passed": false,
+   "input_sha256": "565a0f142567cb88159b0aa148c9e3250a6a1f5c3bf8d0678e6054cf3811b308",
+   "base_full_yen": {
+    "total_jpy": -419141.084438051,
+    "worst_day_jpy": -36596.567232878,
+    "max_drawdown_jpy": 548626.2138368748,
+    "days": 1954
+   }
+  },
+  "crypto": {
+   "from": "2026-08-21",
+   "to": "2026-08-28",
+   "rows": 99,
+   "days": 8,
+   "base": {
+    "all": {
+     "total_jpy": -3011.998801635925,
+     "worst_day_jpy": -2196.8097287319815,
+     "max_drawdown_jpy": 4308.235215213925,
+     "days": 8
+    },
+    "90": {
+     "total_jpy": -3011.998801635925,
+     "worst_day_jpy": -2196.8097287319815,
+     "max_drawdown_jpy": 4308.235215213925,
+     "days": 8
+    },
+    "180": {
+     "total_jpy": -3011.998801635925,
+     "worst_day_jpy": -2196.8097287319815,
+     "max_drawdown_jpy": 4308.235215213925,
+     "days": 8
+    },
+    "365": {
+     "total_jpy": -3011.998801635925,
+     "worst_day_jpy": -2196.8097287319815,
+     "max_drawdown_jpy": 4308.235215213925,
+     "days": 8
+    },
+    "trades": 58
+   },
+   "gated": {
+    "all": {
+     "total_jpy": -5721.12550882707,
+     "worst_day_jpy": -2138.488301856649,
+     "max_drawdown_jpy": 5721.12550882707,
+     "days": 8
+    },
+    "90": {
+     "total_jpy": -5721.12550882707,
+     "worst_day_jpy": -2138.488301856649,
+     "max_drawdown_jpy": 5721.12550882707,
+     "days": 8
+    },
+    "180": {
+     "total_jpy": -5721.12550882707,
+     "worst_day_jpy": -2138.488301856649,
+     "max_drawdown_jpy": 5721.12550882707,
+     "days": 8
+    },
+    "365": {
+     "total_jpy": -5721.12550882707,
+     "worst_day_jpy": -2138.488301856649,
+     "max_drawdown_jpy": 5721.12550882707,
+     "days": 8
+    },
+    "trades": 22
+   },
+   "thinned": {
+    "all": {
+     "total_jpy": -1142.4823040687993,
+     "worst_day_jpy": -833.272655725924,
+     "max_drawdown_jpy": 1634.158185081144,
+     "days": 8
+    },
+    "90": {
+     "total_jpy": -1142.4823040687993,
+     "worst_day_jpy": -833.272655725924,
+     "max_drawdown_jpy": 1634.158185081144,
+     "days": 8
+    },
+    "180": {
+     "total_jpy": -1142.4823040687993,
+     "worst_day_jpy": -833.272655725924,
+     "max_drawdown_jpy": 1634.158185081144,
+     "days": 8
+    },
+    "365": {
+     "total_jpy": -1142.4823040687993,
+     "worst_day_jpy": -833.272655725924,
+     "max_drawdown_jpy": 1634.158185081144,
+     "days": 8
+    },
+    "trades": 22
+   },
+   "gated_minus_base_bp": {
+    "mean": -16.93204191994466,
+    "low": -16.93204191994466,
+    "high": -16.93204191994466
+   },
+   "gated_minus_thinned_bp": {
+    "mean": -28.616520029739192,
+    "low": -28.616520029739192,
+    "high": -28.616520029739185
+   },
+   "gated_money_bp": {
+    "mean": -35.757034430169185,
+    "low": -35.75703443016919,
+    "high": -35.757034430169185
+   },
+   "cost_bp": 5.166666666666666,
+   "gross_gap": {
+    "kept_bp": -46.84356523176123,
+    "vetoed_bp": 20.21737059550636,
+    "diff": -67.0609358272676,
+    "low": -67.06093582726761,
+    "high": -67.0609358272676
+   },
+   "passed": false,
+   "input_sha256": "0a57b5ca0d6f498fafe1413cc1c8676e9af9fe76295b370e7665ce558339503d",
+   "base_full_yen": {
+    "total_jpy": -6798.012474493606,
+    "worst_day_jpy": -18275.18183337206,
+    "max_drawdown_jpy": 45297.83390881936,
+    "days": 177
+   }
+  }
+ },
+ "passed": false
+}
