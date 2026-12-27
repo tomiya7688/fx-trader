@@ -940,7 +940,7 @@ basis = "scripts/research/scoreboard_run.py から import をたどって到達(
 path = "src/fx_trader/ledger/report.py"
 kind = "まとめ"
 state = "未接続"
-basis = "物差し・取引器のどちらからも import をたどって到達しない"
+basis = "物差し・取引器のどちらからも import をたどって到達しない。利用者の口は cli の pnl-report(損益の表示)と ledger-report(HTMLとCSV)"
 
 [[part]]
 path = "src/fx_trader/live_bars.py"
