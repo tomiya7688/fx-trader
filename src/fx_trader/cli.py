@@ -2295,6 +2295,7 @@ def build_parser() -> argparse.ArgumentParser:
     book = commands.add_parser("record-book", help="板と約定を記録し続ける")
     book.set_defaults(run=_record_book)
     # 先行遅行の記録と模擬、固定した版の確かめ、発表の暦の取得。登録はそれぞれの部品に置く
+    from fx_trader.brokers.check_key import add_parser as add_check_key_parser
     from fx_trader.events.fetch import add_parser as add_events_parser
     from fx_trader.leadlag.command import add_parser as add_leadlag_parser
     from fx_trader.predict.carry_command import add_parser as add_carry_parser
@@ -2308,6 +2309,7 @@ def build_parser() -> argparse.ArgumentParser:
     add_carry_parser(commands)
     add_carry_forward_parser(commands)
     add_spread_parser(commands)
+    add_check_key_parser(commands)
     paper = commands.add_parser("paper", help="記録中の価格で仮想取引を続ける(注文は送らない)")
     paper.set_defaults(run=_paper)
     analysis = commands.add_parser(
