@@ -11,6 +11,8 @@
 # }
 from html import escape
 
+from fx_trader.ledger.records import SCOPE_ALL
+from fx_trader.modes.status import overall_reasons, row_approval_text, waiting_reasons
 from fx_trader.reports import jst_text
 from fx_trader.status.fmt import age_text, clock, number, percent, signed_yen, yen
 from fx_trader.status.operations import NOTICES, OPERATIONS, operation
@@ -167,6 +169,7 @@ def _overall(view: StatusView) -> str:
         f'<dd id="status-reason">{_e(reason_text(view.overall_reason))}{_e(since)}</dd>'
         f'<dt>見直し</dt><dd id="status-review">{review}</dd>'
         f'<dt>仮想口座の評価</dt><dd id="status-evaluation">{evaluation}</dd>'
+        f'<dt>全体の承認</dt><dd id="status-approval">{_e(_overall_approval(view))}</dd>'
         "</dl></section>"
     )
 
@@ -325,6 +328,20 @@ def _price_cells(row: SymbolStatus, now_ms: int) -> tuple[str, str]:
 
 
 # {
+#   "責務": {"_overall_approval": "全体の承認欄の文を、取引の対象かどうかを含めて作る"},
+#   "処理": ["承認の状態と全体のモードから、承認欄の文と同じ関数で文を作る"],
+#   "引数": {"view": "表示"},
+#   "戻り値": {"text": "全体の承認欄の文"}
+# }
+def _overall_approval(view: StatusView) -> str:
+    return row_approval_text(
+        view.approvals.get(SCOPE_ALL),
+        trading=view.overall_mode == "practice",
+        reasons=overall_reasons(view.overall_mode),
+    )
+
+
+# {
 #   "責務": {"_symbols": "銘柄の部分の表を作る"},
 #   "処理": ["モード、価格、直近の予測と自信、再開の基準の達成状況を並べる"],
 #   "引数": {"view": "表示"},
@@ -347,12 +364,18 @@ def _symbols(view: StatusView) -> str:
             else f"取引日 {row.resume.days_done}/{row.resume.days_needed}、"
             f"件数 {row.resume.trades_done}/{row.resume.trades_needed}"
         )
+        approval = row_approval_text(
+            row.approval,
+            trading=row.mode == "practice",
+            reasons=waiting_reasons(row.mode, () if row.resume is None else row.resume.unmet),
+        )
         rows.append(
             (
                 f"symbol-{row.symbol}",
                 [
                     _e(row.symbol),
                     _e(_MODES.get(row.mode, row.mode)),
+                    _e(approval),
                     price,
                     fresh,
                     _e(predicted),
@@ -363,6 +386,7 @@ def _symbols(view: StatusView) -> str:
     header = [
         "銘柄",
         "モード",
+        "承認",
         "現在の価格",
         "価格の状態",
         "直近の予測と自信",

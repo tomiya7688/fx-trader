@@ -101,6 +101,8 @@ class ResumeProgress:
     days_needed: int
     trades_done: int
     trades_needed: int
+    # 満たしていない基準の名前(昇格の判定の名前)。画面で日本語の文にする。古い保存内容では空
+    unmet: tuple[str, ...] = ()
 
 
 # {
@@ -343,7 +345,8 @@ def _symbol(body: Mapping[str, Any]) -> SymbolSnapshot:
             *(
                 _exact(resume[name], int)
                 for name in ("days_done", "days_needed", "trades_done", "trades_needed")
-            )
+            ),
+            unmet=tuple(_exact(name, str) for name in resume.get("unmet", ())),
         ),
     )
 
