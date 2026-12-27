@@ -87,7 +87,8 @@ class KeysDialog(QDialog):
     #   "責務": {"_build": "画面の部品を作って並べる"},
     #   "処理": [
     #     "説明の文、業者ごとの枠、保存と閉じるのボタン、お知らせの順に並べる",
-    #     "入力欄は伏せ字にし、objectNameとaccessibleNameを付ける"
+    #     "入力欄は伏せ字にし、objectNameとaccessibleNameを付ける",
+    #     "どのボタンも既定にしない(キーの欄のEnterで削除が始まらないように)"
     #   ],
     #   "引数": {},
     #   "戻り値": []
@@ -126,6 +127,8 @@ class KeysDialog(QDialog):
             delete.setToolTip(
                 f"{label}のAPIキーとシークレットを資格情報マネージャーから消します。確認の画面で止められます。"
             )
+            # キーの欄のEnterで削除や保存が押されないよう、既定のボタンにしない
+            delete.setAutoDefault(False)
             delete.clicked.connect(lambda _checked=False, v=venue: self.delete_venue(v))
             form.addWidget(delete)
             layout.addWidget(box)
@@ -139,11 +142,13 @@ class KeysDialog(QDialog):
         save.setObjectName("key-save")
         save.setAccessibleName("入力したキーを保存")
         save.setToolTip("入力した値を資格情報マネージャーに保存します。空の項目は保存しません。")
+        save.setAutoDefault(False)
         save.clicked.connect(self.save_keys)
         close = QPushButton("閉じる")
         close.setObjectName("key-close")
         close.setAccessibleName("閉じる")
         close.setToolTip("この画面を閉じます。保存していない入力は消えます。")
+        close.setAutoDefault(False)
         close.clicked.connect(self.accept)
         buttons.addWidget(save)
         buttons.addWidget(close)

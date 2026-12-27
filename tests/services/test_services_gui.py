@@ -62,3 +62,20 @@ def test_missing_registry_is_reported_not_raised(tmp_path):
     assert "読めません" in panel.message.text()
     panel.run_action("start")
     assert "読めません" in panel.message.text()
+
+
+# {
+#   "責務": {"test_columns_fit_text_and_message_is_readable": "列の文字切れとお知らせの名前の検査"},
+#   "処理": ["長い内容の行を書き、列の幅が中身以上で、お知らせの名前に文が入ることを見る"],
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_columns_fit_text_and_message_is_readable(tmp_path):
+    QApplication.instance() or QApplication([])
+    panel = ServicesPanel(tmp_path / "none.toml", tmp_path, tmp_path, interval_ms=10**9)
+    title = "先行遅行の記録(Binance・GMO)の長い内容の説明"
+    panel.fill([ServiceStatus("leadlag", title, "稼働", (1, 2), 1)])
+    assert panel.table.columnWidth(2) >= panel.table.fontMetrics().horizontalAdvance(title)
+    panel.refresh()
+    assert panel.message.text() in panel.message.accessibleName()
+    assert panel.message.wordWrap()
