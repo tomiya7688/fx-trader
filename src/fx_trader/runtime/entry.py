@@ -62,13 +62,28 @@ class Candidate:
 
 
 # {
+#   "責務": {"PendingEntry": "まだ約定していない建ての注文1件の、証拠金と損失の見込みを保持する"},
+#   "フィールド": {
+#     "symbol": "銘柄", "margin": "割り当てた証拠金(円)", "loss": "損切りの時の損失の見込み(円)"
+#   }
+# }
+@dataclass(frozen=True)
+class PendingEntry:
+    symbol: str
+    margin: float
+    loss: float
+
+
+# {
 #   "責務": {"EntryContext": "判定の時点の口座の状態を保持する"},
 #   "フィールド": {
 #     "ts_ms": "判断の時刻", "balance": "仮想口座の残高", "realized_today": "当日の確定損益(円)",
 #     "positions": "建玉の一覧", "stop_of": "建玉の番号ごとの損切りの価格",
 #     "open_symbols": "建玉か、結果が確定していない建ての注文のある銘柄",
 #     "others": "(銘柄, 時間幅)ごとの、同じ銘柄の他の時間幅の向きの一覧",
-#     "stopped": "新規の注文を止める状態か(緊急停止、評価の停止、停止の途中)"
+#     "stopped": "新規の注文を止める状態か(緊急停止、評価の停止、停止の途中)",
+#     "pending": "約定を待つ建ての注文の証拠金と損失の見込み。残高にはまだ入っていない",
+#     "pending_unknown": "約定を待つ建ての注文のうち、証拠金が分からないものがあるか"
 #   }
 # }
 @dataclass(frozen=True)
@@ -81,6 +96,8 @@ class EntryContext:
     open_symbols: frozenset[str]
     others: Mapping[tuple[str, int], tuple[int, ...]]
     stopped: bool
+    pending: tuple[PendingEntry, ...] = ()
+    pending_unknown: bool = False
 
 
 # {
@@ -89,7 +106,8 @@ class EntryContext:
 #     "candidate": "予測", "reason": "okなら注文する。他は建てない理由",
 #     "request": "注文の依頼。建てない場合はNone", "stop_price": "約定の後に置く逆指値の価格",
 #     "expected_pnl": "建てた時に予想する利益(円)",
-#     "loss": "損切りになった時の損失の見込み(円。同時の損失の合計に足す)"
+#     "loss": "損切りになった時の損失の見込み(円。同時の損失の合計に足す)",
+#     "margin": "割り当てた証拠金(円。注文の間の使える額と銘柄・グループの上限に足す)"
 #   }
 # }
 @dataclass(frozen=True)
@@ -100,6 +118,7 @@ class Plan:
     stop_price: float | None = None
     expected_pnl: float = 0.0
     loss: float = 0.0
+    margin: float = 0.0
 
 
 # {
@@ -236,7 +255,8 @@ def _trust(item: Candidate) -> float:
 #     "候補ごとに条件を調べる",
 #     "通った候補を期待値÷費用の高い順に並べ(期待値が分からなければ自信の順)、同じ銘柄は1つだけにする",
 #     "使える証拠金を配分し、数量を決めて、注文の依頼と逆指値の価格を作る",
-#     "同時の損失の見込みは、今の建玉と、この時刻に作った注文の合計で数える"
+#     "同時の損失の見込みは、今の建玉と、約定を待つ注文と、この時刻に作った注文の合計で数える",
+#     "約定を待つ注文の証拠金は、使える額と銘柄・グループの上限から引く"
 #   ],
 #   "引数": {
 #     "candidates": "予測", "context": "口座の状態", "config": "設定", "providers": "部品"
@@ -264,6 +284,11 @@ def plan_entries(
         for number, item, _, _ in passed:
             results[number] = Plan(item, "daily_loss")
         passed = []
+    # 約定を待つ注文の証拠金が分からないと、使える額を見積もれないので新規は建てない(迷う時は建てない側)
+    if passed and context.pending_unknown:
+        for number, item, _, _ in passed:
+            results[number] = Plan(item, "pending_unknown")
+        passed = []
     # 設計どおり、期待値÷費用の高い順(期待値が分からない候補は、その後ろで自信の順)
     passed.sort(key=lambda row: (*_rank_key(row[1]), row[0]))
     taken: set[str] = set()
@@ -274,8 +299,13 @@ def plan_entries(
         else:
             taken.add(item.target.symbol)
             chosen.append((number, item, width, rate))
+    # 約定を待つ注文の証拠金は残高にまだ入っていないので、使える額と残高の余力の両方から引く
+    waiting = sum(pending.margin for pending in context.pending)
     usable = usable_margin(
-        risk, context.realized_today, context.balance.margin_used, context.balance.available
+        risk,
+        context.realized_today,
+        context.balance.margin_used + waiting,
+        context.balance.available - waiting,
     )
     groups = predict.portfolio.money_groups
 
@@ -294,6 +324,12 @@ def plan_entries(
         stop = context.stop_of.get(position.position_id)
         if stop is not None:
             open_risk += max(0.0, -position.side * (stop - position.entry_price) * position.units)
+    # 約定を待つ注文は建玉と同じく、銘柄とグループの使用額と同時の損失の見込みに数える
+    for pending in context.pending:
+        key = group_name(source, (pending.symbol,), groups)
+        used_symbol[pending.symbol] = used_symbol.get(pending.symbol, 0.0) + pending.margin
+        used_group[key] = used_group.get(key, 0.0) + pending.margin
+        open_risk += pending.loss
     allocations = {
         allocation.symbol: allocation
         for allocation in allocate(
@@ -390,4 +426,5 @@ def _size(
         stop,
         expected if math.isfinite(expected) else 0.0,
         sizing.expected_loss,
+        margin,
     )

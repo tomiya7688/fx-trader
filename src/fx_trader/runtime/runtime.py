@@ -63,7 +63,7 @@ from fx_trader.runtime.convert import (
     ledger_trade,
     trade_id,
 )
-from fx_trader.runtime.entry import Candidate, EntryContext, plan_entries
+from fx_trader.runtime.entry import Candidate, EntryContext, PendingEntry, plan_entries
 from fx_trader.runtime.live_wire import LiveSettings, wire_live
 from fx_trader.runtime.paper_account_trades import PaperTradesError, load_paper_trades
 from fx_trader.runtime.types import Providers, RuntimeConfig, Target
@@ -132,7 +132,9 @@ class _Pending:
 #   "責務": {"_Entry": "建てた注文1件の、決済と記録に必要な値を持つ"},
 #   "フィールド": {
 #     "key": "元の予測の鍵", "stop_price": "損切りの価格", "horizon_min": "予想の時間幅(分)",
-#     "expected_pnl": "建てた時に予想した利益(円)"
+#     "expected_pnl": "建てた時に予想した利益(円)",
+#     "margin": "割り当てた証拠金(円)。約定を待つ間、使える額から引く",
+#     "loss": "損切りの時の損失の見込み(円)。約定を待つ間、同時の損失に数える"
 #   }
 # }
 @dataclass(frozen=True)
@@ -141,6 +143,8 @@ class _Entry:
     stop_price: float
     horizon_min: int
     expected_pnl: float
+    margin: float = 0.0
+    loss: float = 0.0
 
 
 # {
@@ -1185,6 +1189,8 @@ class Runtime:
                     plan.stop_price,
                     plan.candidate.target.horizon_min,
                     plan.expected_pnl,
+                    plan.margin,
+                    plan.loss,
                 )
                 result = guarded_submit(
                     slot.manager, slot.trader, plan.request, plan.stop_price, "virtual"
@@ -1209,7 +1215,10 @@ class Runtime:
 
     # {
     #   "責務": {"_context"},
-    #   "処理": ["判定に使う口座の状態と、同じ銘柄の他の時間幅の向きを集める"],
+    #   "処理": [
+    #     "判定に使う口座の状態と、同じ銘柄の他の時間幅の向きを集める",
+    #     "約定を待つ建ての注文の証拠金と損失を集める。証拠金が分からない注文があれば印をつける"
+    #   ],
     #   "引数": {"slot": "口座", "now_ms": "現在の時刻"},
     #   "戻り値": {"context": "判定の時点の状態"}
     # }
@@ -1228,9 +1237,22 @@ class Runtime:
                 for (other_symbol, other_horizon), (until, direction) in slot.directions.items()
                 if other_symbol == symbol and other_horizon != horizon and until > now_ms
             )
+        # 約定を待つ建ての注文は、残高と建玉にまだ入らないので、別に集める
+        pending: list[PendingEntry] = []
+        pending_unknown = False
+        for order in slot.trader.orders:
+            if order.purpose != "entry" or order.state not in UNSETTLED_STATES:
+                continue
+            entry = slot.entries.get(order.client_id)
+            if entry is None:
+                pending_unknown = True
+                continue
+            pending.append(PendingEntry(order.symbol, entry.margin, entry.loss))
         return EntryContext(
             ts_ms=now_ms,
             balance=slot.account.get_balance(),
+            pending=tuple(pending),
+            pending_unknown=pending_unknown,
             realized_today=slot.account.realized_pnl(now_ms),
             positions=positions,
             stop_of={
