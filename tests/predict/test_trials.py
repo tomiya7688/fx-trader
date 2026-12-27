@@ -492,7 +492,9 @@ def test_selection_period_is_claimed_once_per_key(store):
     # 組み合わせの鍵と同じ期間は、2回目を拒否する
     assert store.claim_selection_period("portfolio:abc", 0, 10 * DAY_MS) is True
     assert store.claim_selection_period("portfolio:abc", 0, 10 * DAY_MS) is False
-    # 同じ鍵でも期間が違えば、別の記録として使える
+    # 終わりが1分ずれても期間が重なるので、同じ組み合わせは拒否する
+    assert store.claim_selection_period("portfolio:abc", 0, 10 * DAY_MS + 60_000) is False
+    # 期間が重ならなければ、同じ鍵でも使える
     assert store.claim_selection_period("portfolio:abc", 10 * DAY_MS, 20 * DAY_MS) is True
     # 別の組み合わせは、同じ期間でも使える
     assert store.claim_selection_period("portfolio:def", 0, 10 * DAY_MS) is True
