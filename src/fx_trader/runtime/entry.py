@@ -22,6 +22,7 @@ from fx_trader.modes.emergency import stale_quote
 from fx_trader.predict.backtest import Costs
 from fx_trader.predict.models import Prediction
 from fx_trader.predict.portfolio import _market_class, group_name, lot_for
+from fx_trader.predict.registry import STALE_MS
 from fx_trader.runtime.types import Providers, RuntimeConfig, Target
 from fx_trader.trading.records import Balance, OrderRequest, Position
 from fx_trader.trading.risk import (
@@ -115,9 +116,23 @@ def _safe(name: str, call):
 
 
 # {
+#   "責務": {"prediction_stale": "予想の時刻が判断の時刻に対して古すぎて、建ててはいけないかを返す"},
+#   "処理": ["判断の時刻から予想の時刻を引いた差が、予測の鮮度の許容(2分)を超えたら真にする"],
+#   "引数": {"prediction_ts_ms": "予想の時刻", "now_ms": "判断の時刻"},
+#   "戻り値": {"stale": "古ければTrue。予想の時刻が未来ならFalse"},
+#   "補足": [
+#     "許容は predict/registry の STALE_MS(2分)。予想の時刻は足の境界に揃えた値なので、step を足さず、再起動後の前の境界の予想も建てない",
+#     "緊急停止にはしない。建てる候補を1件ずつ止めるだけ"
+#   ]
+# }
+def prediction_stale(prediction_ts_ms: int, now_ms: int) -> bool:
+    return now_ms - prediction_ts_ms > STALE_MS
+
+
+# {
 #   "責務": {"_check": "1件の候補が、建てる条件を満たすかを調べる"},
 #   "処理": [
-#     "向きの一致、円の値、予想値幅と費用、スプレッド、時間帯、停止、重複、時間幅を調べる",
+#     "向きの一致、気配と予想の鮮度、円の値、予想値幅と費用、スプレッド、時間帯、停止、重複、時間幅を調べる",
 #     "現物の売りと、損切りの幅と価格を作れない場合を除く"
 #   ],
 #   "引数": {
@@ -139,6 +154,9 @@ def _check(
     # 気配が古い合図では建てない(緊急停止の60秒とは別の、短い基準)
     if stale_quote(config.modes, quote.ts_ms, context.ts_ms):
         return "stale_quote", None, None
+    # 予想の時刻が判断時刻から2分を超えて古い合図では建てない(外部の戦略は合成の時刻なので除く)
+    if not item.external and prediction_stale(prediction.ts_ms, context.ts_ms):
+        return "stale_prediction", None, None
     rate = _safe("rate", lambda: providers.rate(target.symbol, context.ts_ms))
     if rate is None or not rate > 0:
         return "no_rate", None, None

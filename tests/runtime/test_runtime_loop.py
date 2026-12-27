@@ -1,5 +1,6 @@
 import sqlite3
 from collections import Counter
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -551,3 +552,34 @@ def test_one_approval_request_writes_one_mode_change(ledger, status, monkeypatch
         if change.scope == SYMBOL and change.mode == "practice"
     ]
     assert [item.status for item in status.requests()] == ["done"]
+
+
+def lagged(lag_ms: int):
+    """判断時刻より lag_ms 古い時刻の予測を返す部品を作る(鮮度の検査の試験用)"""
+    base = predictor()
+
+    def predict(item, now_ms):
+        return replace(base(item, now_ms), ts_ms=now_ms - lag_ms)
+
+    return predict
+
+
+def test_a_prediction_older_than_the_two_minute_limit_is_never_entered(ledger, status):
+    runtime = make(ledger, status, predict=lagged(3 * MINUTE_MS))
+    assert runtime.start(START) == []
+    run(runtime, START, START + HOUR_MS)
+    reasons = {item.reason for item in load(ledger, Decision)}
+    assert "stale_prediction" in reasons
+    assert "ok" not in reasons
+    assert not load(ledger, Trade)
+
+
+def test_a_direction_is_kept_until_the_label_end_of_its_prediction_time(ledger, status):
+    # 保持期限は判断時刻ではなく、予想の時刻＋時間幅で決まる(予想の時刻が1分前の時に差が出る)
+    runtime = make(ledger, status, predict=lagged(MINUTE_MS))
+    assert runtime.start(START) == []
+    run(runtime, START, START + 2 * MINUTE_MS)
+    ends = {item.ts_ms + item.horizon_min * MINUTE_MS for item in load(ledger, Prediction)}
+    untils = {until for slot in runtime.slots.values() for until, _ in slot.directions.values()}
+    assert untils
+    assert untils <= ends
