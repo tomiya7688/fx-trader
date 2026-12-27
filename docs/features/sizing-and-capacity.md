@@ -218,7 +218,7 @@
 
 | 部品 | 役割 |
 | --- | --- |
-| `integration/sizing.py` | 約定の列を歩く影響の模擬、予算の格子の走査、ケリー、最適域（順位の平均とパレート）。純粋関数 |
+| `integration/sizing.py` | 約定の列を歩く影響の模擬、予算の格子の走査、ケリー、最適域（順位の平均とパレート）。純粋関数。`simulate_trades` と `simulate_daily` は稼働する取引・日の損益・価格・滑り等に NaN や inf があると ValueError で止める（黙って見送り・0円にしない） |
 | `integrate --budget 円 [--frac --leverage --loss-cap --kelly]` | 統合の日の損益を円にして、日勝率と下限、シャープ、最悪、DD、破産、前半・後半・直近を出す |
 | `scripts/research/sizing_impact.py` | 取引一覧と1日分ずつ取るGMOの約定から、大きさ別の滑りの表を作る |
 | `scripts/research/sizing_grid.py` | 影響の表、格子、規則、流れの表を出す |
