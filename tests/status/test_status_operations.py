@@ -3,8 +3,8 @@ from dataclasses import replace
 import pytest
 from status_data import NOW, open_stores, sample_snapshot
 
-from fx_trader.ledger.journal import load, save
-from fx_trader.ledger.records import ModeChange
+from fx_trader.ledger.journal import latest_live_stop, load, save
+from fx_trader.ledger.records import LiveStop, ModeChange
 from fx_trader.modes.state import make_reason
 from fx_trader.status.operations import (
     OPERATIONS,
@@ -272,3 +272,38 @@ def test_close_all_preview_uses_the_shared_number_format(tmp_path):
     accounts = (AccountDetail("main", "model", "evaluation", None, (position,)),)
     _, status = open_stores(tmp_path, replace(sample_snapshot(), accounts=accounts))
     assert ("建玉1", "main USD_JPY 買い 1,000,000") in close_all_preview(status, NOW).lines
+
+
+STOP = LiveStop(NOW - 500, True, "reconcile_mismatch", "テスト")
+
+
+def test_release_of_the_live_stop_does_not_change_modes(tmp_path):
+    # 実口座の停止だけの時は、解除の記録だけを足す。モードも依頼も作らない
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    save(ledger, [ModeChange(NOW - 600, "all", "practice", "テスト"), STOP])
+    before = load(ledger, ModeChange)
+    result = submit_operation(ledger, status, "release_emergency", NOW)
+    assert result.accepted is True and result.code == "real_released"
+    assert latest_live_stop(ledger).active is False
+    assert latest_modes(ledger)["all"].mode == "practice"
+    assert load(ledger, ModeChange) == before
+    assert status.requests() == []
+
+
+def test_release_of_both_stops_records_both(tmp_path):
+    # 仮想の緊急停止と実口座の停止があれば、両方を解除して依頼を作る
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    save(ledger, [ModeChange(NOW - 600, "all", "emergency", "テスト"), STOP])
+    result = submit_operation(ledger, status, "release_emergency", NOW)
+    assert result.accepted is True and result.code == "accepted"
+    assert latest_live_stop(ledger).active is False
+    assert latest_modes(ledger)["all"].mode == "evaluation"
+
+
+def test_release_for_another_account_keeps_the_live_stop(tmp_path):
+    # main 以外の口座の解除は、実口座の停止に触れない
+    ledger, status = open_stores(tmp_path, sample_snapshot())
+    save(ledger, [STOP])
+    result = submit_operation(ledger, status, "release_emergency", NOW, account_id="other")
+    assert result.accepted is False and result.code == "not_emergency"
+    assert latest_live_stop(ledger).active is True

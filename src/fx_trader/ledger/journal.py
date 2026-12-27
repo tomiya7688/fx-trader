@@ -12,6 +12,7 @@ from typing import Any
 
 from fx_trader.ledger.records import (
     KINDS,
+    LiveStop,
     ModeChange,
     Order,
     from_dict,
@@ -71,6 +72,18 @@ def load[T](store: Store, cls: type[T], *, history: bool = False) -> list[T]:
         rows = [(row_id, key, "", body) for key, (row_id, body) in latest.items()]
         rows.sort(key=lambda row: row[0])
     return [from_dict(cls, body) for _, _, _, body in rows]
+
+
+# {
+#   "責務": {"latest_live_stop": "実口座の停止の、今の状態の記録を返す"},
+#   "処理": ["鍵が空の同じ記録なので、読み出すと最後の1件だけになる"],
+#   "引数": {"store": "保存先"},
+#   "戻り値": {"stop": "最後の記録。一度も無ければNone"},
+#   "エラー": {"KeyError, TypeError, ValueError": "記録が壊れている"}
+# }
+def latest_live_stop(store: Store) -> LiveStop | None:
+    found = load(store, LiveStop)
+    return found[-1] if found else None
 
 
 # {
