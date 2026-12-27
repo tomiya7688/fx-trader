@@ -486,3 +486,29 @@ def test_current_time_is_used_for_the_future_check(store):
     with pytest.raises(ValueError):
         fixed_start(store, "EUR_JPY", 15, now + DAY_MS, 90)
     use_holdout(store, "v1", "USD_JPY", 15, 1000, now)
+
+
+def test_selection_period_is_claimed_once_per_key(store):
+    # 組み合わせの鍵と同じ期間は、2回目を拒否する
+    assert store.claim_selection_period("portfolio:abc", 0, 10 * DAY_MS) is True
+    assert store.claim_selection_period("portfolio:abc", 0, 10 * DAY_MS) is False
+    # 終わりが1分ずれても期間が重なるので、同じ組み合わせは拒否する
+    assert store.claim_selection_period("portfolio:abc", 0, 10 * DAY_MS + 60_000) is False
+    # 期間が重ならなければ、同じ鍵でも使える
+    assert store.claim_selection_period("portfolio:abc", 10 * DAY_MS, 20 * DAY_MS) is True
+    # 別の組み合わせは、同じ期間でも使える
+    assert store.claim_selection_period("portfolio:def", 0, 10 * DAY_MS) is True
+
+
+def test_selection_records_do_not_move_the_holdout_boundary(store):
+    candidate = LAST_MS - 90 * DAY_MS
+    earliest = 0
+    kwargs = {"fresh": True, "move_after_ms": 30 * DAY_MS}
+    first = store.advance_holdout_boundary("USD_JPY", 15, candidate, earliest, **kwargs)
+    assert first == (None, candidate)
+    # 組み合わせの確かめる期間は、市場の使用の記録ではないので境目を動かさない
+    assert store.claim_selection_period("portfolio:abc", 0, candidate + 40 * DAY_MS) is True
+    later = store.advance_holdout_boundary(
+        "USD_JPY", 15, candidate + 10 * DAY_MS, earliest, **kwargs
+    )
+    assert later == (candidate, candidate)

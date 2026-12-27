@@ -17,6 +17,7 @@
 #     "損失の上限は倍率を掛けても変えません"
 #   ]
 # }
+import hashlib
 import heapq
 import math
 import time
@@ -2507,6 +2508,10 @@ def run_portfolio(
         if any(is_day_horizon(item.candidate.horizon_min) for item in result["chosen"]):
             record["carry_verified"] = config.portfolio.carry.verified
         report("確かめる期間の模擬")
+        # 成績を表示・保存する前に使用を記録し、同じ組み合わせが同じ期間を2回使えないようにする
+        key = _selection_key(result["chosen"])
+        if not store.claim_selection_period(key, result["split_ms"], result["end_ms"]):
+            raise ValueError(f"確かめる期間は、この組み合わせでは使用済みです: {key}")
         failed: list[tuple[Candidate, str]] = []
         confirm, days = _confirm(found, prices, config, result, failed)
         if failed:
@@ -2586,6 +2591,22 @@ def _quality_filter(
         else:
             reject(item, reasons[key])
     return usable, judged
+
+
+# {
+#   "責務": {"_selection_key": "選んだ版の組み合わせを、使用の記録の鍵にする"},
+#   "処理": [
+#     "選んだ版の取引先と名前を並べ、順番によらないようにする",
+#     "取引先と名前のSHA256の先頭16桁に、portfolio:の接頭辞を付ける"
+#   ],
+#   "引数": {"chosen": "選んだ版と条件の一覧"},
+#   "戻り値": {"key": "例: portfolio:0123456789abcdef。版の名前とは衝突しない"},
+#   "補足": ["同じ版の組み合わせなら、条件を変えても同じ鍵になります"]
+# }
+def _selection_key(chosen: Sequence[Chosen]) -> str:
+    names = sorted(f"{item.candidate.trade_venue}:{item.candidate.version}" for item in chosen)
+    digest = hashlib.sha256("\n".join(names).encode("utf-8")).hexdigest()
+    return f"portfolio:{digest[:16]}"
 
 
 # {

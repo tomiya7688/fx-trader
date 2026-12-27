@@ -66,6 +66,11 @@ def _holdout_key(market: str, horizon_min: int) -> str:
     return f"holdout_start:{market}:{horizon_min}"
 
 
+# 組み合わせの確かめる期間の使用の記録は、市場の名前と衝突しない名前と時間幅0で保存する
+_SELECTION_SYMBOL = "portfolio"
+_SELECTION_HORIZON_MIN = 0
+
+
 # {
 #   "責務": {"Store": "SQLiteの1ファイルへの読み書きをまとめる"},
 #   "フィールド": {"_db": "SQLiteの接続。作ったスレッドだけで使う"},
@@ -527,6 +532,46 @@ class Store:
                     horizon_min,
                     period_start_ms,
                 ),
+            )
+        return cursor.rowcount == 1
+
+    # {
+    #   "責務": {"claim_selection_period": "確かめる期間の使用を、鍵と期間ごとに1回だけ記録する"},
+    #   "処理": [
+    #     "書き込みを予約して、調べてから追加するまで別の処理が変えないようにする",
+    #     "同じ鍵の記録と期間が重なれば追加しない（終わりは実行で変わるため名前では判定しない）",
+    #     "なければ、市場の名前の代わりに組み合わせの名前で追加する"
+    #   ],
+    #   "引数": {
+    #     "key": "組み合わせの鍵(portfolio:で始まり、版の名前と衝突しない)",
+    #     "period_start_ms": "確かめる期間の開始(含む)",
+    #     "period_end_ms": "確かめる期間の終了(含まない)"
+    #   },
+    #   "戻り値": {"claimed": "記録できたらTrue。同じ鍵で期間が重なる記録があればFalse"},
+    #   "副作用": {"データベース": "使った鍵と期間を追加する"},
+    #   "補足": [
+    #     "symbolには組み合わせの名前を入れるため、市場と時間幅の境目の計算には入りません",
+    #     "同じ鍵で期間が重ならなければ、別の期間として記録できます"
+    #   ]
+    # }
+    def claim_selection_period(self, key: str, period_start_ms: int, period_end_ms: int) -> bool:
+        start, end = int(period_start_ms), int(period_end_ms)
+        now = datetime.now(UTC).isoformat(timespec="seconds")
+        # 終わりは読んだデータで決まり実行のたびに変わるため、名前ではなく期間の重なりで判定する
+        name = f"{key}@{start}-{end}"
+        with self._db:
+            self._db.execute("BEGIN IMMEDIATE")
+            used = self._db.execute(
+                "SELECT period_start_ms, period_end_ms FROM holdout_uses"
+                " WHERE symbol=? AND horizon_min=? AND substr(version, 1, ?)=?",
+                (_SELECTION_SYMBOL, _SELECTION_HORIZON_MIN, len(key), key),
+            ).fetchall()
+            if any(old_start < end and old_end > start for old_start, old_end in used):
+                return False
+            cursor = self._db.execute(
+                "INSERT INTO holdout_uses SELECT ?, ?, ?, ?, ?, ? WHERE NOT EXISTS ("
+                "SELECT 1 FROM holdout_uses WHERE version=?)",
+                (name, _SELECTION_SYMBOL, _SELECTION_HORIZON_MIN, start, end, now, name),
             )
         return cursor.rowcount == 1
 
