@@ -73,22 +73,31 @@ def calendar_url(symbol: str, year: int, month: int) -> str:
 #   "責務": {"parse_calendar": "月の表のJSONを、行の一覧にする"},
 #   "処理": [
 #     "状態が0でなければ失敗にする", "日付、買い、売り、日数を読む",
-#     "買いと売りは有限の数値だけ受け付ける",
-#     "使う日(wanted)でない行の非有限な買い・売りは、その行だけ飛ばす(月全体は拒否しない)"
+#     "買いは有限の数値だけ受け付ける",
+#     "売りは sell_needed が真のときだけ有限を求め、偽なら非有限を0として持つ",
+#     "使う日(wanted)でない行の非有限な値は、その行だけ飛ばす(月全体は拒否しない)"
 #   ],
 #   "引数": {
 #     "body": "JSONの本文", "symbol": "銘柄",
-#     "wanted": "使う日かを返す関数。Noneなら全行を検査する"
+#     "wanted": "使う日かを返す関数。Noneなら全行を検査する",
+#     "sell_needed": "売りを使うか。偽なら台帳の経路で、使わない売りの非有限を許す(0として持つ)"
 #   },
 #   "戻り値": {"rows": "SwapRowの一覧"},
 #   "エラー": {
 #     "ValueError": "状態が0でない、形が違う",
-#     "SourceError": "使う日の買いまたは売りがNaNや無限大"
+#     "SourceError": "使う日の買いがNaNや無限大、または sell_needed が真で使う日の売りがNaNや無限大"
 #   },
-#   "補足": ["使わない日の欠けを月全体の失敗にすると、その日の記録が止まるため"]
+#   "補足": [
+#     "使わない日の欠けを月全体の失敗にすると、その日の記録が止まるため",
+#     "台帳は売りを使わないので、使う日の非有限な売りで記録を止めない"
+#   ]
 # }
 def parse_calendar(
-    body: bytes, symbol: str, wanted: Callable[[dt.date], bool] | None = None
+    body: bytes,
+    symbol: str,
+    wanted: Callable[[dt.date], bool] | None = None,
+    *,
+    sell_needed: bool = True,
 ) -> list[SwapRow]:
     payload = json.loads(body)
     if payload.get("status") != 0:
@@ -99,7 +108,7 @@ def parse_calendar(
         day = dt.date(int(text[:4]), int(text[4:6]), int(text[6:]))
         try:
             buy = finite_float(item["swapBuy"])
-            sell = finite_float(item["swapSell"])
+            sell = _sell_value(item["swapSell"], sell_needed)
         except SourceError:
             # 使わない日の非有限な値は、その1行だけの欠けとして飛ばす
             if wanted is not None and not wanted(day):
@@ -110,6 +119,25 @@ def parse_calendar(
 
 
 # {
+#   "責務": {"_sell_value": "売りの値を読む。台帳の経路では使わない売りの非有限を0にする"},
+#   "処理": [
+#     "有限なら値を返す",
+#     "非有限でsell_neededが真なら拒否し、偽なら0を返す(台帳は売りを使わない)"
+#   ],
+#   "引数": {"raw": "JSONの売りの値", "sell_needed": "売りを使うか"},
+#   "戻り値": {"sell": "有限の売り。使わない非有限の時は0"},
+#   "エラー": {"SourceError": "sell_neededが真で、売りが非有限"}
+# }
+def _sell_value(raw: object, sell_needed: bool) -> float:
+    try:
+        return finite_float(raw)
+    except SourceError:
+        if sell_needed:
+            raise
+        return 0.0
+
+
+# {
 #   "責務": {"fetch_history": "銘柄と月の範囲の、スワップの表を取得する"},
 #   "処理": [
 #     "月ごとに取得して読む。空の月は飛ばす",
@@ -117,7 +145,8 @@ def parse_calendar(
 #   ],
 #   "引数": {
 #     "symbols": "銘柄", "months": "(年, 月)の列", "get": "URLから本文を返す関数",
-#     "wanted": "使う日かを返す関数。Noneなら全行を検査する"
+#     "wanted": "使う日かを返す関数。Noneなら全行を検査する",
+#     "sell_needed": "売りを使うか。台帳の経路だけ偽にする"
 #   },
 #   "戻り値": {"rows": "SwapRowの一覧"}
 # }
@@ -126,12 +155,15 @@ def fetch_history(
     months: Iterable[tuple[int, int]],
     get: Callable[[str], bytes],
     wanted: Callable[[dt.date], bool] | None = None,
+    *,
+    sell_needed: bool = True,
 ) -> list[SwapRow]:
     rows: list[SwapRow] = []
     span = list(months)
     for symbol in symbols:
         for year, month in span:
-            rows.extend(parse_calendar(get(calendar_url(symbol, year, month)), symbol, wanted))
+            body = get(calendar_url(symbol, year, month))
+            rows.extend(parse_calendar(body, symbol, wanted, sell_needed=sell_needed))
     return rows
 
 

@@ -108,7 +108,10 @@ def _epoch_s(text: str) -> float:
 #   },
 #   "戻り値": {"trades": "約定。ファイルがない日(404)はNone"},
 #   "副作用": {"ファイル": "cache_dirに日のcsv.gzを書く", "通信": "GMOの公開ファイルを1件取得する"},
-#   "エラー": {"FetchError": "再試行を使い切った、壊れたファイル"}
+#   "エラー": {
+#     "FetchError": "再試行を使い切った、壊れたファイル",
+#     "SourceError": "非有限の値を含む控えが残り、取り直しが404だった(その日を欠けにしない)"
+#   }
 # }
 def fetch_day(
     symbol: str,
@@ -119,21 +122,26 @@ def fetch_day(
     opener: Callable | None = None,
 ) -> Trades | None:
     path = None if cache_dir is None else cache_dir / f"{day:%Y%m%d}_{symbol}.csv.gz"
+    # 非有限の控えを読めなかった時の失敗。取り直しが404のときに伝える
+    cached_failure: SourceError | None = None
     if path is not None and path.exists():
         try:
             return parse_trades(path.read_bytes())
         except FetchError:
             # 途中で切れた控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
             path.unlink(missing_ok=True)
-        except SourceError:
+        except SourceError as cached_error:
             # NaNを含む控えは消さずに残し、下で取り直す。取り直しが失敗しても、
             # 共有の控えは非有限のまま残り、読み手は拒否できる（消すと欠けとして誤読される）
-            pass
+            cached_failure = cached_error
     options = {} if opener is None else {"opener": opener}
     try:
         body = get_bytes(trades_url(symbol, day), limiter=limiter, user_agent=USER_AGENT, **options)
     except HttpStatusError as error:
         if error.status == 404:
+            if cached_failure is not None:
+                # 非有限の控えが残ったまま取り直しが無いと、その日が黙って欠けになるため失敗にする
+                raise cached_failure from error
             return None
         raise
     trades = parse_trades(body)

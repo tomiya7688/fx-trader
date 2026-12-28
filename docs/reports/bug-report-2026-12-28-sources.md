@@ -32,12 +32,16 @@
   - 再現: 価格 `nan` の行を含むファイルで `price` に `nan` が入った。テスト（`tests/sources/test_gmo_trades.py`）で、価格・数量の `nan`・`inf`・`-Infinity`・`1e400` が `SourceError` にならないことを、修正前に失敗として確認した。
   - 修正: 共通の `finite_float`（`sources/__init__.py`）で読み、有限でなければ `NonFiniteValue` にする。ファイル全体の失敗になり、1行だけの除外はしない（`gmo_trades` は行単位の除外を持たないため、`"abc"` と同じ扱い）。
   - 控えの扱い（CodeRabbit の指摘への対応）: 非有限の値を含む控えは削除せず残す。取り直しが成功すれば、完成したファイルで置き換える。取り直しが失敗しても、共有の控えは非有限のまま残るため、他の読み手は拒否できる（削除すると欠けとして誤読されていた）。切れた控え（`FetchError`）は従来どおり捨てる。
-  - 検証: `tests/sources/test_gmo_trades.py::test_cached_non_finite_survives_failed_refetch` を修正前に失敗として確認した。
+  - 取り直しが404の時（2026-12-28、CodeRabbitの2回目の指摘を受けた修正）: 非有限の控えが残ったまま取り直しが404になると、従来は `None` を返し、`fetch_days` がその日を黙って除外していた。この場合は `SourceError` にする。控えが無い404は従来どおり `None`（その日はファイルがない）。
+  - 検証: `tests/sources/test_gmo_trades.py::test_cached_non_finite_survives_failed_refetch` を修正前に失敗として確認した。`tests/sources/test_gmo_trades.py::test_cached_non_finite_with_404_refetch_is_source_error` を修正前に失敗（`None` が返った）として確認した。
 - 不具合: `sources/gmo_swaps.py` の `parse_calendar` が、`swapBuy`・`swapSell` の `NaN`・`Infinity`・文字列の `"nan"` を通していた。
   - 再現: テスト（`tests/sources/test_gmo_swaps.py`）で4件、修正前に失敗として確認した。
   - 修正: `finite_float` で読み、有限でなければ `NonFiniteValue` にする。
   - 範囲外の扱い（CodeRabbit の指摘への対応）: `fetch_history` と `parse_calendar` に `wanted`（使う日かを返す関数）を足した。`carry_forward` は前の日の行から今日の前までを `wanted` に渡す。使わない日の非有限な行だけをその1行で飛ばし、月全体は拒否しない。使う日の非有限な値は従来どおり拒否し、`carry_forward` は記録しない。
   - 検証: `tests/sources/test_gmo_swaps.py::test_non_finite_outside_wanted_days_is_skipped` と `tests/predict/test_carry_forward.py::test_run_forward_ignores_non_finite_outside_used_days` を修正前に失敗として確認した。
+- 不具合（2026-12-28、CodeRabbitの2回目の指摘）: ペソ円キャリー台帳は買いと付与日数しか使わないのに、対象日の売りが非有限だけで `run_forward` が失敗し（終了コード1）、記録と配分器が止まっていた。
+  - 修正: `parse_calendar` と `fetch_history` に `sell_needed`（既定は真）を足した。台帳の経路（`carry_forward`）だけ偽を渡す。偽の時は使う日の売りの非有限を許し、その売りは有限の0として `SwapRow` に持つ（台帳は売りを書かないため、0が保存や損益に混ざらない）。買いと付与日数の検査は両方の経路で保つ。`wanted` なしの全履歴の経路は、従来どおり両側を検査する。
+  - 検証: `tests/sources/test_gmo_swaps.py::test_sell_not_needed_skips_only_unused_sell` と `tests/predict/test_carry_forward.py::test_run_forward_accepts_non_finite_sell_on_used_day` を、修正前（台帳の経路で `sell_needed=False` を渡さない状態）に失敗として確認した。
 - 補足: 数値でない文字列（`abc` など）の扱いは変えていない。従来どおり `ValueError`（約定は `FetchError`）になる。
 
 ## 否定（読みで問題なしと判断した）
@@ -61,6 +65,8 @@
   - 内訳: `tests/sources/test_decimal_value.py` 9件、`tests/sources/test_gmo_trades.py` と `tests/sources/test_gmo_swaps.py` の計17件（新規10件を含む）。
 - 全テストは、この報告の範囲外（未実行）。
 - 整形と検査: 変えた8ファイル（`src/fx_trader/sources/` の `__init__.py`・`yahoo.py`・`gmo_trades.py`・`gmo_swaps.py`、`tests/test_yahoo.py`、`tests/sources/test_decimal_value.py`・`test_gmo_trades.py`・`test_gmo_swaps.py`）に `ruff format --check` と `ruff check` を実行し、どちらも終了コード0。
+- 2026-12-28の2回目の修正の検証: `pytest tests/sources tests/predict/test_carry_forward.py tests/ledger` は終了コード0で184件が通過（`.venv/Scripts/python.exe -m pytest -q -p no:cacheprovider ...`）。`tests/predict` 全体・`tests/ops/test_allocator_forward.py`・`tests/allocation` は別に実行した（結果は完了報告に記録）。
+- 整形と検査（2回目）: 変えた6ファイル（`src/fx_trader/sources/gmo_swaps.py`・`gmo_trades.py`、`src/fx_trader/predict/carry_forward.py`、`tests/sources/test_gmo_swaps.py`・`test_gmo_trades.py`、`tests/predict/test_carry_forward.py`）に `ruff format --check` と `ruff check` を実行し、どちらも終了コード0。
 - 文書の検査: `python tools/check_docs.py docs` は終了コード0（結果: 問題なし）。
 
 ## 改善案

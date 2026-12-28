@@ -103,3 +103,37 @@ def test_non_finite_outside_wanted_days_is_skipped():
         fetch_history(["MXN_JPY"], [(2024, 1)], get, wanted=lambda day: True)
     with pytest.raises(SourceError):
         fetch_history(["MXN_JPY"], [(2024, 1)], get)
+
+
+# {
+#   "責務": {
+#     "test_sell_not_needed_skips_only_unused_sell":
+#       "台帳が使わない売りの非有限値だけを許し、買いと全履歴の検査は保つ"
+#   },
+#   "処理": [
+#     "使う日の売りがNaNでも、sell_needed=Falseなら通り、売りは有限の0として持つ",
+#     "使う日の買いがNaNなら、sell_needed=Falseでも拒否する",
+#     "sell_neededの既定(全履歴)ではNaNの売りを拒否する"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_sell_not_needed_skips_only_unused_sell():
+    sell_nan = {"swapDate": 20240104, "swapSell": "nan", "swapBuy": "48", "swapDays": 2}
+    buy_nan = {"swapDate": 20240104, "swapSell": "-62", "swapBuy": "nan", "swapDays": 2}
+
+    def get(url):
+        return _body([sell_nan])
+
+    rows = fetch_history(["MXN_JPY"], [(2024, 1)], get, wanted=lambda day: True, sell_needed=False)
+    assert len(rows) == 1 and rows[0].buy == 48.0 and rows[0].sell == 0.0
+    with pytest.raises(SourceError):
+        fetch_history(["MXN_JPY"], [(2024, 1)], get, wanted=lambda day: True)
+
+    def get_buy_nan(url):
+        return _body([buy_nan])
+
+    with pytest.raises(SourceError):
+        fetch_history(
+            ["MXN_JPY"], [(2024, 1)], get_buy_nan, wanted=lambda day: True, sell_needed=False
+        )

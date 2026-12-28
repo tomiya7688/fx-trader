@@ -177,3 +177,24 @@ def test_cached_non_finite_survives_failed_refetch(tmp_path):
     assert path.exists()
     with pytest.raises(SourceError):
         parse_trades(path.read_bytes())
+
+
+# {
+#   "責務": {
+#     "test_cached_non_finite_with_404_refetch_is_source_error":
+#       "NaNの控えが残り取り直しが404のときは、その日を欠けにせずSourceErrorにする"
+#   },
+#   "処理": ["NaNの控えを置き、取り直しを404にして、SourceErrorになり控えが残ることを確かめる"],
+#   "引数": {"tmp_path": "一時の保存先"},
+#   "戻り値": []
+# }
+def test_cached_non_finite_with_404_refetch_is_source_error(tmp_path):
+    def opener(request, timeout):
+        raise HTTPError(request.full_url, 404, "x", None, None)
+
+    limiter = RateLimiter(0.0)
+    path = tmp_path / "20250601_BTC.csv.gz"
+    path.write_bytes(gzip.compress(CSV.replace("100.6", "nan").encode()))
+    with pytest.raises(SourceError):
+        fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
+    assert path.exists()

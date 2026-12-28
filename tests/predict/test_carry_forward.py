@@ -1,5 +1,6 @@
 import datetime as dt
 import json
+import math
 
 import numpy as np
 import pytest
@@ -326,3 +327,40 @@ def test_run_forward_ignores_non_finite_outside_used_days(tmp_path):
     out = []
     assert run_forward(path, _now(nxt), 8.0, (dates, values), _rates(), body, echo=out.append) == 0
     assert Ledger(path).get(nxt) is not None
+
+
+# {
+#   "責務": {
+#     "test_run_forward_accepts_non_finite_sell_on_used_day":
+#       "台帳が使わない売りがNaNでも記録し、NaNを台帳に書かない"
+#   },
+#   "処理": [
+#     "使う日の買いは有限、売りだけNaNの行を置いて記録し、0を返すことを確かめる",
+#     "記録の買いと損益は有限で、台帳の本文にnanが無いことを確かめる"
+#   ],
+#   "引数": {"tmp_path": "一時の台帳の保存先"},
+#   "戻り値": []
+# }
+def test_run_forward_accepts_non_finite_sell_on_used_day(tmp_path):
+    path = tmp_path / "l.csv"
+    dates, values = _vix(last=11.0)
+    update(path, DAY, (True, "a"), 8.0, None, None)
+    nxt = DAY + dt.timedelta(days=1)
+
+    def body(url):
+        rows = [
+            {
+                "swapDate": int(DAY.strftime("%Y%m%d")),
+                "swapSell": "nan",
+                "swapBuy": "2",
+                "swapDays": 1,
+            },
+        ]
+        return json.dumps({"status": 0, "data": rows}).encode()
+
+    out = []
+    assert run_forward(path, _now(nxt), 8.0, (dates, values), _rates(), body, echo=out.append) == 0
+    row = Ledger(path).get(nxt)
+    assert row is not None and row.swap_jpy_per_10k == 2.0
+    assert math.isfinite(row.pnl_yen)
+    assert "nan" not in path.read_text(encoding="utf-8").lower()

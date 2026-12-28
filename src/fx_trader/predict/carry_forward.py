@@ -602,12 +602,14 @@ def run_forward(
     swap = None
     if previous is not None and previous.hold:
         try:
-            # 使う日(前の日の行から今日の前まで)の外の非有限な行は、記録に影響させない
+            # 使う日(前の日の行から今日の前まで)の外の非有限な行は、記録に影響させない。
+            # 台帳は買いと付与日数だけを使うので、使わない売りの非有限では止めない
             rows = fetch_history(
                 [SYMBOL],
                 _months(previous.day, day),
                 get,
                 wanted=lambda d: previous.day <= d < day,
+                sell_needed=False,
             )
         except Exception as error:  # noqa: BLE001 取得の失敗は記録しない理由として表示する
             echo(f"失敗: スワップを取得できません: {error}。記録しません")
