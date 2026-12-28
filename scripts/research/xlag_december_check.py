@@ -36,9 +36,11 @@ TEN = (
 #   "責務": {"december_summary": "12月の同じ日だけで、10版の平均と基準1の差の区間と、取引の有無を出す"},
 #   "処理": [
 #     "必要なラベルが結果に全部あるかを確かめ、無ければ ValueError にする",
-#     "日付の軸を test_start_day から作り、first_december 以降の日の位置を求める",
+#     "全版の日次の長さが基準1と同じかを確かめ、違えば ValueError にする",
+#     "日付の軸を test_start_day から作り、first_december 以上・翌年1月1日未満の日の位置を求める",
+#     "12月の日が0件なら ValueError にする",
 #     "10版の日次損益を日ごとに平均し、基準1との差の系列を作る",
-#     "差の系列に定常ブートストラップの区間を付け、各版の12月の損益が0でない日数を数える"
+#     "差の系列に定常ブートストラップの区間を付け、10版と基準1の12月の損益が0でない日数を数える"
 #   ],
 #   "引数": {
 #     "result": "xlag_ev_run.py の出力JSON(辞書)",
@@ -52,17 +54,24 @@ def december_summary(result: dict, first_december: dt.date) -> dict:
     absent = [label for label in wanted if label not in versions]
     if absent:
         raise ValueError(f"結果に無いラベルがあります: {absent}")
-    start = dt.date.fromisoformat(result["test_start_day"])
-    days = [start + dt.timedelta(days=i) for i in range(len(versions[BASE]["daily_lev1_bp"]))]
-    picked = np.array([day >= first_december for day in days])
     series = {label: np.asarray(versions[label]["daily_lev1_bp"], dtype=float) for label in wanted}
+    size = series[BASE].size
+    bad_lengths = [label for label in wanted if series[label].size != size]
+    if bad_lengths:
+        raise ValueError(f"日次の長さが基準1と違います: {bad_lengths}")
+    start = dt.date.fromisoformat(result["test_start_day"])
+    days = [start + dt.timedelta(days=i) for i in range(size)]
+    next_year = dt.date(first_december.year + 1, 1, 1)
+    picked = np.array([first_december <= day < next_year for day in days])
+    if int(picked.sum()) == 0:
+        raise ValueError(f"12月の日が0件です: {first_december} 以降の日がありません")
     ten_mean = np.mean([series[label] for label in TEN], axis=0)[picked]
     diff = ten_mean - series[BASE][picked]
     interval = stationary_bootstrap_ci(diff, mean_block=10.0, b=2000, level=0.95, seed=0)
     return {
         "december_days": int(picked.sum()),
         "traded_days": {
-            label: int((series[label][picked] != 0).sum()) for label in (BASE, COMPARE)
+            label: int((series[label][picked] != 0).sum()) for label in (BASE, COMPARE, *TEN)
         },
         "ten_mean_minus_base_bp": interval,
     }
@@ -87,8 +96,10 @@ def main() -> None:
     result = json.loads(args.result.read_text(encoding="utf-8"))
     summary = december_summary(result, args.first_december)
     print(json.dumps(summary, ensure_ascii=False, indent=1))
-    if min(summary["traded_days"].values()) == 0:
-        print("12月に取引のある日が0の版があります")
+    # 終了条件は手順書どおり、候補(動8)と基準1の2版だけ(他の版の取引日は表示のみ)
+    gate = (BASE, COMPARE)
+    if min(summary["traded_days"][label] for label in gate) == 0:
+        print("12月に取引のある日が0の版があります(動8か基準1)")
         sys.exit(1)
 
 

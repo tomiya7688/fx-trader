@@ -63,3 +63,56 @@ def test_december_summary_rejects_missing_version():
     del result["versions"][mod.TEN[-1]]
     with pytest.raises(ValueError):
         mod.december_summary(result, dt.date(2026, 12, 1))
+
+
+# {
+#   "責務": {"test_december_summary_stops_at_year_end": "12月の上限は1月1日未満。1月は数えない"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_december_summary_stops_at_year_end():
+    mod = load_script()
+    result = synthetic_result(mod)
+    # 2026-11-28から50日分にして、2027年1月の日を含める(12月は31日)
+    for _label, version in result["versions"].items():
+        version["daily_lev1_bp"] = [1.0] * 50
+    summary = mod.december_summary(result, dt.date(2026, 12, 1))
+    assert summary["december_days"] == 31
+
+
+# {
+#   "責務": {"test_december_summary_rejects_length_mismatch": "版の長さが違う結果はValueError"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_december_summary_rejects_length_mismatch():
+    mod = load_script()
+    result = synthetic_result(mod)
+    result["versions"][mod.TEN[0]]["daily_lev1_bp"] = [2.0] * 9
+    with pytest.raises(ValueError):
+        mod.december_summary(result, dt.date(2026, 12, 1))
+
+
+# {
+#   "責務": {"test_december_summary_rejects_no_december_days": "12月の日が0件の結果はValueError"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_december_summary_rejects_no_december_days():
+    mod = load_script()
+    result = synthetic_result(mod)
+    # 結果は11月28日から12月7日まで。12月を2027年にずらすと12月の日が0件になる
+    with pytest.raises(ValueError):
+        mod.december_summary(result, dt.date(2027, 12, 1))
+
+
+# {
+#   "責務": {"test_december_summary_reports_trade_days_for_all_ten": "10版と基準1の取引日数を出す"},
+#   "引数": {},
+#   "戻り値": []
+# }
+def test_december_summary_reports_trade_days_for_all_ten():
+    mod = load_script()
+    summary = mod.december_summary(synthetic_result(mod), dt.date(2026, 12, 1))
+    expected = {mod.BASE, mod.COMPARE, *mod.TEN}
+    assert set(summary["traded_days"]) == expected
