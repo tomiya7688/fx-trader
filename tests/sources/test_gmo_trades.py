@@ -154,3 +154,26 @@ def test_cached_non_finite_is_refetched(tmp_path):
     trades = fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
     assert trades is not None and len(calls) == 1
     assert bool(np.isfinite(trades.price).all())
+
+
+# {
+#   "責務": {
+#     "test_cached_non_finite_survives_failed_refetch":
+#       "NaNの控えは取り直しに失敗しても消さず、他の読み手が拒否できるようにする"
+#   },
+#   "処理": ["NaNの控えを置き、取り直しを壊れた本文にして失敗させ、控えが残ることを確かめる"],
+#   "引数": {"tmp_path": "一時の保存先"},
+#   "戻り値": []
+# }
+def test_cached_non_finite_survives_failed_refetch(tmp_path):
+    def opener(request, timeout):
+        return _Response(b"not gzip")
+
+    limiter = RateLimiter(0.0)
+    path = tmp_path / "20250601_BTC.csv.gz"
+    path.write_bytes(gzip.compress(CSV.replace("100.6", "nan").encode()))
+    with pytest.raises(FetchError):
+        fetch_day("BTC", date(2025, 6, 1), limiter, cache_dir=tmp_path, opener=opener)
+    assert path.exists()
+    with pytest.raises(SourceError):
+        parse_trades(path.read_bytes())

@@ -289,3 +289,40 @@ def test_ledger_header_stays_eight_columns(tmp_path):
     assert path.read_text(encoding="utf-8").splitlines()[0] == (
         "day,hold,reason,price_jpy,swap_jpy_per_10k,swap_days,pnl_rate,pnl_yen"
     )
+
+
+# {
+#   "責務": {
+#     "test_run_forward_ignores_non_finite_outside_used_days":
+#       "記録に使わない日の非有限なスワップで、その日の記録を止めない"
+#   },
+#   "処理": ["前の日の行は正常、判断の日の行をNaNにした表で記録し、記録されることを確かめる"],
+#   "引数": {"tmp_path": "一時の台帳の保存先"},
+#   "戻り値": []
+# }
+def test_run_forward_ignores_non_finite_outside_used_days(tmp_path):
+    path = tmp_path / "l.csv"
+    dates, values = _vix(last=11.0)
+    update(path, DAY, (True, "a"), 8.0, None, None)
+    nxt = DAY + dt.timedelta(days=1)
+
+    def body(url):
+        rows = [
+            {
+                "swapDate": int(DAY.strftime("%Y%m%d")),
+                "swapSell": "-1",
+                "swapBuy": "2",
+                "swapDays": 1,
+            },
+            {
+                "swapDate": int(nxt.strftime("%Y%m%d")),
+                "swapSell": "-1",
+                "swapBuy": "nan",
+                "swapDays": 1,
+            },
+        ]
+        return json.dumps({"status": 0, "data": rows}).encode()
+
+    out = []
+    assert run_forward(path, _now(nxt), 8.0, (dates, values), _rates(), body, echo=out.append) == 0
+    assert Ledger(path).get(nxt) is not None

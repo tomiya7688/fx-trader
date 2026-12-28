@@ -76,3 +76,30 @@ def test_non_finite_swap_is_rejected(field, raw):
     assert raw in body
     with pytest.raises(SourceError):
         parse_calendar(body.encode(), "MXN_JPY")
+
+
+# {
+#   "責務": {
+#     "test_non_finite_outside_wanted_days_is_skipped": "使わない日の非有限な値は、その行だけ飛ばす"
+#   },
+#   "処理": [
+#     "必要な日の行は正常、使わない日の行をNaNにした表を読む",
+#     "必要な日の行だけが残り、必要な日のNaNは従来どおり拒否されることを確かめる"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_non_finite_outside_wanted_days_is_skipped():
+    good = {"swapDate": 20240104, "swapSell": "-62", "swapBuy": "48", "swapDays": 2}
+    later = {"swapDate": 20240110, "swapSell": "-62", "swapBuy": "nan", "swapDays": 2}
+
+    def get(url):
+        return _body([good, later])
+
+    wanted = lambda day: day < dt.date(2024, 1, 5)  # noqa: E731
+    rows = fetch_history(["MXN_JPY"], [(2024, 1)], get, wanted=wanted)
+    assert [r.day for r in rows] == [dt.date(2024, 1, 4)]
+    with pytest.raises(SourceError):
+        fetch_history(["MXN_JPY"], [(2024, 1)], get, wanted=lambda day: True)
+    with pytest.raises(SourceError):
+        fetch_history(["MXN_JPY"], [(2024, 1)], get)

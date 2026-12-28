@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from fx_trader.sources import finite_float
+from fx_trader.sources import SourceError, finite_float
 
 CALENDAR_URL = "https://coin.z.com/api/v1/fx/master/getSwapCalender"
 
@@ -73,16 +73,23 @@ def calendar_url(symbol: str, year: int, month: int) -> str:
 #   "責務": {"parse_calendar": "月の表のJSONを、行の一覧にする"},
 #   "処理": [
 #     "状態が0でなければ失敗にする", "日付、買い、売り、日数を読む",
-#     "買いと売りは有限の数値だけ受け付ける"
+#     "買いと売りは有限の数値だけ受け付ける",
+#     "使う日(wanted)でない行の非有限な買い・売りは、その行だけ飛ばす(月全体は拒否しない)"
 #   ],
-#   "引数": {"body": "JSONの本文", "symbol": "銘柄"},
+#   "引数": {
+#     "body": "JSONの本文", "symbol": "銘柄",
+#     "wanted": "使う日かを返す関数。Noneなら全行を検査する"
+#   },
 #   "戻り値": {"rows": "SwapRowの一覧"},
 #   "エラー": {
 #     "ValueError": "状態が0でない、形が違う",
-#     "SourceError": "買いまたは売りがNaNや無限大"
-#   }
+#     "SourceError": "使う日の買いまたは売りがNaNや無限大"
+#   },
+#   "補足": ["使わない日の欠けを月全体の失敗にすると、その日の記録が止まるため"]
 # }
-def parse_calendar(body: bytes, symbol: str) -> list[SwapRow]:
+def parse_calendar(
+    body: bytes, symbol: str, wanted: Callable[[dt.date], bool] | None = None
+) -> list[SwapRow]:
     payload = json.loads(body)
     if payload.get("status") != 0:
         raise ValueError(f"スワップの表の状態が違います: {payload.get('messages')}")
@@ -90,32 +97,41 @@ def parse_calendar(body: bytes, symbol: str) -> list[SwapRow]:
     for item in payload.get("data") or []:
         text = str(item["swapDate"])
         day = dt.date(int(text[:4]), int(text[4:6]), int(text[6:]))
-        rows.append(
-            SwapRow(
-                symbol,
-                day,
-                finite_float(item["swapBuy"]),
-                finite_float(item["swapSell"]),
-                int(item["swapDays"]),
-            )
-        )
+        try:
+            buy = finite_float(item["swapBuy"])
+            sell = finite_float(item["swapSell"])
+        except SourceError:
+            # 使わない日の非有限な値は、その1行だけの欠けとして飛ばす
+            if wanted is not None and not wanted(day):
+                continue
+            raise
+        rows.append(SwapRow(symbol, day, buy, sell, int(item["swapDays"])))
     return rows
 
 
 # {
 #   "責務": {"fetch_history": "銘柄と月の範囲の、スワップの表を取得する"},
-#   "処理": ["月ごとに取得して読む。空の月は飛ばす"],
-#   "引数": {"symbols": "銘柄", "months": "(年, 月)の列", "get": "URLから本文を返す関数"},
+#   "処理": [
+#     "月ごとに取得して読む。空の月は飛ばす",
+#     "wantedを渡すと、使わない日の非有限な行は飛ばす"
+#   ],
+#   "引数": {
+#     "symbols": "銘柄", "months": "(年, 月)の列", "get": "URLから本文を返す関数",
+#     "wanted": "使う日かを返す関数。Noneなら全行を検査する"
+#   },
 #   "戻り値": {"rows": "SwapRowの一覧"}
 # }
 def fetch_history(
-    symbols: Iterable[str], months: Iterable[tuple[int, int]], get: Callable[[str], bytes]
+    symbols: Iterable[str],
+    months: Iterable[tuple[int, int]],
+    get: Callable[[str], bytes],
+    wanted: Callable[[dt.date], bool] | None = None,
 ) -> list[SwapRow]:
     rows: list[SwapRow] = []
     span = list(months)
     for symbol in symbols:
         for year, month in span:
-            rows.extend(parse_calendar(get(calendar_url(symbol, year, month)), symbol))
+            rows.extend(parse_calendar(get(calendar_url(symbol, year, month)), symbol, wanted))
     return rows
 
 

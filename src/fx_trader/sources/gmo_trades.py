@@ -98,7 +98,10 @@ def _epoch_s(text: str) -> float:
 
 # {
 #   "責務": {"fetch_day": "1日分の約定を取得する。保存先にあれば読み、なければ取得して置く"},
-#   "処理": ["保存先に日のファイルがあれば読む", "なければ間隔を守って取得し、保存してから読む"],
+#   "処理": [
+#     "保存先に日のファイルがあれば読む。切れた控えは捨て、非有限の値を含む控えは残す",
+#     "なければ間隔を守って取得し、保存してから読む(控えの置換は完成したものだけ)"
+#   ],
 #   "引数": {
 #     "symbol": "銘柄", "day": "日", "limiter": "呼び出し間隔(RateLimiter(MIN_DELAY_S)以上)",
 #     "cache_dir": "保存先。Noneなら保存しない", "opener": "urlopen互換の関数(テスト用)"
@@ -119,9 +122,13 @@ def fetch_day(
     if path is not None and path.exists():
         try:
             return parse_trades(path.read_bytes())
-        except FetchError, SourceError:
-            # 途中で切れた控え・NaNを含む控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
+        except FetchError:
+            # 途中で切れた控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
             path.unlink(missing_ok=True)
+        except SourceError:
+            # NaNを含む控えは消さずに残し、下で取り直す。取り直しが失敗しても、
+            # 共有の控えは非有限のまま残り、読み手は拒否できる（消すと欠けとして誤読される）
+            pass
     options = {} if opener is None else {"opener": opener}
     try:
         body = get_bytes(trades_url(symbol, day), limiter=limiter, user_agent=USER_AGENT, **options)
