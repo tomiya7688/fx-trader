@@ -121,4 +121,104 @@ def test_rewrite_refuses_missing_day(tmp_path):
         f.write("name,group,day,pnl_bp,trades\nx:a,g,1,2.000000,1\nx:a,g,2,3.000000,1\n")
     table = make_table(np.array([5.0]), np.array([1]))
     with pytest.raises(SystemExit):
-        R.rewrite(path, {"x:a": table})
+        R.render(path, {"x:a": table})
+
+
+# {
+#   "責務": {"gz": "文字列をgzip圧縮したバイト列にする(テストの保存用)"},
+#   "引数": {"text": "中身の文字列"},
+#   "戻り値": {"data": "圧縮したバイト列"}
+# }
+def gz(text: str) -> bytes:
+    import gzip
+
+    return gzip.compress(text.encode("utf-8"), mtime=0)
+
+
+# {
+#   "責務": {"read_gz": "gzipのファイルを文字列として読む(テストの確認用)"},
+#   "引数": {"path": "ファイル"},
+#   "戻り値": {"text": "中身の文字列"}
+# }
+def read_gz(path):
+    import gzip
+
+    return gzip.decompress(path.read_bytes()).decode("utf-8")
+
+
+# {
+#   "責務": {"two_files": "修復の対象の2ファイルと、元の内容・新しい内容を作る"},
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": {"files": "(基礎表, 変動目標版, 元の基礎, 元の変動目標, 新しい基礎, 新しい変動目標)"}
+# }
+def two_files(tmp_path):
+    base = tmp_path / "literature_26plus.csv.gz"
+    vt = tmp_path / "impA_lit_vt.csv.gz"
+    old_base = "stream,day,pnl_bp,trades\nx:a,1,2.000000,1\n"
+    old_vt = "stream,day,pnl_bp,trades\nx:a_vt,1,9.000000,1\n"
+    new_base = "stream,day,pnl_bp,trades\nx:a,1,3.000000,1\n"
+    new_vt = "stream,day,pnl_bp,trades\nx:a_vt,1,8.000000,1\n"
+    base.write_bytes(gz(old_base))
+    vt.write_bytes(gz(old_vt))
+    return base, vt, old_base, old_vt, new_base, new_vt
+
+
+# {
+#   "責務": {
+#     "test_commit_interrupt_then_restore_and_retry": "中断後も復旧して、やり直しで両方が新しくなる"
+#   },
+#   "引数": {"stop_at": "何回目のファイル操作で中断するか"},
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("stop_at", [1, 2, 3, 4])
+def test_commit_interrupt_then_restore_and_retry(tmp_path, monkeypatch, stop_at):
+    base, vt, old_base, old_vt, new_base, new_vt = two_files(tmp_path)
+    payloads = {base: gz(new_base), vt: gz(new_vt)}
+    real_replace = R.os.replace
+    calls = {"n": 0}
+
+    def flaky(src, dst):
+        calls["n"] += 1
+        if calls["n"] == stop_at:
+            raise OSError("中断")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(R.os, "replace", flaky)
+    with pytest.raises(OSError):
+        R.commit(payloads)
+    monkeypatch.undo()
+    R.restore([base, vt])
+    assert read_gz(base) == old_base and read_gz(vt) == old_vt
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([base.name, vt.name])
+    R.commit(payloads)
+    assert read_gz(base) == new_base and read_gz(vt) == new_vt
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([base.name, vt.name])
+
+
+# {
+#   "責務": {
+#     "test_interrupt_after_all_replaced_keeps_new": "置き換え後の中断は復旧で新しい内容を残す"
+#   },
+#   "引数": {"tmp_path": "一時フォルダ"},
+#   "戻り値": []
+# }
+def test_interrupt_after_all_replaced_keeps_new(tmp_path, monkeypatch):
+    base, vt, _, _, new_base, new_vt = two_files(tmp_path)
+    payloads = {base: gz(new_base), vt: gz(new_vt)}
+    real_unlink = R.Path.unlink
+    calls = {"n": 0}
+
+    def flaky(self, missing_ok=False):
+        if self.name.endswith(R.BACKUP_SUFFIX):
+            calls["n"] += 1
+            if calls["n"] == 2:
+                raise OSError("中断")
+        real_unlink(self, missing_ok=missing_ok)
+
+    monkeypatch.setattr(R.Path, "unlink", flaky)
+    with pytest.raises(OSError):
+        R.commit(payloads)
+    monkeypatch.undo()
+    R.restore([base, vt])
+    assert read_gz(base) == new_base and read_gz(vt) == new_vt
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([base.name, vt.name])

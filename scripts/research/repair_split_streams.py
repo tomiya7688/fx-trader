@@ -10,6 +10,9 @@
 import argparse
 import datetime as dt
 import gzip
+import io
+import os
+import shutil
 import sys
 from pathlib import Path
 
@@ -110,13 +113,29 @@ def scale_vt(
     return pd.DataFrame({"pnl_bp": scaled, "trades": merged_base["trades"].reindex(scaled.index)})
 
 
+# 書き換えの途中で止まった跡を示す拡張子。新しい内容・元の控え・作りかけの控えの名前に使う
+NEW_SUFFIX = ".new"
+BACKUP_SUFFIX = ".bak"
+# 2つの置き換えが全部済んだことを示す印のファイル名(同じフォルダに作る)
+COMMIT_MARK = ".repair_split.commit"
+
+
 # {
-#   "責務": {"rewrite": "対象の流れの行だけを書き換え、他の行は文字のまま残す"},
-#   "引数": {"path": "流れの表(.csv.gz)", "tables": "流れの名前から差し替え後の表"},
-#   "戻り値": [],
-#   "副作用": {"ファイル": "流れの表を書き換えます"}
+#   "責務": {"sibling": "対象ファイルの横に、役目を表す拡張子をつけた名前を作る"},
+#   "引数": {"path": "対象のファイル", "suffix": "付ける拡張子"},
+#   "戻り値": {"path": "横に並ぶ名前"}
 # }
-def rewrite(path: Path, tables: dict[str, pd.DataFrame]) -> None:
+def sibling(path: Path, suffix: str) -> Path:
+    return path.with_name(path.name + suffix)
+
+
+# {
+#   "責務": {"render": "対象の流れの行だけを書き換えた、新しい内容(圧縮済みのバイト列)を作る。ファイルは書かない。他の行は文字のまま残す"},
+#   "引数": {"path": "流れの表(.csv.gz)", "tables": "流れの名前から差し替え後の表"},
+#   "戻り値": {"data": "書き換え後のgzipのバイト列"},
+#   "エラー": ["表に無い日があれば止めます"]
+# }
+def render(path: Path, tables: dict[str, pd.DataFrame]) -> bytes:
     with gzip.open(path, "rt", newline="", encoding="utf-8") as f:
         lines = f.read().splitlines(keepends=True)
     for i, line in enumerate(lines[1:], 1):
@@ -133,15 +152,74 @@ def rewrite(path: Path, tables: dict[str, pd.DataFrame]) -> None:
         lines[i] = (
             f"{name},{group},{day},{row['pnl_bp']:.6f},{int(row['trades'])}" + line[len(body) :]
         )
-    with path.open("wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as f:
+    buf = io.BytesIO()
+    with gzip.GzipFile(fileobj=buf, mode="wb", mtime=0) as f:
         f.write("".join(lines).encode("utf-8"))
+    return buf.getvalue()
+
+
+# {
+#   "責務": {"restore": "前回の書き換えが途中で止まった跡を元に戻す。印があれば置き換えは全部済んでいるので、控えと作りかけを消すだけにする"},
+#   "処理": [
+#     "印があれば、新しい内容のまま控えと作りかけを消す",
+#     "印が無ければ、控え(元の内容)があるものを元に戻す",
+#     "作りかけの新しい内容と印を消す"
+#   ],
+#   "引数": {"paths": "書き換える対象のファイル(先頭のフォルダに印を置く)"},
+#   "戻り値": [],
+#   "副作用": {"ファイル": "控え・作りかけ・印を消し、途中の跡を無くします"}
+# }
+def restore(paths: list[Path]) -> None:
+    mark = paths[0].parent / COMMIT_MARK
+    if not mark.exists():
+        for path in paths:
+            bak = sibling(path, BACKUP_SUFFIX)
+            if bak.exists():
+                os.replace(bak, path)
+    for path in paths:
+        for junk in (
+            sibling(path, NEW_SUFFIX),
+            sibling(path, BACKUP_SUFFIX),
+            sibling(path, BACKUP_SUFFIX + ".tmp"),
+        ):
+            junk.unlink(missing_ok=True)
+    mark.unlink(missing_ok=True)
+
+
+# {
+#   "責務": {"commit": "対象の内容を、元の控えを残しながら入れ替える。途中で止まっても restore で元に戻せる"},
+#   "処理": [
+#     "新しい内容を作りかけ(.new)に全部書く",
+#     "元の内容の控え(.bak)を、作りかけを経由して完全に作る",
+#     "作りかけを対象へ置き換える",
+#     "全部置き換えたら印を作り、控えを消してから印を消す"
+#   ],
+#   "引数": {"payloads": "対象のファイルから新しい内容(バイト列)"},
+#   "戻り値": [],
+#   "副作用": {"ファイル": "対象を置き換え、控え・作りかけ・印は完了時に消す"}
+# }
+def commit(payloads: dict[Path, bytes]) -> None:
+    paths = list(payloads)
+    mark = paths[0].parent / COMMIT_MARK
+    for path, data in payloads.items():
+        sibling(path, NEW_SUFFIX).write_bytes(data)
+    for path in paths:
+        tmp = sibling(path, BACKUP_SUFFIX + ".tmp")
+        shutil.copyfile(path, tmp)
+        os.replace(tmp, sibling(path, BACKUP_SUFFIX))
+    for path in paths:
+        os.replace(sibling(path, NEW_SUFFIX), path)
+    mark.write_text("done\n", encoding="utf-8")
+    for path in paths:
+        sibling(path, BACKUP_SUFFIX).unlink()
+    mark.unlink()
 
 
 # {
 #   "責務": {"main": "2銘柄の文献の流れと変動目標版を作り直し、2つの表を書き換える"},
 #   "引数": [],
 #   "戻り値": [],
-#   "副作用": {"ファイル": "指定のフォルダの literature_26plus と impA_lit_vt を書き換えます"}
+#   "副作用": {"ファイル": "指定のフォルダの literature_26plus と impA_lit_vt を書き換えます。途中で止まった跡は、最初に元に戻します"}
 # }
 def main() -> None:
     parser = argparse.ArgumentParser(description="分割で壊れた流れを作り直します")
@@ -150,6 +228,7 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     base_path = args.streams_dir / "literature_26plus.csv.gz"
     vt_path = args.streams_dir / "impA_lit_vt.csv.gz"
+    restore([base_path, vt_path])
     saved = {s.name: s for s in load_streams(base_path)}
     saved_vt = {s.name: s for s in load_streams(vt_path)}
     base_tables, vt_tables = {}, {}
@@ -179,8 +258,7 @@ def main() -> None:
             print(
                 f"{vt_name}: {changed}行を新尺度で作り直し、作り直し後の最悪の日 {new_vt.pnl_bp.min():.0f}bp"
             )
-    rewrite(base_path, base_tables)
-    rewrite(vt_path, vt_tables)
+    commit({base_path: render(base_path, base_tables), vt_path: render(vt_path, vt_tables)})
 
 
 if __name__ == "__main__":
