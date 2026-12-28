@@ -3,6 +3,7 @@
 #   "補足": ["実データは読まず、合成の流れだけで試す"]
 # }
 import importlib.util
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -222,3 +223,153 @@ def test_interrupt_after_all_replaced_keeps_new(tmp_path, monkeypatch):
     R.restore([base, vt])
     assert read_gz(base) == new_base and read_gz(vt) == new_vt
     assert sorted(p.name for p in tmp_path.iterdir()) == sorted([base.name, vt.name])
+
+
+# {
+#   "責務": {"repaired_fixture": "修復後の基礎表と、それから新尺度で作った変動目標版の表を作る"},
+#   "引数": [],
+#   "戻り値": {"base": "修復後の基礎表", "vt": "新尺度の変動目標版の表"}
+# }
+def repaired_fixture():
+    rng = np.random.default_rng(11)
+    n, cut = 900, 500
+    pnl = rng.normal(0.0, 1.0 + np.arange(n) / 100.0)
+    trades = np.ones(n, dtype=int)
+    fixed = pnl.copy()
+    fixed[cut:] = fixed[cut:] * 0.5 + 3.0
+    base = make_table(fixed, trades)
+    scaled, _ = R.vol_target(base["pnl_bp"], lookback=R.VT_LOOKBACK)
+    vt = make_table(scaled.to_numpy(), trades[scaled.index.to_numpy()], scaled.index)
+    return base, vt
+
+
+# {
+#   "責務": {
+#     "write_streams": "流れの表を、保存形式(stream,group,day,pnl_bp,trades)のgzipで書く"
+#   },
+#   "引数": {"path": "書くファイル", "streams": "流れの名前から(グループ名, 表)"},
+#   "戻り値": []
+# }
+def write_streams(path, streams):
+    lines = ["stream,group,day,pnl_bp,trades"]
+    for name, (group, table) in streams.items():
+        for day, row in table.sort_index().iterrows():
+            lines.append(f"{name},{group},{int(day)},{row['pnl_bp']:.6f},{int(row['trades'])}")
+    path.write_bytes(gz("\n".join(lines) + "\n"))
+
+
+# {
+#   "責務": {"repaired_dir": "修復後の2表を置いたフォルダと、main を走らせる準備をする"},
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替えの道具"},
+#   "戻り値": {"files": "(基礎表のパス, 変動目標版のパス)"}
+# }
+def repaired_dir(tmp_path, monkeypatch):
+    import datetime as dt
+
+    base, vt = repaired_fixture()
+    base_path = tmp_path / "literature_26plus.csv.gz"
+    vt_path = tmp_path / "impA_lit_vt.csv.gz"
+    write_streams(base_path, {"lit:m:T": ("g", base)})
+    write_streams(vt_path, {"lit:m:T_vt": ("g", vt)})
+    # 境の日番号が500になるように分割の日を決める(境の前に400日の照合の範囲を持たせる)
+    monkeypatch.setattr(R, "SPLITS", {"T": dt.date(1970, 1, 1) + dt.timedelta(days=507)})
+    monkeypatch.setattr(R, "rebuild", lambda symbol, methods: {"lit:m:T": base})
+    monkeypatch.setattr(sys, "argv", ["repair", "--streams-dir", str(tmp_path)])
+    return base_path, vt_path
+
+
+# {
+#   "責務": {
+#     "test_scale_vt_accepts_already_repaired": "保存済みの変動目標版が新尺度と一致すれば受け入れる"
+#   },
+#   "引数": [],
+#   "戻り値": []
+# }
+def test_scale_vt_accepts_already_repaired():
+    base, vt = repaired_fixture()
+    table = R.scale_vt(base, base, vt, "vt")
+    assert np.allclose(table.loc[vt.index, "pnl_bp"].to_numpy(), vt["pnl_bp"].to_numpy())
+    assert table.index.sort_values().equals(vt.index.sort_values())
+
+
+# {
+#   "責務": {
+#     "test_main_rerun_after_repair_is_normal": "修復済みの2表で再実行すると、書かずに終わる"
+#   },
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替えの道具"},
+#   "戻り値": []
+# }
+def test_main_rerun_after_repair_is_normal(tmp_path, monkeypatch):
+    base_path, vt_path = repaired_dir(tmp_path, monkeypatch)
+    before = (base_path.read_bytes(), vt_path.read_bytes())
+    R.main()
+    assert (base_path.read_bytes(), vt_path.read_bytes()) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([base_path.name, vt_path.name])
+
+
+# {
+#   "責務": {
+#     "test_main_rerun_after_backup_removal": "完了印の後の中断跡があっても、再実行は終わり跡を消す"
+#   },
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替えの道具"},
+#   "戻り値": []
+# }
+def test_main_rerun_after_backup_removal(tmp_path, monkeypatch):
+    base_path, vt_path = repaired_dir(tmp_path, monkeypatch)
+    before = (base_path.read_bytes(), vt_path.read_bytes())
+    # 完了印と、消し残した控え(元の内容)を再現する
+    R.sibling(base_path, R.BACKUP_SUFFIX).write_bytes(gz("stream,day,pnl_bp,trades\n"))
+    R.sibling(vt_path, R.BACKUP_SUFFIX).write_bytes(gz("stream,day,pnl_bp,trades\n"))
+    (tmp_path / R.COMMIT_MARK).write_text("done\n", encoding="utf-8")
+    R.main()
+    assert (base_path.read_bytes(), vt_path.read_bytes()) == before
+    assert sorted(p.name for p in tmp_path.iterdir()) == sorted([base_path.name, vt_path.name])
+
+
+# {
+#   "責務": {
+#     "test_main_refuses_inconsistent_vt": "変動目標版が新旧どちらとも合わなければ止まり書かない"
+#   },
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替えの道具"},
+#   "戻り値": []
+# }
+def test_main_refuses_inconsistent_vt(tmp_path, monkeypatch):
+    base_path, vt_path = repaired_dir(tmp_path, monkeypatch)
+    _, vt = repaired_fixture()
+    vt.iloc[100, 0] += 0.5
+    write_streams(vt_path, {"lit:m:T_vt": ("g", vt)})
+    before = (base_path.read_bytes(), vt_path.read_bytes())
+    with pytest.raises(SystemExit):
+        R.main()
+    assert (base_path.read_bytes(), vt_path.read_bytes()) == before
+
+
+# {
+#   "責務": {
+#     "test_commit_syncs_before_replacing": "対象の置き換えの前に、新内容と控えを実体へ送っている"
+#   },
+#   "引数": {"tmp_path": "一時フォルダ", "monkeypatch": "差し替えの道具"},
+#   "戻り値": []
+# }
+def test_commit_syncs_before_replacing(tmp_path, monkeypatch):
+    base, vt, _, _, new_base, new_vt = two_files(tmp_path)
+    events = []
+    real_fsync, real_replace = R.os.fsync, R.os.replace
+
+    def rec_fsync(fd):
+        events.append("fsync")
+        real_fsync(fd)
+
+    def rec_replace(src, dst):
+        events.append(("replace", Path(dst).name))
+        real_replace(src, dst)
+
+    monkeypatch.setattr(R.os, "fsync", rec_fsync)
+    monkeypatch.setattr(R.os, "replace", rec_replace)
+    R.commit({base: gz(new_base), vt: gz(new_vt)})
+    # 対象ファイルへの最初の置き換えより前に、新しい内容2つと控え2つを送っている
+    first = events.index(("replace", base.name))
+    assert events[:first].count("fsync") >= 4
+    # 新しい内容2・控え2・完了印1の計5回
+    assert events.count("fsync") == 5
+    assert read_gz(base) == new_base and read_gz(vt) == new_vt

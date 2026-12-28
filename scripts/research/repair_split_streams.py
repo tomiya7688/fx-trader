@@ -12,7 +12,6 @@ import datetime as dt
 import gzip
 import io
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -82,11 +81,24 @@ def merge(saved: pd.DataFrame, fresh: pd.DataFrame, cut: int, label: str):
 
 
 # {
-#   "責務": {"scale_vt": "変動目標版の表を、新しい尺度(判断の時点までの中央値)で流れ全体を作り直す。作り直す前に、保存済みの表が旧尺度で保存元の流れから再現できることを確かめる"},
+#   "責務": {"same_pnl": "保存済みの表の損益が、計算した量と日の索引ごと許す差で一致するかを返す"},
+#   "引数": {"saved": "保存済みの表(pnl_bp)", "expected": "計算した損益(日の索引つき)"},
+#   "戻り値": {"same": "一致すれば真"},
+#   "補足": ["差は LEGACY_TOLERANCE_BP だけを許す。許容差は広げない"]
+# }
+def same_pnl(saved: pd.DataFrame, expected: pd.Series) -> bool:
+    if len(expected) == 0 or not saved.index.sort_values().equals(expected.index.sort_values()):
+        return False
+    gap = (saved.loc[expected.index, "pnl_bp"] - expected).abs()
+    return bool((gap <= LEGACY_TOLERANCE_BP).all())
+
+
+# {
+#   "責務": {"scale_vt": "変動目標版の表を、新しい尺度(判断の時点までの中央値)で流れ全体を作り直す。作り直す前に、保存済みの表が旧尺度で保存元の流れから再現できることを確かめる。すでに新尺度で保存済みなら、そのまま受け入れる(修復の再実行)"},
 #   "処理": [
+#     "差し替え後の流れの損益から新尺度の量を作る。保存済みの表が新尺度と一致すれば、旧尺度の照合は省いてそのまま返す",
 #     "保存済みの流れの損益から旧尺度(全期間の中央値)の量を再現し、保存済みの変動目標版と照合する。差が丸め誤差を超える行があれば止める",
-#     "差し替え後の流れの損益から新尺度の量を作る。日の索引が保存済みと一致しなければ止める",
-#     "新尺度の損益と取引数の表を返す。新旧の表を同じ行に混ぜない"
+#     "日の索引が保存済みと一致しなければ止める。新尺度の損益と取引数の表を返す。新旧の表を同じ行に混ぜない"
 #   ],
 #   "引数": {
 #     "saved_base": "保存済みの流れの表(pnl_bp, trades)",
@@ -100,6 +112,12 @@ def merge(saved: pd.DataFrame, fresh: pd.DataFrame, cut: int, label: str):
 def scale_vt(
     saved_base: pd.DataFrame, merged_base: pd.DataFrame, saved_vt: pd.DataFrame, label: str
 ):
+    scaled, _ = vol_target(merged_base["pnl_bp"], lookback=VT_LOOKBACK)
+    if same_pnl(saved_vt, scaled):
+        # 修復が完了した後の再実行: 保存済みは新尺度の内容と一致しているので、そのまま返す
+        return pd.DataFrame(
+            {"pnl_bp": scaled, "trades": merged_base["trades"].reindex(scaled.index)}
+        )
     legacy, _ = vol_target_full_median(saved_base["pnl_bp"], lookback=VT_LOOKBACK)
     if not saved_vt.index.sort_values().equals(legacy.index.sort_values()):
         raise SystemExit(f"{label}: 保存済みの日の索引が旧尺度の再現と違います")
@@ -107,7 +125,6 @@ def scale_vt(
     wrong = int((gap > LEGACY_TOLERANCE_BP).sum())
     if wrong:
         raise SystemExit(f"{label}: 保存済みの{wrong}行が旧尺度の再現と一致しません")
-    scaled, _ = vol_target(merged_base["pnl_bp"], lookback=VT_LOOKBACK)
     if not saved_vt.index.sort_values().equals(scaled.index.sort_values()):
         raise SystemExit(f"{label}: 新尺度の日の索引が保存済みと違います")
     return pd.DataFrame({"pnl_bp": scaled, "trades": merged_base["trades"].reindex(scaled.index)})
@@ -187,29 +204,82 @@ def restore(paths: list[Path]) -> None:
 
 
 # {
+#   "責務": {"write_durable": "バイト列をファイルへ書き、OSのバッファを抜けて実体へ送ってから閉じる"},
+#   "引数": {"path": "書くファイル", "data": "書く内容(バイト列)"},
+#   "戻り値": [],
+#   "副作用": {"ファイル": "指定のファイルを作るか、上書きします"},
+#   "補足": ["fsyncはファイルの中身だけを実体へ送る。名前の変更の永続化は sync_dir で行う"]
+# }
+def write_durable(path: Path, data: bytes) -> None:
+    with open(path, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+
+
+# {
+#   "責務": {"sync_dir": "フォルダの項目(作成・名前の変更・削除)を、対応するOSでは実体へ送る"},
+#   "処理": [
+#     "フォルダを読み取り専用で開き、fsyncを試す",
+#     "開けない環境(Windowsなど)やfsyncが使えない環境では、何もせず戻る"
+#   ],
+#   "引数": {"folder": "同期するフォルダ"},
+#   "戻り値": [],
+#   "副作用": {"ファイル": "なし"},
+#   "補足": [
+#     "電源断時にどこまで残るかはファイルシステムに依存する。同じファイルを同時に書く実行は無い前提",
+#     "この関数は保証の上積みであり、Windowsでは名前の変更の永続化は保証されない"
+#   ]
+# }
+def sync_dir(folder: Path) -> None:
+    try:
+        fd = os.open(folder, os.O_RDONLY)
+    except OSError:
+        return
+    try:
+        os.fsync(fd)
+    except OSError:
+        pass
+    finally:
+        os.close(fd)
+
+
+# {
 #   "責務": {"commit": "対象の内容を、元の控えを残しながら入れ替える。途中で止まっても restore で元に戻せる"},
 #   "処理": [
-#     "新しい内容を作りかけ(.new)に全部書く",
-#     "元の内容の控え(.bak)を、作りかけを経由して完全に作る",
-#     "作りかけを対象へ置き換える",
-#     "全部置き換えたら印を作り、控えを消してから印を消す"
+#     "新しい内容を作りかけ(.new)に全部書き、実体へ送る",
+#     "元の内容の控え(.bak)を、作りかけを経由して完全に作り、実体へ送る。フォルダの項目も送る",
+#     "作りかけを対象へ置き換え、フォルダの項目を送る",
+#     "完了印を書いて実体へ送る。控えを消してから印を消す"
 #   ],
 #   "引数": {"payloads": "対象のファイルから新しい内容(バイト列)"},
 #   "戻り値": [],
-#   "副作用": {"ファイル": "対象を置き換え、控え・作りかけ・印は完了時に消す"}
+#   "副作用": {"ファイル": "対象を置き換え、控え・作りかけ・印は完了時に消す"},
+#   "補足": [
+#     "各段階の書き込みは flush と os.fsync の後に次へ進む。電源断時の残り方はファイルシステムに依存する",
+#     "同時に複数の実行をしない前提。保証範囲は docs/features/equities.md を参照"
+#   ]
 # }
 def commit(payloads: dict[Path, bytes]) -> None:
     paths = list(payloads)
-    mark = paths[0].parent / COMMIT_MARK
+    folder = paths[0].parent
+    mark = folder / COMMIT_MARK
+    # 新しい内容を作りかけに書き、実体へ送る
     for path, data in payloads.items():
-        sibling(path, NEW_SUFFIX).write_bytes(data)
+        write_durable(sibling(path, NEW_SUFFIX), data)
+    # 元の内容の控えを、作りかけを経由して作り、実体へ送る
     for path in paths:
         tmp = sibling(path, BACKUP_SUFFIX + ".tmp")
-        shutil.copyfile(path, tmp)
+        write_durable(tmp, path.read_bytes())
         os.replace(tmp, sibling(path, BACKUP_SUFFIX))
+    sync_dir(folder)
+    # 作りかけを対象へ置き換え、項目を実体へ送る
     for path in paths:
         os.replace(sibling(path, NEW_SUFFIX), path)
-    mark.write_text("done\n", encoding="utf-8")
+    sync_dir(folder)
+    # 完了印を実体へ送る。印が残っていれば置き換えは全部済んでいる
+    write_durable(mark, b"done\n")
+    sync_dir(folder)
     for path in paths:
         sibling(path, BACKUP_SUFFIX).unlink()
     mark.unlink()
@@ -232,6 +302,7 @@ def main() -> None:
     saved = {s.name: s for s in load_streams(base_path)}
     saved_vt = {s.name: s for s in load_streams(vt_path)}
     base_tables, vt_tables = {}, {}
+    total = 0
     for symbol, split in SPLITS.items():
         cut = (split - dt.date(1970, 1, 1)).days - 7
         names = [n for n in saved if n.endswith(":" + symbol)]
@@ -239,6 +310,7 @@ def main() -> None:
             old = saved[name]
             table = pd.DataFrame({"pnl_bp": old.pnl_bp, "trades": old.trades}, index=old.days)
             merged, changed = merge(table, fresh, cut, name)
+            total += changed
             base_tables[name] = merged
             print(
                 f"{name}: {changed}行を差し替え、差し替え後の最悪の日 {merged.pnl_bp.min():.0f}bp"
@@ -254,10 +326,15 @@ def main() -> None:
             changed = int(
                 (new_vt.loc[vt_table.index, "pnl_bp"] - vt_table["pnl_bp"]).abs().gt(1e-5).sum()
             )
+            total += changed
             vt_tables[vt_name] = new_vt
             print(
                 f"{vt_name}: {changed}行を新尺度で作り直し、作り直し後の最悪の日 {new_vt.pnl_bp.min():.0f}bp"
             )
+    if total == 0:
+        # 修復が済んでいる(両表が新しい内容と一致する)ので、何も書かずに終える
+        print("修復済みです。両表は新しい内容と一致するため、書き換えません")
+        return
     commit({base_path: render(base_path, base_tables), vt_path: render(vt_path, vt_tables)})
 
 
