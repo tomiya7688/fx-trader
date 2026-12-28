@@ -47,6 +47,10 @@
   - 修正: 付与日数を `int()` の前に `finite_float` で検査する。使わない日の行は非有限の付与日数でも1行だけ飛ばし、使う日（`wanted` が真）と `wanted` なしの全履歴では `NonFiniteValue`（`SourceError`）で拒否する（`src/fx_trader/sources/gmo_swaps.py`）。付与日数が `"2.5"` などの形の違いは従来どおり `ValueError`。
   - 検証: 修正後、`tests/sources/test_gmo_swaps.py` 12件・`pytest tests/sources tests/predict/test_carry_forward.py tests/ledger` 188件が通過（終了コード0）。
   - 研究用スクリプト（`SourceError` を日単位に閉じ込めない指摘）は直さない。壊れた控えは大きく失敗させる方針のため、研究用スクリプトは非有限を含む控えに当たると `SourceError` で停止する。
+- 不具合（2026-12-28、CodeRabbitの「有限な入力からの計算結果が無限大になって台帳に残る懸念」）: 有限でも極端な入力では、`carry_forward.update` の計算結果が非有限になり、台帳へ書かれていた。
+  - 再現: 前の日の価格を `1e-310`（正の有限値）にすると、建玉の数 = 元手×倍率÷前の価格 が無限大になり、損益の円が `inf`（0×無限大を経て `nan` も出得る）になった。今の価格が `inf` の場合も、`inf > 0` が真のため通っていた。テスト `tests/predict/test_carry_forward.py::test_update_refuses_non_finite_result` の2件は、修正前に「例外が出ない」で失敗した。
+  - 修正: `update` は、台帳へ書く4つの値（価格、スワップ、損益の割合、損益の円）がすべて有限でなければ、書かずに `ValueError` を送出する。台帳ファイルは変わらない。この `ValueError` は、既存の「価格が正でない」と同じ経路で送出され、呼出し元では捕まえないため、プロセスは未処理の例外で止まる（`src/fx_trader/predict/carry_forward.py`）。
+  - 検証: 修正後、`pytest tests/predict/test_carry_forward.py` 22件が通過（終了コード0）。`ruff check` と `ruff format` は終了コード0。`update` を直接呼ぶ再現スクリプト（前の価格 `1e-310`）の終了コードは1で、標準エラーに `ValueError: 台帳へ書けない非有限の値です` が出た。
 - 補足: 数値でない文字列（`abc` など）の扱いは変えていない。従来どおり `ValueError`（約定は `FetchError`）になる。
 
 ## 否定（読みで問題なしと判断した）

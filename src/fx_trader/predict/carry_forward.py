@@ -295,6 +295,7 @@ def _parse_row(raw: dict[str, str]) -> LedgerRow:
 #     "前の日の行の保有を読む(行が無ければ持っていない)",
 #     "前の日に持っていたら、建玉の数 = 元手×倍率÷前の価格 で、価格の変化とスワップを円にする",
 #     "保有が変わったら、建玉の額に往復の費用の半分を掛けて引く",
+#     "書く4つの値が有限か確かめ、有限でなければ書かずに止める",
 #     "行を加えて保存する"
 #   ],
 #   "引数": {
@@ -305,7 +306,9 @@ def _parse_row(raw: dict[str, str]) -> LedgerRow:
 #   },
 #   "戻り値": ["台帳の行", "加えたらTrue、同じ日が既にあればFalse"],
 #   "副作用": {"ファイル": "台帳のCSVを書く(加えた時だけ)"},
-#   "エラー": {"ValueError": "前の日に持っていたのに前の価格が無い、価格が正でない"}
+#   "エラー": {
+#     "ValueError": "前の価格が無い、価格が正でない、有限でない結果(台帳は変えない)"
+#   }
 # }
 def update(
     ledger_path: Path,
@@ -351,6 +354,12 @@ def update(
         pnl_yen / capital_yen,
         pnl_yen,
     )
+    # 有限でない値を台帳に書くと、後の読み込みと集計がその値で汚れるため、書く前に止める
+    written = (row.price_jpy, row.swap_jpy_per_10k, row.pnl_rate, row.pnl_yen)
+    if not all(math.isfinite(v) for v in written):
+        raise ValueError(
+            f"台帳へ書けない非有限の値です(価格、スワップ、損益の割合、損益の円): {written}"
+        )
     ledger.add(row)
     ledger.save()
     return row, True
