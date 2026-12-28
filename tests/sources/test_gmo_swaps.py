@@ -137,3 +137,34 @@ def test_sell_not_needed_skips_only_unused_sell():
         fetch_history(
             ["MXN_JPY"], [(2024, 1)], get_buy_nan, wanted=lambda day: True, sell_needed=False
         )
+
+
+# {
+#   "責務": {
+#     "test_unused_day_non_finite_swap_days_is_skipped":
+#       "使わない日の付与日数が非有限でも、その行だけ飛ばす(台帳の経路を含む)"
+#   },
+#   "処理": [
+#     "使わない日の付与日数をNaNや無限大にした行を含む表を読む",
+#     "使う日の行だけが残ることを確かめる",
+#     "使う日の付与日数が非有限なら、SourceErrorで拒否されることを確かめる"
+#   ],
+#   "引数": [],
+#   "戻り値": []
+# }
+@pytest.mark.parametrize("bad_days", ["nan", "Infinity", float("nan"), float("inf")])
+def test_unused_day_non_finite_swap_days_is_skipped(bad_days):
+    good = {"swapDate": 20240104, "swapSell": "-62", "swapBuy": "48", "swapDays": 2}
+    later = {"swapDate": 20240110, "swapSell": "nan", "swapBuy": "2", "swapDays": bad_days}
+
+    def get(url):
+        return _body([good, later])
+
+    wanted = lambda day: day < dt.date(2024, 1, 5)  # noqa: E731
+    for sell_needed in (True, False):
+        rows = fetch_history(["MXN_JPY"], [(2024, 1)], get, wanted=wanted, sell_needed=sell_needed)
+        assert [r.day for r in rows] == [dt.date(2024, 1, 4)]
+    with pytest.raises(SourceError):
+        fetch_history(["MXN_JPY"], [(2024, 1)], get, wanted=lambda day: True, sell_needed=False)
+    with pytest.raises(SourceError):
+        fetch_history(["MXN_JPY"], [(2024, 1)], get, sell_needed=False)

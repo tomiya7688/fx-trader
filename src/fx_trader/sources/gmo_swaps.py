@@ -73,7 +73,7 @@ def calendar_url(symbol: str, year: int, month: int) -> str:
 #   "責務": {"parse_calendar": "月の表のJSONを、行の一覧にする"},
 #   "処理": [
 #     "状態が0でなければ失敗にする", "日付、買い、売り、日数を読む",
-#     "買いは有限の数値だけ受け付ける",
+#     "買いと付与日数は有限の数値だけ受け付ける",
 #     "売りは sell_needed が真のときだけ有限を求め、偽なら非有限を0として持つ",
 #     "使う日(wanted)でない行の非有限な値は、その行だけ飛ばす(月全体は拒否しない)"
 #   ],
@@ -85,7 +85,7 @@ def calendar_url(symbol: str, year: int, month: int) -> str:
 #   "戻り値": {"rows": "SwapRowの一覧"},
 #   "エラー": {
 #     "ValueError": "状態が0でない、形が違う",
-#     "SourceError": "使う日の買いがNaNや無限大、または sell_needed が真で使う日の売りがNaNや無限大"
+#     "SourceError": "使う日の買い・付与日数が非有限、または sell_needed が真で使う日の売りが非有限"
 #   },
 #   "補足": [
 #     "使わない日の欠けを月全体の失敗にすると、その日の記録が止まるため",
@@ -109,6 +109,8 @@ def parse_calendar(
         try:
             buy = finite_float(item["swapBuy"])
             sell = _sell_value(item["swapSell"], sell_needed)
+            # 付与日数は int() の前に検査する。非有限だと int() が例外になるため
+            finite_float(item["swapDays"])
         except SourceError:
             # 使わない日の非有限な値は、その1行だけの欠けとして飛ばす
             if wanted is not None and not wanted(day):

@@ -12,7 +12,7 @@
 
 - 読みで候補を挙げ、テストで再現した。通信はせず、テスト内の固定の応答だけを使った。
 - 直すのは、再現する失敗テストを先に書き、失敗を確認した不具合だけにした。
-- 同じ根（数値の有限性の検査の欠落）の3件を、同じ方法で直した。非有限の値は `NonFiniteValue`（`SourceError` の子）で拒否する。行単位で除くのは Yahoo の `parse_chart` と、使わない日の行だけの `gmo_swaps.parse_calendar`（`wanted` を渡した時）。
+- 同じ根（数値の有限性の検査の欠落）の3件を、同じ方法で直した。非有限の値は `NonFiniteValue`（`SourceError` の子）で拒否する。行単位で除くのは Yahoo の `parse_chart` と、使わない日の行だけの `gmo_swaps.parse_calendar`（`wanted` を渡した時。買い・売り・付与日数の非有限を含む）。
 
 ## 確認済み（修正済み）
 
@@ -42,6 +42,11 @@
 - 不具合（2026-12-28、CodeRabbitの2回目の指摘）: ペソ円キャリー台帳は買いと付与日数しか使わないのに、対象日の売りが非有限だけで `run_forward` が失敗し（終了コード1）、記録と配分器が止まっていた。
   - 修正: `parse_calendar` と `fetch_history` に `sell_needed`（既定は真）を足した。台帳の経路（`carry_forward`）だけ偽を渡す。偽の時は使う日の売りの非有限を許し、その売りは有限の0として `SwapRow` に持つ（台帳は売りを書かないため、0が保存や損益に混ざらない）。買いと付与日数の検査は両方の経路で保つ。`wanted` なしの全履歴の経路は、従来どおり両側を検査する。
   - 検証: `tests/sources/test_gmo_swaps.py::test_sell_not_needed_skips_only_unused_sell` と `tests/predict/test_carry_forward.py::test_run_forward_accepts_non_finite_sell_on_used_day` を、修正前（台帳の経路で `sell_needed=False` を渡さない状態）に失敗として確認した。
+- 不具合（2026-12-28、CodeRabbitの3回目の指摘）: 台帳の経路（`sell_needed=False`）で、使わない日の付与日数が NaN・無限大だと、売りを0にした後の `int(item["swapDays"])` が `ValueError`・`OverflowError` を送出し、使わない日の行を飛ばす前に止まっていた。その日の記録が止まっていた。
+  - 再現: 使わない日の行を `swapSell: "nan"`・`swapDays` を `"nan"`・`"Infinity"`・`NaN`・`Infinity` にした表を読む。修正前は4件とも失敗（`tests/sources/test_gmo_swaps.py::test_unused_day_non_finite_swap_days_is_skipped`、終了コード1）。
+  - 修正: 付与日数を `int()` の前に `finite_float` で検査する。使わない日の行は非有限の付与日数でも1行だけ飛ばし、使う日（`wanted` が真）と `wanted` なしの全履歴では `NonFiniteValue`（`SourceError`）で拒否する（`src/fx_trader/sources/gmo_swaps.py`）。付与日数が `"2.5"` などの形の違いは従来どおり `ValueError`。
+  - 検証: 修正後、`tests/sources/test_gmo_swaps.py` 12件・`pytest tests/sources tests/predict/test_carry_forward.py tests/ledger` 188件が通過（終了コード0）。
+  - 研究用スクリプト（`SourceError` を日単位に閉じ込めない指摘）は直さない。壊れた控えは大きく失敗させる方針のため、研究用スクリプトは非有限を含む控えに当たると `SourceError` で停止する。
 - 補足: 数値でない文字列（`abc` など）の扱いは変えていない。従来どおり `ValueError`（約定は `FetchError`）になる。
 
 ## 否定（読みで問題なしと判断した）
