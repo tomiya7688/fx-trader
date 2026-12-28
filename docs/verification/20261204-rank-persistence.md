@@ -138,3 +138,7 @@ HAC t値は24通りすべてで5を超えます。これは超過が0でない�
 3. 上位の翌日の損益と、出所ごとの自己相関は `--top-only --out results/integration/rank_persistence_top.json` で出します。
 4. 1306.Tの流れは直したので、除外はありません（`BROKEN_INSTRUMENTS` は空です）。
 5. テストは `tests/integration/test_persistence.py` です。
+
+## 注記: 先読みの修正（2026-12-28）
+
+この測定の変動目標（`predict/stream_sizing.py` の `vol_target`）は、目標の荒さに流れ全体の中央値を使っていたため、判断の時点より後の日の値を含んでいました（先読み）。修正後は、その日までに出た荒さの中央値だけを使います。この文書の数値は修正前の版で測ったもので、測り直していません。先読みを含んでいた測定です。

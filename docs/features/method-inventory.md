@@ -208,3 +208,7 @@
 - 統合: `nice -n 10 .venv/bin/python scripts/research/inventory_integrate.py <作業フォルダ> <出力json>`（`<作業フォルダ>/panel.npz` が要ります。流れの作成で作られます）
 - 補い合い: `nice -n 10 .venv/bin/python scripts/research/inventory_complement.py <作業フォルダ> <出力json>`
 - テスト: `.venv/bin/python -m pytest tests/integration/test_method_flows.py --basetemp=/tmp/pt-inv -p no:cacheprovider`
+
+## 注記: 先読みの修正（2026-12-28）
+
+この測定の変動目標（`predict/stream_sizing.py` の `vol_target`）は、目標の荒さに流れ全体の中央値を使っていたため、判断の時点より後の日の値を含んでいました（先読み）。修正後は、その日までに出た荒さの中央値だけを使います。この文書の数値は修正前の版で測ったもので、測り直していません。先読みを含んでいた測定です。
