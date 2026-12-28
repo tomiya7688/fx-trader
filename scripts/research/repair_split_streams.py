@@ -17,7 +17,7 @@ import numpy as np
 import pandas as pd
 
 from fx_trader.integration.streams import load_streams, streams_from_trades
-from fx_trader.predict.stream_sizing import vol_target
+from fx_trader.predict.stream_sizing import vol_target, vol_target_full_median
 from fx_trader.strategies.literature import literature_positions, position_pnl_bp
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -32,6 +32,8 @@ TOLERANCE_BP = 1.0
 # 取得元の小さな訂正で一致しない行の、許す割合
 MISMATCH_RATE = 0.01
 VT_LOOKBACK = 60
+# 保存済みの変動目標版(旧尺度)を、保存元の流れから再現して照合する時の許す差(bp)。小数6桁の丸めだけを許す
+LEGACY_TOLERANCE_BP = 1e-3
 
 
 # {
@@ -77,6 +79,38 @@ def merge(saved: pd.DataFrame, fresh: pd.DataFrame, cut: int, label: str):
 
 
 # {
+#   "責務": {"scale_vt": "変動目標版の表を、新しい尺度(判断の時点までの中央値)で流れ全体を作り直す。作り直す前に、保存済みの表が旧尺度で保存元の流れから再現できることを確かめる"},
+#   "処理": [
+#     "保存済みの流れの損益から旧尺度(全期間の中央値)の量を再現し、保存済みの変動目標版と照合する。差が丸め誤差を超える行があれば止める",
+#     "差し替え後の流れの損益から新尺度の量を作る。日の索引が保存済みと一致しなければ止める",
+#     "新尺度の損益と取引数の表を返す。新旧の表を同じ行に混ぜない"
+#   ],
+#   "引数": {
+#     "saved_base": "保存済みの流れの表(pnl_bp, trades)",
+#     "merged_base": "境の日より後を差し替えた流れの表(pnl_bp, trades)",
+#     "saved_vt": "保存済みの変動目標版の表(pnl_bp, trades)",
+#     "label": "流れの名前"
+#   },
+#   "戻り値": {"table": "新尺度の変動目標版の表(pnl_bp, trades)"},
+#   "エラー": ["保存済みの変動目標版が旧尺度の計算と一致しない時", "日の索引が保存済みと違う時"]
+# }
+def scale_vt(
+    saved_base: pd.DataFrame, merged_base: pd.DataFrame, saved_vt: pd.DataFrame, label: str
+):
+    legacy, _ = vol_target_full_median(saved_base["pnl_bp"], lookback=VT_LOOKBACK)
+    if not saved_vt.index.sort_values().equals(legacy.index.sort_values()):
+        raise SystemExit(f"{label}: 保存済みの日の索引が旧尺度の再現と違います")
+    gap = (saved_vt.loc[legacy.index, "pnl_bp"] - legacy).abs()
+    wrong = int((gap > LEGACY_TOLERANCE_BP).sum())
+    if wrong:
+        raise SystemExit(f"{label}: 保存済みの{wrong}行が旧尺度の再現と一致しません")
+    scaled, _ = vol_target(merged_base["pnl_bp"], lookback=VT_LOOKBACK)
+    if not saved_vt.index.sort_values().equals(scaled.index.sort_values()):
+        raise SystemExit(f"{label}: 新尺度の日の索引が保存済みと違います")
+    return pd.DataFrame({"pnl_bp": scaled, "trades": merged_base["trades"].reindex(scaled.index)})
+
+
+# {
 #   "責務": {"rewrite": "対象の流れの行だけを書き換え、他の行は文字のまま残す"},
 #   "引数": {"path": "流れの表(.csv.gz)", "tables": "流れの名前から差し替え後の表"},
 #   "戻り値": [],
@@ -91,6 +125,8 @@ def rewrite(path: Path, tables: dict[str, pd.DataFrame]) -> None:
             continue
         body = line.rstrip("\r\n")
         _, group, day, pnl, trades = body.split(",")
+        if int(day) not in tables[name].index:
+            raise SystemExit(f"{name}: 日{day}が差し替えの表にありません。途中で止めます")
         row = tables[name].loc[int(day)]
         if abs(float(pnl) - row["pnl_bp"]) <= 1e-5 and int(float(trades)) == int(row["trades"]):
             continue
@@ -131,18 +167,17 @@ def main() -> None:
             vt_name = name + "_vt"
             if vt_name not in saved_vt:
                 continue
-            scaled, _ = vol_target(merged["pnl_bp"], lookback=VT_LOOKBACK)
             old_vt = saved_vt[vt_name]
             vt_table = pd.DataFrame(
                 {"pnl_bp": old_vt.pnl_bp, "trades": old_vt.trades}, index=old_vt.days
             )
-            fresh_vt = pd.DataFrame(
-                {"pnl_bp": scaled, "trades": merged["trades"].reindex(scaled.index)}
+            new_vt = scale_vt(table, merged, vt_table, vt_name)
+            changed = int(
+                (new_vt.loc[vt_table.index, "pnl_bp"] - vt_table["pnl_bp"]).abs().gt(1e-5).sum()
             )
-            merged_vt, changed = merge(vt_table, fresh_vt, cut, vt_name)
-            vt_tables[vt_name] = merged_vt
+            vt_tables[vt_name] = new_vt
             print(
-                f"{vt_name}: {changed}行を差し替え、差し替え後の最悪の日 {merged_vt.pnl_bp.min():.0f}bp"
+                f"{vt_name}: {changed}行を新尺度で作り直し、作り直し後の最悪の日 {new_vt.pnl_bp.min():.0f}bp"
             )
     rewrite(base_path, base_tables)
     rewrite(vt_path, vt_tables)
