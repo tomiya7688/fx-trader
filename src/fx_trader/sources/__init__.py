@@ -1,6 +1,7 @@
 # {
 #   "責務": {"sources": "取得元ごとの応答を共通のデータ型へ変換する"}
 # }
+import math
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 
@@ -65,6 +66,24 @@ def decimal_value(value: object) -> Decimal:
             raise NonFiniteValue(f"数値ではありません（有限ではありません）: {value!r}")
         return number
     raise SourceError(f"数値ではありません: {value!r}")
+
+
+# {
+#   "責務": {"finite_float": "応答の数値を、有限のfloatにする。NaNと無限大を弾く"},
+#   "処理": [
+#     "floatに変換する。数字でない文字列のValueErrorと、Noneの TypeError は呼び出し側へ返す",
+#     "変換後の値が有限でなければNonFiniteValueにする(NaN、inf、1e400のような桁あふれも含む)"
+#   ],
+#   "引数": {"value": "応答の値(文字列または数値)"},
+#   "戻り値": {"number": "有限のfloatの値"},
+#   "エラー": {"NonFiniteValue": "NaNや無限大(SourceErrorの子。行単位で除ける)"},
+#   "補足": ["float()はNaNと無限大を例外なく返すため、有限性を別に調べる(decimal_valueと同じ根)"]
+# }
+def finite_float(value: object) -> float:
+    number = float(value)
+    if not math.isfinite(number):
+        raise NonFiniteValue(f"数値ではありません（有限ではありません）: {value!r}")
+    return number
 
 
 # {

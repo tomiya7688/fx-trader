@@ -21,6 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from fx_trader.http import FetchError, HttpStatusError, RateLimiter, get_bytes
+from fx_trader.sources import SourceError, finite_float
 
 BASE_URL = "https://api.coin.z.com/data/trades"
 USER_AGENT = "fx-trader-research"
@@ -53,18 +54,24 @@ def trades_url(symbol: str, day: date) -> str:
 
 # {
 #   "責務": {"parse_trades": "csv.gzの本文を、約定の配列にする"},
-#   "処理": ["列の名前で読む(timestamp、side、size、price)", "時刻順に並べる"],
+#   "処理": [
+#     "列の名前で読む(timestamp、side、size、price)",
+#     "価格と数量は有限の数値だけ受け付ける", "時刻順に並べる"
+#   ],
 #   "引数": {"body": "gzipしたcsvのバイト列"},
 #   "戻り値": {"trades": "約定。行がなければ長さ0"},
-#   "エラー": {"FetchError": "必要な列がない、壊れたファイル"}
+#   "エラー": {
+#     "FetchError": "必要な列がない、壊れたファイル",
+#     "SourceError": "価格または数量がNaNや無限大"
+#   }
 # }
 def parse_trades(body: bytes) -> Trades:
     try:
         text = gzip.decompress(body).decode("utf-8")
         rows = list(csv.DictReader(io.StringIO(text)))
         times = [_epoch_s(row["timestamp"]) for row in rows]
-        price = [float(row["price"]) for row in rows]
-        size = [float(row["size"]) for row in rows]
+        price = [finite_float(row["price"]) for row in rows]
+        size = [finite_float(row["size"]) for row in rows]
         buy = [row["side"].upper() == "BUY" for row in rows]
     except (OSError, EOFError, KeyError, ValueError, UnicodeDecodeError) as error:
         raise FetchError(f"約定ファイルを読めません: {error}") from error
@@ -91,14 +98,20 @@ def _epoch_s(text: str) -> float:
 
 # {
 #   "責務": {"fetch_day": "1日分の約定を取得する。保存先にあれば読み、なければ取得して置く"},
-#   "処理": ["保存先に日のファイルがあれば読む", "なければ間隔を守って取得し、保存してから読む"],
+#   "処理": [
+#     "保存先に日のファイルがあれば読む。切れた控えは捨て、非有限の値を含む控えは残す",
+#     "なければ間隔を守って取得し、保存してから読む(控えの置換は完成したものだけ)"
+#   ],
 #   "引数": {
 #     "symbol": "銘柄", "day": "日", "limiter": "呼び出し間隔(RateLimiter(MIN_DELAY_S)以上)",
 #     "cache_dir": "保存先。Noneなら保存しない", "opener": "urlopen互換の関数(テスト用)"
 #   },
 #   "戻り値": {"trades": "約定。ファイルがない日(404)はNone"},
 #   "副作用": {"ファイル": "cache_dirに日のcsv.gzを書く", "通信": "GMOの公開ファイルを1件取得する"},
-#   "エラー": {"FetchError": "再試行を使い切った、壊れたファイル"}
+#   "エラー": {
+#     "FetchError": "再試行を使い切った、壊れたファイル",
+#     "SourceError": "非有限の値を含む控えが残り、取り直しが404だった(その日を欠けにしない)"
+#   }
 # }
 def fetch_day(
     symbol: str,
@@ -109,17 +122,26 @@ def fetch_day(
     opener: Callable | None = None,
 ) -> Trades | None:
     path = None if cache_dir is None else cache_dir / f"{day:%Y%m%d}_{symbol}.csv.gz"
+    # 非有限の控えを読めなかった時の失敗。取り直しが404のときに伝える
+    cached_failure: SourceError | None = None
     if path is not None and path.exists():
         try:
             return parse_trades(path.read_bytes())
         except FetchError:
             # 途中で切れた控えは捨てて、下で取り直す（捨てないと毎回同じ失敗になる）
             path.unlink(missing_ok=True)
+        except SourceError as cached_error:
+            # NaNを含む控えは消さずに残し、下で取り直す。取り直しが失敗しても、
+            # 共有の控えは非有限のまま残り、読み手は拒否できる（消すと欠けとして誤読される）
+            cached_failure = cached_error
     options = {} if opener is None else {"opener": opener}
     try:
         body = get_bytes(trades_url(symbol, day), limiter=limiter, user_agent=USER_AGENT, **options)
     except HttpStatusError as error:
         if error.status == 404:
+            if cached_failure is not None:
+                # 非有限の控えが残ったまま取り直しが無いと、その日が黙って欠けになるため失敗にする
+                raise cached_failure from error
             return None
         raise
     trades = parse_trades(body)

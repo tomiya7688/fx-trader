@@ -2,8 +2,9 @@
 
 ## 要約
 
+- 目的: 収集と記録の置き場で、数値の有限性の検査の欠落を直し、非有限の値が記録や控えを誤らせないようにする。
 - 対象: 収集（`src/fx_trader/sources`）と記録の置き場（`src/fx_trader/ledger`、`src/fx_trader/storage.py`）。
-- 状態: 有効。確認済みの不具合は1件（修正済み、Issue #245）。同じ種類の未修正の再現が2件ある（次の候補）。
+- 状態: 確認済みの不具合3件はすべて修正済み（Issue #245の1件と、本作業の2件）。確認済みの未修正はなし。
 - 最終確認日: 2026-12-28
 - 関連: [バグ探索の網羅表](bug-sweep-coverage.md)、[バグハンターの作業手順](../workflow/bug-hunt.md)、[バグ報告の一覧](README.md)
 
@@ -11,7 +12,7 @@
 
 - 読みで候補を挙げ、テストで再現した。通信はせず、テスト内の固定の応答だけを使った。
 - 直すのは、再現する失敗テストを先に書き、失敗を確認した不具合だけにした。
-- 1回の作業は1問題に絞った。同じ種類の別の箇所は、再現まで行って次の候補として残した。
+- 同じ根（数値の有限性の検査の欠落）の3件を、同じ方法で直した。非有限の値は `NonFiniteValue`（`SourceError` の子）で拒否する。行単位で除くのは Yahoo の `parse_chart` と、使わない日の行だけの `gmo_swaps.parse_calendar`（`wanted` を渡した時。買い・売り・付与日数の非有限を含む）。
 
 ## 確認済み（修正済み）
 
@@ -22,14 +23,35 @@
   - 修正: 変換後に `is_finite()` を調べ、有限でなければ `NonFiniteValue` を送出する（`src/fx_trader/sources/__init__.py`）。
   - 審査で見つかった退行と直した経緯: 最初の修正（コミット `35c6d1d1`）は有限でない値を `SourceError` にしたため、Yahoo の `parse_chart` が出来高・終値・始値の1項目だけの非有限値で応答全体を失敗させた。変更前は `Bar` の `ValueError` で、その1行だけが除かれていた。コミット `69b2eb87` で `NonFiniteValue` を追加し、`parse_chart` は `NonFiniteValue` を1行の欠けとして数えて残りの足を保存するように直した。
   - 同じ修正で、始値が `Infinity` の時に `InvalidOperation` で止まっていた落ちも解消した（今回から、その1行だけ除く）。
-  - 退行の扱い: 数値として読めない形の違い（例: `"abc"`）は、従来どおり応答全体を失敗にする。gmo・histdata・fxcm・bitflyer は変更前後とも `SourceError` で応答全体を失敗にし、挙動は変わらない。
+  - 退行の扱い: 数値として読めない形の違い（例: `"abc"`）は、従来どおり応答全体を失敗にする。gmo（klines・レート）・histdata・fxcm・bitflyer は、非有限の値も `SourceError`（応答全体の失敗）になり、挙動は変わらない。行単位で除く処理は、Yahoo の `parse_chart` と、`gmo_swaps.parse_calendar` の使わない日だけである。`decimal_value` と `finite_float` の全呼出元（bitflyer・fxcm・gmo・gmo_swaps・gmo_trades・histdata・yahoo）を読んで確かめた。
   - 件数の出典: 修正前に失敗したテストは、`test_decimal_value.py` で7件（`35c6d1d1`）、`test_yahoo.py` と合わせて5件（`69b2eb87`）と各コミットに記録した。
 
-## 確認済み（未修正・次の候補）
+## 修正済み（本作業）
 
-- `sources/gmo_trades.py` の `parse_trades`: 約定の価格と数量を `float()` で読むため、`nan` が通る。再現: 価格 `nan` の行を含むファイルで `price = [nan, 100.0]` が返る。NaN の約定がそのまま `Trades` に入るため、下流の集計が静かに壊れる。
-- `sources/gmo_swaps.py` の `parse_calendar`: スワップを `float()` で読むため、`nan` が通る。再現: `swapBuy` が `nan` の行で、`annual_rates` が `(nan, -0.0024…)` を返す。
-- 見送りの理由: 1回の作業は1問題に絞る規則のため。次の作業で、2件をまとめて同じ方法（有限性の検査）で直す。
+- 不具合: `sources/gmo_trades.py` の `parse_trades` が、約定の価格と数量を `float()` で読み、`nan` や `inf` を通していた。
+  - 再現: 価格 `nan` の行を含むファイルで `price` に `nan` が入った。テスト（`tests/sources/test_gmo_trades.py`）で、価格・数量の `nan`・`inf`・`-Infinity`・`1e400` が `SourceError` にならないことを、修正前に失敗として確認した。
+  - 修正: 共通の `finite_float`（`sources/__init__.py`）で読み、有限でなければ `NonFiniteValue` にする。ファイル全体の失敗になり、1行だけの除外はしない（`gmo_trades` は行単位の除外を持たないため、`"abc"` と同じ扱い）。
+  - 控えの扱い（CodeRabbit の指摘への対応）: 非有限の値を含む控えは削除せず残す。取り直しが成功すれば、完成したファイルで置き換える。取り直しが失敗しても、共有の控えは非有限のまま残るため、他の読み手は拒否できる（削除すると欠けとして誤読されていた）。切れた控え（`FetchError`）は従来どおり捨てる。
+  - 取り直しが404の時（2026-12-28、CodeRabbitの2回目の指摘を受けた修正）: 非有限の控えが残ったまま取り直しが404になると、従来は `None` を返し、`fetch_days` がその日を黙って除外していた。この場合は `SourceError` にする。控えが無い404は従来どおり `None`（その日はファイルがない）。
+  - 検証: `tests/sources/test_gmo_trades.py::test_cached_non_finite_survives_failed_refetch` を修正前に失敗として確認した。`tests/sources/test_gmo_trades.py::test_cached_non_finite_with_404_refetch_is_source_error` を修正前に失敗（`None` が返った）として確認した。
+- 不具合: `sources/gmo_swaps.py` の `parse_calendar` が、`swapBuy`・`swapSell` の `NaN`・`Infinity`・文字列の `"nan"` を通していた。
+  - 再現: テスト（`tests/sources/test_gmo_swaps.py`）で4件、修正前に失敗として確認した。
+  - 修正: `finite_float` で読み、有限でなければ `NonFiniteValue` にする。
+  - 範囲外の扱い（CodeRabbit の指摘への対応）: `fetch_history` と `parse_calendar` に `wanted`（使う日かを返す関数）を足した。`carry_forward` は前の日の行から今日の前までを `wanted` に渡す。使わない日の非有限な行だけをその1行で飛ばし、月全体は拒否しない。使う日の非有限な値は従来どおり拒否し、`carry_forward` は記録しない。
+  - 検証: `tests/sources/test_gmo_swaps.py::test_non_finite_outside_wanted_days_is_skipped` と `tests/predict/test_carry_forward.py::test_run_forward_ignores_non_finite_outside_used_days` を修正前に失敗として確認した。
+- 不具合（2026-12-28、CodeRabbitの2回目の指摘）: ペソ円キャリー台帳は買いと付与日数しか使わないのに、対象日の売りが非有限だけで `run_forward` が失敗し（終了コード1）、記録と配分器が止まっていた。
+  - 修正: `parse_calendar` と `fetch_history` に `sell_needed`（既定は真）を足した。台帳の経路（`carry_forward`）だけ偽を渡す。偽の時は使う日の売りの非有限を許し、その売りは有限の0として `SwapRow` に持つ（台帳は売りを書かないため、0が保存や損益に混ざらない）。買いと付与日数の検査は両方の経路で保つ。`wanted` なしの全履歴の経路は、従来どおり両側を検査する。
+  - 検証: `tests/sources/test_gmo_swaps.py::test_sell_not_needed_skips_only_unused_sell` と `tests/predict/test_carry_forward.py::test_run_forward_accepts_non_finite_sell_on_used_day` を、修正前（台帳の経路で `sell_needed=False` を渡さない状態）に失敗として確認した。
+- 不具合（2026-12-28、CodeRabbitの3回目の指摘）: 台帳の経路（`sell_needed=False`）で、使わない日の付与日数が NaN・無限大だと、売りを0にした後の `int(item["swapDays"])` が `ValueError`・`OverflowError` を送出し、使わない日の行を飛ばす前に止まっていた。その日の記録が止まっていた。
+  - 再現: 使わない日の行を `swapSell: "nan"`・`swapDays` を `"nan"`・`"Infinity"`・`NaN`・`Infinity` にした表を読む。修正前は4件とも失敗（`tests/sources/test_gmo_swaps.py::test_unused_day_non_finite_swap_days_is_skipped`、終了コード1）。
+  - 修正: 付与日数を `int()` の前に `finite_float` で検査する。使わない日の行は非有限の付与日数でも1行だけ飛ばし、使う日（`wanted` が真）と `wanted` なしの全履歴では `NonFiniteValue`（`SourceError`）で拒否する（`src/fx_trader/sources/gmo_swaps.py`）。付与日数が `"2.5"` などの形の違いは従来どおり `ValueError`。
+  - 検証: 修正後、`tests/sources/test_gmo_swaps.py` 12件・`pytest tests/sources tests/predict/test_carry_forward.py tests/ledger` 188件が通過（終了コード0）。
+  - 研究用スクリプト（`SourceError` を日単位に閉じ込めない指摘）は直さない。壊れた控えは大きく失敗させる方針のため、研究用スクリプトは非有限を含む控えに当たると `SourceError` で停止する。
+- 不具合（2026-12-28、CodeRabbitの「有限な入力からの計算結果が無限大になって台帳に残る懸念」）: 有限でも極端な入力では、`carry_forward.update` の計算結果が非有限になり、台帳へ書かれていた。
+  - 再現: 前の日の価格を `1e-310`（正の有限値）にすると、建玉の数 = 元手×倍率÷前の価格 が無限大になり、損益の円が `inf`（0×無限大を経て `nan` も出得る）になった。今の価格が `inf` の場合も、`inf > 0` が真のため通っていた。テスト `tests/predict/test_carry_forward.py::test_update_refuses_non_finite_result` の2件は、修正前に「例外が出ない」で失敗した。
+  - 修正: `update` は、台帳へ書く4つの値（価格、スワップ、損益の割合、損益の円）がすべて有限でなければ、書かずに `ValueError` を送出する。台帳ファイルは変わらない。この `ValueError` は、既存の「価格が正でない」と同じ経路で送出され、呼出し元では捕まえないため、プロセスは未処理の例外で止まる（`src/fx_trader/predict/carry_forward.py`）。
+  - 検証: 修正後、`pytest tests/predict/test_carry_forward.py` 22件が通過（終了コード0）。`ruff check` と `ruff format` は終了コード0。`update` を直接呼ぶ再現スクリプト（前の価格 `1e-310`）の終了コードは1で、標準エラーに `ValueError: 台帳へ書けない非有限の値です` が出た。
+- 補足: 数値でない文字列（`abc` など）の扱いは変えていない。従来どおり `ValueError`（約定は `FetchError`）になる。
 
 ## 否定（読みで問題なしと判断した）
 
@@ -47,13 +69,15 @@
 
 ## テストの状態
 
-- 関連テスト（終了コード0）: `pytest tests/sources tests/test_yahoo.py tests/test_bitflyer.py tests/test_gmo.py tests/test_storage.py tests/ledger` で 242件が通過。
-  - 内訳: `tests/sources/test_decimal_value.py` 8件、`tests/test_yahoo.py` 29件（非有限値の1行除外と、形の違いの応答全体失敗を含む）。
+- 修正前: `tests/sources/test_gmo_trades.py` と `tests/sources/test_gmo_swaps.py` の新規テスト10件、`tests/sources/test_decimal_value.py` の `finite_float` のテストを先に書き、修正前に失敗を確認した。
+- 関連テスト（修正後、終了コード0）: `pytest tests/sources tests/test_yahoo.py tests/test_gmo.py tests/test_bitflyer.py tests/test_storage.py tests/ledger tests/predict/test_carry_forward.py tests/strategies/test_leadlag.py` で 276件が通過。
+  - 内訳: `tests/sources/test_decimal_value.py` 9件、`tests/sources/test_gmo_trades.py` と `tests/sources/test_gmo_swaps.py` の計17件（新規10件を含む）。
 - 全テストは、この報告の範囲外（未実行）。
-- 整形と検査: 変えた4ファイル（`src/fx_trader/sources/__init__.py`、`src/fx_trader/sources/yahoo.py`、`tests/test_yahoo.py`、`tests/sources/test_decimal_value.py`）に `ruff check` と `ruff format --check` を実行し、どちらも終了コード0。
+- 整形と検査: 変えた8ファイル（`src/fx_trader/sources/` の `__init__.py`・`yahoo.py`・`gmo_trades.py`・`gmo_swaps.py`、`tests/test_yahoo.py`、`tests/sources/test_decimal_value.py`・`test_gmo_trades.py`・`test_gmo_swaps.py`）に `ruff format --check` と `ruff check` を実行し、どちらも終了コード0。
+- 2026-12-28の2回目の修正の検証: `pytest tests/sources tests/predict/test_carry_forward.py tests/ledger` は終了コード0で184件が通過（`.venv/Scripts/python.exe -m pytest -q -p no:cacheprovider ...`）。`tests/predict` 全体・`tests/ops/test_allocator_forward.py`・`tests/allocation` は別に実行した（結果は完了報告に記録）。
+- 整形と検査（2回目）: 変えた6ファイル（`src/fx_trader/sources/gmo_swaps.py`・`gmo_trades.py`、`src/fx_trader/predict/carry_forward.py`、`tests/sources/test_gmo_swaps.py`・`test_gmo_trades.py`、`tests/predict/test_carry_forward.py`）に `ruff format --check` と `ruff check` を実行し、どちらも終了コード0。
 - 文書の検査: `python tools/check_docs.py docs` は終了コード0（結果: 問題なし）。
 
 ## 改善案
 
-- 数値を受け取る共通の関数（`decimal_value`・`float()` の直接の呼出し）を1か所にまとめ、有限性の検査を全取得元で同じにする。
-- `gmo_trades` と `gmo_swaps` の `float()` を、有限性を検査する関数へ置き換える（次の候補）。
+- 数値を受け取る共通の関数（`decimal_value`・`finite_float`）を、全取得元で使う。残る `float()` の直接の呼出しは、次の作業で洗い出す。
