@@ -64,6 +64,18 @@ def external_matrix(metrics: Path, lead: str, signal_s, way, placebo_days: int) 
 
 
 # {
+#   "責務": {"month_edges_of": "指定した年の各月の境の秒を作る。12か月分の区間を作るため、翌年1月1日を末尾に含める"},
+#   "引数": {"year": "対象の年(UTC)"},
+#   "戻り値": ["月の境の秒の配列(13個、昇順。区間は12か月分)"]
+# }
+def month_edges_of(year: int) -> np.ndarray:
+    # 1月1日から12月1日までの12個と、末尾の翌年1月1日。末尾が無いと12月の区間が作られず予想がNaNになる
+    starts = [dt.datetime(year, m, 1, tzinfo=dt.UTC) for m in range(1, 13)]
+    starts.append(dt.datetime(year + 1, 1, 1, tzinfo=dt.UTC))
+    return np.array([int(s.timestamp()) for s in starts])
+
+
+# {
 #   "責務": {"account": "建てた取引から、10万円の口座の日ごとの収益率(bp)を作る"},
 #   "引数": {"net_bp": "費用後の値幅", "close_s": "決済の秒", "lev": "倍率"},
 #   "戻り値": ["日の番号", "日ごとの収益率(bp)"]
@@ -169,9 +181,7 @@ def main() -> None:
         "提案2:成績+値動き+外部要因": np.concatenate([perf, motion, t["ext"]], 1),
         "対照:外部要因を7日ずらす": np.concatenate([perf, motion, t["ext_placebo"]], 1),
     }
-    month_edges = np.array(
-        [int(dt.datetime(2026, m, 1, tzinfo=dt.UTC).timestamp()) for m in range(1, 13)]
-    )
+    month_edges = month_edges_of(2026)
     able = CAPITAL * 1.0 / t["price"] >= t["min_units"]  # 倍率1での最小注文
     results: dict = {"symbols": [i["name"] for i in items], "rows": int(net.size), "versions": {}}
     window = None
